@@ -30,7 +30,7 @@
 .chat-message-actions [data-message-body] [role="status"],
 .chat-message-actions [data-message-body] [role="alert"] { -webkit-user-select: none; user-select: none; }
 .chat-message-actions[data-selecting="true"] [data-message-body] { -webkit-user-select: text; user-select: text; }
-.chat-message-actions[data-mobile="true"][data-selecting="false"] [data-message-body] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
 .chat-message-action-menu > p { margin: 0; padding: 6px 12px 8px; font-size: 12.5px; color: var(--fg-muted); }
 .chat-message-copy-feedback {
   position: absolute; z-index: 3; top: -24px; left: 4px;
@@ -105,9 +105,12 @@
   font-size: 13px; -webkit-user-select: none; user-select: none;
 }
 .chat-message-cite-bar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-message-cite-bar > .chat-message-cite { position: static; min-height: 36px; box-shadow: none; color: var(--fg); }
+.chat-message-cite-bar > .chat-message-cite { position: static; min-height: 44px; box-shadow: none; color: var(--fg); }
 /* Horizontal moves belong to swipe-to-cite; vertical scroll and pinch stay with the browser. */
 .chat-message-actions[data-mobile="true"][data-swipeable="true"] { touch-action: pan-y pinch-zoom; transition: transform .18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .chat-message-actions[data-mobile="true"][data-swipeable="true"] { transition: none; }
 }
+
+.chat-message-quote-direct { position: fixed; z-index: 80; min-height: 44px; padding: 0 14px; border: 1px solid var(--fg); border-radius: 999px; color: var(--fg); background: var(--bg-elevated); box-shadow: var(--shadow-pop); }
+.chat-message-quote-direct:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }

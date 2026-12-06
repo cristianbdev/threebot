@@ -3,7 +3,7 @@ import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
 import type { Bot, ModelSelection, Run, RuntimeRequest, ScheduledTask, TurnItem } from "./types";
 import { botDelivery, shortToolName } from "./botMessages";
 import { findRequest, questionAnswerMessageId, requestStatus } from "./runtimeRequests";
-import { parseReply } from "./reply";
+import { parseReply, type ReplyQuote } from "./reply";
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
 
@@ -12,7 +12,7 @@ import type { McpSignInNotice } from "./mcp";
 
 export type Entry =
   | { kind: "date"; id: string; at: string }
-  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; runId: string | null }
+  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: ReplyQuote | null; runId: string | null }
   | { kind: "thread-report"; id: string; at: string; title: string; summary: string; text: string; sender: ReportSender | null }
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }

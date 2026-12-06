@@ -253,3 +253,9 @@ test("replies are read in a voice for the chosen region, keeping the browser's d
   assert.equal(pickVoice(voices, "daniel", "en-US").voiceURI, "daniel", "a voice the user picked wins");
   assert.equal(pickVoice(voices, null, "fr-FR"), null, "no voice for the language leaves it to the browser");
 });
+
+test("partial reply metadata round trips without changing legacy quotes", () => {
+  const quote = { text: "repeated text", threadId: "thread/one", itemId: "item-2", replyPart: true };
+  assert.deepEqual(parseReply(withReply("draft", quote)), { quote, text: "draft" });
+  assert.deepEqual(parseReply(withReply("draft", "legacy")), { quote: "legacy", text: "draft" });
+});

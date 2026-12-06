@@ -1,6 +1,6 @@
 import { answerQuestion, requestNotificationPermission, sendMessage, toast, uploadAttachment, useApp, type Attachment } from "../store";
 import { T3RpcError, uuid } from "./t3";
-import { parseReply, withReply } from "./reply";
+import { parseReply, readReplyQuote, withReply, type ReplyQuote } from "./reply";
 import { questionDraft } from "./questionDrafts";
 import { typedFile } from "./pendingAttachments";
 import { customQuestionAnswer, findRequest, requestQuestions, requestStatus } from "./runtimeRequests";
@@ -9,7 +9,7 @@ import type { Bot } from "./types";
 type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment };
 type UnsentMessage = { id: string; text: string; attachments: Attachment[]; fresh?: boolean };
 /** `fresh`: the next message starts a fresh session in this thread. */
-type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: string | null; fresh: boolean };
+type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: ReplyQuote | null; fresh: boolean };
 
 function readText(key: string) {
   try { return localStorage.getItem(key) ?? ""; }
@@ -42,7 +42,7 @@ function readMetadata(key: string): Pick<DraftSnapshot, "attachments" | "failed"
       // A reload cannot establish delivery. Retain the payload without resending.
       if (inFlight && !failed.some((item) => item.id === inFlight.id)) failed.push(inFlight);
       const retryMessageId = "retryMessageId" in value && typeof value.retryMessageId === "string" ? value.retryMessageId : null;
-      const replyTo = "replyTo" in value && typeof value.replyTo === "string" ? value.replyTo : null;
+      const replyTo = "replyTo" in value ? readReplyQuote(value.replyTo) : null;
       return { attachments, failed, retryMessageId, replyTo, fresh: "fresh" in value && value.fresh === true };
     }
   } catch { /* Storage may be unavailable or contain an older/invalid value. */ }
@@ -100,7 +100,7 @@ class ChatDraft {
 
   setText = (text: string) => { this.retryMessageId = null; this.update({ text }, true); };
 
-  setReply = (replyTo: string | null) => { this.retryMessageId = null; this.update({ replyTo }, true); };
+  setReply = (replyTo: ReplyQuote | null) => { this.retryMessageId = null; this.update({ replyTo }, true); };
 
   setFresh = (fresh: boolean) => { this.retryMessageId = null; this.update({ fresh }, true); };
 

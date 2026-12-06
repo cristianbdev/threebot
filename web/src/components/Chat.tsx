@@ -44,7 +44,7 @@ import { SideChatPill, SideChatSheet } from "./SideChat";
 import type { Bot } from "../lib/types";
 import { composerFocusBehavior, isClearCommand, listNewline, MOBILE_CHAT_QUERY, replaceText, splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
-import { citation, parseReply, replyLabel, withReply } from "../lib/reply";
+import { citation, parseReply, replyLabel, replyText, withReply, type ReplyQuote } from "../lib/reply";
 import { activeWork, messageCommand, useRuntimeWork, useWorkCommand } from "../lib/runtimeApi";
 import { QueuedWork, WorkFeedback } from "./QueuedWork";
 import { PlanMessage, PlanItemMessage } from "./PlanMessage";
@@ -182,7 +182,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
     ? (data?.stale ? "Offline · Saved copy" : "Offline")
     : data?.stale ? "Saved copy" : statusLine(status);
 
-  const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
+  const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
   const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
@@ -214,7 +214,36 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
-  const reply = (text: string) => chatDraft(bot, threadId).setReply(text);
+  const reply = (text: string, itemId?: string, partial?: boolean) => chatDraft(bot, threadId).setReply(threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text);
+  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  const [jumpStatus, setJumpStatus] = useState("");
+  const jumpThread = useRef(threadId);
+  jumpThread.current = threadId;
+  useEffect(() => { setJumpTarget(null); setJumpStatus(""); }, [threadId]);
+  const jumpToQuote = async (quote: ReplyQuote) => {
+    if (typeof quote === "string" || quote.threadId !== threadId || !threadId) { setJumpStatus("Original message unavailable"); return; }
+    setJumpStatus("Loading original message…");
+    while (!useApp.getState().threadData[threadId]?.items[quote.itemId]) {
+      const added = await loadOlderMessages(threadId);
+      if (jumpThread.current !== threadId) return;
+      if (!added) { setJumpStatus("Original message unavailable"); return; }
+    }
+    setJumpTarget(quote.itemId);
+  };
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const entry = entries.find((candidate) => candidate.id === jumpTarget);
+    if (!entry) { setJumpStatus("Original message unavailable"); setJumpTarget(null); return; }
+    const element = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-chat-entry]") ?? []).find((node) => node.dataset.chatEntry === jumpTarget);
+    if (!element) { revealEntry(jumpTarget); return; }
+    element.scrollIntoView({ block: "center" });
+    element.focus({ preventScroll: true });
+    element.classList.remove("chat-jump-highlight");
+    void element.offsetWidth;
+    element.classList.add("chat-jump-highlight");
+    window.setTimeout(() => element.classList.remove("chat-jump-highlight"), 2000);
+    setJumpStatus("Original message reached"); setJumpTarget(null);
+  }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
   const cite = (quote: string) => citeTo.current?.(quote);
   const voiceObservation = useMemo(() => {
@@ -226,6 +255,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
+      <span className="sr-only" role="status">{jumpStatus}</span>
       {!embedded && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         {(onBack || isChild) && (
           <IconButton onClick={isChild ? () => selectThread(bot, shell?.lineage.parentThreadId ?? bot.mainThreadId ?? threadId) : onBack} className="chat-back pointer-events-auto absolute left-2" aria-label={isChild ? "Back to parent thread" : "Back"}>
@@ -277,8 +307,8 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
           {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
           {visibleEntries.map((e, i) => (
-            <div key={e.id} className="contents" data-chat-entry={e.id}>
-              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
+            <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
+              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
             </div>
           ))}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} />}
@@ -371,15 +401,17 @@ function ReportThreadLink({ bot, sender, title }: { bot: Bot; sender: { threadId
   }}>Open thread</a>;
 }
 
-function ReplyChip({ quote }: { quote: string }) {
-  return <p className="chat-reply-chip" title={quote}>{replyLabel(quote)}</p>;
+function ReplyChip({ quote, onJump }: { quote: ReplyQuote; onJump?: (quote: ReplyQuote) => void }) {
+  const text = replyText(quote);
+  if (typeof quote === "string" || !onJump) return <div><p className="chat-reply-chip" title={text}>{replyLabel(text)}</p><span className="sr-only">Original message unavailable</span></div>;
+  return <button type="button" className="chat-reply-chip" title={text} aria-label="Jump to quoted message" aria-description={text} onClick={() => onJump(quote)}>{replyLabel(text)}</button>;
 }
 
 function duration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
+function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -401,7 +433,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
         <ChatMessageActions text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} side="user" className="flex w-full flex-col items-end">
-          {entry.replyTo && <ReplyChip quote={entry.replyTo} />}
+          {entry.replyTo && <ReplyChip quote={entry.replyTo} onJump={onJump} />}
           {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
           {entry.text && (
             <div
@@ -451,7 +483,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
   }
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string) => void; onCite?: (text: string) => void }) {
+export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
@@ -888,7 +920,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
           ))}
           <PendingAttachments items={atts} onRemove={draft.removeAttachment} />
           {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>Your next message starts a fresh session. {bot.name} won't see earlier messages, only its memory and files.</span><button type="button" aria-label="Keep the current session" title="Keep the current session" onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
-          {replyTo && <div className="composer-reply"><span title={replyTo}>{replyLabel(replyTo)}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
+          {replyTo && <div className="composer-reply"><span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
           {offline && (
             <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">You're offline. Your draft is kept here until the connection is back.</p>
           )}

@@ -437,3 +437,16 @@ test("a linked machine's thread never offers a fresh session", async () => {
   await render("environment:remote:thread"); await type("/clear"); await click(send());
   assert.equal(sends.length, 0); assert.doesNotMatch(host.textContent, /fresh session/);
 });
+
+test("partial quote keeps the draft and restores origin after a failed send", async () => {
+  await render(); await type("Draft in progress");
+  const quote = { text: "selected words", threadId: bot.mainThreadId, itemId: "item-original", replyPart: true };
+  await runtime.act(async () => runtime.chatDraft(bot, bot.mainThreadId).setReply(quote));
+  assert.equal(textarea().value, "Draft in progress");
+  assert.match(host.querySelector(".composer-reply").textContent, /selected words/);
+  await click(send());
+  assert.match(sends[0].command.text, /data-origin=/);
+  await rejectSend();
+  assert.deepEqual(runtime.chatDraft(bot, bot.mainThreadId).getSnapshot().replyTo, quote);
+  assert.equal(textarea().value, "Draft in progress");
+});

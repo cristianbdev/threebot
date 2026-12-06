@@ -159,3 +159,10 @@
   .composer-controls .composer-stop { flex-shrink: 0; }
   .composer-controls .composer-stop > button { width: 30px; height: 30px; }
 }
+
+.chat-entry:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; border-radius: 8px; }
+.chat-jump-highlight { outline: 2px solid var(--fg); outline-offset: 3px; border-radius: 8px; animation: chat-jump-outline 2s forwards; }
+@keyframes chat-jump-outline { to { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .chat-jump-highlight { animation: none; } }
+button.chat-reply-chip { border-color: var(--fg); color: var(--fg); }
+button.chat-reply-chip:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }

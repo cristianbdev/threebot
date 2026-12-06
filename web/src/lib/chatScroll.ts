@@ -137,6 +137,17 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
     refreshHistory((revision) => revision + 1);
   };
 
+  const revealEntry = (id: string) => {
+    const index = entries.findIndex((entry) => entry.id === id);
+    if (index < 0) return false;
+    view.followLatest = false;
+    if (active.current) active.current.restoring = false;
+    setShowJump(true);
+    view.visibleCount = Math.max(view.visibleCount, entries.length - index);
+    refreshHistory((revision) => revision + 1);
+    return true;
+  };
+
   const onUserScrollIntent = () => {
     const current = active.current;
     const element = scroller.current;
@@ -166,5 +177,5 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
       if (offset) current.view.content.set(JSON.stringify([offset.entryId, offset.path]), offset);
     }
   };
-  return { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier };
+  return { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry };
 }

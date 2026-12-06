@@ -49,7 +49,7 @@ const bundle = await buildOnce({
       export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};
       export { createElement, act } from 'react';
       export { createRoot } from 'react-dom/client';` : undefined,
-    transform: (code, id) => id.endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
+    transform: (code, id) => id.replaceAll('\\', '/').endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
   }], ssr: { noExternal: true }, build: { ssr: 'virtual:chat-scroll', write: false },
 });
 const entry = entryChunk(bundle);
@@ -329,4 +329,51 @@ test('focusing the chat after changing time zone updates labels and their day gr
     if (previousZone === undefined) delete process.env.TZ;
     else process.env.TZ = previousZone;
   }
+});
+
+test('jump to a quoted message reveals its exact hidden origin and moves focus', async () => {
+  const origin = { threadId: childId, itemId: 'target-0', replyPart: true };
+  const items = Object.fromEntries(Array.from({ length: 30 }, (_, index) => {
+    const value = { ...message(`target-${index}`, index), text: 'Repeated text' };
+    return [value.id, value];
+  }));
+  items.answer = { ...message('answer', 40), type: 'user_message', text: `<reply-context data-origin="${encodeURIComponent(JSON.stringify(origin))}">\nRepeated text\n</reply-context>\n\nAnswer` };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } });
+  const seen = [];
+  const previous = window.HTMLElement.prototype.scrollIntoView;
+  window.HTMLElement.prototype.scrollIntoView = function () { seen.push(this.dataset.chatEntry); };
+  try {
+    await render(alpha, childId);
+    assert.equal(Boolean(host.querySelector('[data-chat-entry="target-0"]')), false);
+    const jump = host.querySelector('[aria-label="Jump to quoted message"]');
+    assert.ok(jump);
+    await act(async () => { jump.click(); await Promise.resolve(); });
+    assert.deepEqual(seen, ['target-0']);
+    assert.equal(document.activeElement?.getAttribute('data-chat-entry'), 'target-0');
+    assert.match(host.textContent, /Original message reached/);
+  } finally { window.HTMLElement.prototype.scrollIntoView = previous; }
+});
+
+test('jump loads older pages by identity and announces an unavailable origin', async () => {
+  const quote = (itemId) => `<reply-context data-origin="${encodeURIComponent(JSON.stringify({ threadId: childId, itemId, replyPart: true }))}">\nSame words\n</reply-context>\n\nAnswer`;
+  const answer = { ...message('answer', 50), type: 'user_message', text: quote('older-target') };
+  const missing = { ...message('missing-answer', 51), type: 'user_message', text: quote('deleted') };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { answer, 'missing-answer': missing }, runs: {}, requests: {}, hasMoreHistory: true, historyCursor: 'older' } } });
+  let requests = 0;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\/history/); requests++;
+    return new Response(JSON.stringify({ items: [{ item: { ...message('older-target', 1), text: 'Same words' } }], hasMoreHistory: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const previous = window.HTMLElement.prototype.scrollIntoView;
+  window.HTMLElement.prototype.scrollIntoView = function () {};
+  try {
+    await render(alpha, childId);
+    const buttons = [...host.querySelectorAll('[aria-label="Jump to quoted message"]')];
+    assert.equal(buttons.length, 2);
+    await act(async () => { buttons[0].click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.equal(requests, 1);
+    assert.equal(document.activeElement?.getAttribute('data-chat-entry'), 'older-target');
+    await act(async () => { buttons[1].click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.match(host.textContent, /Original message unavailable/);
+  } finally { window.HTMLElement.prototype.scrollIntoView = previous; }
 });
