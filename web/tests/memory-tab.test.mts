@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -76,6 +76,18 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
 const button = (label: string, scope: Element = host) => [...scope.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label || candidate.textContent?.includes(label));
 const section = (label: string) => host.querySelector(`section[aria-label="${label}"]`);
+// Touch targets are a class contract here: happy-dom lays nothing out. Tailwind's spacing step is
+// 0.25rem at the 16px root the app keeps (index.css sets no `--spacing`), so `min-h-11` is 44px.
+assert.doesNotMatch(await readFile(new URL("../src/index.css", import.meta.url), "utf8"), /--spacing\s*:/u, "the app keeps Tailwind's default spacing step");
+const target = (element: Element | null | undefined, label: string) => {
+  assert.ok(element, `${label} is rendered`);
+  const heights = [...element.classList].flatMap((name) => {
+    const match = /^min-h-(\d+)$/u.exec(name);
+    return match ? [Number(match[1]) * 4] : [];
+  });
+  assert.ok(heights.length > 0, `${label} keeps a min-height utility: "${element.className}"`);
+  return Math.max(...heights);
+};
 async function click(target: Element | undefined) { assert.ok(target); await act(async () => { target.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); }); await settle(); }
 async function type(textarea: HTMLTextAreaElement, value: string) {
   await act(async () => {
@@ -93,6 +105,77 @@ test("topic notes expand and render Markdown inside the Memory tab", async () =>
   await act(async () => { note.open = true; note.dispatchEvent(new window.Event("toggle")); });
   await settle();
   assert.equal(note.querySelector("strong")?.textContent, "Important");
+});
+
+test("a topic note heading is a 44px target with a visible focus ring, and its loading state is announced", async () => {
+  notes["Work.md"] = "# Work\n";
+  // Hold the reply so the expanded note stays in its loading state.
+  const served = globalThis.fetch;
+  let releaseNote = () => {};
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (/memory\/notes\/Work\.md$/u.test(String(url))) {
+      await new Promise<void>((resolve) => { releaseNote = resolve; });
+      return new Response(JSON.stringify({ name: "Work.md", text: "# Work\n" }), { status: 200 });
+    }
+    return served(url, init);
+  }) as typeof fetch;
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+
+  const note = section("Topic notes")?.querySelector("details");
+  assert.ok(note, "the topic note is listed");
+  const summary = note.querySelector("summary");
+  assert.ok(target(summary, "the topic note heading") >= 44, "expanding a note needs a 44px target");
+  for (const name of ["flex", "items-center", "cursor-pointer", "break-words", "focus-visible:outline-2", "focus-visible:outline-offset-2"]) {
+    assert.ok(summary.classList.contains(name), `the topic note heading keeps ${name}`);
+  }
+
+  await act(async () => { note.open = true; note.dispatchEvent(new window.Event("toggle")); });
+  await settle();
+  assert.equal(note.querySelector('[role="status"]')?.textContent, "Loading…");
+  releaseNote();
+  await settle();
+  assert.equal(Boolean(note.querySelector('[role="status"]')), false, "the loading state leaves with the reply");
+  assert.match(note.querySelector(".md")?.textContent ?? "", /Work/u);
+});
+
+test("Retry after a topic note fails to load is a 44px target", async () => {
+  notes["Work.md"] = "# Work\n";
+  const served = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => /memory\/notes\/Work\.md$/u.test(String(url))
+    ? new Response(JSON.stringify({ error: "Note is unavailable" }), { status: 500 })
+    : served(url, init)) as typeof fetch;
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const note = section("Topic notes")?.querySelector("details");
+  assert.ok(note);
+  await act(async () => { note.open = true; note.dispatchEvent(new window.Event("toggle")); });
+  await settle();
+  const alert = note.querySelector('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /Note is unavailable/u);
+  const retry = alert?.querySelector("button");
+  assert.equal(retry?.textContent, "Retry");
+  assert.ok(target(retry, "Retry in a failed note") >= 44, "Retry needs a 44px target");
+  assert.ok(retry.classList.contains("inline-flex") && retry.classList.contains("focus-visible:outline-2"));
+});
+
+test("topic notes that fail to list say so without an empty card", async () => {
+  const served = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => /memory\/notes$/u.test(String(url))
+    ? new Response(JSON.stringify({ error: "Notes are unavailable" }), { status: 500 })
+    : served(url, init)) as typeof fetch;
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const notesSection = section("Topic notes");
+  assert.ok(notesSection, "the section reports the failure");
+  const alert = notesSection.querySelector('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /Notes are unavailable/u);
+  assert.equal(notesSection.querySelectorAll("details").length, 0, "no notes are listed");
+  assert.equal(notesSection.querySelectorAll(".rounded-xl").length, 0, "an empty card is not drawn around nothing");
+  const retry = alert?.querySelector("button");
+  assert.equal(retry?.textContent, "Retry");
+  assert.ok(target(retry, "Retry in the topic notes error") >= 44, "Retry needs a 44px target");
+  assert.ok(retry.classList.contains("focus-visible:outline-2"));
 });
 
 test("the Memory tab shows the file as formatted Markdown and saves an edit", async () => {

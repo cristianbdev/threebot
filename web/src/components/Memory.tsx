@@ -93,7 +93,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
   };
 
   if (!files && !error) return <div className="grid h-32 place-items-center text-muted"><Spinner /></div>;
-  if (!files) return <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't load memory: {error} <button className="ml-2 underline" onClick={() => void load()}>Retry</button></div>;
+  if (!files) return <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't load memory: {error} <button className="ml-2 inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2" onClick={() => void load()}>Retry</button></div>;
 
   return (
     <div className="memory-pane">
@@ -119,10 +119,10 @@ export function MemoryTab({ bot }: { bot: Bot }) {
 
       {(notes.length > 0 || notesError) && <section aria-label="Topic notes" className="mb-5">
         <h3 className="mb-1.5 px-1 text-[12.5px] text-muted">Topic notes</h3>
-        {notesError && <div role="alert" className="text-[12.5px] text-danger">Couldn't load topic notes: {notesError} <button className="underline" onClick={() => void load()}>Retry</button></div>}
-        <div className="rounded-xl border border-line bg-card px-3.5">
+        {notesError && <div role="alert" className="text-[12.5px] text-danger">Couldn't load topic notes: {notesError} <button className="inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2" onClick={() => void load()}>Retry</button></div>}
+        {notes.length > 0 && <div className="divide-y divide-line rounded-xl border border-line bg-card px-3.5">
           {notes.map((name) => <TopicNote key={`${bot.slug}:${name}`} slug={bot.slug} name={name} />)}
-        </div>
+        </div>}
       </section>}
       <MemoryFileCard
         key={`${bot.slug}:shared`}
@@ -182,9 +182,9 @@ function TopicNote({ slug, name }: { slug: string; name: string }) {
     finally { setLoading(false); }
   };
   return <details className="py-2 text-[13px]" onToggle={(event) => { if (event.currentTarget.open && text === null && !loading && !error) void load(); }}>
-    <summary className="cursor-pointer break-words">{name}</summary>
-    {loading && <p className="mt-2 text-muted">Loading…</p>}
-    {error && <p role="alert" className="mt-2 text-danger">Couldn't load note: {error} <button className="underline" onClick={() => void load()}>Retry</button></p>}
+    <summary className="flex min-h-11 cursor-pointer items-center break-words focus-visible:outline-2 focus-visible:outline-offset-2">{name}</summary>
+    {loading && <p role="status" className="mt-2 text-muted">Loading…</p>}
+    {error && <p role="alert" className="mt-2 text-danger">Couldn't load note: {error} <button className="inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2" onClick={() => void load()}>Retry</button></p>}
     {text !== null && <div className="md mt-2 break-words text-[13.5px] leading-[21px]"><RichMarkdown>{text}</RichMarkdown></div>}
   </details>;
 }
