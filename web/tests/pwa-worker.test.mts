@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { after, before, test } from "node:test";
 import { build } from "vite";
 import { pwaPrecache } from "../plugins/pwaPrecache.ts";
+import { isShareId, readShare, shareBase, shareMessage } from "../src/lib/shareTarget.ts";
 import { fileURLToPath } from "node:url";
 
 // Execute the produced worker, real Request/Response/digest and real HTTP asset
@@ -186,8 +187,8 @@ function worker(build, caches = cacheStorage()) {
       listeners.get("push")({ data: { json: () => payload }, waitUntil(promise: Promise<unknown>) { pending.push(promise); } });
       return Promise.all(pending);
     },
-    async request(pathname: string, { method = "GET", navigate = false, headers }: { method?: string; navigate?: boolean; headers?: HeadersInit } = {}) {
-      const request = new Request(new URL(pathname, origin), { method, headers });
+    async request(pathname: string, { method = "GET", navigate = false, headers, body }: { method?: string; navigate?: boolean; headers?: HeadersInit; body?: BodyInit | null } = {}) {
+      const request = new Request(new URL(pathname, origin), { method, headers, body });
       if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
       let response;
       listeners.get("fetch")({ request, respondWith(promise) { response = promise; } });
@@ -587,4 +588,104 @@ test("a notification click navigates the open window, and opens a new one when i
   const failing = worker({ ...app, openWindows: [`${origin}/`], navigateFails: true });
   await failing.click({ url: "/?bot=beta" });
   assert.deepEqual(failing.opened, [`${origin}/?bot=beta`]);
+});
+
+// ---------- Web Share Target ----------
+// The app's reader (web/src/lib/shareTarget.ts) reads back what the produced worker stored, so a
+// change to either side of the handoff fails here.
+const manifestOf = (build) => JSON.parse(new TextDecoder().decode(build.files.get("manifest.webmanifest")));
+
+function shareIdOf(response) {
+  assert.equal(response.status, 303, "the worker redirects a share into the app");
+  const location = new URL(response.headers.get("location"));
+  const id = location.searchParams.get("share");
+  assert.ok(isShareId(id), "the redirect names a payload id");
+  return { location, id };
+}
+
+test("the manifest advertises a POST share target at the app's own scope", () => {
+  const root = manifestOf(app);
+  assert.deepEqual(root.share_target, {
+    action: "/share-target",
+    method: "POST",
+    enctype: "multipart/form-data",
+    params: {
+      title: "title",
+      text: "text",
+      url: "url",
+      files: [{ name: "files", accept: root.share_target.params.files[0].accept }],
+    },
+  });
+  assert.ok(root.share_target.params.files[0].accept.includes("image/*"));
+  // A nested base keeps the action inside the worker's scope, where a POST reaches this worker.
+  assert.equal(manifestOf(nested).share_target.action, "/nested/bot/share-target");
+  assert.equal(manifestOf(nested).scope, "/nested/bot/");
+});
+
+test("a share target POST is stored for the app and opens it on ?share=<id>", async () => {
+  serve(app);
+  const runtime = worker(app);
+  const form = new FormData();
+  form.set("title", "A page");
+  form.set("text", "Read this");
+  form.set("url", "https://example.com/page");
+  form.append("files", new File(["hello"], "note.txt", { type: "text/plain" }));
+  form.append("files", new File(["hidden"], "../outside.txt", { type: "text/plain" }));
+  const { location, id } = shareIdOf(await runtime.request("/share-target", { method: "POST", body: form, navigate: true }));
+  assert.equal(location.pathname, "/");
+  const read = await readShare(runtime.caches, shareBase(location.href), id);
+  assert.equal(read.state, "ready");
+  assert.equal(read.payload.title, "A page");
+  assert.equal(read.payload.url, "https://example.com/page");
+  assert.deepEqual(read.payload.files, [
+    { name: "note.txt", mimeType: "text/plain", size: 5, stored: true },
+    { name: "outside.txt", mimeType: "text/plain", size: 6, stored: true },
+  ]);
+  assert.ok(read.files[0] instanceof File, "the app gets a File back");
+  assert.equal(await read.files[0].text(), "hello");
+  assert.equal(shareMessage(read.payload), "A page\n\nRead this\n\nhttps://example.com/page");
+});
+
+test("a GET fallback and too many files still reach the app, the extra one flagged", async () => {
+  serve(app);
+  const runtime = worker(app);
+  const query = shareIdOf(await runtime.request("/share-target?text=Hello%20there&url=https%3A%2F%2Fexample.com", { navigate: true }));
+  const queryShare = await readShare(runtime.caches, shareBase(query.location.href), query.id);
+  assert.equal(queryShare.state, "ready");
+  assert.equal(queryShare.payload.text, "Hello there");
+  assert.deepEqual(queryShare.payload.files, []);
+
+  const form = new FormData();
+  form.set("text", "A dozen files");
+  for (let index = 0; index < 11; index++) form.append("files", new File(["bytes"], `row-${index}.txt`, { type: "text/plain" }));
+  const many = shareIdOf(await runtime.request("/share-target", { method: "POST", body: form, navigate: true }));
+  const manyShare = await readShare(runtime.caches, shareBase(many.location.href), many.id);
+  assert.equal(manyShare.state, "ready");
+  assert.equal(manyShare.payload.files.length, 11);
+  assert.ok(manyShare.payload.files.slice(0, 10).every((file) => file.stored), "ten files come through");
+  assert.deepEqual(manyShare.payload.files[10], { name: "row-10.txt", mimeType: "text/plain", size: 5, stored: false, reason: "too-many" }, "the row says why it stays behind");
+  assert.equal((await readShare(runtime.caches, shareBase(query.location.href), query.id)).state, "unavailable", "only the newest handoff is kept");
+});
+
+test("an empty share opens the app without a payload, and an unreadable body is still a clean start", async () => {
+  serve(app);
+  const runtime = worker(app);
+  const empty = await runtime.request("/share-target?other=1", { navigate: true });
+  assert.equal(empty.status, 303);
+  assert.equal(empty.headers.get("location"), `${origin}/`);
+  const broken = await runtime.request("/share-target", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=nope" }, body: "not a form", navigate: true });
+  assert.equal(broken.status, 303);
+  assert.equal(broken.headers.get("location"), `${origin}/`);
+});
+
+test("a nested app scope stores a share under its own base", async () => {
+  serve(nested);
+  const runtime = worker(nested);
+  const form = new FormData();
+  form.set("text", "Nested");
+  const { location, id } = shareIdOf(await runtime.request("/nested/bot/share-target", { method: "POST", body: form, navigate: true }));
+  assert.equal(location.pathname, "/nested/bot/");
+  const read = await readShare(runtime.caches, shareBase(location.href), id);
+  assert.equal(read.state, "ready");
+  assert.equal(read.payload.text, "Nested");
 });

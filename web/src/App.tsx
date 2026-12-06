@@ -8,6 +8,7 @@ import { ConnectApps } from "./components/ConnectApps";
 import { Details } from "./components/Details";
 import { DeleteBotDialog, NewBotDialog, RenameBotDialog } from "./components/NewBotDialog";
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
+import { ShareDialog } from "./components/ShareDialog";
 import { SearchDialog } from "./components/SearchDialog";
 import { MobileDialog } from "./components/MobileDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -283,6 +284,7 @@ function Dialogs() {
       {dialog === "settings" && <SettingsDialog />}
       {dialog === "search" && <SearchDialog />}
       {dialog === "mobile" && <MobileDialog />}
+      {typeof dialog === "object" && dialog?.kind === "share" && <ShareDialog shareId={dialog.id} />}
       {dialog === "connect-apps" && <ConnectApps />}
       {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
       {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}

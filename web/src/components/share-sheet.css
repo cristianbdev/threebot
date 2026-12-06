@@ -1,0 +1,178 @@
+/* "Share to a Bot". Every colour is a theme token, so Light, Dark and Graphite keep their contrast. */
+.share-sheet {
+  width: 480px;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+/* A 44px target even where the mobile sheet rules do not apply. */
+.share-sheet .bot-modal-dismiss {
+  width: 44px;
+  height: 44px;
+}
+.share-sheet .share-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.share-sheet .share-preview {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  padding: 12px 14px;
+}
+.share-sheet .share-link {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.share-sheet .share-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.share-sheet .share-section-title {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.share-sheet .share-search {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding-inline: 12px;
+  color: var(--fg-muted);
+}
+.share-sheet .share-search:focus-within {
+  border-color: var(--border-strong);
+}
+.share-sheet .share-search input {
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  background: transparent;
+  color: var(--fg);
+  outline: none;
+}
+.share-sheet .share-bot-row {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 6px 10px;
+  text-align: left;
+}
+.share-sheet .share-bot-row:hover {
+  background: var(--bg-hover);
+}
+.share-sheet .share-bot-row:focus-visible {
+  border-color: var(--border-strong);
+}
+.share-sheet .share-bot-row[aria-pressed="true"] {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+}
+.share-sheet .share-bot-row:disabled {
+  opacity: 0.55;
+}
+.share-sheet .share-file {
+  display: flex;
+  min-height: 36px;
+  align-items: flex-start;
+  gap: 8px;
+}
+.share-sheet .share-file-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+/* The label keeps the foreground colour; only the warning glyph carries danger, which is too
+   light for small text on the dark surfaces. */
+.share-sheet .share-file-issue {
+  display: inline-flex;
+  max-width: 46%;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg);
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-align: right;
+}
+.share-sheet .share-file-issue svg {
+  flex: none;
+  color: var(--danger);
+}
+.share-sheet .share-error {
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  background: var(--bg-card);
+  padding: 10px 12px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* Above the safe area and the software keyboard: the body scrolls, this row stays. */
+.share-sheet .share-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+}
+.share-sheet .share-note {
+  width: 100%;
+  min-height: 44px;
+  max-height: 96px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  padding: 10px 12px;
+  color: var(--fg);
+  outline: none;
+  resize: none;
+}
+.share-sheet .share-note:focus {
+  border-color: var(--border-strong);
+}
+.share-sheet .share-send {
+  height: 44px;
+  min-height: 44px;
+  width: 100%;
+  font-size: 14px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .share-sheet .share-body {
+    padding: 12px 16px 16px;
+  }
+  .share-sheet .share-footer {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .share-sheet .share-send {
+    height: 48px;
+    min-height: 48px;
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-modal-backdrop > .share-sheet {
+    animation: none;
+  }
+}

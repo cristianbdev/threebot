@@ -43,6 +43,14 @@ export function pwaPrecache(): Plugin {
         this.error("PWA manifest requires its icon list.");
       }
       Object.assign(manifest, { id: base, start_url: base, scope: base });
+      // A share target must live inside the scope; the checked-in action is the root-relative one.
+      if ("share_target" in manifest) {
+        const target = manifest.share_target;
+        if (!target || typeof target !== "object" || !("action" in target) || typeof target.action !== "string" || !target.action.startsWith("/") || target.action.startsWith("//") || /[?#\\]/.test(target.action)) {
+          this.error("PWA share target requires a local action path.");
+        }
+        target.action = base + target.action.replace(/^\/+/, "");
+      }
       const icons: unknown[] = manifest.icons;
       for (const icon of icons) {
         if (!icon || typeof icon !== "object" || !("src" in icon) || typeof icon.src !== "string") {

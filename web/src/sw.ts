@@ -130,11 +130,115 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+// ---------- Web Share Target ----------
+// Another app's share arrives as POST /share-target (multipart, from manifest.webmanifest) or as
+// a GET with the same fields in its query. The payload and any files wait in the Cache API under
+// this worker's scope, and the app opens on /?share=<id>; it reads them back through
+// web/src/lib/shareTarget.ts. The worker is a classic script with no imports, so the cache name,
+// the key shape and the payload shape are the contract between the two files.
+const SHARE_ROUTE = "share-target";
+const SHARE_CACHE = "bot-share-target";
+const SHARE_KEY = "__threebot-share__/";
+const SHARE_MAX_FILES = 10;
+const SHARE_MAX_BYTES = 100 * 1024 * 1024;
+const SHARE_MAX_TEXT = 40_000;
+const SHARE_IDS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type SharedFile = { name: string; mimeType: string; size: number; stored: boolean; reason?: "too-large" | "too-many" | "unreadable" };
+type SharedPayload = { v: 1; id: string; receivedAt: string; title: string; text: string; url: string; files: SharedFile[] };
+type IncomingShare = { title: string; text: string; url: string; files: File[] };
+
+const shareKey = (id: string, fileIndex?: number) => `${SCOPE.href}${SHARE_KEY}${id}${fileIndex === undefined ? "" : `/${fileIndex}`}`;
+const shareText = (value: unknown) => typeof value === "string" ? value.slice(0, SHARE_MAX_TEXT).trim() : "";
+
+function shareFile(value: unknown): value is File {
+  return typeof value === "object" && value !== null && "name" in value && "size" in value
+    && typeof (value as unknown as Blob).arrayBuffer === "function";
+}
+
+function fromShareForm(form: FormData): IncomingShare | null {
+  const title = shareText(form.get("title"));
+  const text = shareText(form.get("text"));
+  const url = shareText(form.get("url"));
+  const files = form.getAll("files").filter(shareFile);
+  if (!title && !text && !url && files.length === 0) return null;
+  return { title, text, url, files };
+}
+
+function fromShareQuery(params: URLSearchParams): IncomingShare | null {
+  const title = shareText(params.get("title"));
+  const text = shareText(params.get("text"));
+  const url = shareText(params.get("url"));
+  return title || text || url ? { title, text, url, files: [] } : null;
+}
+
+function newShareId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Keep one handoff in the Cache API: metadata first class, each file's bytes beside it. */
+async function storeSharedContent(id: string, share: IncomingShare): Promise<void> {
+  const cache = await caches.open(SHARE_CACHE);
+  // Only this cache holds shares, and only the newest one is still worth opening.
+  for (const request of await cache.keys()) await cache.delete(request);
+  const files: SharedFile[] = [];
+  for (const [index, file] of share.files.slice(0, 20).entries()) {
+    // A shared name is a name, never a path: the preview and the upload both show only it.
+    const name = (file.name.split(/[\\/]/).pop() ?? "").slice(0, 200);
+    const meta: SharedFile = {
+      name: name || "file",
+      mimeType: (file.type || "application/octet-stream").slice(0, 120),
+      size: Number.isFinite(file.size) ? file.size : 0,
+      stored: false,
+    };
+    if (index >= SHARE_MAX_FILES) meta.reason = "too-many";
+    else if (meta.size > SHARE_MAX_BYTES) meta.reason = "too-large";
+    else {
+      try {
+        await cache.put(shareKey(id, index), new Response(file, { headers: { "content-type": meta.mimeType } }));
+        meta.stored = true;
+      } catch { meta.reason = "unreadable"; }
+    }
+    files.push(meta);
+  }
+  const payload: SharedPayload = { v: 1, id, receivedAt: new Date().toISOString(), title: share.title, text: share.text, url: share.url, files };
+  await cache.put(shareKey(id), new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } }));
+}
+
+/** Store the share, then open the app on it. A payload nothing could be read from opens the app as usual. */
+async function receiveSharedContent(request: Request): Promise<Response> {
+  let incoming: IncomingShare | null = null;
+  try {
+    incoming = request.method === "POST" ? fromShareForm(await request.formData()) : fromShareQuery(new URL(request.url).searchParams);
+  } catch { /* An unreadable body is no share. */ }
+  if (!incoming) return Response.redirect(SCOPE.href, 303);
+  const id = newShareId();
+  if (!SHARE_IDS.test(id)) return Response.redirect(SCOPE.href, 303);
+  try {
+    await storeSharedContent(id, incoming);
+  } catch {
+    return Response.redirect(SCOPE.href, 303);
+  }
+  const target = new URL(SCOPE.href);
+  target.searchParams.set("share", id);
+  return Response.redirect(target.href, 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
+  if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
   const route = url.pathname.slice(SCOPE.pathname.length);
+  if (route === SHARE_ROUTE && (request.method === "POST" || request.method === "GET")) {
+    event.respondWith(receiveSharedContent(request));
+    return;
+  }
+  if (request.method !== "GET") return;
   if (/^(api|t3|cdn-cgi|login|logout|auth|welcome)(\/|$)/i.test(route)) return;
   if (request.mode === "navigate") {
     // An evicted page falls back to the original navigation, including any login redirect.

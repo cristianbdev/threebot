@@ -3,6 +3,7 @@ import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { allT3Clients, setLocalEnvironment, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
+import { shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
 import { get, keepBoot, set, storeShared } from "./context";
@@ -17,6 +18,7 @@ let booted = false;
 let runtimeStarted = false;
 let bootRequest: Promise<void> | null = null;
 let routeRoomOpened = false;
+let routeShareOpened = false;
 let forgetListener: BroadcastChannel | null = null;
 
 export function boot(): Promise<void> {
@@ -107,6 +109,7 @@ async function confirmLaunch() {
 
 function openRoute(bots: Bot[], historical: Bot[]) {
   const route = new URLSearchParams(location.search);
+  openShareRoute(route);
   const routeRoom = /^[A-Za-z0-9_-]{1,64}$/.test(route.get("room")?.trim() ?? "") ? route.get("room")!.trim() : null;
   const routeBot = bots.find((b) => b.slug === route.get("bot")) ?? historical.find((b) => `archived:${b.mainThreadId}` === route.get("bot"));
   if (!routeBot && route.get("environment") && route.get("thread")) set({ selected: bots.find((bot) => bot.slug === get().selected)?.slug ?? bots.find((bot) => bot.primary)?.slug ?? bots[0]?.slug ?? null, selectedThreadId: threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) });
@@ -118,6 +121,17 @@ function openRoute(bots: Bot[], historical: Bot[]) {
     routeRoomOpened = true;
     selectRoom(routeRoom);
   }
+}
+
+/** A share hands the app one route: the sheet over whatever was open, cold start or not. */
+function openShareRoute(route: URLSearchParams) {
+  const id = shareIdFromSearch(route.toString());
+  if (!id || routeShareOpened) return;
+  routeShareOpened = true;
+  // The payload is opened once. A reload must not bring a finished share back.
+  const query = withoutShareParam(route.toString());
+  history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+  set({ dialog: { kind: "share", id } });
 }
 
 function openFromCopy(cachedBoot: CachedBoot) {
@@ -233,6 +247,7 @@ export function resetBootForTest() {
   booted = false;
   bootRequest = null;
   routeRoomOpened = false;
+  routeShareOpened = false;
   storeShared.forgetting = false;
 }
 
