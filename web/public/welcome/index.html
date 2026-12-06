@@ -207,17 +207,18 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .cinema { position: relative; margin-top: clamp(56px, 8vw, 104px); padding: 10px; border-radius: 30px; background: linear-gradient(#ffffff14, #ffffff05 40%); box-shadow: inset 0 0 0 1px var(--line-2), 0 60px 160px -40px #000, 0 0 120px -40px #8b7fd133; }
 .cinema .screen { position: relative; border-radius: 21px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #00000080; }
 .cinema video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
-.play { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-start; gap: 14px; border: 0; padding: clamp(16px, 2.6vw, 34px); background: linear-gradient(180deg, transparent 45%, #0000009e); color: #fff; text-align: left; cursor: pointer; transition: opacity .35s var(--ease), background .3s; }
+.play { position: absolute; inset: 0; display: none; align-items: flex-end; justify-content: flex-start; gap: 14px; border: 0; padding: clamp(16px, 2.6vw, 34px); background: linear-gradient(180deg, transparent 45%, #0000009e); color: #fff; text-align: left; cursor: pointer; transition: opacity .35s var(--ease), background .3s; }
 .play:hover { background: linear-gradient(180deg, transparent 35%, #000000b8); }
 .play .disc { flex: none; display: grid; place-items: center; width: clamp(52px, 6vw, 80px); aspect-ratio: 1; border-radius: 50%; background: #ffffff26; box-shadow: inset 0 0 0 1px #ffffff4d, 0 20px 60px -10px #0009; backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); transition: transform .35s var(--spring), background .2s; }
 .play:hover .disc { transform: scale(1.08); background: #ffffff38; }
 .play .disc svg { width: 34%; height: 34%; margin-left: 6%; fill: #fff; }
 .play .label { display: grid; gap: 2px; padding-bottom: 4px; font-size: clamp(16px, 1.6vw, 22px); font-weight: 500; letter-spacing: -.02em; text-shadow: 0 2px 20px #0008; }
 .play .label small { font-size: 13px; font-weight: 400; letter-spacing: 0; opacity: .78; }
-.cinema.playing .play { opacity: 0; pointer-events: none; }
+.js .play { display: flex; }
+.cinema.playing .play, .play[hidden] { display: none; }
 .cinema .tag { position: absolute; left: 26px; top: 26px; z-index: 1; display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px; border-radius: 999px; background: #000000a6; box-shadow: inset 0 0 0 1px #ffffff26; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #fff; pointer-events: none; transition: opacity .3s; }
 .cinema .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ff4d5e; box-shadow: 0 0 8px #ff4d5e; }
-.cinema.playing .tag { opacity: 0; }
+.cinema.playing .tag, .cinema:not(.ready) .tag { opacity: 0; }
 
 /* Providers */
 .runs { padding: clamp(16px, 2vw, 24px) 0 0; text-align: center; }
@@ -396,8 +397,9 @@ footer span { max-width: 620px; }
   .seg { display: grid; width: 100%; }
   .seg button { padding: 0 10px; font-size: 13.5px; }
   .spot { grid-template-columns: minmax(0, 1fr); padding: 14px; border-radius: 22px; }
-  .spot figure:not(.on) { display: none; }
-  .spot figure.on { animation: blur-in .6s var(--ease) both; }
+  .js .spot figure:not(.on) { display: none; }
+  .spot figure:not(.on) { opacity: 1; filter: none; transform: none; }
+  .js .spot figure.on { animation: blur-in .6s var(--ease) both; }
   .showcase { padding-right: 0; margin-bottom: 200px; }
   .phone { right: -2px; bottom: -180px; width: 34%; }
   .toast { left: -2px; bottom: -160px; width: 54%; border-radius: 16px; }
@@ -488,7 +490,7 @@ footer span { max-width: 620px; }
           <code data-cmd>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh &amp;&amp; threebot up</code>
           <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
         </div>
-        <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. Installs to <code>~/.threebot</code> and starts in the background.</p>
+        <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
         <span class="sr" aria-live="polite" data-copy-status></span>
       </div>
 
@@ -506,7 +508,7 @@ footer span { max-width: 620px; }
       <div class="cinema reveal" id="film" data-film>
         <span class="tag" aria-hidden="true">Launch film</span>
         <div class="screen">
-          <video playsinline preload="none" poster="/welcome/img/film-poster.webp" width="1920" height="1080" aria-label="The Threebot launch film" data-video><source src="/welcome/img/film.mp4?v=4" type="video/mp4" /></video>
+          <video controls playsinline preload="none" poster="/welcome/img/film-poster.webp" width="1920" height="1080" aria-label="The Threebot launch film" data-video><source src="/welcome/img/film.mp4?v=4" type="video/mp4" /></video>
           <button type="button" class="play" data-play><span class="disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 2.6v10.8a.7.7 0 0 0 1.07.6l8.6-5.4a.7.7 0 0 0 0-1.2l-8.6-5.4A.7.7 0 0 0 4 2.6Z"/></svg></span><span class="label">Watch the launch film<small>The launch film. Turn your sound on.</small></span></button>
         </div>
       </div>
@@ -703,7 +705,7 @@ footer span { max-width: 620px; }
             <code data-cmd>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh &amp;&amp; threebot up</code>
             <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
           </div>
-          <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. Installs to <code>~/.threebot</code> and starts in the background.</p>
+          <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
           <span class="sr" aria-live="polite" data-copy-status></span>
         </div>
         <div class="cta">
@@ -752,7 +754,7 @@ footer span { max-width: 620px; }
   /* ---------- Install: one command per OS, the same choice in every box ---------- */
   const INSTALL = {
     unix: { cmd: "curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh && threebot up", ps: "$",
-      note: 'Needs Node 22.18+ and T3 Code. Installs to <code>~/.threebot</code> and starts in the background.' },
+      note: 'Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.' },
     win: { cmd: "irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex; threebot up", ps: "PS>",
       note: 'In PowerShell. Or get the one-click <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a>, which brings its own Node.' },
     src: { cmd: "git clone https://github.com/swk-tools/threebot.git && cd threebot && npm run setup", ps: "$",
@@ -797,9 +799,15 @@ footer span { max-width: 620px; }
 
   /* ---------- The film ---------- */
   const film = document.querySelector("[data-film]"), video = film.querySelector("[data-video]");
-  const start = () => { video.controls = true; film.classList.add("playing"); video.play().catch(() => film.classList.remove("playing")); };
-  film.querySelector("[data-play]").addEventListener("click", start);
-  video.addEventListener("ended", () => { film.classList.remove("playing"); video.controls = false; });
+  // Without this script the video keeps its native controls; with it, a play button stands in until it plays.
+  const playButton = film.querySelector("[data-play]");
+  video.controls = false; film.classList.add("ready");
+  const start = () => {
+    video.controls = true; film.classList.add("playing"); playButton.hidden = true;
+    video.play().then(() => video.focus({ preventScroll: true })).catch(() => { film.classList.remove("playing"); playButton.hidden = false; });
+  };
+  playButton.addEventListener("click", start);
+  video.addEventListener("ended", () => { film.classList.remove("playing"); playButton.hidden = false; video.controls = false; });
   document.querySelector("[data-watch]").addEventListener("click", (e) => {
     e.preventDefault();
     film.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
@@ -822,6 +830,7 @@ footer span { max-width: 620px; }
     const next = seg.dataset.active === "bot" ? "thread" : "bot";
     show(next); segTabs.find((t) => t.dataset.show === next).focus();
   });
+  for (const el of [seg, spot]) { el.addEventListener("focusin", () => { touched = true; }); el.addEventListener("pointerenter", () => { touched = true; }); }
   spot.addEventListener("click", (e) => { const shot = e.target.closest("[data-shot]"); if (shot && !shot.classList.contains("on")) { touched = true; show(shot.dataset.shot); } });
   if (!reduced && "IntersectionObserver" in window) {
     let visible = false;
