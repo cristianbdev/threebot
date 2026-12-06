@@ -10,6 +10,7 @@ import type { Bot } from "../lib/types";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { composeBotInstructions, BOT_INSTRUCTIONS_MAX } from "../lib/botInstructions";
 import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTemplates";
+import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
 
 export { AvatarPicker } from "./AvatarEditor";
@@ -31,6 +32,7 @@ export function NewBotDialog() {
   const [style, setStyle] = useState("");
   const [avatar, setAvatar] = useState<AvatarDraft>({ ...DEFAULT_AVATAR });
   const [picker, setPicker] = useState(false);
+  const [importing, setImporting] = useState(false);
   // "More options" starts collapsed and only the person opens or closes it.
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,6 +86,7 @@ export function NewBotDialog() {
   return (
     <Modal onClose={close} title="Create New Bot" className="new-bot-sheet w-[440px]">
       <div className="dialog-body">
+        <div className="px-5 pt-3"><button type="button" className="min-h-11 rounded-xl border border-line px-4 text-[13px]" onClick={() => setImporting(true)}>Import Bot…</button><span className="ml-2 text-[12px] text-muted">From a ZIP archive</span></div>
         <div className="new-bot-preview flex flex-col items-center px-5 pt-5">
           <button type="button" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}><Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={184} state="idle" /></button>
           <input
@@ -133,8 +136,8 @@ export function NewBotDialog() {
                 </button>
               ))}
               <label className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">
-                Import…
-                <input type="file" aria-label="Import a Bot file" accept=".json,.threebot.json" className="hidden" onChange={(e) => { void importBundle(e.target.files?.[0]); e.target.value = ""; }} />
+                Import JSON template…
+                <input type="file" aria-label="Import a JSON template" accept=".json,.threebot.json" className="hidden" onChange={(e) => { void importBundle(e.target.files?.[0]); e.target.value = ""; }} />
               </label>
             </div>
             <label className="block text-[12.5px] text-muted">What should it do?
@@ -161,6 +164,7 @@ export function NewBotDialog() {
           <FolderGit2 size={14} aria-hidden="true" /> From an existing project
         </button>
       </div>
+      {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={close} />}
       {picker && <AvatarEditorDialog initial={avatar} onSave={async draft => { setAvatar(draft); }} onClose={() => setPicker(false)} />}
     </Modal>
   );

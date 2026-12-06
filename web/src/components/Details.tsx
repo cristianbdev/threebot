@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { CodingWorkRows } from "./MachinesPane";
+import { BotExportDialog } from "./BotArchive";
 import { BotMcpSection } from "./McpServers";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
@@ -303,6 +304,7 @@ function ProfileAction({ icon, label, detail, onClick }: { icon: React.ReactNode
 }
 
 function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot: Bot; tasks: ScheduledTask[]; onOpenRoutine: (id: string) => void; onCreate: () => void; routinesOnly: boolean }) {
+  const [exporting, setExporting] = useState(false);
   return (
     <>
       <div className={routinesOnly ? "" : "routine-section"}><Section title={routinesOnly ? "" : "Routines"} action={<button onClick={onCreate} disabled={!bot.projectId} aria-label="New routine" className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"><Plus size={14} /> New</button>}>
@@ -332,6 +334,10 @@ function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot
           <span className="truncate" title={bot.workspaceRoot}>{bot.workspaceRoot}</span>
         </div>
       </Section>
+      <Section title="Share">
+        <button type="button" onClick={() => setExporting(true)} className="min-h-11 w-full rounded-2xl bg-card px-3.5 text-left text-[13px] hover:bg-hover">Export Bot…</button>
+      </Section>
+      {exporting && <BotExportDialog bot={bot} onClose={() => setExporting(false)} />}
       <AuditTimeline bot={bot} /></>}
     </>
   );

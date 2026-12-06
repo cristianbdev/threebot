@@ -775,7 +775,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   const toggle = () => document.querySelector<HTMLButtonElement>(".new-bot-more-toggle");
   // Collapsed by default: only the avatar, the name, "What is it for?" and Create.
   assert.equal(toggle().getAttribute("aria-expanded"), "false");
-  for (const hidden of ["Section", "Import a Bot file"]) assert.equal(labeled(hidden), null, `${hidden} is behind More options`);
+  for (const hidden of ["Section", "Import a JSON template"]) assert.equal(labeled(hidden), null, `${hidden} is behind More options`);
   assert.equal(button("Code Reviewer"), undefined);
   assert.equal(document.querySelector(".new-bot-sheet .avatar-shapes"), null);
   assert.equal(document.querySelectorAll(".new-bot-sheet textarea").length, 0);
@@ -788,7 +788,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   assert.equal(toggle().getAttribute("aria-expanded"), "true");
   // Import fills every field from a bundle.
   const file = new window.File([JSON.stringify({ format: "threebot-bot-v1", name: "Imported", label: "From a file", shape: "gem", color: "blue", does: "Imported does", doesNot: "Imported doesNot", style: "Imported style" })], "bot.threebot.json", { type: "application/json" });
-  const picker = labeled<HTMLInputElement>("Import a Bot file");
+  const picker = labeled<HTMLInputElement>("Import a JSON template");
   await act(async () => { Object.defineProperty(picker, "files", { value: [file], configurable: true }); picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   assert.equal(labeled<HTMLInputElement>("Name your Bot").value, "Imported");

@@ -209,6 +209,19 @@ test("mobile Details lists Memory beside Instructions", async () => {
   assert.equal(useApp.getState().detailsTab, "memory");
 });
 
+test("mobile Details offers the ZIP export next to the folder it reads", async () => {
+  useApp.setState({ detailsTab: "details", detailsOpen: true });
+  await act(async () => root.render(h(Details, { bot, threadId: "main" })));
+  const trigger = [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Export Bot…");
+  assert.ok(trigger, "Details has an Export Bot… action");
+  assert.ok(trigger.className.includes("min-h-11"), "Export Bot… keeps a 44px target");
+  await act(async () => trigger.click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+  assert.ok(dialog);
+  assert.match(dialog.textContent ?? "", /Export Example/);
+  assert.ok([...dialog.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Review export"));
+});
+
 test("mobile Details has accessible Back button with 44px target and non-cyclic Library style", async () => {
   useApp.setState({ detailsTab: "library", detailsOpen: true });
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
