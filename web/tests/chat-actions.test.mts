@@ -122,7 +122,7 @@ test("message context menu offers Copy and Escape restores focus without changin
   assert.ok(document.querySelector('[role="menu"]'));
   assert.equal(document.activeElement, button("Copy message"));
   await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false);
   assert.equal(document.activeElement, button("Message actions"));
   assert.match(host.textContent, /A message to copy/);
   assert.deepEqual(copied, []);
@@ -160,7 +160,7 @@ test("touch long-press opens Copy but scrolling cancels the gesture", async () =
     touch("pointermove", bubble, 20, 70);
     await new Promise((resolve) => setTimeout(resolve, 550));
   });
-  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false);
   assert.deepEqual(copied, []);
 });
 
@@ -168,7 +168,7 @@ test("interactive message links retain their own context menu", async () => {
   await render("bot", "[Original link](https://example.test/)");
   const event = await contextMenu(host.querySelector("a"));
   assert.equal(event.defaultPrevented, false);
-  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false);
 });
 
 test("an attachment-only message offers file actions without an empty text-copy action", async () => {
@@ -188,14 +188,14 @@ for (const kind of ["user", "bot"]) test(`${kind} photo attachment opens a fresh
   assert.deepEqual(fetches, [], "native media loads the signed URL without an extra JS prefetch");
   assert.match(host.textContent, /Keep this message mounted/);
   await click(button("Close"));
-  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="dialog"]')), false);
   assert.match(host.textContent, /Keep this message mounted/);
 });
 
 test("file attachments draw PDFs with pdf.js and report a file that isn't a PDF", async () => {
   await renderAttachments([file]); await click(button("Open report.pdf"));
   // pdf.js draws the PDF; a framed PDF stays blank in WebKit.
-  assert.equal(document.querySelector('[role="dialog"] iframe'), null);
+  assert.equal(Boolean(document.querySelector('[role="dialog"] iframe')), false);
   assert.deepEqual(fetches, ["/t3/assets/current-1"]);
   for (let tries = 0; tries < 50 && !document.querySelector('[role="alert"]'); tries++) await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.match(document.querySelector('[role="dialog"] [role="alert"]').textContent, /Couldn't open/);
@@ -343,30 +343,67 @@ const drag = async (element) => act(async () => {
   element.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
   document.body.dispatchEvent(new window.PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
 });
-test("Cite appears for a selection inside a message and hands over only the selected text", async () => {
+test("one selection bar appears for a selection inside a message and hands over only the selected text", async () => {
   const cited = [];
   await render("bot", "Choose **this part** and leave the rest.", [], "main", (text) => cited.push(text));
-  assert.equal(document.querySelector(".chat-message-cite"), null);
+  assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
   const selected = host.querySelector("strong"); const range = document.createRange(); range.selectNodeContents(selected);
   const selection = window.getSelection(); await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
   await drag(selected);
-  await click(document.querySelector(".chat-message-cite"));
+  const bars = document.querySelectorAll(".chat-selection-bar");
+  assert.equal(bars.length, 1, "one floating bar, never stacked");
+  const bar = bars[0] as HTMLElement;
+  assert.equal(bar.getAttribute("role"), "toolbar");
+  assert.equal(bar.getAttribute("aria-label"), "Selection actions");
+  assert.equal(Boolean(document.querySelector(".chat-message-cite, .chat-message-cite-bar, .chat-message-quote-direct")), false, "the old stacked bars are gone");
+  assert.equal(bar.style.transform, "", "no hardcoded translate lift");
+  await click(bar.querySelector(".chat-selection-cite"));
   assert.deepEqual(cited, ["this part"]);
-  assert.equal(selection.rangeCount, 0); assert.equal(document.querySelector(".chat-message-cite"), null);
+  assert.equal(selection.rangeCount, 0); assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
   await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
   await drag(selected);
-  assert.ok(document.querySelector(".chat-message-cite"));
+  assert.ok(document.querySelector(".chat-selection-bar"));
   await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  assert.equal(document.querySelector(".chat-message-cite"), null, "Escape dismisses Cite with the selection");
+  assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false, "Escape dismisses the bar with the selection");
   assert.deepEqual(cited, ["this part"]);
 });
 
-test("a message without Cite shows no Cite button for its selection", async () => {
+test("a message without Cite offers no Cite button for its selection", async () => {
   await render("bot", "Choose **this part** and leave the rest.");
   const selected = host.querySelector("strong"); const range = document.createRange(); range.selectNodeContents(selected);
   const selection = window.getSelection(); await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
   await drag(selected);
-  assert.equal(document.querySelector(".chat-message-cite"), null);
+  assert.equal(Boolean(document.querySelector(".chat-selection-cite")), false);
+  assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
+});
+
+test("a selection bar with both actions keeps one toolbar on desktop and stays inside the viewport", async () => {
+  window.happyDOM.setWindowSize({ width: 1200, height: 900 });
+  const cited = [], replies = [];
+  await act(async () => { root.render(h(EntryView, { entry: { kind: "bot", id: "message-example", at: "2026-01-01T00:00:00Z", text: "Choose **this part** and leave the rest.", attachments: [] }, bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onCite: (text) => cited.push(text), onReply: (...args) => replies.push(args) })); await flush(); });
+  const selected = host.querySelector("strong"); const range = document.createRange(); range.selectNodeContents(selected);
+  // The selection sits at the bottom edge: the bar must flip above it instead of clipping off-screen.
+  mock.method(window.Range.prototype, "getClientRects", () => [{ left: 900, right: 1100, top: 850, bottom: 880 }]);
+  mock.method(window.Range.prototype, "getBoundingClientRect", () => ({ left: 900, right: 1100, top: 850, bottom: 880 }));
+  const selection = window.getSelection(); await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
+  await drag(selected);
+  const bars = document.querySelectorAll(".chat-selection-bar");
+  assert.equal(bars.length, 1);
+  const bar = bars[0] as HTMLElement;
+  assert.equal(bar.getAttribute("data-mobile"), "false");
+  assert.equal(Boolean(bar.querySelector(".chat-selection-preview")), false, "desktop stays compact");
+  assert.equal(Boolean(bar.querySelector(".chat-selection-dismiss")), false);
+  assert.ok(bar.querySelector(".chat-selection-reply")); assert.ok(bar.querySelector(".chat-selection-cite"));
+  const top = Number.parseFloat(bar.style.top), left = Number.parseFloat(bar.style.left);
+  assert.ok(top >= 4 && top + 42 <= 900, `bar stays inside the viewport vertically: ${top}`);
+  assert.ok(left >= 8 && left + 250 <= 1200, `bar stays inside the viewport horizontally: ${left}`);
+  const press = new window.PointerEvent("pointerdown", { bubbles: true, cancelable: true });
+  await act(async () => bar.querySelector(".chat-selection-reply").dispatchEvent(press));
+  assert.equal(press.defaultPrevented, true, "pressing a toolbar button never clears the selection first");
+  await click(bar.querySelector(".chat-selection-reply"));
+  assert.deepEqual(replies, [["this part", "message-example", true]]);
+  assert.deepEqual(cited, []);
+  assert.equal(selection.rangeCount, 0); assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
 });
 
 // Layout the DOM can't do: where the finger lands in the text, and where the sentence sits.
@@ -403,7 +440,7 @@ for (const contextMenuFirst of [false, true]) test(`a long press on a Bot reply 
   assert.equal(late.defaultPrevented, false, "the browser owns context actions over an active selection");
   await click(button("Cite sentence"));
   assert.deepEqual(cited, ["Second bold part here."]);
-  assert.equal(document.querySelector('[role="menu"]'), null); assert.equal(window.getSelection().rangeCount, 0);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false); assert.equal(window.getSelection().rangeCount, 0);
 });
 
 test("an active selection is not replaced by another long press", async () => {
@@ -424,7 +461,7 @@ test("a long press near the composer opens the menu above the sentence, and one 
   const menu = document.querySelector<HTMLElement>('[role="menu"]');
   assert.equal(menu.style.top, ""); assert.ok(menu.style.bottom, "anchored above the sentence");
   await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })));
-  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false);
   window.getSelection().removeAllRanges();
   touchAt("Only", [{ left: 100, right: 200, top: 100, bottom: 120 }]);
   await longPress(host.querySelector(".bubble"));
@@ -452,7 +489,7 @@ test("a short viewport keeps Cite within reach, even at the last character, and 
   assert.equal(window.getSelection().toString(), "Only sentence.");
   assert.ok(button("Cite sentence"));
   await act(async () => { window.getSelection().removeAllRanges(); await flush(); });
-  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(Boolean(document.querySelector('[role="menu"]')), false);
 });
 
 test("an active code selection retains native context actions", async () => {
@@ -493,20 +530,38 @@ test("swiping a Bot reply to the right cites all of it; short or vertical moves 
   assert.equal(cited.length, 1, "user messages don't swipe");
 });
 
-test("on phones Cite sits in a bar above the composer, with a preview of the selection", async () => {
-  const cited = [];
+test("on phones one bar above the composer previews the selection with Reply, Cite and a dismiss", async () => {
+  const cited = [], replies = [];
   const view = document.createElement("section"); view.className = "chat-view"; document.body.append(view); view.append(host);
   const composer = document.createElement("div"); composer.className = "composer-shell"; view.append(composer);
   mock.method(composer, "getBoundingClientRect", () => ({ left: 16, width: 358, top: 760, bottom: 820 }));
-  await render("bot", "Choose **this  part** and leave the rest.", [], "main", (text) => cited.push(text));
+  await act(async () => { root.render(h(EntryView, { entry: { kind: "bot", id: "message-example", at: "2026-01-01T00:00:00Z", text: "Choose **this  part** and leave the rest.", attachments: [] }, bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onCite: (text) => cited.push(text), onReply: (...args) => replies.push(args) })); await flush(); });
   const selected = host.querySelector("strong"); const range = document.createRange(); range.selectNodeContents(selected);
   const selection = window.getSelection(); await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
   await drag(selected);
-  const bar = document.querySelector<HTMLElement>(".chat-message-cite-bar");
-  assert.ok(bar); assert.equal(bar.querySelector("span").textContent, "this part");
+  const bars = document.querySelectorAll(".chat-selection-bar");
+  assert.equal(bars.length, 1, "one bar: no separate Reply bar stacked on Cite");
+  const bar = bars[0] as HTMLElement;
+  assert.equal(bar.getAttribute("data-mobile"), "true");
+  assert.equal(bar.querySelector(".chat-selection-preview").textContent, "this part");
   assert.equal(bar.style.left, "16px"); assert.equal(bar.style.width, "358px"); assert.equal(bar.style.bottom, `${document.documentElement.clientHeight - 760 + 6}px`);
-  await click(bar.querySelector("button"));
-  assert.equal(cited.length, 1); assert.match(cited[0], /^this +part$/); assert.equal(document.querySelector(".chat-message-cite-bar"), null);
+  assert.ok(button("Reply to selection")); assert.ok(button("Cite"));
+  const dismiss = bar.querySelector(".chat-selection-dismiss");
+  assert.equal(dismiss.getAttribute("aria-label"), "Clear selection");
+  await click(bar.querySelector(".chat-selection-reply"));
+  assert.deepEqual(replies, [["this  part", "message-example", true]]);
+  assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
+  // Select again and Cite from the same bar.
+  await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
+  await drag(selected);
+  await click(document.querySelector(".chat-selection-cite"));
+  assert.equal(cited.length, 1); assert.match(cited[0], /^this +part$/); assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
+  // Dismiss leaves the text alone and clears the selection.
+  await act(async () => { selection.removeAllRanges(); selection.addRange(range); });
+  await drag(selected);
+  await click(document.querySelector(".chat-selection-dismiss"));
+  assert.equal(selection.rangeCount, 0); assert.equal(Boolean(document.querySelector(".chat-selection-bar")), false);
+  assert.deepEqual(replies, [["this  part", "message-example", true]]);
 });
 
 test("native selection Copy also excludes code controls and duplicate KaTeX trees", async () => {
@@ -549,16 +604,131 @@ test("desktop keeps the anchored action menu and does not lock page scrolling", 
   await click(button("Copy message")); assert.deepEqual(copied, ["Desktop actions"]);
 });
 
-test("Quote part preserves a selection and supplies its exact message identity", async () => {
-  const replies = [];
-  await act(async () => { root.render(h(EntryView, { entry: { kind: "user", id: "origin-1", at: "2026-01-01T00:00:00Z", text: "One paragraph.\n\nCode: example", attachments: [] }, bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onReply: (...args) => replies.push(args) })); await flush(); });
+const replyEntry = (text, extra = {}) => ({ kind: "user", id: "origin-1", at: "2026-01-01T00:00:00Z", text, attachments: [], ...extra });
+const openSheet = async () => {
   await click(button("Message actions")); await click(button("Quote part"));
+  return document.querySelector<HTMLTextAreaElement>('[aria-label="Message text to select"]');
+};
+
+test("Reply to part opens focused on the message with one-tap sentence, paragraph and all picks", async () => {
+  const replies = [];
+  await act(async () => { root.render(h(EntryView, { entry: replyEntry("First sentence. Second sentence.\n\nOther paragraph."), bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onReply: (...args) => replies.push(args) })); await flush(); });
+  await click(button("Message actions")); await click(button("Quote part"));
+  const dialog = document.querySelector('[role="dialog"]');
+  const title = document.getElementById(dialog.getAttribute("aria-labelledby"));
+  assert.equal(title.textContent, "Reply to part");
+  assert.equal(document.querySelector(".quote-selection-instruction").textContent, "Select the text you want to reply to. Use touch handles, or Shift + arrow keys.");
   const field = document.querySelector<HTMLTextAreaElement>('[aria-label="Message text to select"]');
   assert.ok(field);
-  assert.equal(button("Quote selection").disabled, true);
-  await act(async () => { field.focus(); field.setSelectionRange(4, 13); field.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true })); });
+  assert.equal(document.activeElement, field, "the text control opens focused");
+  assert.equal(field.getAttribute("inputmode"), "none", "a read-only selection surface never raises the virtual keyboard");
+  assert.equal(field.getAttribute("aria-describedby"), document.querySelector(".quote-selection-instruction").id, "the instruction describes the control");
+  const sheetCss = await readFile(new URL("../src/components/QuoteSelectionSheet.css", import.meta.url), "utf8");
+  assert.match(sheetCss, /\.quote-selection-text \{[^}]*font-size: max\(16px, 1em\)/, "16px stops iOS Safari zooming the field");
+  const quick = document.querySelector(".quote-selection-quick");
+  assert.equal(quick.getAttribute("role"), "group");
+  assert.equal(quick.getAttribute("aria-label"), "Quick selection");
+  assert.deepEqual([...quick.querySelectorAll("button")].map((item) => item.textContent), ["Sentence", "Paragraph", "All"]);
+  const choose = (label) => click([...quick.querySelectorAll("button")].find((item) => item.textContent === label));
+  const confirm = button("Quote selection");
+  assert.equal(confirm.disabled, true);
+  await choose("Sentence");
+  assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), "First sentence.");
+  assert.equal(document.querySelector(".quote-selection-preview").textContent, "First sentence.");
+  assert.equal(confirm.disabled, false);
+  assert.equal(confirm.hasAttribute("aria-describedby"), false, "the empty hint only describes a disabled confirm");
+  await choose("Paragraph");
+  assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), "First sentence. Second sentence.");
+  await choose("All");
+  assert.equal(field.selectionStart, 0); assert.equal(field.selectionEnd, field.value.length);
+  assert.equal(document.querySelector(".quote-selection-preview").textContent, "First sentence. Second sentence.\n\nOther paragraph.");
+  await click(confirm);
+  assert.deepEqual(replies, [["First sentence. Second sentence.\n\nOther paragraph.", "origin-1", true]]);
+  assert.equal(Boolean(document.querySelector('[role="dialog"]')), false);
+  assert.equal(document.activeElement, button("Message actions"), "confirming returns focus to the actions trigger");
+});
+
+test("Reply to part confirms with Cmd or Ctrl and Enter and returns focus on cancel", async () => {
+  const replies = [];
+  await act(async () => { root.render(h(EntryView, { entry: replyEntry("First sentence. Second sentence."), bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onReply: (...args) => replies.push(args) })); await flush(); });
+  let field = await openSheet();
+  await click(button("Sentence"));
+  await act(async () => { field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); });
+  assert.deepEqual(replies, [["First sentence.", "origin-1", true]]);
+  assert.equal(Boolean(document.querySelector('[role="dialog"]')), false);
+  assert.equal(document.activeElement, button("Message actions"));
+  field = await openSheet();
+  await click(button("All"));
+  await act(async () => { field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); await flush(); });
+  assert.deepEqual(replies.at(-1), ["First sentence. Second sentence.", "origin-1", true]);
+  field = await openSheet();
+  await act(async () => field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+  assert.equal(Boolean(document.querySelector('[role="dialog"]')), true, "plain Enter cannot confirm an empty or unselected sheet");
+  await click(button("Cancel"));
+  assert.equal(Boolean(document.querySelector('[role="dialog"]')), false);
+  assert.equal(document.activeElement, button("Message actions"), "cancelling returns focus to the actions trigger");
+  assert.equal(replies.length, 2);
+});
+
+test("Reply to part preselects the message text the user already selected", async () => {
+  const replies = [];
+  await act(async () => { root.render(h(EntryView, { entry: replyEntry("First one here. Second **bold** part here. Third.", { kind: "bot" }), bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onCite: () => {}, onReply: (...args) => replies.push(args) })); await flush(); });
+  touchAt("Second");
+  await longPress(host.querySelector(".bubble"));
+  assert.equal(window.getSelection().toString(), "Second bold part here.");
+  await click(button("Quote part"));
+  const field = document.querySelector<HTMLTextAreaElement>('[aria-label="Message text to select"]');
+  assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), "Second bold part here.", "the sheet opens on the selection");
+  assert.equal(document.querySelector(".quote-selection-preview").textContent, "Second bold part here.");
   assert.equal(button("Quote selection").disabled, false);
   await click(button("Quote selection"));
-  assert.deepEqual(replies, [["paragraph", "origin-1", true]]);
-  assert.equal(Boolean(document.querySelector('[role="dialog"]')), false);
+  assert.deepEqual(replies, [["Second bold part here.", "origin-1", true]]);
+  assert.equal(document.activeElement, button("Message actions"));
+});
+
+test("Reply to part announces a settled character count and never narrates the visible preview", async () => {
+  const replies = [];
+  await act(async () => { root.render(h(EntryView, { entry: replyEntry("First sentence. Second sentence."), bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onReply: (...args) => replies.push(args) })); await flush(); });
+  const field = await openSheet();
+  const preview = document.querySelector(".quote-selection-preview");
+  assert.equal(preview.hasAttribute("aria-live"), false, "the visible preview stays quiet while a handle moves");
+  const live = document.querySelector('.quote-selection-footer [aria-live="polite"]');
+  assert.ok(live);
+  assert.equal(live.className, "sr-only");
+  await click(button("Sentence"));
+  assert.equal(live.textContent, "", "the count waits for the selection to rest");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+  assert.equal(live.textContent, "15 characters selected");
+  await act(async () => { field.setSelectionRange(0, field.value.length); field.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true })); });
+  assert.equal(live.textContent, "15 characters selected", "a new drag does not interrupt the last announcement");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+  assert.equal(live.textContent, `${field.value.length} characters selected`);
+  await act(async () => { field.setSelectionRange(0, 0); field.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+  assert.equal(live.textContent, "No text selected");
+  const confirm = button("Quote selection");
+  assert.equal(confirm.disabled, true);
+  const hint = document.getElementById(confirm.getAttribute("aria-describedby"));
+  assert.equal(hint.className, "sr-only");
+  assert.equal(hint.textContent, "No text selected");
+  assert.equal(preview.textContent, "No text selected");
+});
+
+test("a quoted reply chip keeps its visible quote as the accessible name and only reports a failed jump", async () => {
+  const jumps = [];
+  const quote = { text: "Quoted origin message", threadId: "origin-thread", itemId: "origin-1" };
+  await act(async () => { root.render(h(EntryView, { entry: { kind: "user", id: "reply-1", at: "2026-01-01T00:00:00Z", text: "Answer", replyTo: quote, attachments: [] }, bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onJump: (value) => jumps.push(value) })); await flush(); });
+  const chip = host.querySelector("button.chat-reply-chip");
+  assert.ok(chip);
+  assert.equal(chip.textContent, "Quoted origin message");
+  assert.equal(chip.hasAttribute("aria-label"), false, "the visible quote is the name, so speech input can say it");
+  assert.equal(chip.getAttribute("aria-description"), "Jump to quoted message");
+  await click(chip);
+  assert.deepEqual(jumps, [quote]);
+  assert.doesNotMatch(host.textContent, /Original message unavailable/, "nothing is unavailable until a jump fails");
+  await act(async () => { root.render(h(EntryView, { entry: { kind: "user", id: "reply-1", at: "2026-01-01T00:00:00Z", text: "Answer", replyTo: "Legacy quote", attachments: [] }, bot, threadId: "main", accent: "monochrome", onOpenFile() {}, onJump: (value) => jumps.push(value) })); await flush(); });
+  const legacy = host.querySelector(".chat-reply-chip");
+  assert.equal(legacy.tagName, "P", "a quote without a stored origin is not a button");
+  assert.equal(legacy.textContent, "Legacy quote");
+  assert.doesNotMatch(host.textContent, /Original message unavailable/, "a non-clickable chip announces nothing");
 });

@@ -345,13 +345,27 @@ test('jump to a quoted message reveals its exact hidden origin and moves focus',
   try {
     await render(alpha, childId);
     assert.equal(Boolean(host.querySelector('[data-chat-entry="target-0"]')), false);
-    const jump = host.querySelector('[aria-label="Jump to quoted message"]');
+    const jump = host.querySelector('[aria-description="Jump to quoted message"]');
     assert.ok(jump);
     await act(async () => { jump.click(); await Promise.resolve(); });
     assert.deepEqual(seen, ['target-0']);
     assert.equal(document.activeElement?.getAttribute('data-chat-entry'), 'target-0');
     assert.match(host.textContent, /Original message reached/);
   } finally { window.HTMLElement.prototype.scrollIntoView = previous; }
+});
+
+test('a jump result clears itself so the next identical result is announced again', async () => {
+  const answer = { ...message('answer', 60), type: 'user_message', text: `<reply-context data-origin="${encodeURIComponent(JSON.stringify({ threadId: childId, itemId: 'deleted', replyPart: true }))}">\nGone words\n</reply-context>\n\nAnswer` };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { answer }, runs: {}, requests: {}, hasMoreHistory: false } } });
+  await render(alpha, childId);
+  const chip = host.querySelector('[aria-description="Jump to quoted message"]');
+  assert.ok(chip);
+  await act(async () => { chip.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.match(host.textContent, /Original message unavailable/);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+  assert.doesNotMatch(host.textContent, /Original message unavailable/, 'the settled status clears for the next jump');
+  await act(async () => { chip.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.match(host.textContent, /Original message unavailable/, 'the repeated result is announced again');
 });
 
 test('jump loads older pages by identity and announces an unavailable origin', async () => {
@@ -368,7 +382,7 @@ test('jump loads older pages by identity and announces an unavailable origin', a
   window.HTMLElement.prototype.scrollIntoView = function () {};
   try {
     await render(alpha, childId);
-    const buttons = [...host.querySelectorAll('[aria-label="Jump to quoted message"]')];
+    const buttons = [...host.querySelectorAll('[aria-description="Jump to quoted message"]')];
     assert.equal(buttons.length, 2);
     await act(async () => { buttons[0].click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
     assert.equal(requests, 1);

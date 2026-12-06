@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, SmilePlus, TextCursor, TextQuote } from "lucide-react";
+import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, SmilePlus, TextCursor, TextQuote, X } from "lucide-react";
 import { copyText } from "../lib/t3";
 import { markThreadUnread, toggleReaction, toast, useApp } from "../store";
 import { MOBILE_CHAT_QUERY } from "../lib/chatBehavior";
@@ -29,6 +29,26 @@ function menuUnder(range: Range, quote: string | undefined): MenuAt {
   return { ...anchor, y: 0, bottom: document.documentElement.clientHeight - upper + 8, maxHeight: above };
 }
 
+// The one floating selection bar: compact beside a desktop selection, a full-width bar on phones.
+const BAR_GAP = 8;
+const BAR_INSET = 4;
+const DESKTOP_BAR = { width: 250, height: 42 };
+const MOBILE_BAR_HEIGHT = 104;
+
+/** Place the bar under the selection, flip it above when the bottom is tight, and clamp it inside the view. */
+function barInside(rect: { top: number; bottom: number; left: number }, view: VisualViewport | null, mobile: boolean) {
+  const x = view?.offsetLeft ?? 0, y = view?.offsetTop ?? 0;
+  const width = view?.width ?? window.innerWidth, height = view?.height ?? window.innerHeight;
+  const barWidth = mobile ? Math.max(0, width - BAR_GAP * 2) : Math.min(DESKTOP_BAR.width, width - BAR_GAP * 2);
+  const barHeight = mobile ? MOBILE_BAR_HEIGHT : DESKTOP_BAR.height;
+  const below = y + height - rect.bottom, above = rect.top - y;
+  const top = below >= barHeight + BAR_GAP || below >= above
+    ? Math.max(y + BAR_INSET, Math.min(rect.bottom + BAR_GAP, y + height - barHeight - BAR_INSET))
+    : Math.max(y + BAR_INSET, rect.top - barHeight - BAR_GAP);
+  const left = Math.max(x + BAR_GAP, Math.min(rect.left, x + width - barWidth - BAR_GAP));
+  return { left, top, ...(mobile ? { width: barWidth } : {}) };
+}
+
 function interactive(target: EventTarget | null) {
   return target instanceof Element && !!target.closest("a,button,input,textarea,select,video,audio,[contenteditable=true]");
 }
@@ -54,9 +74,9 @@ function renderedMessageText(body: HTMLElement) {
 /** Message content stays mounted while actions and native text selection open. */
 export function ChatMessageActions({ text, at, threadId, itemId, runId, onReply, onCite, side, children, className = "" }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; side: "user" | "bot"; children: ReactNode; className?: string }) {
   const [position, setPosition] = useState<MenuAt | null>(null);
-  const [citeAt, setCiteAt] = useState<{ style: CSSProperties; preview?: string } | null>(null);
+  const [selectionBar, setSelectionBar] = useState<{ style: CSSProperties; preview?: string } | null>(null);
   const [picking, setPicking] = useState(false);
-  const [quoteSheet, setQuoteSheet] = useState<string | null>(null);
+  const [quoteSheet, setQuoteSheet] = useState<{ text: string; initial?: string } | null>(null);
   const reactions = useApp((s) => threadId && itemId ? s.threadMeta?.[threadId]?.reactions?.[itemId] : undefined);
   const [state, setState] = useState<ActionState>("idle");
   const [selecting, setSelecting] = useState(false);
@@ -106,22 +126,20 @@ export function ChatMessageActions({ text, at, threadId, itemId, runId, onReply,
     return () => window.clearTimeout(timer);
   }, [state]);
   useEffect(() => {
-    if (!selecting) { setCiteAt(null); return; }
-    // Desktop: Cite sits under the selection's end. Phones: in a bar above the composer, clear of the OS selection menu.
+    if (!selecting) { setSelectionBar(null); return; }
+    // One floating bar: above the composer on phones (clear of the OS selection menu), beside the selection elsewhere.
     const place = () => {
       const selection = window.getSelection();
       const range = (onCite || onReply) && ownsSelection() && selection ? selection.getRangeAt(selection.rangeCount - 1) : null;
       const rects = range?.getClientRects();
       const last = rects?.length ? rects[rects.length - 1] : range?.getBoundingClientRect();
-      const view = window.visualViewport, x = view?.offsetLeft ?? 0, y = view?.offsetTop ?? 0;
+      const view = window.visualViewport;
       const touch = window.matchMedia(MOBILE_CHAT_QUERY).matches;
+      const preview = () => (selectedText() ?? "").replace(/\s+/g, " ").trim();
       const composer = touch && wrapper.current?.closest(".chat-view")?.querySelector(".composer-shell")?.getBoundingClientRect();
-      if (!last) setCiteAt(null);
-      else if (composer) setCiteAt({ preview: (selectedText() ?? "").replace(/\s+/g, " ").trim(), style: { left: composer.left, width: composer.width, bottom: document.documentElement.clientHeight - composer.top + 6 } });
-      else setCiteAt({ style: {
-        left: Math.max(x + 8, Math.min(last.right - 40, x + (view?.width ?? window.innerWidth) - 104)),
-        top: Math.max(y + 8, Math.min(last.bottom + (touch ? 28 : 8), y + (view?.height ?? window.innerHeight) - 52)),
-      } });
+      if (!last) setSelectionBar(null);
+      else if (composer) setSelectionBar({ preview: preview(), style: { left: composer.left, width: composer.width, bottom: document.documentElement.clientHeight - composer.top + 6 } });
+      else setSelectionBar({ ...(touch ? { preview: preview() } : {}), style: barInside(last, view, touch) });
     };
     const changed = () => {
       const owned = ownsSelection(), selection = window.getSelection();
@@ -232,6 +250,21 @@ export function ChatMessageActions({ text, at, threadId, itemId, runId, onReply,
     window.getSelection()?.removeAllRanges(); setSelecting(false); setPosition(null);
     if (quote) onCite?.(quote);
   };
+  const replyToSelection = () => {
+    const quote = selectedText();
+    window.getSelection()?.removeAllRanges(); setSelecting(false); setPosition(null);
+    if (quote) onReply?.(quote, itemId, true);
+  };
+  const clearSelection = () => { window.getSelection()?.removeAllRanges(); setSelecting(false); setPosition(null); };
+  /** Open the sheet on the whole message, with whatever the user already selected chosen first. */
+  const openQuoteSheet = () => {
+    const body = messageBody();
+    const initial = selectedText() ?? undefined;
+    window.getSelection()?.removeAllRanges(); setSelecting(false); setPosition(null);
+    setQuoteSheet({ text: body ? renderedMessageText(body) : text, ...(initial ? { initial } : {}) });
+  };
+  /** The sheet is a dialog over this message; its close returns focus to the actions trigger. */
+  const closeQuoteSheet = () => { setQuoteSheet(null); trigger.current?.focus({ preventScroll: true }); };
   // A mouse selection joins the Select Text state, so Cite shows for it too. The drag often ends outside the message.
   const noticeSelection = () => { if (ownsSelection()) setSelecting(true); };
   const copyRequestId = () => {
@@ -340,18 +373,20 @@ export function ChatMessageActions({ text, at, threadId, itemId, runId, onReply,
     onPointerUp={finishGesture} onPointerCancel={finishGesture} onPointerLeave={finishGesture}>
     {children}
     {reactionChips}
-    {quoteSheet !== null && <QuoteSelectionSheet text={quoteSheet} onClose={() => setQuoteSheet(null)} onQuote={(quote) => { setQuoteSheet(null); onReply?.(quote, itemId, true); }} />}
+    {quoteSheet && <QuoteSelectionSheet text={quoteSheet.text} initialSelection={quoteSheet.initial} onClose={closeQuoteSheet} onQuote={(quote) => { closeQuoteSheet(); onReply?.(quote, itemId, true); }} />}
     <button ref={trigger} type="button" className="chat-message-action-trigger" aria-label="Message actions" aria-haspopup="menu" aria-expanded={!!position}
       onClick={() => { if (ownsSelection()) window.getSelection()?.removeAllRanges(); setSelecting(false); const rect = trigger.current?.getBoundingClientRect(); setPosition(position ? null : { x: rect?.left ?? 8, y: rect?.bottom ?? 8 }); }}>
       <MoreHorizontal size={16} aria-hidden="true" />
     </button>
     <span role="status" className={confirmed || state === "marking-unread" ? "chat-message-copy-feedback" : "sr-only"}>{feedback}</span>
-    {citeAt && !position && onReply && createPortal(<button type="button" className="chat-message-quote-direct" style={{ ...citeAt.style, transform: "translateY(-52px)" }} onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={() => { const quote = selectedText(); if (quote) onReply(quote, itemId, true); window.getSelection()?.removeAllRanges(); setSelecting(false); }}>Quote selection</button>, document.body)}
-    {citeAt && !position && createPortal(citeAt.preview === undefined ? <button type="button" className="chat-message-cite" data-mobile={mobile} style={citeAt.style} onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={cite}>
-      <TextQuote size={15} aria-hidden="true" />Cite
-    </button> : <div className="chat-message-cite-bar" style={citeAt.style}>
-      <TextQuote size={16} aria-hidden="true" /><span>{citeAt.preview}</span>
-      <button type="button" className="chat-message-cite" onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={cite}>Cite</button>
+    {selectionBar && !position && (onReply || onCite) && createPortal(
+      <div className="chat-selection-bar" role="toolbar" aria-label="Selection actions" data-mobile={mobile} style={selectionBar.style}>
+      {mobile && <p className="chat-selection-preview">{selectionBar.preview || "Selected text"}</p>}
+      <div className="chat-selection-actions">
+        {onReply && <button type="button" className="chat-selection-reply" onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={replyToSelection}><Reply size={16} aria-hidden="true" />Reply to selection</button>}
+        {onCite && <button type="button" className="chat-selection-cite" onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={cite}><TextQuote size={16} aria-hidden="true" />Cite</button>}
+        {mobile && <button type="button" className="chat-selection-dismiss" aria-label="Clear selection" onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={clearSelection}><X size={18} aria-hidden="true" /></button>}
+      </div>
     </div>, document.body)}
     {position && createPortal(<>
     <div className="chat-message-action-backdrop" data-mobile={sheet} onPointerDown={(event) => event.stopPropagation()} onClick={close} />
@@ -367,7 +402,7 @@ export function ChatMessageActions({ text, at, threadId, itemId, runId, onReply,
         <button type="button" aria-label="More emoji" onClick={() => setPicking(true)}><SmilePlus size={21} aria-hidden="true" /></button>
       </div>}
       {threadId && <div role="group" aria-label="Conversation actions" className="chat-message-action-group">
-        {onReply && <><button type="button" role="menuitem" disabled={pending} onClick={reply}><Reply size={20} aria-hidden="true" />Reply</button><button type="button" role="menuitem" disabled={pending} onClick={() => { const body = messageBody(); setPosition(null); setQuoteSheet(body ? renderedMessageText(body) : text); }}><TextQuote size={20} aria-hidden="true" />Quote part</button></>}
+        {onReply && <><button type="button" role="menuitem" disabled={pending} onClick={reply}><Reply size={20} aria-hidden="true" />Reply</button><button type="button" role="menuitem" disabled={pending} onClick={openQuoteSheet}><TextQuote size={20} aria-hidden="true" />Quote part</button></>}
         <button type="button" role="menuitem" aria-label={state === "unread-error" ? "Retry marking conversation as unread" : "Mark conversation as unread"} disabled={pending} onClick={markUnread}>
         <MessageSquareDot size={20} aria-hidden="true" />
         {state === "marking-unread" ? "Marking as unread…" : state === "unread-error" ? "Retry mark as unread" : "Mark as unread"}

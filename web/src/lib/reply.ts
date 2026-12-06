@@ -37,6 +37,43 @@ export function replyLabel(quote: string) {
   return quote.replace(/\s+/g, " ").trim();
 }
 
+/** Where a rendered selection sits in the message text, tolerating whitespace differences between blocks. */
+export function findSelection(text: string, selected: string): [number, number] | null {
+  const needle = selected.trim();
+  if (!needle) return null;
+  const direct = text.indexOf(needle);
+  if (direct >= 0) return [direct, direct + needle.length];
+  const pattern = new RegExp(needle.split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+  const match = pattern.exec(text);
+  return match ? [match.index, match.index + match[0].length] : null;
+}
+
+/** The sentence around a caret, trimmed, for the sheet's one-tap picks. */
+export function sentenceSelection(text: string, caret: number): [number, number] | null {
+  if (!text.trim()) return null;
+  const at = Math.max(0, Math.min(caret, text.length - 1));
+  const segment = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text).containing(at) : null;
+  const raw = segment?.segment ?? text, index = segment?.index ?? 0;
+  const start = index + (raw.length - raw.trimStart().length), end = index + raw.trimEnd().length;
+  return end > start ? [start, end] : null;
+}
+
+/** The paragraph (blank-line block) around a caret, trimmed; the first one when the caret is above them all. */
+export function paragraphSelection(text: string, caret: number): [number, number] | null {
+  if (!text.trim()) return null;
+  const at = Math.max(0, Math.min(caret, text.length));
+  const blocks: Array<[number, number]> = [];
+  let offset = 0;
+  for (const chunk of text.split(/(\n[ \t]*\n+)/)) {
+    const start = offset;
+    offset += chunk.length;
+    if (!chunk.trim()) continue;
+    blocks.push([start + (chunk.length - chunk.trimStart().length), start + chunk.trimEnd().length]);
+  }
+  if (!blocks.length) return null;
+  return blocks.findLast(([start]) => start <= at) ?? blocks[0];
+}
+
 /** What Cite adds at the end of a draft: the selection as a Markdown blockquote, then a blank line. */
 export function citation(draft: string, selection: string) {
   const quote = selection.replace(/\r\n?/g, "\n").trim().split("\n").map((line) => line.trimEnd() ? `> ${line.trimEnd()}` : ">").join("\n");

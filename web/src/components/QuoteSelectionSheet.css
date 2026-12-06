@@ -1,9 +1,18 @@
 .quote-selection-sheet { width: min(640px, 100%); height: min(80dvh, 680px); overflow: hidden; }
 .quote-selection-instruction { margin: 0; padding: 12px 16px; color: var(--fg); font-size: 14px; }
-.quote-selection-text { flex: 1; min-height: 0; width: 100%; resize: none; overflow: auto; padding: 12px 16px; color: var(--fg); background: var(--bg-card); font: inherit; line-height: 1.5; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+/* 1-tap picks first: touch users can select a whole sentence without dragging a handle. */
+.quote-selection-quick { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
+.quote-selection-quick button {
+  min-height: 44px; padding: 8px 16px; border: 1px solid var(--border-strong); border-radius: 999px;
+  color: var(--fg); background: var(--bg-card); font-size: 14px;
+}
+.quote-selection-quick button:hover { background: var(--bg-hover); }
+.quote-selection-quick button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+/* iOS Safari zooms a focused control under 16px, and the picker would cover the text it selects. */
+.quote-selection-text { flex: 1; min-height: 0; width: 100%; resize: none; overflow: auto; padding: 12px 16px; color: var(--fg); background: var(--bg-card); font: inherit; font-size: max(16px, 1em); line-height: 1.5; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .quote-selection-text:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 .quote-selection-footer { flex: none; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); color: var(--fg); }
-.quote-selection-footer p { max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; margin: 0 0 8px; font-size: 14px; }
+.quote-selection-preview { max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; margin: 0 0 8px; font-size: 14px; }
 .quote-selection-footer > div { display: flex; justify-content: flex-end; gap: 8px; }
 .quote-selection-footer button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--fg); border-radius: 10px; color: var(--fg); background: var(--bg-card); }
 .quote-selection-footer button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }

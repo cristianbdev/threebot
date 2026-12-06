@@ -220,6 +220,12 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   const jumpThread = useRef(threadId);
   jumpThread.current = threadId;
   useEffect(() => { setJumpTarget(null); setJumpStatus(""); }, [threadId]);
+  // A jump's result is a live message: clear it so the next, even identical, result is announced again.
+  useEffect(() => {
+    if (!jumpStatus) return;
+    const timer = window.setTimeout(() => setJumpStatus(""), 1000);
+    return () => window.clearTimeout(timer);
+  }, [jumpStatus]);
   const jumpToQuote = async (quote: ReplyQuote) => {
     if (typeof quote === "string" || quote.threadId !== threadId || !threadId) { setJumpStatus("Original message unavailable"); return; }
     setJumpStatus("Loading original message…");
@@ -402,9 +408,10 @@ function ReportThreadLink({ bot, sender, title }: { bot: Bot; sender: { threadId
 }
 
 function ReplyChip({ quote, onJump }: { quote: ReplyQuote; onJump?: (quote: ReplyQuote) => void }) {
-  const text = replyText(quote);
-  if (typeof quote === "string" || !onJump) return <div><p className="chat-reply-chip" title={text}>{replyLabel(text)}</p><span className="sr-only">Original message unavailable</span></div>;
-  return <button type="button" className="chat-reply-chip" title={text} aria-label="Jump to quoted message" aria-description={text} onClick={() => onJump(quote)}>{replyLabel(text)}</button>;
+  const text = replyText(quote), label = replyLabel(text);
+  // The visible quote is the button's name (WCAG 2.5.3); the description carries what a click does.
+  if (typeof quote === "string" || !onJump) return <div><p className="chat-reply-chip" title={text}>{label}</p></div>;
+  return <button type="button" className="chat-reply-chip" title={text} aria-description="Jump to quoted message" onClick={() => onJump(quote)}>{label}</button>;
 }
 
 function duration(seconds: number) {
