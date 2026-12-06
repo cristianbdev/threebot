@@ -38,6 +38,16 @@ The sign-in belongs to the agent, not to T3's settings.
 - T3's errors here (`ProviderMcpSignInError`) never contain the callback URL, codes or tokens.
 - Antigravity can't sign servers in from T3 (T3 answers "This agent can't sign MCP servers in from T3 Code."). Claude.ai connectors sign in on claude.ai.
 
+## Checking a server before saving
+
+Settings → MCP servers checks a proposed entry with a real, bounded handshake before saving it: `initialize`, `notifications/initialized`, then `tools/list`, followed by cleanup. A disabled server is saved without a handshake. The check runs in a staging copy, so a failed edit never replaces a working saved server.
+
+- **Command:** the command is started with the proposed arguments and environment. Stored secrets are write-only in T3, so Threebot cannot read their values; a kept `{ stored: true }` is left out of the check. If the check fails, the UI offers **Save anyway** for an offline or not-yet-running server.
+- **URL:** the proposed URL and headers are used. `401`/`403` (or OAuth's `-32001`) means the server is reachable but needs a sign-in, so it can still be saved; an unreachable URL, a redirect, a non-200 answer or malformed JSON-RPC is a check failure.
+- **Secrets:** no secret value, stderr line, URL credential or response body is ever put in an answer, an error or a log. The answer only says how many tools were listed and whether the server asked for a sign-in.
+
+The UI runs this staged check when **Save** is pressed for an enabled server and when **Test** is pressed. The browser calls `POST /api/mcp/verify`; the existing PUT routes stay unverified, so other clients keep working the way they did.
+
 ## Status
 
 T3 Code has no RPC for a live connection status. What it exposes is:
@@ -63,6 +73,7 @@ Everything is feature-detected:
 | `GET /api/mcp` | `{ supported, servers, projects }` for this machine. |
 | `PUT` / `DELETE /api/mcp/servers/:name` | Add, replace, switch or remove a global server. |
 | `PUT` / `DELETE /api/mcp/projects/:projectId/servers/:name` | Give a Bot its own server, or `{ enabled }` to switch a global one; DELETE goes back to inheriting. |
+| `POST /api/mcp/verify` | Staged `initialize` + `tools/list` for `{ name, projectId?, input }`; never saves. |
 | `GET /api/mcp/projects/:projectId/effective` | `tools.list` for the Bot. |
 | `GET /api/mcp/machines/:environmentId` | A linked machine's servers, read-only. |
 | `POST /api/mcp/sign-in/start` / `check` / `complete` | T3's sign-in flow; `check` says whether the agent already finished it. |

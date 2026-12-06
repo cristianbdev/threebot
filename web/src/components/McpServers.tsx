@@ -215,6 +215,9 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
   const [clientSecret, setClientSecret] = useState<Variable>({ id: 0, name: "clientSecret", value: "", secret: true, stored: storedClientSecret });
   const [enabled, setEnabled] = useState(server?.enabled ?? true);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [saveAnyway, setSaveAnyway] = useState(false);
   const [error, setError] = useState("");
   const nameError = !existing && name && (!/^[a-z][a-z0-9_-]{0,47}$/.test(name) ? "Lowercase letters, digits, - and _, starting with a letter."
     : name === "t3-code" || name === "t3-code-direct" ? "That name is T3 Code's own." : taken.includes(name) ? "A server already has this name." : "");
@@ -237,10 +240,28 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
     if (oauth && server?.oauth?.clientSecret !== undefined && !secret) throw new Error(storedClientSecret ? "Enter the new client secret." : "Enter the client secret.");
     return { enabled, url: url.trim(), headers: values, ...(oauth ? { oauth: { clientId: clientId.trim(), ...(secret ? { clientSecret: secret } : {}) } } : {}) };
   };
-  const save = async () => {
-    setError("");
+  const check = async (body: McpServerInput) => {
+    setChecking(true); setError(""); setNotice(""); setSaveAnyway(false);
+    try {
+      const result = await mcpApi.verify(name, body, projectId);
+      const stored = result.withheld?.length ? " Stored secrets can't be read for a test." : "";
+      setNotice(result.status === "skipped" ? "This server is off, so it wasn't checked."
+        : result.status === "auth-required" ? `${result.message ?? "Reachable, but it needs a sign-in before a Bot can use it."}${stored}`
+        : `Found ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}.${stored}`);
+      return result;
+    } catch (e) {
+      setError(errorText(e, "Couldn't verify the server"));
+      setSaveAnyway(true);
+      return null;
+    } finally { setChecking(false); }
+  };
+  const save = async (force = false) => {
+    if (busy || checking) return;
+    setError(""); setNotice(""); setSaveAnyway(false);
     let body: McpServerInput;
     try { body = input(); } catch (e) { setError(errorText(e, "Check the fields")); return; }
+    // A server that is off never needs a live handshake; a user can also choose to save one that can't answer yet.
+    if (!force && body.enabled !== false && !(await check(body))) return;
     setBusy(true);
     try {
       if (projectId) await mcpApi.saveForBot(projectId, name, body); else await mcpApi.save(name, body);
@@ -255,7 +276,7 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
   const ready = name && !nameError && (kind === "http" ? /^https?:\/\/\S+$/i.test(url.trim()) : command.trim());
   const label = kind === "http" ? "Header" : "Environment variable";
   return <Modal onClose={onClose} title={existing ? existing : projectId ? `Add a server for ${botName}` : "Add an MCP server"} className="w-[min(560px,94vw)]">
-    <form className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void save(); }}>
+    <form className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (ready && !busy && !checking) void save(); }}>
       {!existing && <Field label="Name" hint={nameError || "Agents see its tools as mcp__name__tool."} error={Boolean(nameError)}>
         <input autoFocus value={name} onChange={(e) => setName(e.target.value.trim())} placeholder="work-docs" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="settings-input w-full" />
       </Field>}
@@ -285,12 +306,17 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
       </div> : <button type="button" onClick={() => setOauth(true)} className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"><KeyRound size={14} /> Use my own OAuth client</button>)}
       <label className="flex items-center gap-3 text-[13.5px]"><span className="flex-1">On</span><Switch checked={enabled} onChange={setEnabled} label="On" /></label>
       {existing && list && reload && server && <WhichBots name={existing} server={server} list={list} reload={reload!} unsaved={enabled !== server.enabled} />}
+      {(busy || checking) && <div role="status" className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> {checking ? "Verifying…" : "Saving…"}</div>}
+      {notice && !busy && !checking && <p role="status" className="text-[13px] text-muted">{notice}</p>}
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {existing && <Pill variant="ghost" onClick={() => void remove()} disabled={busy} className="text-danger"><Trash2 size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}</Pill>}
+        {existing && <Pill variant="ghost" onClick={() => void remove()} disabled={busy || checking} className="min-h-11 text-danger"><Trash2 size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}</Pill>}
         <span className="flex-1" />
-        <Pill variant="soft" onClick={onClose} disabled={busy}>Cancel</Pill>
-        <Pill type="submit" disabled={!ready || busy}>{busy ? "Saving…" : "Save"}</Pill>
+        <Pill variant="ghost" onClick={() => { let body: McpServerInput; try { body = input(); } catch (e) { setError(errorText(e, "Check the fields")); return; } void check(body); }}
+          disabled={!ready || busy || checking} className="min-h-11">Test</Pill>
+        <Pill variant="soft" onClick={onClose} disabled={busy || checking} className="min-h-11">Cancel</Pill>
+        {saveAnyway && <Pill variant="soft" onClick={() => void save(true)} disabled={busy || checking} className="min-h-11">Save anyway</Pill>}
+        <Pill type="submit" disabled={!ready || busy || checking} className="min-h-11">{busy ? "Saving…" : "Save"}</Pill>
       </div>
       <p className="text-[12px] leading-5 text-muted"><Lock size={12} className="mr-1 inline align-[-1px]" />Secrets go to T3 Code's secret store. Threebot never shows them again.</p>
     </form>

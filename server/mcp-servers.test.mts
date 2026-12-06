@@ -141,20 +141,20 @@ test('a sign-in check asks T3 with an address no agent can take, and any refusal
 });
 
 test('routes answer errors themselves, without echoing a secret T3 repeated', async () => {
-  const sent: { status: number; body: any }[] = [];
+  const sent: any[] = [];
   const logged: unknown[] = [];
   const original = console.error;
   console.error = (...args) => logged.push(args);
   try {
     const mcp = createMcpServers({ rpc: async (tag) => { if (tag === 'server.getSettings') return { mcpServers: {} }; throw new Error(`settings write failed near "${SECRET}"`); }, mcpTool: async () => ({}) });
-    const routes = createMcpRoutes({ mcp, events: { emit: () => {} } as any, send: (_res, status, body) => { sent.push({ status, body }); }, readBody: async () => ({ url: 'https://docs.test', headers: { Authorization: { secret: SECRET } } }), requireJson: () => {} });
+    const routes = createMcpRoutes({ mcp, events: { emit: () => {} } as any, send: (_res, status, body: any) => { sent.push({ status, body }); }, readBody: async () => ({ url: 'https://docs.test', headers: { Authorization: { secret: SECRET } } }), requireJson: () => {} });
     assert.equal(await routes.handle({ method: 'PUT', headers: {} } as any, {} as any, new URL('http://x/api/mcp/servers/docs')), true);
     assert.equal(sent[0].status, 502);
     assert.equal(JSON.stringify(sent).includes(SECRET), false);
     assert.equal(sent[0].body.error, "T3 Code didn't save docs.");
     assert.deepEqual(logged, []);
     // A PUT whose body is null is refused rather than read as a removal.
-    const nullRoutes = createMcpRoutes({ mcp, events: { emit: () => {} } as any, send: (_res, status, body) => { sent.push({ status, body }); }, readBody: async () => null, requireJson: () => {} });
+    const nullRoutes = createMcpRoutes({ mcp, events: { emit: () => {} } as any, send: (_res, status, body: any) => { sent.push({ status, body }); }, readBody: async () => null, requireJson: () => {} });
     await nullRoutes.handle({ method: 'PUT', headers: {} } as any, {} as any, new URL('http://x/api/mcp/servers/docs'));
     assert.equal(sent.at(-1)!.status, 400);
   } finally { console.error = original; }
@@ -169,4 +169,44 @@ test('views and entries round-trip OAuth clients without their secret', () => {
   // Typed or saved as plain text, a client secret is still only ever stored.
   assert.deepEqual((toT3Entry({ url: 'https://gmail.test/mcp', oauth: { clientId: 'client-1', clientSecret: SECRET } }).transport as any).oauth.clientSecret, { value: SECRET, sensitive: true });
   assert.deepEqual(viewServer({ transport: { type: 'http', url: 'https://gmail.test/mcp', oauth: { clientId: 'client-1', clientSecret: { value: SECRET, sensitive: false } } } }).oauth, { clientId: 'client-1', clientSecret: { stored: true } });
+});
+
+test('a proposed server is verified without saving, and a disabled one skips the handshake', async () => {
+  const t3 = fakeT3({ mcpServers: { docs: { enabled: true, transport: { type: 'http', url: 'https://docs.test/mcp', headers: [{ name: 'Authorization', value: '', sensitive: true, valueRedacted: true }] } } } });
+  const mcp = createMcpServers({ rpc: t3.rpc, mcpTool: async () => ({}) });
+  assert.deepEqual(await mcp.verify('off', { enabled: false, url: 'https://off.test/mcp' }),
+    { supported: true, skipped: true, status: 'skipped', transport: 'none', toolCount: 0 });
+  // A Bot's switch-only entry is valid without a transport and is never started.
+  assert.deepEqual(await mcp.verify('docs', { enabled: false }, 'project-main'),
+    { supported: true, skipped: true, status: 'skipped', transport: 'none', toolCount: 0 });
+  // An edit that keeps the stored secret validates as a save would, and the secret never reaches the answer.
+  assert.deepEqual(await mcp.verify('docs', { enabled: false, url: 'https://docs.test/mcp', headers: { Authorization: { stored: true } } }),
+    { supported: true, skipped: true, status: 'skipped', transport: 'none', toolCount: 0 });
+  assert.equal(JSON.stringify(t3.settings).includes('Authorization'), true, 'the fixture was not written by a verify');
+  await assert.rejects(mcp.verify('docs', { enabled: false, url: 'https://docs.test/mcp', headers: { Other: { stored: true } } }), /No secret is stored for Other/);
+  await assert.rejects(mcp.verify('Bad Name', { enabled: false, url: 'https://docs.test/mcp' }), /lowercase/);
+  await assert.rejects(mcp.verify('docs', { enabled: false, url: 'ftp://docs.test/mcp' }), /http/);
+});
+
+test('the verify route stages the proposed input and answers without an MCP change event', async () => {
+  const calls: any[] = [];
+  const sent: any[] = [];
+  const events: any[] = [];
+  const mcp = { verify: async (name: string, input: any, projectId?: string) => { calls.push({ name, input, projectId }); return { supported: true, skipped: false, status: 'ok', transport: 'http', toolCount: 4, protocolVersion: '2025-06-18' }; } } as any;
+  const routes = createMcpRoutes({ mcp, events: { emit: (name: string, payload: any) => events.push({ name, payload }) } as any,
+    send: (_res, status, body: any) => { sent.push({ status, body }); }, readBody: async () => ({ name: 'docs', projectId: 'project-main', input: { url: 'https://docs.test/mcp' } }), requireJson: () => {} });
+  assert.equal(await routes.handle({ method: 'POST', headers: {} } as any, {} as any, new URL('http://x/api/mcp/verify')), true);
+  assert.deepEqual(calls, [{ name: 'docs', input: { url: 'https://docs.test/mcp' }, projectId: 'project-main' }]);
+  assert.deepEqual(sent, [{ status: 200, body: { supported: true, skipped: false, status: 'ok', transport: 'http', toolCount: 4, protocolVersion: '2025-06-18' } }]);
+  assert.deepEqual(events, []);
+  // Input that isn't an object is refused before it reaches the MCP settings.
+  const invalid = createMcpRoutes({ mcp, events: { emit: () => {} } as any, send: (_res, status, body: any) => { sent.push({ status, body }); },
+    readBody: async () => ({ name: 'docs', input: null }), requireJson: () => {} });
+  await invalid.handle({ method: 'POST', headers: {} } as any, {} as any, new URL('http://x/api/mcp/verify'));
+  assert.equal(sent.at(-1)!.status, 400);
+  // A refusal keeps its safe, actionable message and status.
+  const failing = createMcpRoutes({ mcp: { verify: async () => { throw Object.assign(new Error('Couldn\'t reach the server. Check the URL.'), { status: 422 }); } } as any,
+    events: { emit: () => {} } as any, send: (_res, status, body: any) => { sent.push({ status, body }); }, readBody: async () => ({ name: 'docs', input: { url: 'https://docs.test/mcp' } }), requireJson: () => {} });
+  await failing.handle({ method: 'POST', headers: {} } as any, {} as any, new URL('http://x/api/mcp/verify'));
+  assert.deepEqual(sent.at(-1), { status: 422, body: { error: "Couldn't reach the server. Check the URL." } });
 });
