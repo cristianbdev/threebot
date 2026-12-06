@@ -1,3 +1,4 @@
+import { discoverDevServers } from "./dev-servers.mts";
 // Bot gateway: serves the web app, guards it with a password, proxies T3 Code,
 // and reads/writes the small JSON files that describe Bots. No database.
 import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
@@ -1621,6 +1622,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
     }
+    if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, await discoverDevServers(await listBots()), { "cache-control": "no-store" });
     if (p === "/api/events" && req.method === "GET") {
       events.handle(req, res);
       return;

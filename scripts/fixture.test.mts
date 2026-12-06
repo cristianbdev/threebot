@@ -38,6 +38,18 @@ test('real built frontend and gateway persist selection/settings, proxy fixture 
   await assert.rejects(fetch(fixture.url, { signal: AbortSignal.timeout(1000) }));
 });
 
+test('dev server discovery endpoint reports availability without caching', { timeout: 15000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const response = await fetch(fixture.url + '/api/dev-servers');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    const body: Json = await response.json();
+    assert.ok(['available', 'unavailable'].includes(body.status));
+    assert.ok(Array.isArray(body.servers));
+  } finally { await fixture.close(); }
+});
+
 test('the landing page is served by itself and shares nothing with the app', { timeout: 15000 }, async () => {
   const fixture = await createFixture();
   try {

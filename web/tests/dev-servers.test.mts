@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
+const window = domWindow(new Window({ url: "http://localhost" }));
+for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "DOMException"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.getComputedStyle = (element) => window.getComputedStyle(element);
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({ configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' }, plugins: [{ name: "entry", resolveId: (id) => id.replaceAll("\\", "/").endsWith("virtual:dev-servers") ? "\0dev-servers" : undefined, load: (id) => id === "\0dev-servers" ? `export { createElement, act } from "react"; export { createRoot } from "react-dom/client"; export * from ${JSON.stringify(`${src}components/DevServers.tsx`)};` : undefined }], ssr: { noExternal: true }, build: { ssr: "virtual:dev-servers", write: false } });
+const dir = await mkdtemp(join(tmpdir(), "dev-servers-test-"));
+const file = join(dir, "entry.mjs"); await writeFile(file, entryChunk(bundle).code);
+const { createElement: h, act, createRoot, DevServerPill, DevServersRow } = await import(pathToFileURL(file).href);
+after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(dir, { recursive: true, force: true }); });
+const server = { id: "a", bot: "lab", project: "Lab", machine: "This machine", port: 3000, status: "running", urls: [{ kind: "localhost", url: "http://127.0.0.1:3000" }], logs: null };
+globalThis.fetch = async () => new Response(JSON.stringify({ status: "available", servers: [server] }), { status: 200 });
+
+test("pill and row open an accessible status dialog and Escape restores focus", async () => {
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  await act(async () => { root.render(h("div", {}, h(DevServerPill, { bot: { slug: "lab" } }), h(DevServersRow, { bot: { slug: "lab" } }))); await new Promise((resolve) => setTimeout(resolve, 30)); });
+  const pill = host.querySelector<HTMLButtonElement>('[aria-label="Development server on port 3000, open status"]');
+  assert.ok(pill); assert.match(host.textContent, /1 running/);
+  pill.focus(); await act(async () => pill.click());
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.match(document.body.textContent, /Port 3000 · running/);
+  assert.ok(document.querySelector('[aria-label="Open localhost http://127.0.0.1:3000"]'));
+  assert.ok(document.querySelector('[aria-label="Copy localhost http://127.0.0.1:3000"]'));
+  assert.ok(document.querySelector('[aria-label="Logs for port 3000"][tabindex="0"]'));
+  await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })));
+  assert.ok(!document.querySelector('[role="dialog"]')); assert.equal(document.activeElement, pill);
+  const row = [...host.querySelectorAll("button")].find((button) => button.textContent.includes("Dev servers")); assert.ok(row);
+  await act(async () => row.click()); assert.ok(document.querySelector('[role="dialog"]'));
+  await act(async () => root.unmount()); host.remove();
+});

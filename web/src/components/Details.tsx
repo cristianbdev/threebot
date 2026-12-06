@@ -1,3 +1,4 @@
+import { DevServersRow } from "./DevServers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
@@ -315,7 +316,7 @@ function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot
         )}
       </Section>
       </div>
-      {!routinesOnly && <><div className="notifications-setting"><Section title="Notifications">
+      {!routinesOnly && <><Section title="Dev servers"><DevServersRow bot={bot} /></Section><div className="notifications-setting"><Section title="Notifications">
         <div className="overflow-hidden rounded-2xl bg-card">
           <div className="flex items-center gap-3 px-3.5 py-3">
             <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">Notifications</div>
