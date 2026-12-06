@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { constants } from "node:fs";
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -189,7 +190,7 @@ async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
  * Save the Memory tab's text. The save only goes through if the file still has the revision the
  * tab loaded; otherwise the Bot (or another tab) changed it, and the caller gets the current text.
  */
-export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown }): Promise<MemorySaveResult> {
+export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user" }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated" }): Promise<MemorySaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   if (text.length > MEMORY_LIMITS.fileChars) return Promise.resolve({ ok: false, code: "invalid", message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.` });
   const error = memoryTextError(text);
@@ -200,7 +201,55 @@ export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevisi
     const revision = revisionOf(current);
     if (revision !== expectedRevision) return { ok: false, code: "conflict", message: "Memory changed since you opened it.", revision, text: current };
     const next = normalizeText(text);
+    const tombstoneFile = scope === "bot" ? path.join(botDir, "memory", "tombstones.json") : `${sharedFile}.tombstones.json`;
+    const raw = await readIfExists(tombstoneFile);
+    const tombstones: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(tombstones) || tombstones.some((line) => typeof line !== "string")) throw new Error("Invalid memory tombstones file.");
+    const lines = (value: string) => normalizeText(value).split("\n").filter((line) => line.trim());
+    const before = lines(current), after = lines(next);
+    const counts = (items: string[]) => items.reduce((map, line) => map.set(line, (map.get(line) ?? 0) + 1), new Map<string, number>());
+    const oldCounts = counts(before), newCounts = counts(after);
+    if (source === "automated") {
+      if ([...oldCounts].some(([line, count]) => (newCounts.get(line) ?? 0) < count)) return { ok: false, code: "invalid", message: "Automated memory writes may only add lines." };
+      if (after.some((line) => !oldCounts.has(line) && tombstones.includes(line))) return { ok: false, code: "invalid", message: "Automated memory writes cannot restore forgotten lines." };
+    } else if (source === "user") {
+      const removed = before.filter((line) => !newCounts.has(line));
+      const updated = [...new Set([...tombstones.filter((line) => !newCounts.has(line)), ...removed])];
+      if (JSON.stringify(updated) !== JSON.stringify(tombstones)) await writeTextAtomic(tombstoneFile, `${JSON.stringify(updated, null, 2)}\n`, 0o600);
+    } else return { ok: false, code: "invalid", message: "Invalid memory write source." };
     await writeTextAtomic(file, next.endsWith("\n") || next === "" ? next : `${next}\n`);
     return { ok: true, revision: revisionOf(await readIfExists(file)) };
   });
+}
+
+const noteName = /^[\p{L}\p{N}_ -]+\.md$/u;
+
+/** Topic notes are regular Markdown files in the notes directory, never links. */
+export async function listMemoryNotes(botDir: string): Promise<string[]> {
+  const dir = path.join(botDir, "memory", "notes");
+  try {
+    if (!(await fs.lstat(dir)).isDirectory()) return [];
+    return (await fs.readdir(dir, { withFileTypes: true })).filter((entry) => entry.isFile() && noteName.test(entry.name)).map((entry) => entry.name).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+export async function readMemoryNote(botDir: string, name: string): Promise<string | null> {
+  if (!noteName.test(name)) return null;
+  const dir = path.join(botDir, "memory", "notes");
+  try {
+    if (!(await fs.lstat(dir)).isDirectory()) return null;
+    if (!(await fs.lstat(path.join(dir, name))).isFile()) return null;
+    const file = await fs.open(path.join(dir, name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > MEMORY_LIMITS.fileChars) return null;
+      return await file.readFile("utf8");
+    } finally { await file.close(); }
+  } catch (error) {
+    if (["ENOENT", "ELOOP", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
+  }
 }

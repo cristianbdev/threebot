@@ -36,13 +36,19 @@ after(async () => { for (const channel of channels) { channel.port1.close(); cha
 
 const bot = { slug: "alpha", name: "Alpha", mainThreadId: "t-alpha" };
 const revision = (text: string) => `r${text.length}:${text.slice(-8)}`;
-let root, host, disk, puts, tidies;
+let root, host, disk, puts, tidies, notes;
 beforeEach(() => {
   useApp.setState({ tasks: [] });
   disk = { bot: "# Alpha memory\n\n## People\n- **Ana** runs payroll.\n", shared: "" };
   puts = [];
   tidies = [];
+  notes = {};
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (/^\/api\/bots\/[^/]+\/memory\/notes$/u.test(String(url))) return new Response(JSON.stringify({ notes: Object.keys(notes) }), { status: 200 });
+    if (/^\/api\/bots\/[^/]+\/memory\/notes\//u.test(String(url))) {
+      const name = decodeURIComponent(String(url).split("/").at(-1)!);
+      return new Response(JSON.stringify({ name, text: notes[name] }), { status: 200 });
+    }
     if (String(url) === "/api/memory/tidy") {
       const body = JSON.parse(String(init.body));
       tidies.push(body);
@@ -77,6 +83,17 @@ async function type(textarea: HTMLTextAreaElement, value: string) {
     textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
 }
+
+test("topic notes expand and render Markdown inside the Memory tab", async () => {
+  notes["Work.md"] = "# Work\n- **Important** detail\n";
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const note = section("Topic notes")?.querySelector("details");
+  assert.ok(note);
+  await act(async () => { note.open = true; note.dispatchEvent(new window.Event("toggle")); });
+  await settle();
+  assert.equal(note.querySelector("strong")?.textContent, "Important");
+});
 
 test("the Memory tab shows the file as formatted Markdown and saves an edit", async () => {
   await act(async () => root.render(h(MemoryTab, { bot })));

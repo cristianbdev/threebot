@@ -170,6 +170,13 @@ test('gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     assert.equal(memoryFiles.body.bot.text, '# Alpha memory\n\n- [preference] Prefers short answers.\n');
     assert.equal(memoryFiles.body.bot.path, 'memory/MEMORY.md');
     assert.match(memoryFiles.body.tidyPrompt, /snapshot budget/u);
+    const notesDir = path.join(botsRoot, 'alpha/memory/notes');
+    await mkdir(notesDir, { recursive: true });
+    await writeFile(path.join(notesDir, 'work.md'), '# Work\n');
+    assert.deepEqual((await request('/api/bots/alpha/memory/notes')).body.notes, ['work.md']);
+    assert.equal((await request('/api/bots/alpha/memory/notes/work.md')).body.text, '# Work\n');
+    assert.equal((await request('/api/bots/alpha/memory/notes/%2e%2e%2fMEMORY.md')).status, 404);
+    assert.equal((await request('/api/bots/missing/memory/notes')).status, 404);
     const saved = await request('/api/memory', 'PUT', { slug: 'alpha', scope: 'bot', text: '# Alpha memory\n\n- Prefers long answers.\n', expectedRevision: memoryFiles.body.bot.revision });
     assert.deepEqual([saved.status, saved.body.ok], [200, true]);
     assert.equal(await readFile(path.join(botsRoot, 'alpha/memory/MEMORY.md'), 'utf8'), '# Alpha memory\n\n- Prefers long answers.\n');

@@ -78,8 +78,11 @@ ${bot.adopted ? `- Your folder is ${userName}'s project at ${folder}: you were m
 - Your memory is \`${own}memory/MEMORY.md\`, a plain Markdown file you edit like any other file. ${userName} sees it in the Memory tab and can edit it too. Its current content is in the \`<memory>\` block below; read the file itself before you change it, since ${userName} may have edited it since.
 - Save lasting preferences, rules ${userName} gives you, decisions and facts about people and accounts, on your own, as you learn them. Keep it tidy: short lines under headings, rewrite or merge rather than append duplicates, and remove what's no longer true.
 - When ${userName} says "forget …", remove it from the file.
+- Before adding memory, read \`${own}memory/tombstones.json\` if it exists: it lists lines removed in the Memory tab. Do not restore them unless ${userName} explicitly asks. This file is a record of removed text; do not copy it into memory or repeat it.
+- In routines, rooms and Bot-to-Bot turns, only add lines to memory; do not remove or rewrite existing lines. Respect the tombstones and the file size limit.
 - Never put passwords, keys, tokens or identity numbers in memory: those belong in the Vault.
 - Facts every Bot needs (name, timezone, key people) go in \`${botsRoot}/.botapp/shared-memory.md\`, which every Bot reads.
+- Before adding shared facts, also respect removed lines in \`${botsRoot}/.botapp/shared-memory.md.tombstones.json\` if present.
 - \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
 - For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. Review past-dated future items without assuming an event happened.
 ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}

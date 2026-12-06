@@ -25,6 +25,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<{ statu
 
 export const memoryApi = {
   get: async (slug: string) => (await request<MemoryFiles>(`/api/memory?slug=${encodeURIComponent(slug)}`)).body,
+  notes: async (slug: string) => (await request<{ notes: string[] }>(`/api/bots/${encodeURIComponent(slug)}/memory/notes`)).body.notes,
+  note: async (slug: string, name: string) => (await request<{ name: string; text: string }>(`/api/bots/${encodeURIComponent(slug)}/memory/notes/${encodeURIComponent(name)}`)).body.text,
   save: async (input: { slug: string; scope: MemoryScope; text: string; expectedRevision: string }) =>
     (await request<MemorySaveResult>("/api/memory", { method: "PUT", body: JSON.stringify(input) })).body,
   tidy: async (slug: string, frequency: TidyFrequency) => {

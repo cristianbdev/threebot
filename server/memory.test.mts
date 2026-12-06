@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -12,6 +12,8 @@ import {
   revisionOf,
   saveMemoryFile,
   writeTextAtomic,
+  listMemoryNotes,
+  readMemoryNote,
 } from "./memory.mts";
 
 async function fixture() {
@@ -50,6 +52,41 @@ test("the snapshot is bounded, sanitized, and revisioned", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("user removals become tombstones and automated saves are add-only", async () => {
+  const { root, botDir, sharedFile } = await fixture();
+  try {
+    const file = path.join(botDir, "memory", "MEMORY.md");
+    await writeFile(file, "# Memory\n- tea\n- coffee\n");
+    const save = (text: string, current: string, source: "user" | "automated") => saveMemoryFile({ botDir, sharedFile, scope: "bot", text, expectedRevision: revisionOf(current), source });
+    const initial = await readFile(file, "utf8");
+    assert.equal((await save("# Memory\n- coffee\n", initial, "user")).ok, true);
+    assert.deepEqual(JSON.parse(await readFile(path.join(botDir, "memory", "tombstones.json"), "utf8")), ["- tea"]);
+    const current = await readFile(file, "utf8");
+    assert.equal((await save("# Memory\n- tea\n- coffee\n", current, "automated")).ok, false);
+    assert.equal((await save("# Memory\n", current, "automated")).ok, false);
+    assert.equal((await save(`${current}- water\n`, current, "automated")).ok, true);
+    const withWater = await readFile(file, "utf8");
+    assert.equal((await save(`${withWater}- tea\n`, withWater, "user")).ok, true);
+    assert.deepEqual(JSON.parse(await readFile(path.join(botDir, "memory", "tombstones.json"), "utf8")), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("topic notes list and read only regular Markdown files under notes", async () => {
+  const { root, botDir } = await fixture();
+  try {
+    const dir = path.join(botDir, "memory", "notes");
+    assert.deepEqual(await listMemoryNotes(botDir), []);
+    await mkdir(dir);
+    await writeFile(path.join(dir, "Work notes.md"), "# Work\n");
+    await writeFile(path.join(dir, "ignored.txt"), "no");
+    if (process.platform !== "win32") await symlink(path.join(root, "outside.md"), path.join(dir, "link.md"));
+    assert.deepEqual(await listMemoryNotes(botDir), ["Work notes.md"]);
+    assert.equal(await readMemoryNote(botDir, "Work notes.md"), "# Work\n");
+    assert.equal(await readMemoryNote(botDir, "../MEMORY.md"), null);
+    assert.equal(await readMemoryNote(botDir, "link.md"), null);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("the memory block is delimited and labels both files", () => {

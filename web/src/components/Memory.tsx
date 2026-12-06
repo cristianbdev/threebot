@@ -17,6 +17,8 @@ const REFRESH_MS = 5_000;
 export function MemoryTab({ bot }: { bot: Bot }) {
   const [files, setFiles] = useState<MemoryFiles | null>(null);
   const [error, setError] = useState("");
+  const [notes, setNotes] = useState<string[]>([]);
+  const [notesError, setNotesError] = useState("");
   const [editing, setEditing] = useState<MemoryScope | null>(null);
   const editingRef = useRef(editing);
   editingRef.current = editing;
@@ -34,10 +36,18 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     } catch (cause) {
       if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : "Couldn't load memory");
     }
+    try {
+      const next = await memoryApi.notes(slug);
+      if (shownSlug.current === slug) { setNotes(next); setNotesError(""); }
+    } catch (cause) {
+      if (!quiet && shownSlug.current === slug) setNotesError(cause instanceof Error ? cause.message : "Couldn't load topic notes");
+    }
   }, [bot.slug]);
 
   useEffect(() => {
     setFiles(null);
+    setNotes([]);
+    setNotesError("");
     setEditing(null);
     setError("");
     void load();
@@ -106,6 +116,14 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         onSaved={() => void load(true)}
         botName={bot.name}
       />
+
+      {(notes.length > 0 || notesError) && <section aria-label="Topic notes" className="mb-5">
+        <h3 className="mb-1.5 px-1 text-[12.5px] text-muted">Topic notes</h3>
+        {notesError && <div role="alert" className="text-[12.5px] text-danger">Couldn't load topic notes: {notesError} <button className="underline" onClick={() => void load()}>Retry</button></div>}
+        <div className="rounded-xl border border-line bg-card px-3.5">
+          {notes.map((name) => <TopicNote key={`${bot.slug}:${name}`} slug={bot.slug} name={name} />)}
+        </div>
+      </section>}
       <MemoryFileCard
         key={`${bot.slug}:shared`}
         title="Shared by all Bots"
@@ -151,6 +169,24 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       </div>
     </div>
   );
+}
+
+function TopicNote({ slug, name }: { slug: string; name: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const load = async () => {
+    setLoading(true); setError("");
+    try { setText(await memoryApi.note(slug, name)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't load note"); }
+    finally { setLoading(false); }
+  };
+  return <details className="py-2 text-[13px]" onToggle={(event) => { if (event.currentTarget.open && text === null && !loading && !error) void load(); }}>
+    <summary className="cursor-pointer break-words">{name}</summary>
+    {loading && <p className="mt-2 text-muted">Loading…</p>}
+    {error && <p role="alert" className="mt-2 text-danger">Couldn't load note: {error} <button className="underline" onClick={() => void load()}>Retry</button></p>}
+    {text !== null && <div className="md mt-2 break-words text-[13.5px] leading-[21px]"><RichMarkdown>{text}</RichMarkdown></div>}
+  </details>;
 }
 
 function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, onSaved, botName }: {
