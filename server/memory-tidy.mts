@@ -17,10 +17,10 @@ export function memoryTidyPrompt(bot: Pick<Bot, "adopted">): string {
 
 1. Read \`${folder}/MEMORY.md\` and \`${folder}/log.md\`.
 2. Keep \`MEMORY.md\` inside the snapshot budget: ${MEMORY_LIMITS.snapshotBotLines} lines and ${MEMORY_LIMITS.snapshotBotChars.toLocaleString("en-US")} characters. The gateway copies only that much into a fresh session, so anything past it is invisible. Count by reading the file; do not run shell commands.
-3. Merge repeated facts into one short line under its heading. When two lines disagree, keep the newest and delete the older. Move dated diary entries to \`${folder}/log.md\`.
-4. Remove only what you can prove is stale, superseded or contradicted by a newer line. Never delete a unique fact you cannot verify; list it instead.
-5. Leave the user's own wording alone when it is already a clear fact.
-6. Report the final line and character count, what you merged, removed or moved, and anything you left for the user to decide. If nothing changed, say so in one line.`;
+3. Near the budget, move detailed sections verbatim into \`${folder}/notes/<topic>.md\`, preserving existing note content. Leave a concise one-line pointer in MEMORY.md: "Fact summary → ${folder}/notes/<topic>.md". Read relevant notes before changing them.
+4. Review past-dated future items: change them to past tense only when the date and wording support that, without assuming the event happened. Leave uncertain items for the user.
+5. Preserve unique facts and the user's wording, except for the date review above. Move details only after preserving them in the note; list duplicates or contradictions for the user to decide. Never restore something the user asked you to forget.
+6. Report the final line and character count, what you moved or reviewed, and anything left for the user to decide. If nothing changed, say so in one line.`;
 }
 
 export const MEMORY_TIDY_PROMPT = memoryTidyPrompt({ adopted: false });

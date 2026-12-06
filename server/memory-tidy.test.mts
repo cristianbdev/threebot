@@ -31,7 +31,8 @@ test("the prompt uses the current memory model and its snapshot budget", () => {
   assert.match(MEMORY_TIDY_PROMPT, /200 lines/u);
   assert.match(MEMORY_TIDY_PROMPT, /8,000 characters/u);
   assert.match(MEMORY_TIDY_PROMPT, /memory\/log\.md/u);
-  assert.doesNotMatch(MEMORY_TIDY_PROMPT, /memory\/notes|memory_/u);
+  assert.match(MEMORY_TIDY_PROMPT, /memory\/notes\/<topic>\.md/u);
+  assert.match(MEMORY_TIDY_PROMPT, /past-dated future items/u);
   assert.match(MEMORY_TIDY_PROMPT, /one short paragraph/u);
 });
 

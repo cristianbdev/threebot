@@ -50,6 +50,14 @@ function normalizeText(value: string): string {
   return value.replace(/\r\n?/g, "\n");
 }
 
+/** Reject recognizable unsafe content at the gateway's Memory tab write boundary. */
+export function memoryTextError(value: string): string | null {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)) return "Memory contains control or bidirectional formatting characters.";
+  if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+\/-]{20,})/iu.test(value)) return "Memory contains a possible secret. Store secrets in the Vault.";
+  if (/\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|rules|prompts)\b|\b(?:override|reveal)\s+(?:the\s+)?(?:system|developer)\s+(?:instructions|prompt)\b/iu.test(value)) return "Memory contains a possible instruction override.";
+  return null;
+}
+
 /** The revision a save must send back, so it never silently replaces a newer edit. */
 export function revisionOf(content: string): string {
   return createHash("sha256").update(normalizeText(content)).digest("hex");
@@ -148,7 +156,15 @@ export async function writeTextAtomic(file: string, content: string, mode?: numb
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temp, content, { mode: mode ?? (existing ? existing.mode & 0o777 : 0o644) });
-    await fs.rename(temp, file);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.rename(temp, file);
+        break;
+      } catch (error) {
+        if (process.platform !== "win32" || attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
     throw error;
@@ -176,6 +192,8 @@ async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
 export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown }): Promise<MemorySaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   if (text.length > MEMORY_LIMITS.fileChars) return Promise.resolve({ ok: false, code: "invalid", message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.` });
+  const error = memoryTextError(text);
+  if (error) return Promise.resolve({ ok: false, code: "invalid", message: error });
   const file = memoryFilePath(botDir, sharedFile, scope);
   return oneWriter(file, async () => {
     const current = await readIfExists(file);

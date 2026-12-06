@@ -81,6 +81,7 @@ ${bot.adopted ? `- Your folder is ${userName}'s project at ${folder}: you were m
 - Never put passwords, keys, tokens or identity numbers in memory: those belong in the Vault.
 - Facts every Bot needs (name, timezone, key people) go in \`${botsRoot}/.botapp/shared-memory.md\`, which every Bot reads.
 - \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
+- For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. Review past-dated future items without assuming an event happened.
 ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 ## Visuals
 - When ${userName} asks for a chart, dashboard, report, table or any visual, build a self-contained HTML page and show it with \`html_render\` (check it with \`html_preview\` first). It appears inline in the chat like an app card. Don't describe what the page already shows; reply with only what it doesn't say.
