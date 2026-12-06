@@ -72,6 +72,7 @@ export {
   botThreadStatus,
   selectThread,
   markThreadRead,
+  markVisibleThreadRead,
   markThreadUnread,
   loadThreadFamily,
   uploadAttachment,

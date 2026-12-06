@@ -263,6 +263,8 @@ test('settings saves serialize concurrent updates', async (t) => {
     assert.deepEqual(results.filter((result) => result.status !== 200), [], logs());
     const settings = (await request('/api/settings')).body;
     for (const [key, value] of updates) assert.equal(settings[key], value, `${key} should survive overlapping saves`);
+    assert.equal(settings.notifyBackgroundThreads, false, 'background conversation dots start muted');
+    assert.equal((await request('/api/settings', 'PUT', { notifyBackgroundThreads: 'yes' })).status, 400, 'the switch must be a boolean');
   } finally {
     await stop();
   }

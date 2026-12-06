@@ -4,6 +4,8 @@ import { revokeAssetHandles } from "../lib/assetCopies";
 import { isDrawingJob } from "../lib/avatarDrawing";
 import { isWorkflowStep, listedThreads } from "../lib/workflowSteps";
 import { botBadge, notificationContent, notificationTarget, waitingThread } from "../lib/notification";
+import { chatOnScreen, threadNeedsRead } from "../lib/notificationDots";
+import { MOBILE_LAYOUT_QUERY } from "../lib/layout";
 import { enablePushNotifications, pushTurnedOff } from "../lib/push";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag } from "../lib/routineAlerts";
 import { canStartSideChat, isSideChat, sideChatTitle } from "../lib/sideChats";
@@ -510,13 +512,41 @@ export function botThreadStatus(bot: Pick<Bot, "mainThreadId">, threadId: string
 export function selectThread(bot: Bot, threadId: string, fromSearch = false) {
   set({ selected: botReferenceKey(bot), selectedThreadId: threadId === bot.mainThreadId ? null : threadId, exchangeBotSlug: null, page: null, projectItemId: null, ...(fromSearch ? { dialog: null, searchResultRevision: get().searchResultRevision + 1 } : {}) });
   if (linkedOnly(threadId)) return;
-  threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() }).catch(() => {});
+  // Opening a chat in a hidden tab or behind a modal is not reading it.
+  if (chatIsOnScreen(bot, threadId)) visitThread(threadId).catch(() => {});
   loadThreadFamily(threadId);
 }
 
+function chatIsOnScreen(bot: Bot, threadId: string): boolean {
+  const visible = typeof document === "undefined" || document.visibilityState === "visible";
+  const narrow = typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches;
+  return chatOnScreen(get(), bot, threadId, { visible, narrow });
+}
+
+function visitThread(threadId: string) {
+  return threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() });
+}
+
 export async function markThreadRead(threadId: string) {
-  await threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() });
+  await visitThread(threadId);
   await reconcileThread(threadId);
+}
+
+/** Acknowledge the open chat only while it is visibly on screen; a hidden tab or a covering panel waits. */
+export async function markVisibleThreadRead(): Promise<boolean> {
+  const state = get();
+  const selected = state.selected;
+  const bot = selected
+    ? state.bots[selected] ?? state.historicalBots[selected] ?? Object.values({ ...state.bots, ...state.historicalBots }).find((candidate) => `archived:${candidate.mainThreadId}` === selected)
+    : undefined;
+  const threadId = state.selectedThreadId ?? bot?.mainThreadId ?? null;
+  if (!bot || !threadId || !threadNeedsRead(state.threads[threadId]) || !chatIsOnScreen(bot, threadId)) return false;
+  try {
+    await markThreadRead(threadId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function markThreadUnread(threadId: string) {

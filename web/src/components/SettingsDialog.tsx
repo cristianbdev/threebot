@@ -403,6 +403,8 @@ function pushBlocker(status: PushDeviceStatus): string {
 }
 
 function NotificationsPane() {
+  const save = useContext(SettingsSave);
+  const settings = useApp((s) => s.settings);
   const [status, setStatus] = useState<PushDeviceStatus | null>(null);
   const [devices, setDevices] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -463,6 +465,11 @@ function NotificationsPane() {
   return (
     <>
       <p className="mb-5 text-[13px] leading-6 text-muted">Push reaches this browser or installed app when Threebot is closed. Each Bot has its own Notifications switch in Details.</p>
+      <Group title="Conversations">
+        <Row title="Background conversation dots" desc="Unread dots for conversations your Bots start by themselves, such as routines and background tasks. Off keeps them quiet; a card that needs you still shows.">
+          <Switch checked={settings?.notifyBackgroundThreads === true} onChange={(on) => void save({ notifyBackgroundThreads: on })} label="Background conversation dots" />
+        </Row>
+      </Group>
       {blocker && <div role="status" className="mb-5 rounded-xl bg-active p-3.5 text-[13px] leading-5 text-muted">{blocker}</div>}
       <Group title="This device">
         <Row title="Push notifications" desc={!status.secure || !status.supported ? "Unavailable on this device." : status.subscribed ? "On for this device." : "Off for this device."}>

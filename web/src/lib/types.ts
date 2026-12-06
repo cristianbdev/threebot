@@ -69,6 +69,8 @@ export type Settings = {
   defaultModel: ModelSelection | null;
   /** Settings → Avatar drawing model. Null picks a fast model automatically (see lib/avatarDrawing). */
   avatarDrawingModel?: ModelSelection | null;
+  /** Show unread dots and notices for conversations Bots start in the background. Off keeps them quiet. */
+  notifyBackgroundThreads?: boolean;
   /** Settings → Beta: experimental features, saved on the server because they change what Bots get. */
   beta: { projects: boolean; settleBotThreads?: boolean; profiles?: boolean };
   codingWork?: CodingWork | null;

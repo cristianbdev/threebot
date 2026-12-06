@@ -1,4 +1,5 @@
-import { columnWidth, type Column } from "../lib/layout";
+import { columnWidth, MOBILE_LAYOUT_QUERY, type Column } from "../lib/layout";
+import { chatOnScreen } from "../lib/notificationDots";
 import { t3 } from "../lib/t3";
 import { get, set, useApp, type Dialog, type ToastLink } from "./context";
 import { stopRoomPoll } from "./roomsSlice";
@@ -7,8 +8,12 @@ export function select(slug: string | null) {
   stopRoomPoll();
   set({ selected: slug, selectedThreadId: null, exchangeBotSlug: null, page: null, projectItemId: null, selectedRoom: null, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null });
   if (slug) localStorage.setItem("bot.selected", slug);
-  const bot = slug ? get().bots[slug] : null;
-  if (bot?.mainThreadId) t3.dispatch({ type: "thread.visit", threadId: bot.mainThreadId, visitedAt: new Date().toISOString() }).catch(() => {});
+  const state = get();
+  const bot = slug ? state.bots[slug] : null;
+  if (bot?.mainThreadId && chatOnScreen(state, bot, bot.mainThreadId, {
+    visible: typeof document === "undefined" || document.visibilityState === "visible",
+    narrow: typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches,
+  })) t3.dispatch({ type: "thread.visit", threadId: bot.mainThreadId, visitedAt: new Date().toISOString() }).catch(() => {});
 }
 
 export function openExchange(otherSlug: string | null) {

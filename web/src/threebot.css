@@ -1,5 +1,36 @@
 /* Threebot's own look: a messaging app, not a console. Loaded after every other stylesheet. */
 
+/* Semantic notification dots. Values mirror DOT_TOKENS in lib/themes.ts; the test checks contrast
+   against the plain, hover and selected row backgrounds (>= 3:1 graphics, >= 4.5:1 text). */
+:root {
+  --dot-needs-you: #a05a00;
+  --dot-needs-you-text: #8a5200;
+  --dot-failed: #c4503e;
+  --dot-failed-seen: #bf5a49;
+  --dot-failed-text: #a9402f;
+  --dot-unread: #1a1c1f;
+  --dot-unread-text: #1a1c1f;
+}
+.dark {
+  --dot-needs-you: #f0a030;
+  --dot-needs-you-text: #f0a030;
+  --dot-failed: #e07a66;
+  --dot-failed-seen: #b87868;
+  --dot-failed-text: #f09a88;
+  --dot-unread: #f2f0fb;
+  --dot-unread-text: #f2f0fb;
+}
+/* Graphite is its own dark face; state it explicitly so a future palette change cannot drift. */
+.dark[data-palette="graphite"] {
+  --dot-needs-you: #f0a030;
+  --dot-needs-you-text: #f0a030;
+  --dot-failed: #e07a66;
+  --dot-failed-seen: #b87868;
+  --dot-failed-text: #f09a88;
+  --dot-unread: #f2f0fb;
+  --dot-unread-text: #f2f0fb;
+}
+
 /* Chat header: the agent's name with what it is doing underneath. */
 .chat-header { background: var(--bg-chat); border-bottom: 1px solid var(--border); }
 .chat-title { height: auto; min-height: 36px; border: 0; background: transparent; backdrop-filter: none; align-items: center; }
@@ -53,7 +84,7 @@
 }
 /* Without hover, a tap on the status opens the chat; a long press opens the menu. */
 @media (hover: none) { .row-options:not(:focus-visible) { pointer-events: none; } }
-.working-dots { position: relative; flex: none; width: 16px; height: 16px; margin-right: -4px; opacity: .5; }
+.working-dots { position: relative; flex: none; width: 16px; height: 16px; margin-right: 0; opacity: .5; }
 .working-dots i { --turn: 0deg; position: absolute; inset: 5.75px; border-radius: 50%; background: var(--accent); transform: rotate(var(--turn)) translateY(-5.5px); }
 .working-dots i:nth-child(2) { --turn: 120deg; }
 .working-dots i:nth-child(3) { --turn: 240deg; }
@@ -63,6 +94,20 @@
 }
 @keyframes dots-orbit { to { transform: rotate(360deg); } }
 @keyframes dots-spiral { from { transform: rotate(var(--turn)) translateY(-6.8px) scale(.8); } to { transform: rotate(var(--turn)) translateY(-3px); } }
+/* A row keeps separate slots for the working spinner and the semantic dot, so both can show. The
+   dot's slot is always reserved: text truncates before indicators ever compress. */
+.row-indicators { display: flex; flex: none; align-items: center; gap: 6px; }
+.row-dot-slot { display: flex; flex: none; width: 8px; height: 8px; align-items: center; justify-content: center; }
+.semantic-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--dot-unread); }
+.semantic-dot[data-dot="needs_you"] { background: var(--dot-needs-you); }
+.semantic-dot[data-dot="failed"] { background: var(--dot-failed); }
+.semantic-dot[data-dot="failed"][data-seen="true"] { background: var(--dot-failed-seen); }
+.semantic-dot[data-dot="unread"] { background: var(--dot-unread); }
+@media (prefers-reduced-motion: no-preference) {
+  /* One slow breath for amber, the state that waits on a person. No motion under reduced motion. */
+  .semantic-dot[data-dot="needs_you"] { animation: semantic-dot-breathe 2.4s ease-in-out infinite; }
+}
+@keyframes semantic-dot-breathe { 50% { transform: scale(1.14); } }
 .bot-details .rounded-2xl { border-radius: 18px; }
 .details-model .flex > div { min-width: 0; }
 
@@ -88,6 +133,10 @@
   .mobile-home .bot-row-name { font-size: 16.5px; font-weight: 500; }
   .mobile-home .bot-row-time { font-size: 13px; }
   .mobile-home .bot-row-preview { font-size: 14.5px; line-height: 20px; }
+  /* Phone lists use the larger dot from the design system; the row still truncates first. */
+  .semantic-dot { width: 10px; height: 10px; }
+  .row-dot-slot { width: 10px; height: 10px; }
+  .row-indicators { gap: 5px; }
 
   /* Search moves to the top; creating a Bot takes the thumb position. */
   .mobile-home-toolbar { justify-content: space-between; }

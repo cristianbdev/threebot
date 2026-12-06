@@ -54,3 +54,23 @@ export function notificationTarget(slug: string, kind: "finished" | "waiting", t
 export function botBadge(bot: { slug: string; avatarImage?: string | null }): string {
   return typeof bot.avatarImage === "string" && bot.avatarImage ? "/api/push/badge.png" : `/api/bots/${encodeURIComponent(bot.slug)}/badge.png`;
 }
+
+/** The PWA icon badge counts only items that need the user (amber), never routine or unread noise. */
+export function appBadgeCount(dots: Iterable<{ state?: unknown } | null | undefined>): number {
+  let count = 0;
+  for (const dot of dots) if (dot?.state === "needs_you") count += 1;
+  return count;
+}
+
+/** setAppBadge is not in this toolchain's DOM lib; current browsers implement it. */
+export type AppBadgeNavigator = Navigator & {
+  setAppBadge?: (contents?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+
+/** Show the count on the installed app's icon, or clear it when nothing needs the user. */
+export function syncAppBadge(count: number, target: AppBadgeNavigator | undefined = typeof navigator === "undefined" ? undefined : navigator as AppBadgeNavigator): void {
+  if (!target) return;
+  const work = count > 0 ? target.setAppBadge?.(Math.trunc(count)) : target.clearAppBadge?.();
+  work?.catch(() => { /* An unsupported or refused badge is not worth interrupting the page for. */ });
+}

@@ -22,6 +22,8 @@ import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
 import { boot, botStatus, machineOf, openDialog, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
+import { appBadgeCount, syncAppBadge } from "./lib/notification";
+import { botNotificationDot, chatOnScreen } from "./lib/notificationDots";
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
 import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
@@ -122,6 +124,16 @@ function useTitleBadge() {
   useEffect(() => {
     const n = Object.values(bots).filter((b) => !b.hidden && ["unread", "waiting"].includes(botStatus(b))).length;
     document.title = n ? `(${n}) Threebot` : "Threebot";
+    // The PWA icon badge is for what needs a person (amber) only: unread replies and routine noise stay out.
+    const state = useApp.getState();
+    const visible = typeof document === "undefined" || document.visibilityState === "visible";
+    const narrow = typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches;
+    const dots = Object.values(bots).filter((bot) => !bot.hidden).map((bot) => botNotificationDot(bot, bot.mainThreadId ? threads[bot.mainThreadId] : undefined, {
+      viewed: bot.mainThreadId ? chatOnScreen(state, bot, bot.mainThreadId, { visible, narrow }) : false,
+      tasks: state.tasks,
+      notifyBackgroundThreads: state.settings?.notifyBackgroundThreads === true,
+    }));
+    syncAppBadge(appBadgeCount(dots));
   }, [bots, threads]);
 }
 
