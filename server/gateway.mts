@@ -84,6 +84,8 @@ import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
 import { createMachineRoutes } from "./routes/machines.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
+import { createFileSnapshotRoutes } from "./routes/files.mts";
+import { createFileSnapshots } from "./file-snapshots.mts";
 import { createMcpServers } from "./mcp-servers.mts";
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
@@ -742,6 +744,12 @@ const mainBots = createMainBotRegistry({
 });
 const getBot = (slug: string) => mainBots.get(slug);
 const listBots = () => mainBots.list();
+// Shared files are copied once per workspace path, by content, so edits and deletions cannot change an old card.
+const fileSnapshots = createFileSnapshots({
+  root: path.join(appDir, "file-snapshots"),
+  workspaces: async () => (await listBots()).filter((bot) => bot.environmentId === "local").map((bot) => bot.workspaceRoot),
+  log: (message, error) => console.warn(message, error instanceof Error ? error.message : error),
+});
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
@@ -1579,6 +1587,8 @@ const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
   readBody,
   requireJson,
 }));
+let cachedFileSnapshotRoutes: ReturnType<typeof createFileSnapshotRoutes> | null = null;
+const fileSnapshotRoutes = () => (cachedFileSnapshotRoutes ??= createFileSnapshotRoutes({ snapshots: fileSnapshots, send, readBody, requireJson }));
 let cachedWebhookRoutes: ReturnType<typeof createWebhookRoutes> | null = null;
 const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
   webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
@@ -1630,6 +1640,7 @@ const server = http.createServer(async (req, res) => {
       return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
     }
 
+    if (await fileSnapshotRoutes().handle(req, res, url)) return;
     if (await machineRoutes().handle(req, res, url)) return;
     if (await mcpRoutes().handle(req, res, url)) return;
     const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart))?)?$/.exec(p);

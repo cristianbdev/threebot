@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FILE_CARD_COLORS, cachedFileSize, fileSizeFromHead, formatSize, type FileGlyphKind } from "../lib/fileCards";
+import { workspaceFileSnapshot, type WorkspaceSnapshot } from "../lib/fileSnapshots";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { WorkspaceFileContext } from "./WorkspaceResource";
@@ -46,20 +47,76 @@ export function FileGlyph({ kind }: { kind: FileGlyphKind }) {
   );
 }
 
-/** The signed URL of a workspace file, for HEAD probes and playback. */
+type SnapshotState =
+  | { kind: "loading" }
+  | { kind: "ready"; snapshot: WorkspaceSnapshot }
+  | { kind: "missing" }
+  | { kind: "unavailable" }
+  | { kind: "unsupported" };
+
+/**
+ * The immutable snapshot of a local workspace file, asked once per path. `unsupported` means an older
+ * gateway or a linked machine: its caller may sign the live file instead. A missing or unavailable
+ * snapshot is final, so the UI says so rather than showing a file that changed under the old message.
+ */
+export function useWorkspaceSnapshot(path: string | undefined): SnapshotState {
+  const workspace = useContext(WorkspaceFileContext);
+  const threadId = workspace?.threadId ?? null;
+  const workspaceRoot = workspace?.workspaceRoot ?? null;
+  const local = Boolean(threadId && !threadId.startsWith("environment:"));
+  const [state, setState] = useState<SnapshotState>({ kind: "loading" });
+  useEffect(() => {
+    setState({ kind: "loading" });
+    if (!path || !threadId || !workspaceRoot) { setState({ kind: "unsupported" }); return; }
+    if (!local) { setState({ kind: "unsupported" }); return; }
+    let live = true;
+    workspaceFileSnapshot(workspaceRoot, path).then((result) => {
+      if (live) setState(result.kind === "ready" ? result : result.kind === "unsupported" ? { kind: "unsupported" } : { kind: result.kind });
+    }).catch(() => { if (live) setState({ kind: "unsupported" }); });
+    return () => { live = false; };
+  }, [local, path, threadId, workspaceRoot]);
+  return state;
+}
+
+/** The live signed URL of a workspace file, for callers that cannot use a snapshot. */
 export function useWorkspaceAssetUrl(path: string | undefined): string | null {
+  return useSignedWorkspaceAsset(path).url;
+}
+
+function useSignedWorkspaceAsset(path: string | undefined): { url: string | null; status: "idle" | "loading" | "ready" | "error" } {
   const threadId = useContext(WorkspaceFileContext)?.threadId ?? null;
-  const [signed, setSigned] = useState<{ threadId: string; path: string; url: string } | null>(null);
+  const [signed, setSigned] = useState<{ threadId: string; path: string; status: "ready" | "error"; url: string | null } | null>(null);
   useEffect(() => {
     setSigned(null);
     if (!threadId || !path) return;
     let live = true;
     Promise.resolve().then(() => { workspaceClient(threadId); return workspaceAssetUrl({ _tag: "workspace-file", threadId, path }); })
-      .then((url) => { if (live) setSigned({ threadId, path, url }); })
-      .catch(() => {});
+      .then((url) => { if (live) setSigned({ threadId, path, status: "ready", url }); })
+      .catch(() => { if (live) setSigned({ threadId, path, status: "error", url: null }); });
     return () => { live = false; };
   }, [threadId, path]);
-  return signed?.threadId === threadId && signed.path === path ? signed.url : null;
+  if (!threadId || !path) return { url: null, status: "idle" };
+  if (!signed || signed.threadId !== threadId || signed.path !== path) return { url: null, status: "loading" };
+  return { url: signed.url, status: signed.status };
+}
+
+export type WorkspaceAsset =
+  | { kind: "loading"; url: null; size: null }
+  | { kind: "ready"; url: string; size: number | null }
+  | { kind: "unavailable"; url: null; size: null };
+
+/** One workspace file as a card, thumbnail, player or viewer should draw it: snapshot first, live only when unsupported. */
+export function useWorkspaceAsset(path: string | undefined): WorkspaceAsset {
+  const snapshot = useWorkspaceSnapshot(path);
+  const fallback = snapshot.kind === "unsupported";
+  const live = useSignedWorkspaceAsset(fallback ? path : undefined);
+  const liveSize = useFileSize(fallback ? path : undefined, live.url);
+  if (snapshot.kind === "ready") return { kind: "ready", url: snapshot.snapshot.url, size: snapshot.snapshot.size };
+  if (snapshot.kind === "missing" || snapshot.kind === "unavailable") return { kind: "unavailable", url: null, size: null };
+  if (snapshot.kind === "loading") return { kind: "loading", url: null, size: null };
+  if (live.status === "ready" && live.url) return { kind: "ready", url: live.url, size: liveSize };
+  if (live.status === "error") return { kind: "unavailable", url: null, size: null };
+  return { kind: "loading", url: null, size: null };
 }
 
 /** The Content-Length of a workspace file, probed once via HEAD on its signed URL. */
@@ -103,8 +160,8 @@ export function FileCard({ name, detail, kind, onOpen, buttonRef, workspacePath,
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = useSeen(root);
-  const url = useWorkspaceAssetUrl(visible ? workspacePath : undefined);
-  const size = useFileSize(workspacePath, url);
+  const asset = useWorkspaceAsset(visible ? workspacePath : undefined);
+  const detailText = asset.kind === "unavailable" && workspacePath ? "Unavailable" : formatSize(asset.size) ?? detail;
   return (
     <div ref={root} className="group relative flex h-[72px] w-[355px] min-w-0 max-w-full items-center gap-[10px] rounded-[18px] border-[0.5px] border-file-card-border bg-file-card-bg pr-6 pl-[15.5px]">
       <button type="button" ref={buttonRef} onClick={onOpen} aria-label={`Open ${name}`} title={name}
@@ -112,7 +169,7 @@ export function FileCard({ name, detail, kind, onOpen, buttonRef, workspacePath,
         <FileGlyph kind={kind} />
         <span className="min-w-0">
           <span className="block truncate text-[15px] leading-5">{name}</span>
-          <span className="mt-[2px] block truncate text-[13px] leading-4 text-muted">{size !== null ? formatSize(size) ?? detail : detail}</span>
+          <span className="mt-[2px] block truncate text-[13px] leading-4 text-muted">{detailText}</span>
         </span>
       </button>
       {children && (

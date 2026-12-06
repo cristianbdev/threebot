@@ -1,0 +1,21 @@
+/* The seek control is a real range input over the waveform: 44px tall for touch, focused like any control. */
+.audio-seek-range {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  color: inherit;
+}
+.audio-seek-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+.audio-seek-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: transparent; }
+.audio-seek-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 999px;
+  background: currentColor;
+}
+.audio-seek-range::-moz-range-track { height: 4px; border-radius: 999px; background: transparent; }
+.audio-seek-range::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 999px; background: currentColor; }
+.audio-seek-range:disabled { opacity: 0.45; }

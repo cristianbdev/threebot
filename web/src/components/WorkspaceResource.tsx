@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { ArrowUp, Download, ZoomIn, ZoomOut } from "lucide-react";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
+import { workspaceFileSnapshot } from "../lib/fileSnapshots";
 import { workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { themedWorkspacePage } from "../lib/workspacePage";
@@ -21,30 +22,39 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
   const remote = !path && typeof src === "string" && /^(https?:)?\/\//i.test(src) ? src : null;
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const viewerImage: ViewerImage | null = path && threadId ? { key: `workspace:${path}`, alt: alt ?? "", name: path.split("/").at(-1), resource: { _tag: "workspace-file", threadId, path } }
+  const viewerImage: ViewerImage | null = path && threadId ? { key: `workspace:${path}`, alt: alt ?? "", name: path.split("/").at(-1), workspaceRoot: workspace?.workspaceRoot, resource: { _tag: "workspace-file", threadId, path } }
     : remote ? { key: `remote:${remote}`, alt: alt ?? "", src: remote } : null;
   const { ref, open, viewer } = useOpenImage(viewerImage);
   useEffect(() => {
-    setUrl(null); setError(false);
+    setUrl(null); setError(false); setUnavailable(false);
     if (!path) return;
     if (!threadId) { setError(true); return; }
     let live = true;
-    Promise.resolve().then(() => {
+    Promise.resolve().then(async () => {
       workspaceClient(threadId);
+      const root = workspace?.workspaceRoot;
+      if (root && !threadId.startsWith("environment:")) {
+        const snapshot = await workspaceFileSnapshot(root, path);
+        if (snapshot.kind === "ready") return snapshot.snapshot.url;
+        if (snapshot.kind === "missing" || snapshot.kind === "unavailable") { if (live) setUnavailable(true); return null; }
+      }
       // An inline picture is kept on sight: one request, and it is there on the next cold start.
       const resource = { _tag: "workspace-file" as const, threadId, path };
       return assetSource(() => workspaceAssetUrl(resource), assetKey(resource, threadId), { owner: `view:${threadId}` });
     }).then((source) => {
+      if (source === null) return;
       if (!isAssetSource(source)) throw new Error("Invalid asset response");
       if (live) setUrl(source);
     }).catch(() => { if (live) setError(true); });
     return () => { live = false; };
-  }, [path, threadId, attempt]);
+  }, [path, threadId, workspace?.workspaceRoot, attempt]);
   if (!path || !workspace) {
     if (!remote) return <span>{alt ?? "Image unavailable"}</span>;
     return <InlineImage buttonRef={ref} src={remote} alt={alt} onOpen={open} viewer={viewer} />;
   }
+  if (unavailable) return <span role="status">This file's saved snapshot is no longer available.</span>;
   if (error) return <span role="status">Couldn't load image. <button className="underline" onClick={() => setAttempt((value) => value + 1)}>Retry</button></span>;
   if (!url) return <span role="status">Loading image…</span>;
   return <InlineImage buttonRef={ref} src={url} alt={alt} onOpen={open} viewer={viewer} onError={() => { const key = assetKey({ _tag: "workspace-file", threadId, path }, threadId ?? undefined); if (key) void dropAsset(key); setError(true); }} />;
@@ -60,7 +70,7 @@ function InlineImage({ buttonRef, src, alt, onOpen, onError, viewer }: { buttonR
   </>;
 }
 
-type ResourceState = { kind: "loading" } | { kind: "error"; url?: string } | { kind: "ready"; url: string; content: string | null; bytes?: ArrayBuffer };
+type ResourceState = { kind: "loading" } | { kind: "error"; url?: string } | { kind: "unavailable" } | { kind: "ready"; url: string; content: string | null; bytes?: ArrayBuffer };
 
 /** Diagnose the failing boundary without logging signed URLs or file contents. */
 function reportResourceFailure(stage: string, resource: LibraryResource | null, fileKind: string, error: unknown) {
@@ -68,20 +78,20 @@ function reportResourceFailure(stage: string, resource: LibraryResource | null, 
   console.error("[workspace-resource]", { stage, resourceType: resource?._tag, fileKind, message });
 }
 
-type ResourceViewerProps = { scopeThreadId?: string | null; resource: LibraryResource | null; title: string; fileKind?: ReturnType<typeof workspaceFileKind>; onClose: () => void; renderText?: (text: string) => ReactNode; onAsk?: (text: string) => void };
+type ResourceViewerProps = { scopeThreadId?: string | null; resource: LibraryResource | null; title: string; fileKind?: ReturnType<typeof workspaceFileKind>; onClose: () => void; renderText?: (text: string) => ReactNode; onAsk?: (text: string) => void; workspaceRoot?: string };
 
 const PDF_ZOOM_PERCENT = { min: 50, max: 200, step: 25 };
 
 /** Use T3's signed resource endpoint for reads and previews, retaining the mounted conversation. Images open full screen. */
 export function WorkspaceResourceViewer(props: ResourceViewerProps) {
   const workspaceContext = useContext(WorkspaceFileContext);
-  const { resource, title, fileKind, onClose, scopeThreadId } = props;
+  const { resource, title, fileKind, onClose, scopeThreadId, workspaceRoot } = props;
   const kind = fileKind ?? workspaceFileKind(resource?._tag === "workspace-file" ? resource.path : title);
   if (kind !== "image" || !resource) return <ResourceSheet {...props} />;
-  return <ImageViewer images={[{ key: JSON.stringify(resource), alt: title, name: title, resource }]} initialIndex={0} onClose={onClose} scopeThreadId={scopeThreadId ?? workspaceContext?.threadId ?? null} />;
+  return <ImageViewer images={[{ key: JSON.stringify(resource), alt: title, name: title, resource, workspaceRoot: workspaceRoot ?? workspaceContext?.workspaceRoot }]} initialIndex={0} onClose={onClose} scopeThreadId={scopeThreadId ?? workspaceContext?.threadId ?? null} />;
 }
 
-function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, onAsk }: ResourceViewerProps) {
+function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, onAsk, workspaceRoot: explicitWorkspaceRoot }: ResourceViewerProps) {
   const sidebarWidth = useApp(s => s.sidebarCompact ? 72 : s.sidebarWidth);
   const workspaceContext = useContext(WorkspaceFileContext);
   const ownerThreadId = scopeThreadId ?? workspaceContext?.threadId ?? null;
@@ -104,8 +114,18 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     setZoomPercent(100);
     (async () => {
       if (resource._tag === "workspace-file") workspaceClient(resource.threadId);
-      const url = await workspaceAssetUrl(resource, ownerThreadId);
-      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+      let url: string;
+      const snapshotRoot = resource._tag === "workspace-file" && !resource.threadId.startsWith("environment:") ? explicitWorkspaceRoot ?? workspaceContext?.workspaceRoot : undefined;
+      if (snapshotRoot && resource._tag === "workspace-file") {
+        // A local shared file opens from its immutable snapshot, so a later edit or deletion cannot
+        // change a document, its download or its playback while someone is reading it.
+        const snapshot = await workspaceFileSnapshot(snapshotRoot, resource.path);
+        if (snapshot.kind === "missing" || snapshot.kind === "unavailable") { if (live) setState({ kind: "unavailable" }); return; }
+        url = snapshot.kind === "ready" ? snapshot.snapshot.url : await workspaceAssetUrl(resource, ownerThreadId);
+      } else {
+        url = await workspaceAssetUrl(resource, ownerThreadId);
+      }
+      if (!url.startsWith("/t3/") && !url.startsWith("/api/file-snapshots/")) throw new Error("Invalid asset response");
       // Media elements report HTTP/decode failures themselves and support
       // streaming/range requests. Do not prefetch or buffer the complete file.
       if (["image", "video", "audio"].includes(resolvedFileKind)) {
@@ -131,7 +151,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     });
     return () => { live = false; controller.abort(); };
   // Resource identity is stable even when callers construct a fresh object on render.
-  }, [resourceKey, resolvedFileKind, attempt, ownerThreadId]);
+  }, [resourceKey, resolvedFileKind, attempt, ownerThreadId, explicitWorkspaceRoot, workspaceContext?.workspaceRoot]);
   const failed = (error: unknown) => { reportResourceFailure("render", resource, resolvedFileKind, error); setState((current) => ({ kind: "error", url: current.kind === "ready" ? current.url : undefined })); };
   const original = state.kind === "ready" ? state.url : state.kind === "error" ? state.url : undefined;
   const rowsLabel = rowCount && (rowCount.truncated ? "1,000+ rows" : `${rowCount.count.toLocaleString("en-US")} ${rowCount.count === 1 ? "row" : "rows"}`);
@@ -151,6 +171,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
       {/* Room under the floating composer, so the end of a file (and a sheet's row note) can scroll clear of it. */}
       <div className={`scroll-thin min-h-0 flex-1 overflow-auto ${onAsk ? "pb-20" : ""}`}>
       {state.kind === "loading" && <p role="status" className="p-6 text-center text-[14px] text-muted">Loading file…</p>}
+      {state.kind === "unavailable" && <div role="alert" className="p-6 text-center text-[14px] text-muted"><p>This file's saved snapshot is no longer available.</p></div>}
       {state.kind === "error" && <div role="alert" className="p-6 text-center text-[14px] text-muted"><p>{navigator.onLine === false ? "You're offline. Reload to open this file once you're back online." : "Couldn't open this file. It may be unavailable or access may have expired."}</p><button className="mt-3 rounded-full bg-active px-4 py-2 text-fg" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
       {state.kind === "ready" && <>
         {resolvedFileKind === "audio" && <audio src={state.url} preload="metadata" controls aria-label={title} className="mx-auto my-6 max-w-full" onError={(event) => failed(new Error(`Media error ${event.currentTarget.error?.code ?? "unknown"}`))} />}

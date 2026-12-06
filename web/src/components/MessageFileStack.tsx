@@ -1,9 +1,10 @@
-import { memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
-import { FileCard as DocumentCard, FileGlyph, useFileSize, useWorkspaceAssetUrl } from "./FileCard";
+import { FileCard as DocumentCard, FileGlyph, useWorkspaceAsset } from "./FileCard";
 import { useOpenImage, type ViewerImage } from "./ImageViewer";
 import { WorkspaceFileContext } from "./WorkspaceResource";
 import { workspaceLinkPath } from "../lib/workspaceLinks";
+import "./AudioFileCard.css";
 import {
   fileGlyphKind, fileTypeLabel, formatSize, mediaDuration, mediaFileKind, mediaRowTiles,
   messageFileLinks, stackPage, type MessageFileLink,
@@ -21,21 +22,38 @@ function waveBars(name: string): number[] {
   return Array.from({ length: WAVE_BARS }, (_, index) => 4 + Math.abs((Math.sin(seed + index * 12.9898) * 43758.5453) % 1) * 16);
 }
 
-function AudioFileCard({ link }: { link: MessageFileLink }) {
-  const url = useWorkspaceAssetUrl(link.path);
-  const size = useFileSize(link.path, url);
+/** A sound shared in a Bot message: one play button, a seek bar that wraps on narrow bubbles, no autoplay. */
+export function AudioFileCard({ link }: { link: MessageFileLink }) {
+  const asset = useWorkspaceAsset(link.path);
+  const url = asset.url;
+  const size = asset.size;
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [seconds, setSeconds] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const bars = useMemo(() => waveBars(linkName(link)), [link]);
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const name = linkName(link);
+  const bars = useMemo(() => waveBars(name), [name]);
   const progress = seconds ? Math.min(1, elapsed / seconds) : 0;
-  const detail = [seconds !== null ? mediaDuration(seconds) : null, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ") || "Audio";
+  const unavailable = asset.kind === "unavailable";
+  const detail = unavailable ? "Unavailable" : [seconds !== null ? mediaDuration(seconds) : null, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ") || "Audio";
+
+  // A new source or a retry starts from silence: never play just because the card appeared.
+  useEffect(() => {
+    setPlaying(false);
+    setSeconds(null);
+    setElapsed(0);
+    setRate(1);
+    setPhase(asset.kind === "unavailable" ? "error" : "loading");
+  }, [asset.kind, asset.url, attempt]);
+
+  const retry = () => setAttempt((value) => value + 1);
   const toggle = () => {
     const element = audio.current;
-    if (!element) return;
-    if (element.paused) void element.play().catch(() => {});
+    if (!element || phase !== "ready") return;
+    if (element.paused) void element.play().catch(() => { setPlaying(false); setPhase("error"); });
     else element.pause();
   };
   const cycleRate = () => {
@@ -43,34 +61,67 @@ function AudioFileCard({ link }: { link: MessageFileLink }) {
     setRate(next);
     if (audio.current) audio.current.playbackRate = next;
   };
+  const seek = (value: number) => {
+    const element = audio.current;
+    if (!element || seconds === null) return;
+    const next = Math.min(Math.max(value, 0), seconds);
+    element.currentTime = next;
+    setElapsed(next);
+  };
+
   return (
-    <div className="relative h-[120px] w-[355px] min-w-0 max-w-full rounded-[18px] border-[0.5px] border-file-card-border bg-file-card-bg pt-[15px] pr-6 pl-[15.5px]">
-      <div className="flex items-center gap-[10px]">
+    <div data-audio-card className="w-[355px] min-w-0 max-w-full rounded-[18px] border-[0.5px] border-file-card-border bg-file-card-bg p-3 text-fg">
+      <div className="flex min-w-0 items-center gap-[10px]">
         <FileGlyph kind="audio" />
-        <span className="min-w-0">
-          <span className="block truncate text-[15px] leading-5">{linkName(link)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] leading-5">{name}</span>
           <span className="mt-[2px] block truncate text-[13px] leading-4 text-muted">{detail}</span>
         </span>
       </div>
-      <div className="absolute right-[12.5px] bottom-2 left-[8.5px] flex h-8 items-center gap-[11px] text-muted">
-        <span className="flex h-full shrink-0 items-center overflow-hidden rounded-full bg-file-card-pill">
-          <button type="button" onClick={toggle} aria-label={playing ? "Pause" : "Play"} className="grid h-full w-[34px] place-items-center">
-            {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" className="ml-0.5" />}
-          </button>
-          <button type="button" onClick={cycleRate} aria-label="Playback speed" title="Playback speed" className="h-full w-[34px] border-l-[0.5px] border-file-card-bg text-[13px] tabular-nums">{rate}×</button>
-        </span>
-        <span className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden" aria-hidden="true">
-          {bars.map((height, index) => (
-            <span key={index} className={`w-[2px] shrink-0 rounded-full ${index / WAVE_BARS < progress ? "bg-current" : "bg-file-card-wave"}`} style={{ height }} />
-          ))}
-        </span>
-        <span className="shrink-0 text-[14px] tabular-nums">{mediaDuration(elapsed)}</span>
-      </div>
-      <audio ref={audio} src={url ?? undefined} preload="metadata" hidden
-        onLoadedMetadata={(event) => setSeconds(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : null)}
-        onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)} />
+      {unavailable ? (
+        <p role="status" className="mt-3 text-[13px] leading-5 text-muted">This sound is no longer available. The saved copy is missing.</p>
+      ) : phase === "error" ? (
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-muted">
+          <p role="alert" className="min-w-0">Couldn't play audio.</p>
+          <button type="button" onClick={retry} className="min-h-11 rounded-full bg-file-card-pill px-4 text-fg focus-visible:outline-2 focus-visible:outline-accent">Retry</button>
+        </div>
+      ) : (
+        <div data-audio-controls className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-muted">
+          <span className="flex h-11 shrink-0 items-center overflow-hidden rounded-full bg-file-card-pill">
+            <button type="button" onClick={toggle} aria-label={playing ? `Pause ${name}` : phase === "ready" ? `Play ${name}` : `Loading ${name}`} disabled={phase !== "ready"}
+              className="grid size-11 place-items-center focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
+              {playing ? <Pause size={17} fill="currentColor" /> : phase === "ready" ? <Play size={17} fill="currentColor" className="ml-0.5" /> : <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+            </button>
+            <button type="button" onClick={cycleRate} aria-label="Playback speed" title="Playback speed" disabled={phase !== "ready"}
+              className="h-11 w-11 border-l-[0.5px] border-file-card-bg text-[13px] tabular-nums focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">{rate}×</button>
+          </span>
+          <span className="relative h-11 min-w-[96px] flex-1 basis-32">
+            <span className="pointer-events-none absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center gap-[3px] overflow-hidden" aria-hidden="true">
+              {bars.map((height, index) => (
+                <span key={index} className={`w-[2px] shrink-0 rounded-full ${index / WAVE_BARS < progress ? "bg-current" : "bg-file-card-wave"}`} style={{ height }} />
+              ))}
+            </span>
+            <input type="range" className="audio-seek-range absolute inset-0 h-11 w-full cursor-pointer text-fg disabled:cursor-default" min={0} max={seconds ?? 0} step={0.1}
+              value={Math.min(elapsed, seconds ?? 0)} onChange={(event) => seek(Number(event.currentTarget.value))}
+              disabled={phase !== "ready" || seconds === null} aria-label={seconds === null ? `Seek ${name}: duration unknown` : `Seek ${name}`}
+              aria-valuetext={seconds === null ? "Duration unknown" : `${mediaDuration(elapsed)} of ${mediaDuration(seconds)}`} />
+          </span>
+          <span className="shrink-0 text-[14px] tabular-nums">{seconds === null ? (size !== null ? formatSize(size) ?? "Audio" : "Audio") : `${mediaDuration(elapsed)} / ${mediaDuration(seconds)}`}</span>
+        </div>
+      )}
+      {url && !unavailable && (
+        <audio key={attempt} ref={audio} src={url} preload="metadata" hidden
+          onLoadedMetadata={(event) => {
+            const duration = event.currentTarget.duration;
+            setSeconds(Number.isFinite(duration) && duration > 0 ? duration : null);
+            setPhase("ready");
+          }}
+          onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => { setPlaying(false); setElapsed(seconds ?? 0); }}
+          onError={() => { setPlaying(false); setPhase("error"); }} />
+      )}
     </div>
   );
 }
@@ -80,10 +131,12 @@ function MediaTile({ file, overlay, onExpand }: { file: MessageFileLink; overlay
   const workspace = useContext(WorkspaceFileContext);
   const name = linkName(file);
   const image = mediaFileKind(file.path) === "image";
-  const url = useWorkspaceAssetUrl(file.path);
+  const asset = useWorkspaceAsset(file.path);
+  const url = asset.url;
+  const unavailable = asset.kind === "unavailable";
   const [duration, setDuration] = useState<number | null>(null);
   const viewerImage: ViewerImage | null = image && workspace?.threadId
-    ? { key: `workspace:${file.path}`, alt: name, name, resource: { _tag: "workspace-file", threadId: workspace.threadId, path: file.path } }
+    ? { key: `workspace:${file.path}`, alt: name, name, workspaceRoot: workspace.workspaceRoot, resource: { _tag: "workspace-file", threadId: workspace.threadId, path: file.path } }
     : null;
   const { ref, open, viewer } = useOpenImage(viewerImage);
   return (
@@ -92,14 +145,15 @@ function MediaTile({ file, overlay, onExpand }: { file: MessageFileLink; overlay
         className={`relative h-[102px] overflow-hidden rounded-[12px] bg-card ${image ? "w-[204px]" : "w-[136px]"}`}>
         {image
           ? url && <img src={url} alt={name} draggable={false} className="h-full w-full object-cover" />
-          : <>
-            <video src={url ?? undefined} preload="metadata" muted playsInline className="h-full w-full object-cover"
+          : url ? <>
+            <video src={url} preload="metadata" muted playsInline className="h-full w-full object-cover"
               onLoadedMetadata={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : null)} />
             <span className="absolute inset-0 grid place-items-center">
               <span className="grid size-12 place-items-center rounded-full bg-black/55 text-white"><Play size={20} fill="currentColor" className="ml-0.5" /></span>
             </span>
             {duration !== null && <span className="absolute right-2 bottom-2 rounded-full bg-black/60 px-1.5 py-0.5 text-[12px] text-white tabular-nums">{mediaDuration(duration)}</span>}
-          </>}
+          </> : null}
+        {(unavailable || (!url && asset.kind === "loading")) && <span className="absolute inset-0 grid place-items-center bg-black/45 px-2 text-center text-[12px] text-white">{unavailable ? "Unavailable" : "Loading…"}</span>}
         {overlay !== null && <span className="absolute inset-0 grid place-items-center bg-black/45 text-[32px] font-semibold text-white">+{overlay}</span>}
       </button>
       {viewer}

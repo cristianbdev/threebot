@@ -187,5 +187,5 @@ export function resetAssetCopies() {
   pending.clear();
 }
 
-/** A signed URL or a picture this device kept: both draw the same way. */
-export const isAssetSource = (url: string) => url.startsWith("/t3/") || url.startsWith("blob:");
+/** A signed URL, an immutable snapshot, or a picture this device kept: all draw the same way. */
+export const isAssetSource = (url: string) => url.startsWith("/t3/") || url.startsWith("/api/file-snapshots/") || url.startsWith("blob:");

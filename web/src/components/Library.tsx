@@ -7,6 +7,7 @@ import { listLibraryFiles, isLibraryPage } from "../lib/librarySearch";
 import { workspaceFileKind } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
+import { workspaceFileSnapshot } from "../lib/fileSnapshots";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
 
@@ -52,7 +53,7 @@ export function Library({ bot }: { bot: Bot }) {
       <div className="library-list overflow-hidden rounded-[20px] bg-card">
         {group.entries.map((item) => {
           const age = libraryAge(item.at);
-          const content = <><span className="grid size-6 shrink-0 place-items-center text-muted">{isLibraryPage(item) ? <PanelsTopLeft size={20} /> : item.kind === "link" ? <Globe size={20} /> : item.kind === "media" ? <LibraryThumbnail item={item} threadId={bot.mainThreadId} /> : <FileText size={20} />}</span><span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{item.title}</span><span className="mt-1 block truncate text-[12px] text-muted">{isLibraryPage(item) ? <><span>Canvas</span>{" · "}<span>Private</span></> : item.detail === "Workspace file" ? "File" : item.detail}{item.kind !== "link" && age && ` · ${age}`}</span></span></>;
+          const content = <><span className="grid size-6 shrink-0 place-items-center text-muted">{isLibraryPage(item) ? <PanelsTopLeft size={20} /> : item.kind === "link" ? <Globe size={20} /> : item.kind === "media" ? <LibraryThumbnail item={item} threadId={bot.mainThreadId} workspaceRoot={bot.workspaceRoot} /> : <FileText size={20} />}</span><span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{item.title}</span><span className="mt-1 block truncate text-[12px] text-muted">{isLibraryPage(item) ? <><span>Canvas</span>{" · "}<span>Private</span></> : item.detail === "Workspace file" ? "File" : item.detail}{item.kind !== "link" && age && ` · ${age}`}</span></span></>;
           const row = "library-row flex w-full items-center gap-3 border-b border-line px-4 py-4 text-left transition-colors last:border-0 hover:bg-hover";
           return item.kind === "link" ? <a key={item.id} className={row} href={item.href} target="_blank" rel="noreferrer">{content}</a> : <button key={item.id} className={row} onClick={() => setOpened(item)}>{content}</button>;
         })}
@@ -61,11 +62,11 @@ export function Library({ bot }: { bot: Bot }) {
     {files === null ? <div className="py-6 text-center text-[13px] text-muted">Loading…</div> : !visible.length ? <div className="rounded-2xl bg-card px-5 py-10 text-center text-[14px] text-muted"><LibraryIcon size={26} className="mx-auto mb-3" />{filter === "All" ? `Files and Pages shared with ${bot.name} appear here.` : `No ${filter.toLowerCase()} yet.`}</div> : null}
     {error && <p role="status" className="mt-3 text-[13px] text-muted">Couldn't load workspace files. Conversation links and attachments are still available. <button className="underline" onClick={() => setAttempt((value) => value + 1)}>Retry</button></p>}
     </div>
-    {opened && <WorkspaceResourceViewer scopeThreadId={bot.mainThreadId} resource={opened.resource} title={opened.title} fileKind={opened.kind === "media" ? opened.detail === "Video" ? "video" : "image" : undefined} onClose={() => setOpened(null)} />}
+    {opened && <WorkspaceResourceViewer scopeThreadId={bot.mainThreadId} workspaceRoot={bot.workspaceRoot} resource={opened.resource} title={opened.title} fileKind={opened.kind === "media" ? opened.detail === "Video" ? "video" : "image" : undefined} onClose={() => setOpened(null)} />}
   </div>;
 }
 
-function LibraryThumbnail({ item, threadId }: { item: Exclude<LibraryEntry, { kind: "link" }>; threadId: string | null }) {
+function LibraryThumbnail({ item, threadId, workspaceRoot }: { item: Exclude<LibraryEntry, { kind: "link" }>; threadId: string | null; workspaceRoot: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const resourceKey = JSON.stringify(item.resource);
@@ -73,9 +74,17 @@ function LibraryThumbnail({ item, threadId }: { item: Exclude<LibraryEntry, { ki
   useEffect(() => {
     let live = true;
     setUrl(null); setFailed(false);
-    void workspaceAssetUrl(item.resource, threadId).then(url => { if (live) setUrl(url); }).catch(() => { if (live) setFailed(true); });
+    const local = item.resource._tag === "workspace-file" && !threadId?.startsWith("environment:");
+    const source = local
+      ? workspaceFileSnapshot(workspaceRoot, (item.resource as { path: string }).path).then((snapshot) => {
+        if (snapshot.kind === "ready") return snapshot.snapshot.url;
+        if (snapshot.kind === "unsupported") return workspaceAssetUrl(item.resource, threadId);
+        throw new Error("The saved snapshot is unavailable.");
+      })
+      : workspaceAssetUrl(item.resource, threadId);
+    void source.then(url => { if (live) setUrl(url); }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [resourceKey, threadId]);
+  }, [resourceKey, threadId, workspaceRoot]);
   if (!url || failed) return video ? <Video size={20} /> : <Image size={20} />;
   const props = { src: url, className: "size-6 rounded-md object-cover", onError: () => setFailed(true) };
   return video ? <video {...props} muted playsInline preload="metadata" aria-hidden="true" /> : <img {...props} alt="" loading="lazy" />;

@@ -24,16 +24,17 @@ const bundle = await buildOnce({
     load: (id) => id === "\0image-viewer" ? `
       export { createElement, act, StrictMode } from "react";
       export { createRoot } from "react-dom/client";
-      export { MessageImages } from ${JSON.stringify(src + "components/ImageViewer.tsx")};
+      export { ImageViewer, MessageImages } from ${JSON.stringify(src + "components/ImageViewer.tsx")};
       export { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from ${JSON.stringify(src + "components/WorkspaceResource.tsx")};
       export { ChatAttachmentList } from ${JSON.stringify(src + "components/ChatAttachments.tsx")};
       export { useFileSize, useWorkspaceAssetUrl } from ${JSON.stringify(src + "components/FileCard.tsx")};
+      export { resetFileSnapshots } from ${JSON.stringify(src + "lib/fileSnapshots.ts")};
       export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:image-viewer", write: false },
 });
 const directory = await mkdtemp(join(tmpdir(), "bot-image-viewer-"));
 const filename = join(directory, "components.mjs"); await writeFile(filename, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer, ChatAttachmentList, useFileSize, useWorkspaceAssetUrl, t3 } = await import(pathToFileURL(filename).href);
+const { createElement: h, act, StrictMode, createRoot, ImageViewer, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer, ChatAttachmentList, useFileSize, useWorkspaceAssetUrl, resetFileSnapshots, t3 } = await import(pathToFileURL(filename).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 
 let root, host, calls, downloads, tabs;
@@ -56,13 +57,20 @@ const render = async (node) => act(async () => { root.render(node); await flush(
 
 beforeEach(() => {
   calls = []; downloads = []; tabs = [];
+  resetFileSnapshots();
+  Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(globalThis, "ClipboardItem");
   t3.call = async (tag, payload) => { assert.equal(tag, "assets.createUrl"); calls.push(payload.resource); return { relativeUrl: `/assets/signed-${calls.length}` }; };
   mock.method(window.HTMLAnchorElement.prototype, "click", function () { downloads.push({ href: this.getAttribute("href"), filename: this.download }); });
   mock.method(window, "open", (url) => { const tab = { url, opener: {}, location: { href: url }, closed: false, close() { this.closed = true; } }; tabs.push(tab); return tab; });
   history.replaceState({ view: "chat", slug: "example", threadId: "main" }, "", "/chat");
   host = document.createElement("main"); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); await flush(); document.body.replaceChildren(); mock.restoreAll(); });
+afterEach(async () => {
+  await act(async () => root.unmount()); await flush(); document.body.replaceChildren(); mock.restoreAll();
+  Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(globalThis, "ClipboardItem");
+});
 
 test("chat images are labelled thumbnail buttons; text and links around them are untouched", async () => {
   await render(message());
@@ -253,5 +261,122 @@ test("changing the workspace file never probes its previous signed URL as the ne
   assert.equal(size(), "1024");
   await show("after.pdf");
   assert.equal(size(), "2048");
-  assert.deepEqual(probe.mock.calls.map((call) => call.arguments[0]), ["/t3/assets/signed-1", "/t3/assets/signed-2"]);
+  assert.deepEqual(probe.mock.calls.map((call) => call.arguments[0]).filter((url) => String(url).startsWith("/t3/assets/")), ["/t3/assets/signed-1", "/t3/assets/signed-2"]);
+});
+
+test("zoom buttons and + - 0 keys zoom around the centre, and arrows pan instead of changing image while zoomed", async () => {
+  await render(message());
+  await click("Open image: Weekly chart");
+  const image = viewer().querySelector("img");
+  const count = () => viewer().querySelector(".image-viewer-count").textContent;
+  assert.equal(button("Reset zoom").disabled, true, "the reset control is disabled at fit size");
+  await click("Zoom in");
+  assert.match(image.style.transform, /scale\(1\.5\)/);
+  assert.equal(button("Zoom out").disabled, false);
+  await click("Zoom out");
+  assert.match(image.style.transform, /scale\(1\)/);
+  await key("+");
+  assert.match(image.style.transform, /scale\(1\.5\)/);
+  await key("+");
+  assert.match(image.style.transform, /scale\(2\.25\)/);
+  assert.equal(count(), "2 / 3", "zoom keys never move through the gallery");
+  await key("ArrowRight");
+  assert.equal(count(), "2 / 3", "arrow keys pan a zoomed picture");
+  assert.match(image.style.transform, /scale\(2\.25\)/);
+  await key("0");
+  assert.match(image.style.transform, /scale\(1\)/);
+  assert.equal(button("Reset zoom").disabled, true);
+  await key("ArrowRight");
+  assert.equal(count(), "3 / 3", "at fit size the same key moves to the next image");
+  await key("-");
+  assert.match(image.style.transform, /scale\(1\)/, "zoom out stops at fit");
+});
+
+test("Copy image puts the displayed PNG on the clipboard and reports success", async () => {
+  const writes = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async (items) => { writes.push(items); } } });
+  Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, value: class { items: Record<string, Blob>; constructor(items: Record<string, Blob>) { this.items = items; } } });
+  mock.method(globalThis, "fetch", async (url, init) => {
+    if (init?.method === "POST" && String(url).includes("/api/file-snapshots")) return new Response(JSON.stringify({ snapshot: { id: "b".repeat(64), name: "weekly.png", size: 3, mimeType: "image/png", sha256: "b".repeat(64), url: `/api/file-snapshots/${"b".repeat(64)}/weekly.png` } }), { status: 200 });
+    return new Response(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }), { status: 200 });
+  });
+  await render(message());
+  await click("Open image: Weekly chart");
+  await click("Copy image");
+  assert.equal(writes.length, 1);
+  const item = writes[0][0];
+  assert.ok(item.items["image/png"] instanceof Blob);
+  assert.equal(viewer().querySelector(".image-viewer-status").textContent, "Image copied");
+});
+
+test("a copy in flight is cancelled when the viewer switches images, so the wrong picture never reaches the clipboard", async () => {
+  const writes = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async (items) => { writes.push(items); } } });
+  Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, value: class { items: Record<string, Blob>; constructor(items: Record<string, Blob>) { this.items = items; } } });
+  let release: (value: Response) => void;
+  const held = new Promise((resolve) => { release = resolve; });
+  const id = "d".repeat(64);
+  mock.method(globalThis, "fetch", async (url, init) => {
+    if (init?.method === "POST" && String(url).includes("/api/file-snapshots")) return new Response(JSON.stringify({ snapshot: { id, name: "weekly.png", size: 3, mimeType: "image/png", sha256: id, url: `/api/file-snapshots/${id}/weekly.png` } }), { status: 200 });
+    return held;
+  });
+  await render(message());
+  await click("Open image: Weekly chart");
+  await click("Copy image");
+  assert.equal(viewer().querySelector(".image-viewer-status").textContent, "Copying image…");
+  await key("ArrowRight");
+  assert.ok(!viewer().querySelector(".image-viewer-status"), "the switch clears the old copy feedback");
+  release(new Response(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }), { status: 200 }));
+  await flush(); await flush();
+  assert.equal(writes.length, 0, "the superseded copy left the clipboard alone");
+});
+
+test("Copy image explains a blocked clipboard and an unsupported browser", async () => {
+  Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, value: class { items: Record<string, Blob>; constructor(items: Record<string, Blob>) { this.items = items; } } });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async () => { throw new DOMException("denied", "NotAllowedError"); } } });
+  const id = "e".repeat(64);
+  mock.method(globalThis, "fetch", async (url, init) => init?.method === "POST" && String(url).includes("/api/file-snapshots")
+    ? new Response(JSON.stringify({ snapshot: { id, name: "weekly.png", size: 1, mimeType: "image/png", sha256: id, url: `/api/file-snapshots/${id}/weekly.png` } }), { status: 200 })
+    : new Response(new Blob([new Uint8Array([1])], { type: "image/png" }), { status: 200 }));
+  await render(message());
+  await click("Open image: Weekly chart");
+  await click("Copy image");
+  assert.equal(viewer().querySelector(".image-viewer-status").textContent, "Your browser blocked clipboard access.");
+  assert.equal(viewer().querySelector(".image-viewer-status").getAttribute("role"), "alert");
+  await key("Escape");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  Reflect.deleteProperty(globalThis, "ClipboardItem");
+  await click("Open image: Weekly chart");
+  await click("Copy image");
+  assert.equal(viewer().querySelector(".image-viewer-status").textContent, "Copying images isn't supported in this browser.");
+});
+
+test("a workspace image is drawn, opened and downloaded from its immutable snapshot", async () => {
+  const id = "c".repeat(64);
+  const snapshotUrl = `/api/file-snapshots/${id}/weekly.png`;
+  mock.method(globalThis, "fetch", async (url, init) => init?.method === "POST" && String(url).includes("/api/file-snapshots")
+    ? new Response(JSON.stringify({ snapshot: { id, name: "weekly.png", size: 3, mimeType: "image/png", sha256: id, url: snapshotUrl } }), { status: 200 })
+    : new Response(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }), { status: 200 }));
+  await render(message());
+  await click("Open image: Weekly chart");
+  assert.equal(shown().src, snapshotUrl);
+  const signed = calls.length;
+  await click("Open original");
+  assert.equal(calls.length, signed, "opening the snapshot does not sign the live workspace file");
+  assert.equal(tabs[0].location.href, snapshotUrl);
+  await click("Download");
+  assert.deepEqual(downloads.at(-1), { href: snapshotUrl, filename: "weekly.png" });
+});
+
+test("a missing saved snapshot is shown as unavailable instead of the changed workspace file", async () => {
+  mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: "snapshot deleted" }), { status: 410 }));
+  await render(h(ImageViewer, {
+    images: [{ key: "workspace:charts/weekly.png", alt: "Weekly chart", name: "weekly.png", workspaceRoot: workspace.workspaceRoot, resource: { _tag: "workspace-file", threadId: "main", path: "charts/weekly.png" } }],
+    initialIndex: 0,
+    onClose() {},
+  }));
+  assert.match(viewer().querySelector('[role="alert"]').textContent, /saved snapshot is no longer available/);
+  assert.equal(shown().src, null);
+  await click("Download");
+  assert.match(viewer().querySelector(".image-viewer-caption").textContent, /saved snapshot is no longer available/);
 });
