@@ -88,6 +88,17 @@ async function openDocs() {
 }
 const urlInput = () => dialog()!.querySelector('input') as HTMLInputElement;
 
+test('the status region is always mounted, so a result fills it instead of mounting it', async () => {
+  const editor = await openDocs();
+  const region = editor.querySelector('[role="status"]');
+  assert.ok(region, 'the live region is there before anything runs');
+  assert.equal(region.getAttribute('aria-live'), 'polite');
+  assert.equal(region.textContent, '', 'it starts empty');
+  await click(button('Test', editor));
+  assert.equal(editor.querySelector('[role="status"]'), region, 'the same region shows the result');
+  assert.match(region.textContent ?? '', /Found 3 tools/u);
+});
+
 test('Test shows the staged handshake count without saving', async () => {
   await openDocs();
   await click(button('Test', dialog()!));
@@ -97,11 +108,20 @@ test('Test shows the staged handshake count without saving', async () => {
   assert.deepEqual(puts, []);
 });
 
+test('the primary button says it verifies while the server is on, and Save when it is off', async () => {
+  const editor = await openDocs();
+  assert.ok(button('Verify & save', editor), 'an enabled save says that it checks the server first');
+  assert.ok(button('Test', editor), 'Test is still the check that does not save');
+  await click(editor.querySelector('[role="switch"]'));
+  assert.ok(!button('Verify & save', editor), 'a server that stays off is not checked');
+  assert.ok(button('Save', editor), 'the plain save label says it only saves');
+});
+
 test('saving verifies first, shows a busy status, then saves and refreshes', async () => {
   await openDocs();
   await type(urlInput(), 'https://new.test/mcp');
   deferred = Promise.withResolvers<void>();
-  await act(async () => { button('Save', dialog()!)!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+  await act(async () => { button('Verify & save', dialog()!)!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
   await settle();
   assert.match(dialog()!.querySelector('[role="status"]')?.textContent ?? '', /Verifying/u);
   assert.deepEqual(puts, [], 'nothing is saved while the check runs');
@@ -112,26 +132,41 @@ test('saving verifies first, shows a busy status, then saves and refreshes', asy
   assert.match(host.textContent ?? '', /https:\/\/new\.test\/mcp/u);
 });
 
-test('a failed check keeps the saved server and offers Save anyway', async () => {
+test('a failed check keeps the saved server and puts Save anyway in the alert', async () => {
   verify = () => json({ error: "Couldn't reach the server. Check the URL." }, 422);
   const editor = await openDocs();
   await type(urlInput(), 'https://offline.test/mcp');
-  await click(button('Save', editor));
+  await click(button('Verify & save', editor));
   assert.deepEqual(puts, [], 'the failed edit was not saved');
   assert.deepEqual(list.servers.docs, docs, 'the saved server is untouched');
-  assert.match(editor.querySelector('[role="alert"]')?.textContent ?? '', /Couldn't reach the server/u);
-  // The user may still choose to keep an offline or sign-in-pending server.
-  await click(button('Save anyway', editor));
+  const alert = editor.querySelector('[role="alert"]');
+  assert.ok(alert, 'the failure is announced');
+  assert.match(alert.className, /text-danger/u);
+  assert.match(alert.textContent ?? '', /Couldn't reach the server/u);
+  const anyway = button('Save anyway', alert);
+  assert.ok(anyway, 'Save anyway is grouped with the error, not off in the footer');
+  // The user may still choose to keep an offline or not-yet-running server.
+  await click(anyway);
   assert.deepEqual(puts, [{ enabled: true, url: 'https://offline.test/mcp', headers: {} }]);
   assert.equal(verifies.length, 1, 'Save anyway skips the check it already failed');
 });
 
-test('an auth-required server saves without the Save anyway escape hatch', async () => {
+test('a server that needs a sign-in is announced, and saved only with Save anyway', async () => {
   verify = () => json({ supported: true, skipped: false, status: 'auth-required', transport: 'http', toolCount: 0, authenticated: false, withheld: [], message: 'The server needs a sign-in before it can list its tools.' });
   const editor = await openDocs();
-  await click(button('Save', editor));
+  await click(button('Verify & save', editor));
+  assert.deepEqual(puts, [], 'a server that still needs its sign-in is not saved unasked');
+  const alert = editor.querySelector('[role="alert"]');
+  assert.ok(alert, 'the sign-in requirement is announced');
+  assert.match(alert.className, /text-attention/u);
+  assert.doesNotMatch(alert.className, /text-muted/u, 'it does not look like the plain success line');
+  assert.match(alert.textContent ?? '', /^Needs sign-in: /u);
+  assert.match(alert.textContent ?? '', /The server needs a sign-in before it can list its tools/u);
+  const anyway = button('Save anyway', alert);
+  assert.ok(anyway, 'Save anyway sits with the sign-in notice');
+  await click(anyway);
   assert.deepEqual(puts, [{ enabled: true, url: 'https://docs.test/mcp', headers: {} }]);
-  assert.equal(button('Save anyway'), undefined);
+  assert.equal(verifies.length, 1, 'Save anyway skips the check it already failed');
 });
 
 test('turning a server off skips the handshake but still saves', async () => {

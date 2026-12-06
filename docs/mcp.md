@@ -42,11 +42,11 @@ The sign-in belongs to the agent, not to T3's settings.
 
 Settings → MCP servers checks a proposed entry with a real, bounded handshake before saving it: `initialize`, `notifications/initialized`, then `tools/list`, followed by cleanup. A disabled server is saved without a handshake. The check runs in a staging copy, so a failed edit never replaces a working saved server.
 
-- **Command:** the command is started with the proposed arguments and environment. Stored secrets are write-only in T3, so Threebot cannot read their values; a kept `{ stored: true }` is left out of the check. If the check fails, the UI offers **Save anyway** for an offline or not-yet-running server.
-- **URL:** the proposed URL and headers are used. `401`/`403` (or OAuth's `-32001`) means the server is reachable but needs a sign-in, so it can still be saved; an unreachable URL, a redirect, a non-200 answer or malformed JSON-RPC is a check failure.
+- **Command:** the command is started with the proposed arguments and environment. Stored secrets are write-only in T3, so Threebot cannot read their values; a kept `{ stored: true }` is left out of the check. If the check fails, the UI shows the error with **Save anyway**, so an offline or not-yet-running server can still be saved.
+- **URL:** the proposed URL and headers are used. `401`/`403` (or OAuth's `-32001`) means the server is reachable but needs a sign-in: the UI says **Needs sign-in** and offers **Save anyway**, since the sign-in itself needs the server saved first. An unreachable URL, a redirect, a non-200 answer or malformed JSON-RPC is a check failure.
 - **Secrets:** no secret value, stderr line, URL credential or response body is ever put in an answer, an error or a log. The answer only says how many tools were listed and whether the server asked for a sign-in.
 
-The UI runs this staged check when **Save** is pressed for an enabled server and when **Test** is pressed. The browser calls `POST /api/mcp/verify`; the existing PUT routes stay unverified, so other clients keep working the way they did.
+The UI runs this staged check when **Verify & save** is pressed for an enabled server (the button reads **Save** for one that stays off) and when **Test** is pressed, which never saves. A failed check or one that needs a sign-in stops the save and leaves **Save anyway** next to the message. The browser calls `POST /api/mcp/verify`; the existing PUT routes stay unverified, so other clients keep working the way they did.
 
 ## Status
 

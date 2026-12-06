@@ -217,8 +217,9 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
-  const [saveAnyway, setSaveAnyway] = useState(false);
-  const [error, setError] = useState("");
+  // What stopped a save: a check that couldn't reach the server, or one that needs its sign-in. Both keep
+  // "Save anyway" next to the message, because saving an offline or not-yet-signed-in server is still allowed.
+  const [problem, setProblem] = useState<{ tone: "error" | "sign-in"; text: string; saveAnyway?: boolean } | null>(null);
   const nameError = !existing && name && (!/^[a-z][a-z0-9_-]{0,47}$/.test(name) ? "Lowercase letters, digits, - and _, starting with a letter."
     : name === "t3-code" || name === "t3-code-direct" ? "That name is T3 Code's own." : taken.includes(name) ? "A server already has this name." : "");
   const update = (id: number, patch: Partial<Variable>) => setVariables((list) => list.map((v) => (v.id === id ? { ...v, ...patch } : v)));
@@ -241,40 +242,50 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
     return { enabled, url: url.trim(), headers: values, ...(oauth ? { oauth: { clientId: clientId.trim(), ...(secret ? { clientSecret: secret } : {}) } } : {}) };
   };
   const check = async (body: McpServerInput) => {
-    setChecking(true); setError(""); setNotice(""); setSaveAnyway(false);
+    setChecking(true); setProblem(null); setNotice("");
     try {
       const result = await mcpApi.verify(name, body, projectId);
       const stored = result.withheld?.length ? " Stored secrets can't be read for a test." : "";
-      setNotice(result.status === "skipped" ? "This server is off, so it wasn't checked."
-        : result.status === "auth-required" ? `${result.message ?? "Reachable, but it needs a sign-in before a Bot can use it."}${stored}`
-        : `Found ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}.${stored}`);
+      if (result.status === "auth-required") {
+        // Reachable, but a Bot can't use it until someone signs in. That is the user's call to save.
+        setProblem({ tone: "sign-in", text: `Needs sign-in: ${result.message ?? "the server is reachable, but a Bot can't use it until someone signs in."}${stored}`, saveAnyway: true });
+      } else {
+        setNotice(result.status === "skipped" ? "This server is off, so it wasn't checked."
+          : `Found ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}.${stored}`);
+      }
       return result;
     } catch (e) {
-      setError(errorText(e, "Couldn't verify the server"));
-      setSaveAnyway(true);
+      setProblem({ tone: "error", text: errorText(e, "Couldn't verify the server"), saveAnyway: true });
       return null;
     } finally { setChecking(false); }
   };
   const save = async (force = false) => {
     if (busy || checking) return;
-    setError(""); setNotice(""); setSaveAnyway(false);
+    setProblem(null); setNotice("");
     let body: McpServerInput;
-    try { body = input(); } catch (e) { setError(errorText(e, "Check the fields")); return; }
-    // A server that is off never needs a live handshake; a user can also choose to save one that can't answer yet.
-    if (!force && body.enabled !== false && !(await check(body))) return;
+    try { body = input(); } catch (e) { setProblem({ tone: "error", text: errorText(e, "Check the fields") }); return; }
+    // A server that is off never needs a live handshake. A check that fails, or one that asks for a sign-in,
+    // stops here with "Save anyway" beside the message: that button skips the check it already failed.
+    if (!force && body.enabled !== false) {
+      const result = await check(body);
+      if (result === null || result.status === "auth-required") return;
+    }
     setBusy(true);
     try {
       if (projectId) await mcpApi.saveForBot(projectId, name, body); else await mcpApi.save(name, body);
       onSaved();
-    } catch (e) { setError(errorText(e, "Couldn't save the server")); setBusy(false); }
+    } catch (e) { setProblem({ tone: "error", text: errorText(e, "Couldn't save the server") }); setBusy(false); }
   };
   const remove = async () => {
     setBusy(true);
     try { if (projectId) await mcpApi.inherit(projectId, name); else await mcpApi.remove(name); onSaved(); }
-    catch (e) { setError(errorText(e, "Couldn't remove the server")); setBusy(false); }
+    catch (e) { setProblem({ tone: "error", text: errorText(e, "Couldn't remove the server") }); setBusy(false); }
   };
   const ready = name && !nameError && (kind === "http" ? /^https?:\/\/\S+$/i.test(url.trim()) : command.trim());
   const label = kind === "http" ? "Header" : "Environment variable";
+  // The same region is always mounted and only its text changes, so a screen reader hears the busy line and
+  // the result without the region appearing already populated.
+  const status = busy ? "Saving…" : checking ? "Verifying…" : notice;
   return <Modal onClose={onClose} title={existing ? existing : projectId ? `Add a server for ${botName}` : "Add an MCP server"} className="w-[min(560px,94vw)]">
     <form className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (ready && !busy && !checking) void save(); }}>
       {!existing && <Field label="Name" hint={nameError || "Agents see its tools as mcp__name__tool."} error={Boolean(nameError)}>
@@ -306,17 +317,23 @@ function ServerEditor({ name: existing, initialName, server, taken, list, reload
       </div> : <button type="button" onClick={() => setOauth(true)} className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"><KeyRound size={14} /> Use my own OAuth client</button>)}
       <label className="flex items-center gap-3 text-[13.5px]"><span className="flex-1">On</span><Switch checked={enabled} onChange={setEnabled} label="On" /></label>
       {existing && list && reload && server && <WhichBots name={existing} server={server} list={list} reload={reload!} unsaved={enabled !== server.enabled} />}
-      {(busy || checking) && <div role="status" className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> {checking ? "Verifying…" : "Saving…"}</div>}
-      {notice && !busy && !checking && <p role="status" className="text-[13px] text-muted">{notice}</p>}
-      {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        {existing && <Pill variant="ghost" onClick={() => void remove()} disabled={busy || checking} className="min-h-11 text-danger"><Trash2 size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}</Pill>}
-        <span className="flex-1" />
-        <Pill variant="ghost" onClick={() => { let body: McpServerInput; try { body = input(); } catch (e) { setError(errorText(e, "Check the fields")); return; } void check(body); }}
-          disabled={!ready || busy || checking} className="min-h-11">Test</Pill>
-        <Pill variant="soft" onClick={onClose} disabled={busy || checking} className="min-h-11">Cancel</Pill>
-        {saveAnyway && <Pill variant="soft" onClick={() => void save(true)} disabled={busy || checking} className="min-h-11">Save anyway</Pill>}
-        <Pill type="submit" disabled={!ready || busy || checking} className="min-h-11">{busy ? "Saving…" : "Save"}</Pill>
+      <div className={status ? "flex items-center gap-2 text-[13px] text-muted" : "sr-only"}>
+        {(busy || checking) && <Spinner />}
+        <div role="status" aria-live="polite" aria-atomic="true">{status}</div>
+      </div>
+      {problem && <div role="alert" className={`flex flex-col gap-2 rounded-2xl border border-line px-3.5 py-3 text-[13px] leading-5 sm:flex-row sm:items-center ${problem.tone === "sign-in" ? "text-attention" : "text-danger"}`}>
+        <span className="min-w-0 flex-1 break-words">{problem.text}</span>
+        {problem.saveAnyway && <Pill variant="soft" onClick={() => void save(true)} disabled={busy || checking} className="min-h-11 w-full justify-center sm:w-auto">Save anyway</Pill>}
+      </div>}
+      {enabled && <p className="text-[12px] leading-5 text-muted">Verify &amp; save checks the server first. Test checks it without saving.</p>}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        {existing && <Pill variant="ghost" onClick={() => void remove()} disabled={busy || checking} className="min-h-11 w-full justify-center text-danger sm:w-auto"><Trash2 size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}</Pill>}
+        <div className="flex gap-2 sm:ml-auto">
+          <Pill variant="ghost" onClick={() => { let body: McpServerInput; try { body = input(); } catch (e) { setProblem({ tone: "error", text: errorText(e, "Check the fields") }); return; } void check(body); }}
+            disabled={!ready || busy || checking} className="min-h-11 flex-1 justify-center sm:flex-none">Test</Pill>
+          <Pill variant="soft" onClick={onClose} disabled={busy || checking} className="min-h-11 flex-1 justify-center sm:flex-none">Cancel</Pill>
+        </div>
+        <Pill type="submit" disabled={!ready || busy || checking} className="min-h-11 w-full justify-center sm:w-auto">{busy ? "Saving…" : enabled ? "Verify & save" : "Save"}</Pill>
       </div>
       <p className="text-[12px] leading-5 text-muted"><Lock size={12} className="mr-1 inline align-[-1px]" />Secrets go to T3 Code's secret store. Threebot never shows them again.</p>
     </form>
