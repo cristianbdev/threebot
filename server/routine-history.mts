@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ThreebotDb } from './db.mts';
+import { isSilentRoutinePass } from '../shared/routine-pass.mts';
 
 /** A scheduled task from T3's `scheduledTasks.subscribe`, as far as this file reads it. */
 export type RoutineTask = { id: string; projectId?: string | null; threadId?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null; runCount?: number };
@@ -11,7 +12,9 @@ export type RoutineTask = { id: string; projectId?: string | null; threadId?: st
 type ProjectionMessage = { id: string; scheduledTaskId?: string | null };
 type ProjectionRun = { id: string; threadId: string; userMessageId: string; requestedAt: string; startedAt?: string | null; status: unknown };
 /** The parts of T3's `orchestration.getThreadProjection` result that point a run at a routine. */
-export type RoutineProjection = { messages?: ProjectionMessage[] | null; runs?: ProjectionRun[] | null };
+export type RoutineProjection = { messages?: ProjectionMessage[] | null; runs?: ProjectionRun[] | null; turnItems?: ProjectionTurnItem[] | null };
+/** The reply text is read to classify a run, never stored. */
+type ProjectionTurnItem = { type?: string | null; runId?: string | null; text?: string | null };
 /** One observed dispatch or execution. Only references, never content. */
 export type RoutineHistoryRow = {
   id: string;
@@ -88,7 +91,11 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
   const serial = <T,>(work: () => T | Promise<T>): Promise<T> => { const result = queue.catch(() => {}).then(async () => { await load(); return work(); }); queue = result; return result; };
   const merge = (rows: RoutineHistoryRow[]) => {
     const all = new Map(state.rows.map((row) => [row.id, row]));
-    for (const row of rows) all.set(row.id, row);
+    for (const row of rows) {
+      const prior = all.get(row.id);
+      // A later read without the reply must not erase a pass already observed for the same run.
+      all.set(row.id, prior?.status === 'passed' && row.status === 'completed' ? prior : row);
+    }
     const counts = new Map<string, number>();
     state.rows = [...all.values()].sort((a,b) => b.at.localeCompare(a.at)).filter((row) => { const n = (counts.get(row.taskId) ?? 0) + 1; counts.set(row.taskId, n); return n <= limit; });
   };
@@ -108,14 +115,21 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
     }); },
     consumeProjection(projection: RoutineProjection, taskIds: ReadonlySet<string>) { return serial(async () => {
       const messages = new Map((projection.messages ?? []).filter((m) => id(m.id) && taskIds.has(m.scheduledTaskId as string)).map((m) => [m.id, m]));
+      // The last assistant reply of each run, only to classify a quiet pass. Nothing is stored from it.
+      const replies = new Map<string, string>();
+      for (const item of projection.turnItems ?? []) {
+        if (item.type === 'assistant_message' && typeof item.runId === 'string' && typeof item.text === 'string') replies.set(item.runId, item.text);
+      }
       const rows: RoutineHistoryRow[] = [];
       for (const run of projection.runs ?? []) {
         const message = messages.get(run.userMessageId);
         if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== 'string') continue;
         // Kept above only when it is one of taskIds.
         const taskId = message.scheduledTaskId as string;
-        // No assistant text, title, errors or user-supplied data goes in this file.
-        const status = TERMINAL.has(run.status) || ['queued','preparing','starting','running','waiting'].includes(run.status) ? run.status : 'unknown';
+        // No assistant text, title, errors or user-supplied data goes in this file. A reply is read
+        // only to tell a quiet (pass) apart; the row keeps the classification, not the words.
+        const observed = TERMINAL.has(run.status) || ['queued','preparing','starting','running','waiting'].includes(run.status) ? run.status : 'unknown';
+        const status = run.status === 'completed' && isSilentRoutinePass(replies.get(run.id) ?? '') ? 'passed' : observed;
         rows.push({ id: `execution:${run.threadId}:${run.id}`, taskId, at: stamp(run.startedAt) ?? run.requestedAt, status, trigger: triggerFromMessage(message.id, taskId), threadId: run.threadId, runId: run.id, source: 'execution' });
       }
       merge(rows); if (rows.length) await persist();

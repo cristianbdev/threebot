@@ -9,6 +9,7 @@ import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
+import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -550,6 +551,11 @@ export function createPushNotifier({
     const routine = await routineFor(thread, value?.routine ?? null);
     if (routine) {
       if (!routine.alerts[kind]) return;
+      // A quiet pass has no body worth a notice: the routine's history keeps the run.
+      if (kind === "finished" && isSilentRoutinePass(value?.text ?? "")) {
+        log(`push: silent pass ${routine.bot.slug} ${routine.task.id}`);
+        return;
+      }
       return sendRoutine(routine, thread, kind, value);
     }
     if (!owner) return;

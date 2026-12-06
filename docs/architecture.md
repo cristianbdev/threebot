@@ -128,9 +128,15 @@ Settings → Machines lists the machines the local T3 Code links, with status, l
 
 A routine that runs outside the Bot's chat leaves one line in that chat: the last run's report, read
 from the conversation it ran in (`web/src/lib/routineReports.ts`). The line shows the Bot's avatar
-and the routine's name, a textual state (`Completed`, `Failed`, `Needs attention`, `Running…`,
-`Stopped`, `Result unavailable`), a short summary and an `Open` button that deep-links to the exact
-thread. A routine in the Bot's chat is the chat: it leaves no second line.
+and the routine's name, a textual state (`Completed`, `Passed quietly`, `Failed`, `Needs attention`,
+`Running…`, `Stopped`, `Result unavailable`), a short summary and an `Open` button that deep-links to
+the exact thread. A routine in the Bot's chat is the chat: it leaves no second line.
+
+A run outside the chat whose reply is a silent pass (`(pass)` alone, or at the end of its last line
+after a sentence; `server/routine-pass.mts`) leaves a `Passed quietly` line with nothing to report;
+a pass in the chat leaves no second line, as usual. Its history row reads `passed`, and no push or
+in-app notice is raised. A status line that merely contains the word, such as `- lint (pass)`, is a
+report and keeps the normal path.
 
 The summary is only text T3 attributes to that routine: the newest message carrying
 `scheduledTaskId`, its `runId`, and the assistant item of that same run. If the chain is missing,
@@ -157,6 +163,15 @@ An adopted project is the user's own work even when this install has one Bot in 
 on a user thread, a room, or a new thread there stays unowned until linked. An ambiguous routine is
 shown in each candidate Bot's Details with `Bot association unavailable` and a link action, and is
 never reported as anybody's result.
+
+A routine that works in parts keeps one progress note in its Bot's folder,
+`.bot/routines/<safe-id>.md` (`server/routine-progress.mts`). The id is a readable slug plus a hash
+of T3's exact routine id, so it never reaches the filesystem as a path; the note is replaced whole,
+trimmed, capped at 8 KB (about 2,000 tokens), and refused when it carries control characters or a
+password, key or token. The `routine_progress_read`/`routine_progress_save` tools on the `bot` MCP
+server are scoped by the Bot's own `threadId`, so another Bot's folder is never named. T3 remains
+the scheduler and the source of each run; the note is only the memory a fresh run would otherwise
+lack.
 
 ## Web Push
 

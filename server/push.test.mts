@@ -583,6 +583,31 @@ test("an opted-in own-thread routine notifies finished, failed and waiting with 
   notifier.stop();
 });
 
+test("a routine that ends in (pass) sends no notice, while a status line still reports", async () => {
+  let replies: Record<string, string> = { main: "Nothing new in the inbox. (pass)", own: "(PASS)" };
+  const { notifier, finish, wait } = await routineNotifier({
+    tasks: routineTasks,
+    records: { "task-own": { alerts: { finished: true, waiting: true } } },
+    preview: async (threadId) => ({
+      role: "assistant",
+      text: replies[threadId] ?? "",
+      at: "2026-11-10T09:59:30.000Z",
+      routine: threadId === "main" ? { taskId: "task-chat", runId: "run-chat" } : { taskId: "task-own", runId: "run-own" },
+    }),
+  });
+  assert.equal(await finish("main", "completed"), undefined, "a chat routine's quiet pass is not a notice");
+  assert.equal(await finish("own", "completed"), undefined, "an opted-in own-thread quiet pass is not a notice either");
+  // A wait is still a request for the user, whatever the last reply said.
+  const waiting = await wait("own");
+  assert.equal(waiting.kind, "waiting");
+  // A status line that merely contains the word is a real report and still speaks.
+  replies = { main: "Nightly checks:\n- lint (pass)", own: "" };
+  const report = await finish("main", "completed");
+  assert.equal(report.body, "Nightly checks:\n- lint (pass)");
+  assert.equal(report.kind, "finished");
+  notifier.stop();
+});
+
 test("a new-thread routine needs T3's scheduledTaskId evidence and never fires for a subagent or workflow step", async () => {
   let next: PushPreview | null = { role: "assistant", text: "Fresh report", at: "2026-11-10T09:59:30.000Z", routine: { taskId: "task-new", runId: "run-7" } };
   const { notifier, finish } = await routineNotifier({

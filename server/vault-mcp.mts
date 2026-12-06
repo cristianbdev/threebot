@@ -18,7 +18,7 @@ export interface RpcResponse { jsonrpc: "2.0"; id: unknown; result?: unknown; er
 /** A server-browser tab of a Bot. */
 export interface BrowserTab { tabId: string; url: string; title?: string }
 /** The parts of a Bot the tools use. */
-export interface BotRef { slug: string }
+export interface BotRef { slug: string; workspaceRoot?: string }
 /** The authenticated caller of the tool server: a Bot's own bearer, or the legacy shared bearer. */
 export interface McpAuth { botSlug: string | null; legacy: boolean }
 /** More tools served alongside the Vault's (the Projects board and memory). */

@@ -21,6 +21,22 @@ test('initial summary is not fabricated history; subsequent dispatch differs fro
   assert.ok(!(await readFile(file, 'utf8')).includes('PRIVATE'));
   assert.deepEqual(await createRoutineHistory({ file }).get(task.id), await history.get(task.id));
 });
+test('a completed run whose reply ends in (pass) is recorded as passed, with no reply text kept', async (t) => {
+  const { history, file } = await fixture(t);
+  const pass = { ...projection('completed'), turnItems: [{ type: 'assistant_message', runId: 'run-1', text: 'Nothing new. (pass)' }] };
+  await history.consumeProjection(pass, new Set([task.id]));
+  let rows = (await history.get(task.id)).rows;
+  assert.equal(rows.length, 1); assert.equal(rows[0].status, 'passed'); assert.equal(rows[0].source, 'execution');
+  assert.ok(!(await readFile(file, 'utf8')).includes('Nothing new'), 'the reply itself is never stored');
+  // A later read of the same run without its reply keeps the pass it already observed.
+  await history.consumeProjection(projection('completed'), new Set([task.id]));
+  rows = (await history.get(task.id)).rows;
+  assert.equal(rows.length, 1); assert.equal(rows[0].status, 'passed');
+  // A status line ending in the word is still a report and stays completed.
+  await history.consumeProjection({ ...projection('completed'), runs: [{ ...projection().runs[0], id: 'run-2' }], turnItems: [{ type: 'assistant_message', runId: 'run-2', text: '- lint (pass)' }] }, new Set([task.id]));
+  rows = (await history.get(task.id)).rows;
+  assert.ok(rows.some((row) => row.runId === 'run-2' && row.status === 'completed'));
+});
 test('run references require explicit scheduledTaskId and matching userMessageId', async (t) => {
   const { history } = await fixture(t);
   const p = projection(); p.messages[0].scheduledTaskId = 'other-task';

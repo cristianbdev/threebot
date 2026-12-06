@@ -6,6 +6,7 @@ import { isWorkflowStep, listedThreads } from "../lib/workflowSteps";
 import { botBadge, notificationContent, notificationTarget, waitingThread } from "../lib/notification";
 import { enablePushNotifications, pushTurnedOff } from "../lib/push";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag } from "../lib/routineAlerts";
+import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
 import { canStartSideChat, isSideChat, sideChatTitle } from "../lib/sideChats";
 import {
   environmentHttp, environmentPrefix, environmentT3, t3, t3http, threadClient, threadKey,
@@ -215,9 +216,13 @@ export async function completionNotification(completed: ThreadShell) {
   const current = get().threads[completed.id];
   if (current && current.latestRunId !== completed.latestRunId) return;
   if (routine) {
+    // Record the quiet run before any alert switch: a muted routine still must not mark the Bot unread.
+    const quiet = !failed && fresh && isSilentRoutinePass(preview?.text ?? "");
+    if (quiet && completed.latestRunId) set((s) => ({ quietRuns: { ...s.quietRuns, [completed.id]: completed.latestRunId! } }));
     if (routine.bot.notifications === false) return;
     const alerts = effectiveAlerts(get().routineAlerts[routine.task.id], routinePlace(routine.task, routine.bot));
     if ((failed && !alerts.failed) || (!failed && !alerts.finished)) return;
+    if (quiet) return;
     if (watchingThread(routine.bot, completed.id)) return;
     const body = failed ? "The run failed" : fresh ? preview.text.slice(0, 140) : "Finished";
     return notifyRoutine(routine.bot, routine.task, failed ? "failed" : "finished", completed.id, body);

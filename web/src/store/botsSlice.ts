@@ -4,6 +4,7 @@ import { DRAWING_OPTIONS, drawingModel, drawingPrompt, drawingResult, drawingTit
 import { rememberColor } from "../lib/recentColors";
 import { availableSections } from "../lib/sections";
 import { loadRoutineAlerts, loadRoutineRuns, saveRoutineAlerts, type RoutineRecord, type RoutineRunRef } from "../lib/routineAlerts";
+import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
 import { t3, threadClient, threadTarget, uuid, type StreamHandle } from "../lib/t3";
 import type { Bot, ModelSelection, ProjectShell, Run, Settings, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, useApp, type BotStatus, type State } from "./context";
@@ -155,11 +156,28 @@ export function botReferenceKey(bot: Bot) {
 export function isSnoozed(thread: ThreadShell | undefined, now = Date.now()) { return !!thread?.snoozedUntil && Date.parse(thread.snoozedUntil) > now; }
 export function isSettled(thread: ThreadShell | undefined) { return thread?.settledOverride === "settled" || (thread?.settledOverride !== "active" && !!thread?.settledAt); }
 
+/**
+ * A routine run that ended with a quiet (pass) must not paint the Bot unread. The notifier records
+ * the run it saw; the preview and the shell message cover a reload that never saw a transition. A
+ * manual (pass) with no routine dispatch behind it is not one.
+ */
+function quietRoutinePass(thread: ThreadShell, s: State): boolean {
+  if (s.quietRuns[thread.id] && s.quietRuns[thread.id] === thread.latestRunId) return true;
+  const preview = s.previews[thread.id];
+  if (preview?.role === "assistant" && preview.routine?.runId && preview.routine.runId === thread.latestRunId && isSilentRoutinePass(preview.text)) return true;
+  const message = thread.latestVisibleMessage;
+  if (message?.role !== "assistant" || !isSilentRoutinePass(message.text)) return false;
+  const started = Date.parse(thread.latestRunStartedAt ?? thread.latestRunRequestedAt ?? "");
+  return s.tasks.some((task) => task.threadId === thread.id && !!task.lastRunAt
+    && (!Number.isFinite(started) || started >= Date.parse(task.lastRunAt) - 5_000));
+}
+
 export function botStatus(bot: Bot, s = get()): BotStatus {
   const t = mainThread(bot, s);
   if (!t) return "new";
   if (t.pendingRuntimeRequest) return "waiting";
   if (["preparing", "queued", "starting", "running", "waiting"].includes(t.activityRunStatus ?? t.status)) return "working";
+  if (quietRoutinePass(t, s)) return "idle";
   const last = t.latestVisibleMessage;
   const unreadAt = t.latestRunCompletedAt === undefined ? (last?.role === "assistant" ? last.updatedAt : null) : t.latestRunCompletedAt;
   if (unreadAt && (!t.lastVisitedAt || unreadAt > t.lastVisitedAt) && s.selected !== bot.slug) return "unread";

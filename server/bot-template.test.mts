@@ -28,6 +28,18 @@ test("routines start fresh each run when T3 offers it, unless they need the conv
   assert.match(render(), /leave it off when a run needs the conversation so far/);
 });
 
+test("routines can end a quiet run with (pass) and keep one progress note between runs", () => {
+  const text = render();
+  assert.match(text, /finishes with `\(pass\)` alone, or as the last line after a short reason/);
+  assert.match(text, /no notification, and its line in the chat says it passed quietly/);
+  assert.match(text, /`- lint \(pass\)`, is still a report/);
+  assert.match(text, /keeps one progress note in `\.bot\/routines\/`/);
+  assert.match(text, /`list_scheduled_tasks`/);
+  assert.match(text, /`routine_progress_read`/);
+  assert.match(text, /`routine_progress_save`/);
+  assert.match(text, /at most 8 KB \(about 2,000 tokens\), never secrets/);
+});
+
 test("a memory snapshot is rendered as data, and the Bot edits the file itself", () => {
   const text = renderAgentsMd({
     bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" },

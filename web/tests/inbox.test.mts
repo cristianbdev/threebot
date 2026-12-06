@@ -24,7 +24,7 @@ const original={id:'main',projectId:'project',title:'Conversation',status:'compl
 let root,host,thread,commands;
 beforeEach(()=>{
  thread={...original};commands=[];
- useApp.setState({searchSession:{query:"",filter:"All",index:0,scrollTop:0},bots:{sample:bot},threads:{main:thread},historicalBots:{},archivedThreads:{},previews:{},selected:null,settings:{sections:[]},sidebarCompact:false,snoozePresets:[{kind:'after',minutes:60}],toast:null,tasks:[]});
+ useApp.setState({searchSession:{query:"",filter:"All",index:0,scrollTop:0},bots:{sample:bot},threads:{main:thread},historicalBots:{},archivedThreads:{},previews:{},selected:null,settings:{sections:[]},sidebarCompact:false,snoozePresets:[{kind:'after',minutes:60}],toast:null,tasks:[],quietRuns:{}});
  t3.dispatch=async command=>{commands.push(command);if(command.type==='thread.settle'){thread={...thread,settledOverride:'settled',settledAt:'2026-01-02'};}if(command.type==='thread.unsettle')thread={...thread,settledOverride:'active',settledAt:null};if(command.type==='thread.snooze')thread={...thread,snoozedUntil:command.snoozedUntil};if(command.type==='thread.unsnooze')thread={...thread,snoozedUntil:null};if(command.type==='thread.archive')thread={...thread,archivedAt:'2026-01-02'};if(command.type==='thread.unarchive')thread={...thread,archivedAt:null};return{sequence:1};};
  t3.call=async tag=>tag==='orchestration.getThreadProjection'?{thread}:tag==='orchestration.getArchivedShellSnapshot'?{projects:[],threads:thread.archivedAt?[thread]:[]}:tag==='orchestration.searchThreads'?{matches:[]}:{entries:[],truncated:false};
  globalThis.fetch=async()=>Response.json({configured:false});
@@ -285,4 +285,50 @@ test('a Bot whose T3 project is archived in T3 Code moves to Hidden Bots, and Un
  const mutate=calls.find(c=>c.tag==='projects.mutate');assert.ok(mutate);assert.equal(mutate.payload.type,'project.update');assert.equal(mutate.payload.projectId,'project');assert.equal(mutate.payload.archived,false);
  assert.equal(useApp.getState().projects.project.archivedAt,null);assert.doesNotMatch(host.textContent,/Hidden Bots/);
  useApp.setState({projects:{}});
+});
+
+test('a routine ending in (pass) raises no in-app notification',async()=>{
+ const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
+ globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;
+ const task={id:'task-pass',title:'Nightly',enabled:true,projectId:'project',threadId:'main',threadMode:'fresh_session',schedule:{type:'interval',everyMs:60000},runCount:1,lastRunAt:'2026-01-02T00:00:00Z',lastRunStatus:'succeeded'};
+ const completed={...thread,status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunCompletedAt:'2026-01-02T00:00:30Z',updatedAt:'2026-01-02T00:00:30Z'};
+ useApp.setState({tasks:[task],routineAlerts:{'task-pass':{alerts:{finished:true}}},previews:{}});
+ api.threadPreviews=async()=>({main:{role:'assistant',text:"Product newsletter, doesn't qualify. (pass)",at:'2026-01-02T00:00:30Z',routine:{taskId:'task-pass',runId:'run'}}});
+ try{
+  await completionNotification(completed);
+  assert.deepEqual(notifications,[],'a quiet pass must not raise a notice');
+  assert.equal(useApp.getState().quietRuns.main,'run','the run is recorded as quiet for the unread dot');
+ }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;}
+});
+
+test('a routine status line ending in the word still raises a notice',async()=>{
+ const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
+ globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;
+ const task={id:'task-status',title:'Nightly',enabled:true,projectId:'project',threadId:'main',threadMode:'fresh_session',schedule:{type:'interval',everyMs:60000},runCount:1,lastRunAt:'2026-01-02T00:00:00Z',lastRunStatus:'succeeded'};
+ const completed={...thread,status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunCompletedAt:'2026-01-02T00:00:30Z',updatedAt:'2026-01-02T00:00:30Z'};
+ useApp.setState({tasks:[task],routineAlerts:{'task-status':{alerts:{finished:true}}},previews:{}});
+ api.threadPreviews=async()=>({main:{role:'assistant',text:'Nightly checks:\n- lint (pass)',at:'2026-01-02T00:00:30Z',routine:{taskId:'task-status',runId:'run'}}});
+ try{
+  await completionNotification(completed);
+  assert.equal(notifications.length,1);
+  assert.equal(notifications[0].title,'Sample · Nightly');
+  assert.equal(notifications[0].body,'Nightly checks:\n- lint (pass)');
+  assert.equal(useApp.getState().quietRuns.main,undefined,'a report run is not recorded as quiet');
+ }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;}
+});
+
+test('a quiet (pass) routine run does not mark the Bot unread',()=>{
+ const task={id:'task-pass',title:'Nightly',enabled:true,projectId:'project',threadId:'main',threadMode:'fresh_session',schedule:{type:'interval',everyMs:60000},runCount:1,lastRunAt:'2026-01-02T00:00:00Z',lastRunStatus:'succeeded'};
+ const quiet={...thread,status:'completed',activityRunStatus:'completed',latestRunId:'run-pass',latestRunStartedAt:'2026-01-02T00:00:10Z',latestRunCompletedAt:'2026-01-02T00:00:30Z',latestVisibleMessage:{id:'pass',role:'assistant',text:'Nothing new in the inbox. (pass)',updatedAt:'2026-01-02T00:00:30Z'},updatedAt:'2026-01-02T00:00:30Z'};
+ useApp.setState({tasks:[task],threads:{main:quiet},selected:null,previews:{},quietRuns:{}});
+ assert.equal(botStatus(bot),'idle');
+ // A status line is still a report and still marks the run unread.
+ useApp.setState({threads:{main:{...quiet,latestVisibleMessage:{id:'report',role:'assistant',text:'- lint (pass)',updatedAt:'2026-01-02T00:00:30Z'}}}});
+ assert.equal(botStatus(bot),'unread');
+ // A shell without the message (bounded snapshots) uses the run the notifier recorded.
+ useApp.setState({threads:{main:{...quiet,latestVisibleMessage:null}},quietRuns:{main:'run-pass'}});
+ assert.equal(botStatus(bot),'idle');
+ // A manual (pass) with no routine dispatch behind it is not a routine pass.
+ useApp.setState({tasks:[],threads:{main:quiet},quietRuns:{}});
+ assert.equal(botStatus(bot),'unread');
 });

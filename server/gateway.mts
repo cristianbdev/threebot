@@ -71,6 +71,7 @@ import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
+import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { applyChatPermissions } from "./chat-permissions.mts";
@@ -1317,6 +1318,12 @@ const projectTools = {
   instructions: "Also the user's Projects board (projects_* tools): their projects, to-dos, machines, what runs where, repos and links, shown live on their Projects page.",
 };
 
+const routineProgressTools = {
+  tools: ROUTINE_PROGRESS_TOOLS,
+  call: createRoutineProgressTools({ log: (line) => console.log(line) }),
+  instructions: "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
+};
+
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
   if (list.length === 0) return null;
@@ -1361,7 +1368,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null),
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, routineProgressTools),
 });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 const roomRoutes = createRoomRoutes({

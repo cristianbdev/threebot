@@ -834,3 +834,12 @@ test('a routine report says what ran and names the run behind Open', async () =>
   assert.match(host.textContent ?? '', /Running…/u);
   assert.equal(host.querySelector('[role="group"]').getAttribute('aria-label'), 'Alpha, routine Tidy memory: Running…');
 });
+
+test('a routine quiet pass reads as passed and stays muted', async () => {
+  const bot = { slug: 'alpha', name: 'Alpha', mainThreadId: 'root', shape: 'blob', color: 'teal' };
+  const entry = { kind: 'routine-report' as const, id: 'routine-report:task-pass', at: '2026-11-16T03:30:00Z', title: 'Tidy memory', summary: 'Nothing to report.', threadId: 't-tidy', state: 'passed' as const, bot: 'alpha' };
+  await act(async () => root.render(h(RoutineReportLine, { entry, bot })));
+  assert.match(host.textContent ?? '', /Passed quietly/u);
+  assert.match(host.textContent ?? '', /Nothing to report\./u);
+  assert.equal(host.querySelector('[role="group"]').getAttribute('aria-label'), 'Alpha, routine Tidy memory: Passed quietly');
+});

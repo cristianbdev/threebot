@@ -3,9 +3,10 @@
 import { threadClient } from "./t3";
 import { routineHistory, threadMode } from "./routines";
 import { routineOwner, routinePlace, type RoutineRecord } from "./routineAlerts";
+import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
 import type { Bot, ScheduledTask, ThreadShell, TurnItem } from "./types";
 
-export type RoutineReportState = "finished" | "failed" | "stopped" | "waiting" | "running" | "unavailable";
+export type RoutineReportState = "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable";
 export type RoutineReport = {
   id: string;
   at: string;
@@ -180,9 +181,13 @@ export async function readRoutineReport(task: ScheduledTask, thread?: ThreadShel
     return remember(key, { ...base, at: runAt, threadId: target, state: "stopped", summary: "The run was stopped before it could report." });
   }
   if (ACTIVE.has(status)) return remember(key, { ...base, at: runAt, threadId: target, state: "running", summary: "Running now, in its conversation." });
+  // History can already carry the pass when this projection cannot show the reply; the line is
+  // still an honest quiet pass, not a missing result.
+  if (status === "passed") return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
   const reply = [...(projection?.turnItems ?? [])].reverse().find((item) => item.type === "assistant_message" && item.runId === runId && typeof item.text === "string" && item.text.trim());
   const text = typeof reply?.text === "string" ? reply.text.trim() : "";
   if (!text) return remember(key, { ...base, at: runAt, threadId: target, state: "finished", summary: "The run finished without a written report." });
+  if (isSilentRoutinePass(text)) return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
   return remember(key, { ...base, at: runAt, threadId: target, state: status === "completed" || !status ? "finished" : "unavailable", summary: text ? firstParagraph(text) : "Result unavailable. Open the conversation for details." });
 }
 

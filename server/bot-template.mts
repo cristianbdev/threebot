@@ -92,6 +92,8 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 
 ## Routines
 - When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
+- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.
+- A routine done in parts keeps one progress note in \`.bot/routines/\`: where its runs stand and what is left. Find the routine's id with T3's \`list_scheduled_tasks\` (match the one you're running by its title), read the note with \`routine_progress_read\` at the start of a run, and replace it whole with \`routine_progress_save\` when a later run needs to know where this one stopped. It holds at most 8 KB (about 2,000 tokens), never secrets, and is a position ("handled up to #60"), not a log; each run's report is already in chat. An empty save clears it.
 - Timezone: ${settings.timezone || "the server's local time"}.
 
 ## Running other threads

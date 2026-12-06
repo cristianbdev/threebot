@@ -17,7 +17,7 @@ export type Entry =
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }
   | { kind: "event"; id: string; at?: string; icon?: "routine" | "memory" | "rename" | "send" | "task" | "stop" | "file" | "vault"; text: string; strong?: string; bot?: Bot | null }
-  | { kind: "routine-report"; id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }
+  | { kind: "routine-report"; id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }
   | { kind: "bot-event"; id: string; at?: string; direction: "sent" | "received"; bots: Bot[]; runId: string | null }
   | { kind: "approval"; id: string; item: TurnItem; request?: RuntimeRequest }
   | { kind: "question"; id: string; item: TurnItem; request?: RuntimeRequest }
@@ -43,7 +43,7 @@ type Ctx = {
   /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
-  routineReports?: { id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }[];
+  routineReports?: { id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }[];
 };
 
 const toolName = (i: TurnItem) => String(i.toolName ?? "");

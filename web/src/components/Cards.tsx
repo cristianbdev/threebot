@@ -58,6 +58,7 @@ export function EventLine({ entry }: { entry: Extract<Entry, { kind: "event" }> 
 
 const ROUTINE_STATE_LABEL = {
   finished: "Completed",
+  passed: "Passed quietly",
   failed: "Failed",
   waiting: "Needs attention",
   running: "Running…",
@@ -74,8 +75,8 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} />
       <span className="sr-only">{bot.name}</span>
       <span className="break-words text-fg">{entry.title}</span>
-      <span className={clsx("shrink-0", entry.state === "failed" ? "text-danger" : entry.state === "waiting" ? "text-attention" : entry.state === "running" ? "text-muted" : "text-fg")}>{state}</span>
-      <span className={clsx("line-clamp-2 min-w-0 flex-1 sm:line-clamp-1 sm:flex-none", entry.state === "failed" ? "text-danger" : "text-fg")}>{entry.summary}</span>
+      <span className={clsx("shrink-0", entry.state === "failed" ? "text-danger" : entry.state === "waiting" ? "text-attention" : entry.state === "running" || entry.state === "passed" ? "text-muted" : "text-fg")}>{state}</span>
+      <span className={clsx("line-clamp-2 min-w-0 flex-1 sm:line-clamp-1 sm:flex-none", entry.state === "failed" ? "text-danger" : entry.state === "passed" ? "text-muted" : "text-fg")}>{entry.summary}</span>
       <time dateTime={entry.at} className="shrink-0 text-[12px]">{timeAgo(entry.at)}</time>
       {entry.threadId && <button type="button" aria-label={`Open the ${entry.title} conversation`} className="inline-flex min-h-6 min-w-6 shrink-0 items-center px-1 underline underline-offset-2 hover:text-fg max-sm:min-h-11" onClick={() => selectThread(bot, entry.threadId!)}>Open</button>}
     </div>

@@ -98,6 +98,8 @@ export type State = {
   routineRuns: Record<string, RoutineRunRef>;
   /** A run-ref read failed for this task; the list must not present the old ref as current. */
   routineRunsStale: Record<string, boolean>;
+  /** Thread id → the latest run whose routine reply was a quiet (pass): it does not mark the Bot unread. */
+  quietRuns: Record<string, string>;
   threadData: Record<string, ThreadData>;
   selected: string | null;
   selectedThreadId: string | null;
@@ -159,6 +161,7 @@ export const useApp = create<State>(() => ({
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},
+  quietRuns: {},
   threadData: {},
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,

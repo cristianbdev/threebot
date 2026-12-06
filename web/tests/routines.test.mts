@@ -671,3 +671,20 @@ test('a routine cannot be moved while a run is in progress',async()=>{
  assert.equal(button('Use its own model…').disabled,true);
  assert.match(host.textContent,/A run is in progress/);
 });
+
+test('a routine reply that ends in (pass) is a quiet pass, not a report body',async()=>{
+ const task={...original,id:'routine-pass',threadId:'thread',threadMode:'continue'};
+ const threadShell={id:'thread',status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunId:'run-pass'};
+ const projection={messages:[{id:'message-pass',runId:'run-pass',scheduledTaskId:task.id}],runs:[{id:'run-pass',userMessageId:'message-pass',status:'completed',requestedAt:'2026-10-30T08:00:00Z',startedAt:'2026-10-30T08:00:01Z',completedAt:'2026-10-30T08:00:30Z'}],turnItems:[{id:'reply-pass',type:'assistant_message',runId:'run-pass',text:"Product newsletter, doesn't qualify. (pass)"}]};
+ t3.call=async(tag)=>{assert.equal(tag,'orchestration.getThreadProjection');return projection;};
+ const report=await r.readRoutineReport(task,threadShell);
+ assert.equal(report.state,'passed');
+ assert.equal(report.summary,'Nothing to report.');
+ assert.equal(report.threadId,'thread');
+ // A status line containing the word is a report, and its text stays the summary.
+ projection.messages[0].scheduledTaskId='routine-status';
+ projection.turnItems[0].text='Nightly checks:\n- lint (pass)';
+ const reported=await r.readRoutineReport({...task,id:'routine-status'},threadShell);
+ assert.equal(reported.state,'finished');
+ assert.match(reported.summary,/- lint \(pass\)/);
+});
