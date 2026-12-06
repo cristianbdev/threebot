@@ -24,10 +24,13 @@ test('send event requires a successful result for the exact recipient',()=>{
  assert.equal(botDelivery(sent({status:'running'})),null);
  assert.equal(botDelivery(sent({output:{content:[{type:'text',text:JSON.stringify({threadId:'b',messageId:'message-1'})}]}})).id,'message-1');
 });
-test('consecutive sends show a centred multi-recipient event without duplicates',()=>{
+test('consecutive peer messages group only with the same peer',()=>{
  const items=[sent(),sent({id:'item-2',ordinal:2,input:{threadId:'c',message:'Hi Gamma'},output:{threadId:'c',messageId:'message-2'}}),sent({id:'item-3',ordinal:3})];
  const events=buildEntries(items,ctx).filter(e=>e.kind==='bot-event');
- assert.equal(events.length,1);assert.equal(events[0].direction,'sent');assert.deepEqual(events[0].bots.map(b=>b.name),['Beta','Gamma']);
+ assert.deepEqual(events.map(e=>[e.bots[0].name,e.count]),[['Beta',1],['Gamma',1],['Beta',1]]);
+ const repeated=buildEntries([sent(),sent({id:'two',ordinal:2,output:{threadId:'b',messageId:'two'}}),item({id:'human',type:'user_message',text:'Hello',ordinal:3}),sent({id:'three',ordinal:4,output:{threadId:'b',messageId:'three'}})],ctx);
+ assert.deepEqual(repeated.filter(e=>e.kind==='bot-event').map(e=>e.count),[2,1]);
+ assert.equal(repeated.filter(e=>e.kind==='user').length,1);
 });
 test('incoming Bot messages are exchange events, not user bubbles',()=>{
  const incoming=item({type:'user_message',id:'incoming',threadId:'a',senderThreadId:'b',messageId:'peer-1',text:'From Beta: Ready',createdBy:'agent'});

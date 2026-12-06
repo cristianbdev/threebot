@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { Avatar } from "./Avatar";
+import { ChevronRight } from "lucide-react";
 import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
@@ -23,9 +24,9 @@ export function BotLink({ href, children, node, ...rest }: ComponentPropsWithout
   return <a {...rest} href={href}>{children}</a>;
 }
 
-export function BotEvent({ direction, bots }: { direction: "sent" | "received"; bots: Bot[] }) {
-  return <div className="bot-event fade-up flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-2 py-4 text-center text-[12.5px] text-muted">
-    <span>{direction === "sent" ? "Messaged" : bots.length === 1 ? "Message from" : "Messages from"}</span>
-    {bots.map((bot, index) => <span key={bot.slug} className="inline-flex items-center gap-1.5">{index > 0 && <span>{index === bots.length - 1 ? "and" : ","}</span>}<BotMention bot={bot} exchange muted /></span>)}
-  </div>;
+export function BotEvent({ bot, count }: { bot: Bot; count: number }) {
+  const label = `Open ${count} ${count === 1 ? "message" : "messages"} with ${bot.name}`;
+  return <div className="flex justify-center py-2"><button type="button" onClick={() => openExchange(botReferenceKey(bot))} aria-label={label} className="flex min-h-11 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2">
+    <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} /><span>{count} {count === 1 ? "message" : "messages"} with {bot.name}</span><ChevronRight size={15} aria-hidden="true" />
+  </button></div>;
 }

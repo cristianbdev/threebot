@@ -395,7 +395,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
     case "voice-call":
       return <p className="chat-voice-call"><AudioLines size={16} aria-hidden="true" />Voice chat <span>· {duration(entry.seconds)}</span></p>;
     case "bot-event":
-      return <BotEvent direction={entry.direction} bots={entry.bots} />;
+      return <BotEvent bot={entry.bots[0]} count={entry.count} />;
     case "user":
       return (
         <MessageImages>
