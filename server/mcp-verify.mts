@@ -2,6 +2,8 @@
 // call it (http), send initialize + notifications/initialized + tools/list, then stop. Error messages
 // are fixed text that never repeats a value the server was given, a URL's credentials or its stderr.
 import { spawn, type ChildProcess } from "node:child_process";
+import { statSync } from "node:fs";
+import path from "node:path";
 
 /** A value as the app sends it: plain text, a new secret, or "keep the stored one". */
 export type VerifyValue = string | { secret: string } | { stored: true };
@@ -253,17 +255,43 @@ async function stop(child: ChildProcess, viaCmd: boolean) {
   }
 }
 
+/** Locate a Windows command on PATH/PATHEXT so missing binaries fail as spawn instead of cmd.exe exit 1. */
+function resolveWindowsCommand(command: string, env: NodeJS.ProcessEnv): string | null {
+  const isFile = (candidate: string) => { try { return statSync(candidate).isFile(); } catch { return false; } };
+  const ext = path.extname(command);
+  const pathExt = Object.entries(env).find(([k]) => k.toLowerCase() === "pathext")?.[1] ?? ".COM;.EXE;.BAT;.CMD";
+  const exts = pathExt.split(";").filter(Boolean);
+  const candidates = (base: string) => ext ? [base] : [...exts.map((e) => `${base}${e}`), base];
+  if (/[\\/]/.test(command)) return candidates(command).find(isFile) ?? null;
+  const pathValue = Object.entries(env).find(([k]) => k.toLowerCase() === "path")?.[1] ?? "";
+  for (const rawDir of pathValue.split(";")) {
+    const dir = rawDir.trim().replace(/^"|"$/g, "");
+    if (!dir) continue;
+    const found = candidates(path.join(dir, command)).find(isFile);
+    if (found) return found;
+  }
+  return null;
+}
+
 async function verifyStdio(server: VerifyServer, env: Record<string, string>, withheld: string[], timeoutMs: number, spawnImpl: typeof spawn): Promise<VerifyReport> {
-  // Windows starts npm's .cmd shims only through cmd.exe; quote every token so paths with spaces work.
+  const fullEnv = { ...process.env, ...env };
+  // Windows starts npm's .cmd shims only through cmd.exe; resolve via PATH/PATHEXT first so missing
+  // commands fail as spawn (not cmd.exe exit 1) and .exe binaries avoid an unnecessary shell wrapper.
   let command = server.command!, args = [...(server.args ?? [])], viaCmd = false;
-  if (process.platform === "win32" && !/\.(exe|com)$/i.test(command)) {
-    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
-    command = process.env.ComSpec || "cmd.exe";
-    args = ["/d", "/s", "/c", `"${[server.command!, ...args].map(quote).join(" ")}"`];
-    viaCmd = true;
+  if (process.platform === "win32" && spawnImpl === spawn) {
+    const resolved = resolveWindowsCommand(command, fullEnv);
+    if (!resolved) throw fail("spawn", "Couldn't start the command. Check its name.");
+    if (/\.(exe|com)$/i.test(resolved)) {
+      command = resolved;
+    } else {
+      const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+      command = process.env.ComSpec || "cmd.exe";
+      args = ["/d", "/s", "/c", `"${[resolved, ...args].map(quote).join(" ")}"`];
+      viaCmd = true;
+    }
   }
   const child = spawnImpl(command, args, {
-    env: { ...process.env, ...env },
+    env: fullEnv,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
     ...(viaCmd ? { windowsVerbatimArguments: true } : {}),
@@ -285,6 +313,11 @@ async function verifyStdio(server: VerifyServer, env: Record<string, string>, wi
     failAll(fail("spawn", error.code === "ENOENT" ? "Couldn't start the command. Check its name." : "Couldn't start the command. Check it and its arguments."));
   });
   child.once("close", (code, signal) => {
+    // cmd.exe exits 9009 when the wrapped command does not exist (no ENOENT error event).
+    if (viaCmd && code === 9009) {
+      failAll(fail("spawn", "Couldn't start the command. Check its name."));
+      return;
+    }
     const reason = signal ? "The server stopped before it answered." : code === 0 ? "The server closed before it answered." : `The server stopped before it answered (exit code ${code}).`;
     failAll(fail("exit", reason));
   });
