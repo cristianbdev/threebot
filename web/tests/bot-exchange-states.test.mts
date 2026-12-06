@@ -41,26 +41,65 @@ test('loading, empty and partial failure are distinct and retry resubscribes',as
  const before=subscriptions;await act(async()=>button(ui.host,'Retry').click());assert.equal(subscriptions,before+1);
  await unmount(ui);
 });
-test('eight observed messages give an honest advisory with dismiss',async()=>{
- const items=Object.fromEntries(Array.from({length:8},(_,i)=>{const id=`m${i}`;return [id,{id,messageId:id,threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:`From Beta: ${i}`,startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'}];}));
- const ui=await mount({a:empty({items}),b:empty()});assert.match(ui.host.textContent,/8 bot-to-bot messages observed/);assert.match(ui.host.textContent,/not a pause/);
- assert.ok(button(ui.host,'Continue'));await act(async()=>button(ui.host,'Dismiss').click());assert.doesNotMatch(ui.host.textContent,/8 bot-to-bot messages observed/);await unmount(ui);
+const eight=()=>Object.fromEntries(Array.from({length:8},(_,i)=>{const id=`m${i}`;return [id,{id,messageId:id,threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:`From Beta: ${i}`,startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'}];}));
+test('eight observed messages give an honest advisory under the transcript',async()=>{
+ const ui=await mount({a:empty({items:eight()}),b:empty()});
+ const advisory=ui.host.querySelector('[role="region"]');assert.ok(advisory,'the advisory is a labelled region');
+ assert.equal(advisory.getAttribute('aria-label'),'Bot-to-bot advisory: 8 messages observed');
+ assert.match(advisory.textContent,/8 bot-to-bot messages observed/);
+ assert.doesNotMatch(advisory.textContent,/not a pause/);
+ // At the bottom of the scrolled transcript, not above hundreds of messages.
+ assert.equal(advisory.parentElement.lastElementChild,advisory);
+ assert.ok(advisory.parentElement.querySelector('article'));
+ const send=button(advisory,'Send "Continue" to Alpha');assert.ok(send);assert.match(send.className,/border border-line/);
+ assert.ok(button(advisory,'Dismiss'));
+ await act(async()=>button(ui.host,'Dismiss').click());assert.ok(!ui.host.querySelector('[role="region"]'));
+ await unmount(ui);
 });
 test('Continue is single flight and leaves the card available after an error',async()=>{
- const items=Object.fromEntries(Array.from({length:8},(_,i)=>{const id=`c${i}`;return [id,{id,messageId:id,threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:`From Beta: ${i}`,startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'}];}));
  let reject;let calls=0;t3.dispatch=()=>{calls++;return new Promise((_,fail)=>{reject=fail;});};
- const ui=await mount({a:empty({items}),b:empty()});
- await act(async()=>{const action=button(ui.host,'Continue');action.click();action.click();});
- assert.equal(calls,1);assert.equal(button(ui.host,'Continuing').disabled,true);
- await act(async()=>reject(new Error('failed')));assert.match(ui.host.textContent,/Could not send. Try again/);assert.equal(button(ui.host,'Continue').disabled,false);
+ const ui=await mount({a:empty({items:eight()}),b:empty()});
+ await act(async()=>{const action=button(ui.host,'Send "Continue" to Alpha');action.click();action.click();});
+ assert.equal(calls,1);assert.equal(button(ui.host,'Sending').disabled,true);
+ await act(async()=>reject(new Error('failed')));
+ const alert=ui.host.querySelector('[role="alert"]');assert.ok(alert,'the send error is an alert');
+ assert.match(alert.textContent,/Could not send\. Try again/);assert.match(alert.className,/text-danger/);
+ assert.equal(button(ui.host,'Send "Continue" to Alpha').disabled,false);
+ await unmount(ui);
+});
+test('the retry button sits beside the partial-failure text, not inside it',async()=>{
+ const item={id:'m',messageId:'m',threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:'From Beta: Available',startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
+ const ui=await mount({a:empty({items:{m:item}}),b:empty({loaded:false,loadError:true})});
+ const retry=button(ui.host,'Retry');assert.ok(retry);
+ assert.match(retry.className,/(^| )inline-flex min-h-11 items-center/);
+ assert.match(retry.className,/focus-visible:outline-2/);
+ assert.ok(!retry.closest('p'),'a 44px control must not stretch a paragraph line');
+ assert.match(ui.host.textContent,/Available/);
  await unmount(ui);
 });
 
-test('watchdog notice presents uncertain status and clears when the thread finishes',async()=>{
- const previous=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({a:{signal:'quiet',detail:'No progress for over an hour'}}),{status:200});
+test('the stuck-task live region is mounted before the notice and gains the text in place',async()=>{
+ const previous=globalThis.fetch;let deliver:(response:Response)=>void=()=>{};
+ globalThis.fetch=()=>new Promise<Response>((resolve)=>{deliver=resolve;});
  const host=document.createElement('main');document.body.append(host);const root=createRoot(host);
  await act(async()=>{root.render(h(WatchdogNotice,{bot:alpha,threadId:'a',active:true}));await new Promise(resolve=>setTimeout(resolve,0));});
- assert.match(host.textContent,/This task may be stuck/);assert.ok(host.querySelector('[role="status"]'));assert.equal(host.querySelector('a').getAttribute('href'),'?thread=a');
- await act(async()=>root.render(h(WatchdogNotice,{bot:alpha,threadId:'a',active:false})));assert.doesNotMatch(host.textContent,/may be stuck/);
+ const region=host.querySelector('[role="status"]');assert.ok(region,'the live region exists before there is anything to announce');
+ assert.equal(region.childElementCount,0);
+ await act(async()=>{deliver(new Response(JSON.stringify({a:{signal:'quiet',detail:'No progress for over an hour'}}),{status:200}));await new Promise(resolve=>setTimeout(resolve,0));});
+ assert.equal(host.querySelector('[role="status"]'),region,'the same live region announces the notice');
+ assert.match(region.textContent,/This task may be stuck/);assert.match(region.textContent,/No progress for over an hour/);
+ assert.ok(!region.querySelector('a'),'no dead Open thread link inside that same thread');
+ const dismiss=button(region,'Dismiss');assert.ok(dismiss);assert.match(dismiss.className,/min-h-11/);
+ await act(async()=>dismiss.click());assert.doesNotMatch(region.textContent,/may be stuck/);assert.equal(host.querySelector('[role="status"]'),region);
+ await act(async()=>root.render(h(WatchdogNotice,{bot:alpha,threadId:'a',active:false})));assert.ok(!host.querySelector('[role="status"]'));
+ await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;
+});
+test('a notice for another conversation links to it with a full hit area',async()=>{
+ const previous=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({child:{signal:'failing',detail:'Several tool calls failed'}}),{status:200});
+ const host=document.createElement('main');document.body.append(host);const root=createRoot(host);
+ await act(async()=>{root.render(h(WatchdogNotice,{bot:alpha,threadId:'child',currentThreadId:'a',active:true}));await new Promise(resolve=>setTimeout(resolve,0));});
+ const link=host.querySelector('a');assert.ok(link,'a notice about another thread links to it');
+ assert.equal(link.getAttribute('href'),'?thread=child');assert.match(link.className,/inline-flex min-h-11 items-center/);
+ assert.ok(!button(host,'Dismiss'));
  await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;
 });

@@ -10,16 +10,19 @@ import { botExchange, observedPeerStreak } from "../lib/botMessages";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
 import type { Bot } from "../lib/types";
 
+/** The streak at which two Bots talking to each other is worth telling the user about. */
+const ADVISORY_STREAK = 8;
+
 export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
   useLocalCalendar();
   const data = useApp((s) => s.threadData);
+  const offline = useApp((s) => s.offline);
   const scroller = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const [dismissed, setDismissed] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [error, setError] = useState("");
   const sending = useRef(false);
-  const offline = useApp((s) => s.offline);
   useEffect(() => {
     const cleanups = [bot.mainThreadId, other.mainThreadId].flatMap((id) => id ? [watchThread(id, false)] : []);
     const previousFocus = document.activeElement;
@@ -32,10 +35,25 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
   const right = other.mainThreadId ? data[other.mainThreadId] : undefined;
   const entries = useMemo(() => botExchange([...Object.values(left?.items ?? {}), ...Object.values(right?.items ?? {})], bot.mainThreadId ?? "", other.mainThreadId ?? ""), [left?.items, right?.items, bot.mainThreadId, other.mainThreadId]);
   const streak = useMemo(() => observedPeerStreak([...Object.values(left?.items ?? {}), ...Object.values(right?.items ?? {})], bot.mainThreadId ?? "", other.mainThreadId ?? ""), [left?.items, right?.items, bot.mainThreadId, other.mainThreadId]);
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [entries.length]);
+  // The advisory sits at the end of the transcript, so it scrolls into view the moment it appears.
+  const advisory = streak >= ADVISORY_STREAK && !!bot.mainThreadId && !dismissed;
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [entries.length, advisory]);
   const loaded = left?.loaded && right?.loaded;
   const failed = [bot.mainThreadId && left?.loadError ? bot.mainThreadId : null, other.mainThreadId && right?.loadError ? other.mainThreadId : null].filter((id): id is string => !!id);
   const loading = !loaded && failed.length === 0;
+  const retry = () => { for (const id of failed) retryThread(id); };
+  // One send at a time: a second Continue cannot post while the first is in flight.
+  const continueExchange = () => {
+    const threadId = bot.mainThreadId;
+    if (!threadId || sending.current) return;
+    sending.current = true;
+    setContinuing(true);
+    setError("");
+    void sendMessage(bot.slug, "Continue", [], threadId)
+      .then(() => setDismissed(true))
+      .catch(() => setError("Could not send. Try again."))
+      .finally(() => { sending.current = false; setContinuing(false); });
+  };
   return <section className="bot-exchange absolute inset-0 z-30 flex flex-col bg-chat" aria-label={`Bot exchange between ${bot.name} and ${other.name}`}>
     <header className="flex min-h-[60px] shrink-0 items-center justify-center px-12">
       <div className="flex min-w-0 items-center gap-2 rounded-full bg-elevated px-3 py-2 text-[13.5px]"><Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={22} /><span className="truncate">{bot.name}</span><ArrowLeftRight size={14} className="shrink-0 text-muted" /><Avatar shape={other.shape} color={other.color} picture={other.avatarImage} size={22} /><span className="truncate">{other.name}</span></div>
@@ -44,14 +62,21 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
     <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto" aria-label="Bot exchange transcript">
       <div className="mx-auto flex max-w-[960px] flex-col gap-2 px-5 py-6">
         {loading && <div className="flex justify-center py-6 text-muted" role="status"><Spinner /><span className="sr-only">Loading exchange</span></div>}
-        {failed.length > 0 && <div className="rounded-xl border border-line p-3 text-[13px]" role="status">Some exchange history could not be loaded. Available messages are shown. <button type="button" className="min-h-11 underline" onClick={() => failed.forEach(retryThread)}>Retry</button></div>}
+        {failed.length > 0 && (
+          <div className="rounded-xl border border-line p-3 text-[13px]" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <p>Some exchange history could not be loaded. Available messages are shown.</p>
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center rounded-lg px-2 underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                onClick={retry}
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
         {loaded && failed.length === 0 && !entries.length && <p className="py-8 text-center text-[13px] text-muted">No messages between these Bots yet.</p>}
-        {streak >= 8 && bot.mainThreadId && !dismissed && <div className="rounded-xl border border-line p-4 text-[13px]">
-          <p className="font-medium">8 bot-to-bot messages observed</p>
-          <p className="mt-1">This is an observation, not a pause. Continue sends a new user message to {bot.name}; it cannot resume a specific send.</p>
-          <div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={continuing || offline} className="min-h-11 min-w-11 rounded-lg bg-elevated px-4 disabled:opacity-60" onClick={() => { if (!bot.mainThreadId || sending.current) return; sending.current = true; setContinuing(true); setError(""); void sendMessage(bot.slug, "Continue", [], bot.mainThreadId).then(() => setDismissed(true)).catch(() => setError("Could not send. Try again.")).finally(() => { sending.current = false; setContinuing(false); }); }}>{continuing ? "Continuing…" : "Continue"}</button><button type="button" className="min-h-11 min-w-11 px-3 underline" onClick={() => setDismissed(true)}>Dismiss</button></div>
-          {error && <p role="status">{error}</p>}
-        </div>}
         {entries.map((entry, index) => {
           const sender = entry.senderThreadId === bot.mainThreadId ? bot : other;
           return <Fragment key={entry.id}>
@@ -68,6 +93,35 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
             </article>
           </Fragment>;
         })}
+        {advisory && (
+          <div
+            className="mt-2 rounded-xl border border-line p-4 text-[13px]"
+            role="region"
+            aria-label={`Bot-to-bot advisory: ${ADVISORY_STREAK} messages observed`}
+          >
+            <p className="font-medium">{ADVISORY_STREAK} bot-to-bot messages observed</p>
+            <p className="mt-1">Continue posts a new message from you to {bot.name}. It cannot resume a specific send.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-action="continue"
+                disabled={continuing || offline}
+                className="min-h-11 min-w-11 rounded-lg border border-line bg-elevated px-4 text-[13px] font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
+                onClick={continueExchange}
+              >
+                {continuing ? "Sending…" : `Send "Continue" to ${bot.name}`}
+              </button>
+              <button
+                type="button"
+                className="min-h-11 min-w-11 rounded-lg px-3 underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                onClick={() => setDismissed(true)}
+              >
+                Dismiss
+              </button>
+            </div>
+            {error && <p role="alert" className="mt-2 text-danger">{error}</p>}
+          </div>
+        )}
       </div>
     </div>
     <footer className="flex shrink-0 justify-center px-5 py-5"><button ref={close} onClick={() => openExchange(null)} className="rounded-full bg-elevated px-5 py-2.5 text-[14px] hover:bg-hover">Close Chat</button></footer>

@@ -493,6 +493,8 @@ button {
 .md .bot-mention { display: inline-flex; }
 .bot-event .bot-mention { font-weight: 400; }
 .bot-exchange .bubble { max-width: 100%; }
+/* Continue is a real control, not a ghost: the theme hairline is below 3:1, the muted text colour is not. */
+.bot-exchange [data-action="continue"] { border-color: var(--fg-muted); }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .dark[data-palette="midnight"] { --bg-chat: #121020; --bg-details: #121020; --bg-sidebar: #0e0c17; --bg-elevated: #211d33; --bg-card: #1b1830; --bg-card-inner: #1f1b30; }
   .sidebar-header { height: 60px; padding-inline: 16px; }
