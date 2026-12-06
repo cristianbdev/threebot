@@ -11,6 +11,7 @@ import { IconButton, Modal } from "./ui";
 import { ImageViewer, useOpenImage, type ViewerImage } from "./ImageViewer";
 import PdfDocument from "./PdfDocument";
 import OfficeDocument from "./OfficeDocument";
+import "./PageCard.css";
 
 export const WorkspaceFileContext = createContext<{ workspaceRoot: string; threadId: string | null; fromPath?: string; openFile: (path: string) => void } | null>(null);
 
@@ -68,7 +69,7 @@ function reportResourceFailure(stage: string, resource: LibraryResource | null, 
   console.error("[workspace-resource]", { stage, resourceType: resource?._tag, fileKind, message });
 }
 
-type ResourceViewerProps = { scopeThreadId?: string | null; resource: LibraryResource | null; title: string; fileKind?: ReturnType<typeof workspaceFileKind>; onClose: () => void; renderText?: (text: string) => ReactNode; onAsk?: (text: string) => void };
+type ResourceViewerProps = { scopeThreadId?: string | null; resource: LibraryResource | null; title: string; fileKind?: ReturnType<typeof workspaceFileKind>; onClose: () => void; renderText?: (text: string) => ReactNode; onAsk?: (text: string) => Promise<void> };
 
 const PDF_ZOOM_PERCENT = { min: 50, max: 200, step: 25 };
 
@@ -85,6 +86,14 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
   const sidebarWidth = useApp(s => s.sidebarCompact ? 72 : s.sidebarWidth);
   const workspaceContext = useContext(WorkspaceFileContext);
   const ownerThreadId = scopeThreadId ?? workspaceContext?.threadId ?? null;
+  const [viewport, setViewport] = useState<{ height: number; top: number } | null>(null);
+  useEffect(() => {
+    const visual = window.visualViewport;
+    if (!visual) return;
+    const update = () => setViewport({ height: visual.height, top: visual.offsetTop });
+    update(); visual.addEventListener("resize", update); visual.addEventListener("scroll", update);
+    return () => { visual.removeEventListener("resize", update); visual.removeEventListener("scroll", update); };
+  }, []);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   useEffect(() => { const observer = new window.MutationObserver(() => setDark(document.documentElement.classList.contains("dark"))); observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] }); return () => observer.disconnect(); }, []);
   const [state, setState] = useState<ResourceState>({ kind: "loading" });
@@ -146,10 +155,10 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     {resolvedFileKind === "sheet" && rowsLabel && <span className="workspace-file-rows">{rowsLabel}</span>}
     {original && <a href={original} target="_blank" rel="noreferrer" aria-label="Download original file" title="Download original file" className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"><Download size={16} /></a>}
   </div>;
-  return <Modal backdropClassName="workspace-page-backdrop" backdropStyle={{ left: sidebarWidth }} title={<span className="workspace-file-chip" title={title}>{title}</span>} onClose={onClose} headerActions={headerActions} className={`workspace-resource-sheet workspace-page-sheet ${resolvedFileKind === "html" || /\.csv$/i.test(title) ? "workspace-document-sheet" : ""}`}>
+  return <Modal backdropClassName="workspace-page-backdrop" backdropStyle={{ left: sidebarWidth, ...(viewport ? { top: viewport.top, bottom: "auto", height: viewport.height } : {}) }} title={<span className="workspace-file-chip" title={title}>{title}</span>} onClose={onClose} headerActions={headerActions} className={`workspace-resource-sheet workspace-page-sheet ${resolvedFileKind === "html" || /\.csv$/i.test(title) ? "workspace-document-sheet" : ""}`}>
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* Room under the floating composer, so the end of a file (and a sheet's row note) can scroll clear of it. */}
-      <div className={`scroll-thin min-h-0 flex-1 overflow-auto ${onAsk ? "pb-20" : ""}`}>
+      <div className="scroll-thin min-h-0 flex-1 overflow-auto">
       {state.kind === "loading" && <p role="status" className="p-6 text-center text-[14px] text-muted">Loading file…</p>}
       {state.kind === "error" && <div role="alert" className="p-6 text-center text-[14px] text-muted"><p>{navigator.onLine === false ? "You're offline. Reload to open this file once you're back online." : "Couldn't open this file. It may be unavailable or access may have expired."}</p><button className="mt-3 rounded-full bg-active px-4 py-2 text-fg" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
       {state.kind === "ready" && <>
@@ -162,33 +171,42 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
         {resolvedFileKind === "file" && <p className="p-6 text-center text-[14px] text-muted">Preview isn't available for this file.</p>}
       </>}
       </div>
-      {onAsk && <ResourceComposer title={title} onClose={onClose} onAsk={onAsk} />}
+      {onAsk && <ResourceComposer title={title} draftKey={JSON.stringify([ownerThreadId, resource?._tag === "workspace-file" ? resource.path : resourceKey])} onAsk={onAsk} />}
     </div>
   </Modal>;
 }
 
-function ResourceComposer({ title, onClose, onAsk }: { title: string; onClose: () => void; onAsk: (text: string) => void }) {
-  const [text, setText] = useState("");
+const resourceDrafts = new Map<string, string>();
+
+export function ResourceComposer({ title, draftKey, onAsk }: { title: string; draftKey: string; onAsk: (text: string) => Promise<void> }) {
+  const [text, setText] = useState(() => resourceDrafts.get(draftKey) ?? "");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const placeholder = `Message about “${title}”`;
-  const send = () => {
+  const send = async () => {
     const value = text.trim();
-    if (!value) return;
-    onAsk(value);
-    setText("");
-    onClose();
+    if (!value || sending) return;
+    setSending(true); setError("");
+    try {
+      await onAsk(value);
+      const current = resourceDrafts.get(draftKey) ?? "";
+      if (current.trim() === value) { resourceDrafts.set(draftKey, ""); setText(""); }
+    } catch { setError(navigator.onLine === false ? "You're offline. Try again when connected." : "Couldn't send your message. Try again."); }
+    finally { setSending(false); }
   };
-  return <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-5">
-    <div className="pointer-events-auto flex w-full max-w-[640px] items-center gap-2 rounded-full border border-line bg-elevated/95 py-2 pr-2 pl-4 shadow-[var(--shadow-pop)]">
+  return <footer className="resource-composer">
+    <div className="resource-composer-input">
       <textarea rows={1} value={text} placeholder={placeholder} aria-label={placeholder}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => { setText(event.target.value); resourceDrafts.set(draftKey, event.target.value); }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
+          if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
           else if (event.key === "Escape" && text) event.stopPropagation();
         }}
         className="max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-5 outline-none placeholder:text-muted" />
-      <IconButton aria-label="Send" title="Send" disabled={!text.trim()} onClick={send} className="size-8 shrink-0 rounded-full bg-active text-fg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} aria-hidden="true" /></IconButton>
+      <IconButton aria-label="Send" title="Send" disabled={!text.trim() || sending} onClick={() => void send()} className="size-11 shrink-0 rounded-full bg-active text-fg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} aria-hidden="true" /></IconButton>
     </div>
-  </div>;
+    <div role="status">{sending ? "Sending…" : error}</div>
+  </footer>;
 }
 
 function CsvPreview({ text }: { text: string }) {

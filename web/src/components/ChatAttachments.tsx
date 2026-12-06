@@ -51,7 +51,7 @@ function attachmentsFrom(values: unknown[]): ChatAttachment[] {
 }
 
 /** `owner`: the conversation (`view:<thread>`) or room (`room:<id>`) showing these, so its deletion takes the kept pictures. */
-export function ChatAttachmentList({ attachments, align = "end", onAsk, owner }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string) => void; owner?: string }) {
+export function ChatAttachmentList({ attachments, align = "end", onAsk, owner }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string) => Promise<void>; owner?: string }) {
   const items = useMemo(() => attachmentsFrom(attachments), [attachments]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = items.find((item) => item.id === selectedId);

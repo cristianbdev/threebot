@@ -142,3 +142,10 @@ test('phone history can restore Work independently of the selected Bot', () => {
  assert.deepEqual(readNavigation(route),{view:'work'});
  assert.equal(restoreNavigation(route,bots).page,'work');
 });
+
+
+test('file-backed page revisions share the first card identity, while inline pages remain distinct', () => {
+ const page = (id, ordinal, path, attachmentId) => item({ id, ordinal, toolName: 'html_render', input: path ? { path } : { html: '<p>inline</p>' }, output: { htmlRender: { attachmentId, title: 'Same title', height: 480 } } });
+ const entries = buildEntries([page('first', 1, '/report.html', 'v1'), page('inline', 2, null, 'i1'), page('other', 3, '/other.html', 'o1'), page('second', 4, '/report.html', 'v2')], ctx).filter(e => e.kind === 'page');
+ assert.deepEqual(entries.map(e => [e.id, e.attachmentId]), [['first', 'v2'], ['inline', 'i1'], ['other', 'o1']]);
+});

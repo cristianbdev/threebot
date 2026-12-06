@@ -17,6 +17,7 @@ import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
 import "./RequestCards.css";
 import "./AutomatedCard.css";
 import "./PageCard.css";
+import { ResourceComposer } from "./WorkspaceResource";
 
 export function DateSep({ at }: { at: string }) {
   const date = new Date(at);
@@ -510,15 +511,30 @@ function subscribePageTheme(changed: () => void) {
   return () => observer.disconnect();
 }
 
-export function PageCard({ entry }: { entry: PageEntry }) {
-  return <PagePreview key={entry.attachmentId} entry={entry} />;
+export function PageCard({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: string; onAsk?: (text: string) => Promise<void> }) {
+  return <PagePreview entry={entry} threadId={threadId} onAsk={onAsk} />;
 }
 
-function PagePreview({ entry }: { entry: PageEntry }) {
+function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: string; onAsk?: (text: string) => Promise<void> }) {
   const [load, setLoad] = useState<PageLoad>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [updateError, setUpdateError] = useState(false);
+  const [updated, setUpdated] = useState(false);
+  const [viewerLoad, setViewerLoad] = useState<{ html: string; url: string } | null>(null);
+  const [pending, setPending] = useState<{ html: string; url: string } | null>(null);
+  const interacted = useRef(false);
+  const current = useRef<{ html: string; url: string } | null>(null);
+  const isOpen = useRef(false);
   const [height, setHeight] = useState(() => pageHeight(entry.height));
   const [full, setFull] = useState(false);
+  const [viewport, setViewport] = useState<{ height: number; top: number } | null>(null);
+  useEffect(() => {
+    const visual = window.visualViewport;
+    if (!full || !visual) return;
+    const update = () => setViewport({ height: visual.height, top: visual.offsetTop });
+    update(); visual.addEventListener("resize", update); visual.addEventListener("scroll", update);
+    return () => { visual.removeEventListener("resize", update); visual.removeEventListener("scroll", update); };
+  }, [full]);
   const frame = useRef<HTMLIFrameElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -529,7 +545,8 @@ function PagePreview({ entry }: { entry: PageEntry }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoad({ kind: "loading" });
+    setUpdateError(false);
+    if (!current.current) setLoad({ kind: "loading" });
     const read = async () => {
       try {
         const url = await assetUrl({ _tag: "attachment", attachmentId: entry.attachmentId, disposition: "inline" });
@@ -537,14 +554,30 @@ function PagePreview({ entry }: { entry: PageEntry }) {
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) throw new Error("Page unavailable");
         const html = await response.text();
-        if (!controller.signal.aborted) setLoad({ kind: "ready", html, url });
+        if (!controller.signal.aborted) {
+          const next = { html, url };
+          const hadPage = !!current.current;
+          current.current = next;
+          setLoad({ kind: "ready", ...next });
+          if (hadPage) {
+            setUpdated(true);
+            if (isOpen.current && interacted.current) setPending(next);
+            else if (isOpen.current) setViewerLoad(next);
+          }
+        }
       } catch {
-        if (!controller.signal.aborted) setLoad({ kind: "error" });
+        if (!controller.signal.aborted) { if (current.current) setUpdateError(true); else setLoad({ kind: "error" }); }
       }
     };
     void read();
     return () => controller.abort();
   }, [entry.attachmentId, attempt]);
+
+  useEffect(() => {
+    if (!updated) return;
+    const timer = window.setTimeout(() => setUpdated(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [updated, entry.attachmentId]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<unknown>) => {
@@ -576,19 +609,23 @@ function PagePreview({ entry }: { entry: PageEntry }) {
         <div className="page-card-preview">
           <iframe ref={frame} srcDoc={doc} title={title} sandbox="allow-scripts" style={{ height }} />
         </div>
-        <button ref={opener} type="button" onClick={() => setFull(true)} className="page-card-expand" aria-label={`Open page, ${title}`} title="Open full screen"><Maximize2 size={16} aria-hidden="true" /></button>
+        <button ref={opener} type="button" onClick={() => { isOpen.current = true; interacted.current = false; setPending(null); setViewerLoad(current.current); setFull(true); }} className="page-card-expand" aria-label={`Open page, ${title}`} title="Open full screen"><Maximize2 size={16} aria-hidden="true" /></button>
       </> : <div className="page-card-placeholder">
         {load.kind === "error" ? <div role="alert"><p>Couldn't load this page.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></div> : <span role="status" aria-label="Loading page"><Spinner /></span>}
       </div>}
-      {full && doc && load.kind === "ready" && <dialog ref={dialog} className="page-viewer" aria-label={title} onCancel={event => { event.preventDefault(); setFull(false); }} onClose={() => setFull(false)}>
+      <span role="status" className="page-card-update">{updated ? "Updated" : ""}</span>
+      {updateError && <div role="alert" className="page-card-update-error">Couldn't update this page. <button onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+      {full && viewerLoad && <dialog ref={dialog} className="page-viewer" style={viewport ? { height: viewport.height, top: viewport.top, bottom: "auto" } : undefined} aria-label={title} onCancel={event => { event.preventDefault(); isOpen.current = false; setFull(false); }} onClose={() => { isOpen.current = false; setFull(false); }}>
         <div className="page-viewer-header">
-          <button ref={close} type="button" onClick={() => setFull(false)} className="page-viewer-action" aria-label="Close page"><X size={22} /></button>
+          <button ref={close} type="button" onClick={() => { isOpen.current = false; setFull(false); }} className="page-viewer-action" aria-label="Close page"><X size={22} /></button>
           <span className="page-viewer-title">{title}</span>
-          <a href={load.url} target="_blank" rel="noreferrer" className="page-viewer-action" aria-label="Open in new tab"><ExternalLink size={20} /></a>
+          <a href={viewerLoad.url} target="_blank" rel="noreferrer" className="page-viewer-action" aria-label="Open in new tab"><ExternalLink size={20} /></a>
         </div>
-        <div className="page-viewer-content">
-          <iframe srcDoc={doc} title={title} sandbox="allow-scripts allow-popups" />
+        {pending && <div className="page-viewer-update" role="status">Update available · <button onClick={() => { setViewerLoad(pending); setPending(null); interacted.current = false; }}>Reload</button> <span>Reloading resets interactive state.</span></div>}
+        <div className="page-viewer-content" onPointerDownCapture={() => { interacted.current = true; }} onFocusCapture={() => { interacted.current = true; }}>
+          <iframe srcDoc={themedPage(viewerLoad.html, dark)} title={title} sandbox="allow-scripts allow-popups" onFocus={() => { interacted.current = true; }} />
         </div>
+        {onAsk && threadId && <ResourceComposer title={title} draftKey={JSON.stringify([threadId, entry.artifactPath ?? entry.attachmentId])} onAsk={onAsk} />}
       </dialog>}
     </div>
   );

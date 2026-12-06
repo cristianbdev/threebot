@@ -27,7 +27,7 @@ export type Entry =
   | { kind: "plan"; id: string; item: TurnItem }
   | { kind: "file"; id: string; path: string; item: TurnItem }
   | { kind: "image"; id: string; item: TurnItem; index: number }
-  | { kind: "page"; id: string; attachmentId: string; title: string; heights: [number, number][]; height: number }
+  | { kind: "page"; id: string; attachmentId: string; artifactPath?: string; title: string; heights: [number, number][]; height: number }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "automated"; id: string; at: string; fromBot: Bot | null; message: AutomatedMessage };
@@ -272,7 +272,10 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           }
         } else if (name.endsWith("html_render") && i.status === "completed" && pageOf(i)) {
           const page = pageOf(i)!;
-          out.push({ kind: "page", id: i.id, attachmentId: page.attachmentId, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 });
+          const path = typeof input?.path === "string" && input.path.startsWith("/") ? input.path : undefined;
+          const previous = path ? out.findIndex((entry) => entry.kind === "page" && entry.artifactPath === path) : -1;
+          const card: Extract<Entry, { kind: "page" }> = { kind: "page", id: previous >= 0 ? out[previous].id : i.id, attachmentId: page.attachmentId, artifactPath: path, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 };
+          if (previous >= 0) out[previous] = card; else out.push(card);
         } else if (/^preview_(snapshot|screenshot)/.test(name) && i.status === "completed" && hasImage(i)) {
           out.push({ kind: "image", id: i.id, item: i, index: 0 });
         }

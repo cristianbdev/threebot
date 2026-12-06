@@ -320,7 +320,7 @@ const type = async (element: HTMLTextAreaElement, value: string) => act(async ()
   element.dispatchEvent(new window.Event("input", { bubbles: true }));
 });
 
-test("the viewer composer is only there when opened from a chat, sends on Enter and closes after sending", async () => {
+test("the viewer composer is only there when opened from a chat and stays open after sending", async () => {
   body = SMALL_SHEET;
   const asked = [];
   let closed = 0;
@@ -330,7 +330,7 @@ test("the viewer composer is only there when opened from a chat, sends on Enter 
   });
   await mountViewer(false);
   await settle(() => !!document.querySelector('[role="dialog"] table'));
-  assert.equal(document.querySelector("textarea"), null, "without a chat there is no composer");
+  assert.ok(!document.querySelector("textarea"), "without a chat there is no composer");
   await act(async () => root.unmount());
   host.remove();
   host = document.createElement("main"); document.body.append(host); root = createRoot(host);
@@ -346,7 +346,8 @@ test("the viewer composer is only there when opened from a chat, sends on Enter 
   assert.deepEqual(asked, [], "Shift+Enter inserts a newline instead of sending");
   await act(async () => { input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   assert.deepEqual(asked, ["What is in row 2?"]);
-  assert.equal(closed, 1, "sending closes the viewer");
+  assert.equal(closed, 0, "sending keeps the viewer open");
+  assert.equal(input.value, "", "sending clears the draft");
 });
 
 test("the composer's Escape closes the viewer on an empty message and keeps it while typing", async () => {

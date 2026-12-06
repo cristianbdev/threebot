@@ -200,9 +200,9 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   }, [hasEarlier, showJump, olderLoading, stuckThread, threadId, visibleEntries]);
   const workspace = useMemo(() => ({ workspaceRoot: bot.workspaceRoot, threadId, openFile: setOpenFile }), [bot.workspaceRoot, threadId]);
   // Ask in the conversation on screen (a side chat or child thread, not always the main one); a failed send must not vanish with the closed viewer.
-  const askAboutFile = useCallback((fileName: string, text: string, path: string | null = null) => {
-    if (!threadId) return;
-    void sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId).catch((error: unknown) => toast(`Couldn't send your message: ${error instanceof Error ? error.message : String(error)}`));
+  const askAboutFile = useCallback(async (fileName: string, text: string, path: string | null = null) => {
+    if (!threadId) throw new Error("Conversation unavailable");
+    await sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId);
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
@@ -323,7 +323,7 @@ function duration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
+function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -399,7 +399,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
     case "image":
       return <ToolImage entry={entry} threadId={threadId} botName={bot.name} />;
     case "page":
-      return <PageCard entry={entry} />;
+      return <PageCard entry={entry} threadId={threadId} onAsk={onAsk ? (text) => onAsk(entry.title, text, entry.artifactPath ?? `attachment:${entry.attachmentId}`) : undefined} />;
     case "error":
       return <ErrorLine message={entry.message} />;
   }
@@ -499,7 +499,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
 }
 
 
-function AttachmentList({ attachments, align, onAsk }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string) => void }) {
+function AttachmentList({ attachments, align, onAsk }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const threadId = useContext(WorkspaceFileContext)?.threadId;
   return <ChatAttachmentList attachments={attachments} align={align} onAsk={onAsk} owner={threadId ? `view:${threadId}` : undefined} />;
 }
@@ -971,7 +971,7 @@ function ComposerRunAction({ threadId, working, hasDraft, inVoiceChat, onVoiceCh
 }
 
 // ---------- file viewer ----------
-function FileViewer({ bot, threadId, path, onClose, onOpenFile, onAsk }: { bot: Bot; threadId: string | null; path: string; onClose: () => void; onOpenFile: (path: string) => void; onAsk?: (fileName: string, text: string, path: string | null) => void }) {
+function FileViewer({ bot, threadId, path, onClose, onOpenFile, onAsk }: { bot: Bot; threadId: string | null; path: string; onClose: () => void; onOpenFile: (path: string) => void; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const validated = workspaceFilePath(path);
   const ask = validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
   return <WorkspaceFileContext value={{ workspaceRoot: bot.workspaceRoot, threadId, fromPath: validated ?? undefined, openFile: onOpenFile }}>
