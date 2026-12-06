@@ -1,4 +1,3 @@
-import { DevServersRow } from "./DevServers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
@@ -13,6 +12,7 @@ import { MemoryTab } from "./Memory";
 import { InstructionsTab } from "./Instructions";
 import { ThreadFamily } from "./ThreadFamily";
 import { SideChatList } from "./SideChat";
+import { DevServersRow, runningServers, useDevServers } from "./DevServers";
 import { AuditTimeline } from "./AuditTimeline";
 import { subagentStatus, threadIdentity } from "../lib/threadFamily";
 import { AvatarEditorDialog } from "./AvatarEditor";
@@ -304,6 +304,8 @@ function ProfileAction({ icon, label, detail, onClick }: { icon: React.ReactNode
 }
 
 function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot: Bot; tasks: ScheduledTask[]; onOpenRoutine: (id: string) => void; onCreate: () => void; routinesOnly: boolean }) {
+  // Nothing running (or no discovery here) means no section at all: Details stays for what exists.
+  const hasDevServers = runningServers(useDevServers(bot)).length > 0;
   return (
     <>
       <div className={routinesOnly ? "" : "routine-section"}><Section title={routinesOnly ? "" : "Routines"} action={<button onClick={onCreate} disabled={!bot.projectId} aria-label="New routine" className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"><Plus size={14} /> New</button>}>
@@ -316,7 +318,7 @@ function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot
         )}
       </Section>
       </div>
-      {!routinesOnly && <><Section title="Dev servers"><DevServersRow bot={bot} /></Section><div className="notifications-setting"><Section title="Notifications">
+      {!routinesOnly && <>{hasDevServers && <Section title="Dev servers"><DevServersRow bot={bot} /></Section>}<div className="notifications-setting"><Section title="Notifications">
         <div className="overflow-hidden rounded-2xl bg-card">
           <div className="flex items-center gap-3 px-3.5 py-3">
             <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">Notifications</div>
