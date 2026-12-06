@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DEFAULT_PALETTE, PALETTES, paletteLabel } from "../lib/themes";
 import clsx from "clsx";
-import { Activity, Bell, Blocks, Bot as BotIcon, Sun, Moon, ChevronRight, Download, FlaskConical, FolderGit2, Globe, Monitor, Network, Pencil, Plug, Settings as Gear, Shield, Trash2, Vault, Palette } from "lucide-react";
+import { Activity, Bell, Blocks, Bot as BotIcon, Sun, Moon, ChevronRight, Download, FlaskConical, FolderGit2, Globe, Monitor, Network, Pencil, Plug, Settings as Gear, Shield, Trash2, Upload, Vault, Palette } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { UsagePanel, useUsagePeak } from "./UsagePanel";
 import { SkillsDialog } from "./SkillsDialog";
@@ -13,6 +13,7 @@ import { Group, Row, Select } from "./SettingsParts";
 import { RemoteAccessPane, UpdatesPane, useUpdateNotice } from "./RemoteAccess";
 import { UsageStatsPane } from "./UsageStats";
 import { MachinesPane } from "./MachinesPane";
+import { BotImportPreview } from "./BotArchive";
 import { McpServersPane } from "./McpServers";
 import { setSquareCorners, squareCorners } from "../lib/corners";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../lib/fullscreen";
@@ -615,6 +616,16 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
 function BotsPane() {
   const bots = useApp((s) => s.bots);
   const list = Object.values(bots).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const [importing, setImporting] = useState(false);
+  // The ZIP dialog is a sibling modal; bring focus back to the row that opened it.
+  const importTrigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  const importDescription = useId();
+  useEffect(() => {
+    if (importing || !returnFocus.current) return;
+    returnFocus.current = false;
+    importTrigger.current?.focus({ preventScroll: true });
+  }, [importing]);
   return (
     <>
       <Group>
@@ -622,6 +633,19 @@ function BotsPane() {
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-active"><FolderGit2 size={17} /></span>
           <span className="min-w-0 flex-1"><span className="block text-[14.5px]">Make a Bot from a project</span><span className="mt-0.5 block text-[13px] text-muted">Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.</span></span>
           <ChevronRight size={18} className="shrink-0 text-muted" />
+        </button>
+        {/* Same ZIP flow as New Bot's Import Bot…, so both entry points share the dialog. */}
+        <button
+          ref={importTrigger}
+          type="button"
+          aria-label="Import Bot from ZIP file"
+          aria-describedby={importDescription}
+          onClick={() => { returnFocus.current = true; setImporting(true); }}
+          className="settings-import flex min-h-11 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left hover:bg-hover"
+        >
+          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-active"><Upload size={17} /></span>
+          <span className="min-w-0 flex-1"><span className="block text-[14.5px]">Import Bot…</span><span id={importDescription} className="mt-0.5 block text-[13px] leading-5 text-muted">Create a Bot from a ZIP exported from another Threebot. You review its instructions, memory and skills before anything is written.</span></span>
+          <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       </Group>
       <Group title="Your Bots">
@@ -636,6 +660,7 @@ function BotsPane() {
           </div>
         ))}
       </Group>
+      {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={() => setImporting(false)} />}
     </>
   );
 }

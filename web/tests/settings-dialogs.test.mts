@@ -97,6 +97,58 @@ test("Connect apps is nested and Back preserves the Settings overview", async ()
   assert.equal(document.querySelectorAll('[role="dialog"]').length, 1); assert.equal(useApp.getState().settingsPane, "overview");
 });
 
+test("Settings → Bots imports a ZIP through the shared dialog and returns focus to the row", async () => {
+  handleRequest = async (url) => {
+    if (String(url).includes("/api/bots/import/preview")) return Response.json({ name: "Imported Bot", label: "", shape: "sphere", color: "teal", instructions: "Be kind", memory: "Tea", skills: [], report: { included: ["AGENTS.md"], excluded: [".env"], redacted: [], warnings: ["Review before using"] } });
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  useApp.setState({ settingsPane: "bots" }); await render();
+  const trigger = labeled<HTMLButtonElement>("Import Bot from ZIP file");
+  assert.ok(trigger, "Settings → Bots offers Import Bot…");
+  assert.equal(trigger.getAttribute("type"), "button", "the row is a real button, not a label");
+  assert.ok(trigger.className.includes("min-h-11"), "Import Bot… keeps a 44px touch target");
+  assert.ok(trigger.querySelector("svg"), "the row shows an icon tile");
+  assert.match(trigger.textContent ?? "", /Import Bot…/);
+  assert.match(trigger.textContent ?? "", /review its instructions, memory and skills before anything is written/);
+  const describedBy = trigger.getAttribute("aria-describedby");
+  assert.ok(describedBy, "the row points at its description");
+  assert.match(document.getElementById(describedBy)?.textContent ?? "", /review its instructions, memory and skills before anything is written/);
+  assert.equal(trigger.previousElementSibling?.classList.contains("settings-adopt"), true, "it sits right below the project row");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+
+  await act(async () => trigger.focus());
+  await click(trigger);
+  const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
+  assert.equal(dialogs.length, 2, "the ZIP import dialog opens over Settings, without a New Bot step");
+  const importDialog = dialogs.at(-1)!;
+  assert.equal(importDialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
+  const chooser = button("Choose ZIP", importDialog); assert.ok(chooser);
+  assert.equal(chooser.getAttribute("type"), "button");
+  assert.ok(chooser.className.includes("min-h-11"), "the file chooser keeps a 44px target");
+  assert.equal(importDialog.contains(document.activeElement), true, "focus moves into the ZIP dialog");
+  const file = importDialog.querySelector<HTMLInputElement>('input[type="file"]'); assert.ok(file);
+  assert.equal(file.getAttribute("accept"), ".zip");
+  assert.ok(!file.closest("label"), "a button triggers the input; no label wraps it");
+
+  Object.defineProperty(file, "files", { configurable: true, value: [new window.File(["zip"], "alpha.zip", { type: "application/zip" })] });
+  await act(async () => file.dispatchEvent(new window.Event("change", { bubbles: true })));
+  assert.match(importDialog.textContent ?? "", /Be kind/);
+  assert.match(importDialog.textContent ?? "", /\.env/);
+  assert.ok(button("Import Bot", importDialog));
+
+  await click(button("Cancel", importDialog));
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, "cancelling the ZIP dialog leaves Settings open");
+  assert.equal(useApp.getState().settingsPane, "bots");
+  assert.equal(document.activeElement === trigger, true, "focus returns to Import Bot… on cancel");
+
+  await click(trigger);
+  const reopened = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+  await key(reopened, "Escape");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, "Escape closes only the ZIP dialog");
+  assert.equal(document.activeElement === trigger, true, "focus returns to Import Bot… on close");
+  assert.equal(requests.filter((request) => String(request.url).includes("/api/bots/import/preview")).length, 1);
+});
+
 test("Remote access shows scannable links for the active routes only", async () => {
   const state = {
     landingOnly: false,
