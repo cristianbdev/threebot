@@ -95,7 +95,7 @@ export function VaultPane() {
           {menu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} />
-              <div className="pop-in absolute top-10 right-0 z-50 w-[200px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]">
+              <div data-popover className="pop-in absolute top-10 right-0 z-50 w-[200px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]">
                 <MenuButton icon={<KeyRound size={14} />} onClick={() => openFromMenu({ kind: "new", type: "login" })}>Login</MenuButton>
                 <MenuButton icon={<UserRound size={14} />} onClick={() => openFromMenu({ kind: "new", type: "contact" })}>Contact info</MenuButton>
                 <div className="my-1 h-px bg-line" />

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { Check, Clock, ExternalLink, Eye, EyeOff, FileText, KeyRound, Lock, Maximize2, Monitor, Pencil, Send, ShieldAlert, Square, Sparkles, X } from "lucide-react";
@@ -14,6 +14,9 @@ import type { Entry } from "../lib/transcript";
 import type { Bot } from "../lib/types";
 import { approvalDecision, approvalOptions, customQuestionAnswer, questionAnswers, requestQuestions, requestStatus, secretInputs, secretLink, secretStatus, type ApprovalDecision, type SecretInput, type QuestionAnswers } from "../lib/runtimeRequests";
 import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
+import { canFollowUpExpired, expiredQuestionMessage } from "../lib/questionFollowUp";
+import { messageCommand } from "../lib/runtimeApi";
+import { t3 } from "../lib/t3";
 import "./RequestCards.css";
 import "./AutomatedCard.css";
 import "./PageCard.css";
@@ -193,7 +196,111 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
 // ---------- question ----------
 type QuestionProps = { entry: Extract<Entry, { kind: "question" }>; threadId: string };
 export function QuestionCard(props: QuestionProps) {
-  return <QuestionRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />;
+  const { item, request } = props.entry;
+  const key = `${props.threadId}:${item.id}:${item.requestId}`;
+  // Only a genuinely expired card keeps its options: each one becomes a new, quoted message.
+  return canFollowUpExpired(item, request)
+    ? <ExpiredQuestionCard key={key} {...props} />
+    : <QuestionRequestCard key={key} {...props} />;
+}
+
+// Sending a follow-up never touches the composer draft, so it keeps its own in-flight state.
+type FollowUpState = "idle" | "sending" | "sent" | "error";
+function useFollowUp() {
+  const [state, setState] = useState<FollowUpState>("idle");
+  const locked = useRef(false);
+  const command = useRef<Record<string, unknown> | null>(null);
+  const deliver = (next: Record<string, unknown>) => {
+    command.current = next;
+    locked.current = true;
+    setState("sending");
+    t3.dispatch(next, { timeoutMs: 30_000 }).then(
+      () => setState("sent"),
+      () => { locked.current = false; setState("error"); },
+    );
+  };
+  return {
+    state,
+    send: (next: Record<string, unknown>) => { if (!locked.current) deliver(next); },
+    retry: () => { if (!locked.current && command.current) deliver(command.current); },
+    disabled: state === "sending" || state === "sent",
+  };
+}
+
+function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
+  const { item } = entry;
+  const questions = useMemo(() => requestQuestions(item.questions), [item.questions]);
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<QuestionAnswers>({});
+  const followUp = useFollowUp();
+  const noteId = useId();
+  const active = useApp((s) => {
+    const shell = s.threads[threadId];
+    return !!shell?.activeRunId || ["preparing", "starting", "running", "waiting"].includes((shell?.activityRunStatus ?? shell?.status) ?? "");
+  });
+  const activeStep = Math.min(step, questions.length - 1);
+  const q = questions[activeStep];
+  if (!q) return null;
+  const multiple = questions.length > 1;
+  const last = activeStep === questions.length - 1;
+  const selection = answers[q.id];
+  const picked = Array.isArray(selection) ? selection : typeof selection === "string" ? [selection] : [];
+  const row = q.options.length <= 3 && q.options.every((option) => option.label.length <= 24);
+  const notes = q.options.map((option) => option.description).filter(Boolean).join(" · ");
+  const send = (next: QuestionAnswers) => {
+    const text = expiredQuestionMessage(questions, next);
+    if (text) followUp.send(messageCommand(threadId, text, active));
+  };
+  const choose = (value: string) => {
+    if (followUp.disabled) return;
+    if (!q.multiSelect) {
+      const next = { ...answers, [q.id]: value };
+      setAnswers(next);
+      if (last) send(next);
+      else setStep(activeStep + 1);
+      return;
+    }
+    const values = picked.includes(value) ? picked.filter((pickedValue) => pickedValue !== value) : [...picked, value];
+    setAnswers({ ...answers, [q.id]: values });
+  };
+  const confirmStep = () => {
+    if (followUp.disabled || !picked.length) return;
+    if (last) send(answers);
+    else setStep(activeStep + 1);
+  };
+  return (
+    <section className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
+      <div className="question-card-header">
+        <h3 className="question-card-title">{q.question}</h3>
+      </div>
+      <p className="question-terminal-status">Expired</p>
+      <p id={noteId} className="question-expired-note">This request expired. Your answer will be sent as a new message.</p>
+      {q.multiSelect && <p className="question-hint">Choose all that apply</p>}
+      <div className="question-options" data-layout={row ? "row" : "stack"} data-checklist={q.multiSelect || undefined}>
+        {q.options.map((option, index) => {
+          const value = option.value ?? option.label;
+          const chosen = picked.includes(value);
+          return <button type="button" key={value} disabled={followUp.disabled} aria-pressed={chosen} aria-describedby={noteId} onClick={() => choose(value)} className="question-option">
+            <span className="question-option-badge">{q.multiSelect ? chosen && <Check size={14} strokeWidth={3} aria-hidden="true" /> : String.fromCharCode(65 + index)}</span>
+            <span className="question-option-copy"><span className="question-option-label">{option.label}</span>{!row && option.description && <span className="question-option-description">{option.description}</span>}</span>
+          </button>;
+        })}
+      </div>
+      {row && notes && <p className="question-option-notes">{notes}</p>}
+      {(multiple || q.multiSelect) && <div className="question-card-footer">
+        {multiple && <div role="status" className="question-progress" aria-label={`Question ${activeStep + 1} of ${questions.length}`}><span className="question-step-label">Step {activeStep + 1} of {questions.length}</span>{questions.map((question, index) => <span key={question.id} aria-hidden="true" className="question-progress-dot" data-active={index === activeStep} />)}</div>}
+        <div className="question-navigation-actions">
+          {activeStep > 0 && <Pill variant="soft" className="question-navigation" aria-describedby={noteId} disabled={followUp.disabled} onClick={() => setStep(activeStep - 1)}>Back</Pill>}
+          {q.multiSelect && <Pill className="question-navigation" aria-describedby={noteId} disabled={followUp.disabled || !picked.length} onClick={confirmStep}>{last ? "Send answer" : "Next"}</Pill>}
+        </div>
+      </div>}
+      {followUp.state !== "idle" && <p role={followUp.state === "error" ? "alert" : "status"} className={clsx("question-followup-status", followUp.state === "error" && "text-danger")}>
+        {followUp.state === "error"
+          ? <>Couldn't send your answer. <button type="button" className="underline" onClick={followUp.retry}>Retry</button></>
+          : followUp.state === "sending" ? "Sending your answer…" : "Sent as a new message."}
+      </p>}
+    </section>
+  );
 }
 
 function QuestionRequestCard({ entry, threadId }: QuestionProps) {

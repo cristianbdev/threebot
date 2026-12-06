@@ -279,9 +279,18 @@ test("resolved question reads nested attachment-answer payload and request answe
   assert.equal(button("First"), undefined);
 });
 
-for (const status of ["expired", "cancelled", "resolved"] as const) test(`question ${status} stops action even with stale waiting item`, async () => {
+for (const status of ["cancelled", "resolved"] as const) test(`question ${status} stops action even with stale waiting item`, async () => {
   const value = fixtures.question(); value.request.status = status; await render("question", value);
   assert.ok([...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled)); assert.match(document.body.textContent, new RegExp(status === "resolved" ? "Answered" : status, "i")); assert.equal(calls.length, 0);
+});
+
+test("expired question keeps its options for a new quoted message instead of answering the old request", async () => {
+  const value = fixtures.question(); value.request.status = "expired"; await render("question", value);
+  assert.match(document.body.textContent, /Expired/);
+  assert.match(document.body.textContent, /This request expired\. Your answer will be sent as a new message\./);
+  assert.equal(button("First").disabled, false);
+  assert.equal(button("First").getAttribute("aria-describedby"), document.querySelector(".question-expired-note").id);
+  assert.equal(calls.length, 0, "nothing is sent until a tap");
 });
 
 for (const kind of ["approval", "question"]) test(`${kind} guards same-tick clicks and awaits authoritative state after RPC acknowledgment`, async () => {
@@ -569,10 +578,12 @@ test("secret decline uses existing payload and cannot send twice", async () => {
   assert.equal(calls.length, 1); assert.deepEqual(calls[0], { tag: "secrets.answerRequest", payload: { threadId: "thread-1", turnItemId: "card-1", answer: { type: "decline" } } });
 });
 
-test("authoritative resolution while response is in flight stays non-actionable after rejection", async () => {
+test("authoritative expiry while a live answer is in flight offers a follow-up without claiming the old answer", async () => {
   const pending = deferred(); const value = fixtures.question(); value.request.responseCapability = { type: "message" }; await render("question", value); await click(button("First"));
   value.request = { ...value.request, status: "expired" }; await render("question", value); await act(async () => pending.reject(new Error("Already resolved")));
-  assert.match(document.body.textContent, /Expired/); assert.equal(document.querySelector('[role="alert"]'), null); assert.ok([...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled));
+  assert.match(document.body.textContent, /Expired/); assert.equal(document.querySelector('[role="alert"]') === null, true);
+  assert.match(document.body.textContent, /sent as a new message/);
+  assert.equal(button("First").disabled, false, "the new message path stays available");
 });
 
 test("new request identity resets drafts and an older completion cannot lock it", async () => {
@@ -581,10 +592,15 @@ test("new request identity resets drafts and an older completion cannot lock it"
   assert.ok(!document.querySelector("input"), "no editable input"); await act(async () => pending.resolve()); assert.equal(button("First").disabled, false);
 });
 
-test("real transcript projection makes all three cards non-actionable on terminal snapshots", async () => {
+test("real transcript projection makes resolved cards non-actionable and expired questions a new message", async () => {
   const records = [item("approval_request", { id: "approval", requestId: "approval-request", requestKind: "command" }), item("user_input_request", { id: "question", requestId: "question-request", questions: [question] }), item("secret_request", { id: "secret", status: "cancelled", secretStatus: "cancelled" })];
   const entries = buildEntries(records, { bot: { slug: "example" }, botsByThread: new Map(), tasks: [], requests: { "approval-request": request({ id: "approval-request", status: "cancelled" }), "question-request": request({ id: "question-request", status: "expired" }) } });
-  for (const entry of entries) { await render(entry.kind, entry); assert.ok([...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled)); }
+  for (const entry of entries) {
+    await render(entry.kind, entry);
+    if (entry.kind === "question") {
+      assert.equal(button("First").disabled, false); assert.match(document.body.textContent, /sent as a new message/);
+    } else assert.ok([...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled));
+  }
   assert.equal(calls.length, 0);
 });
 

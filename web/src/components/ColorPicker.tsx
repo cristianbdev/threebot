@@ -118,7 +118,7 @@ export function ColorPicker({ value, onChange, onClose, disabled = false, previe
     catch { /* dismissed with Escape */ }
   };
 
-  return <div className="color-picker" role="group" aria-label="Custom colour" onKeyDown={e => { if (e.key === "Escape" && onClose && !editing) { e.stopPropagation(); onClose(); } }}
+  return <div className="color-picker" data-popover role="group" aria-label="Custom colour" onKeyDown={e => { if (e.key === "Escape" && onClose && !editing) { e.stopPropagation(); onClose(); } }}
     onPaste={e => { if ((e.target as HTMLElement).tagName === "INPUT") return; const pasted = hexIn(e.clipboardData.getData("text")); if (pasted) { e.preventDefault(); setHex(pasted); } }}>
     <div className="color-picker-field">
       <div className="color-picker-area" data-dragging={area.dragging || undefined} style={{ "--hue": `hsl(${hsv.h} 100% 50%)` } as CSSProperties} {...area.handlers}

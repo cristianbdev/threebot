@@ -23,7 +23,7 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
     if (!groups || !term) return groups ?? [];
     return groups.map((group) => ({ ...group, emojis: group.emojis.filter((item) => item.name.includes(term) || item.slug.includes(term)) })).filter((group) => group.emojis.length);
   }, [groups, query]);
-  return <div className="emoji-picker">
+  return <div className="emoji-picker" data-popover>
     <div className="emoji-picker-search">
       <button type="button" aria-label="Back to actions" onClick={onBack}><ChevronLeft size={26} aria-hidden="true" /></button>
       <label><Search size={18} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search emoji" aria-label="Search emoji" /></label>

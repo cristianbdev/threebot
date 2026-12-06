@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
+import { Square } from "lucide-react";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
 import { ApprovalCard, QuestionCard, SecretCard } from "./Cards";
-import { Pill } from "./ui";
+import { IconButton, Pill } from "./ui";
 import { buildEntries, isActiveRun, type Entry } from "../lib/transcript";
 import { requestStatus, secretStatus } from "../lib/runtimeRequests";
+import { activeWork, useRuntimeWork, useWorkCommand, type WorkCommand } from "../lib/runtimeApi";
+import { useDoubleEsc } from "../lib/doubleEsc";
+import { WorkFeedback } from "./QueuedWork";
 import { threadTarget } from "../lib/t3";
 import type { Bot, ThreadShell, TurnItem } from "../lib/types";
 
@@ -89,5 +93,35 @@ export function ForceStop({ threadId, items, readOnly }: { threadId: string; ite
     <span className="min-w-0 flex-1">{supported ? "The agent isn’t responding to Stop." : "The agent isn’t responding to Stop. Force stop it from T3 Code."}</span>
     {supported && <Pill variant="soft" disabled={state === "sending"} onClick={() => void send()}>{state === "sending" ? "Stopping…" : "Force stop"}</Pill>}
     {error && <p role="alert" className="w-full break-words text-[12px] text-danger">{error}</p>}
+  </div>;
+}
+
+/** Both the Stop button and double-Esc dispatch this exact command and share its errors. */
+export function stopThreadCommand(threadId: string): WorkCommand {
+  return { type: "thread.stop", threadId, stopDelegatedTasks: true };
+}
+
+function useThreadWork(threadId: string, working: boolean) {
+  const state = useRuntimeWork(threadId);
+  const shell = useApp((s) => s.threads[threadId]);
+  const status = shell?.activityRunStatus ?? shell?.status;
+  return { state, shell, running: working || !!shell?.activeRunId || !!shell?.pendingRuntimeRequest || !!activeWork(state) || state.background || ["preparing", "starting", "running", "waiting"].includes(status ?? "") };
+}
+
+/** The composer shows Stop, not voice chat, while any of this thread's work is going on. */
+export function useThreadRunning(threadId: string, working: boolean) {
+  return useThreadWork(threadId, working).running;
+}
+
+/** The composer's Stop button, its error feedback, and Esc twice, all through one command. */
+export function StopAllButton({ threadId, working }: { threadId: string; working: boolean }) {
+  const { state, shell, running } = useThreadWork(threadId, working);
+  const action = useWorkCommand(`${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs.filter((run) => ["preparing", "running", "starting", "waiting"].includes(run.status)).map((run) => `${run.id}:${run.status}`).join(",")}:${state.background}`);
+  const stop = () => { if (!action.disabled) void action.send(stopThreadCommand(threadId)); };
+  const armed = useDoubleEsc({ threadId, running, blocked: action.disabled, onStop: stop });
+  return <div className="composer-stop relative">
+    {armed && <p role="status" aria-live="polite" className="composer-stop-hint">Press Esc again to stop</p>}
+    <IconButton disabled={action.disabled} onClick={stop} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Stop" aria-label="Stop"><Square size={13} fill="currentColor" /></IconButton>
+    {action.state === "error" && <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg"><WorkFeedback action={action} /></div>}
   </div>;
 }

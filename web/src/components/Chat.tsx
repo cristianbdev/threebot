@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef } from "react";
 import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps } from "react-markdown";
-import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCircle, Mic, Monitor, PanelRight, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCircle, Mic, Monitor, PanelRight, X } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
@@ -45,12 +45,12 @@ import type { Bot } from "../lib/types";
 import { composerFocusBehavior, isClearCommand, listNewline, MOBILE_CHAT_QUERY, replaceText, splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
 import { citation, parseReply, replyLabel, withReply } from "../lib/reply";
-import { activeWork, messageCommand, useRuntimeWork, useWorkCommand } from "../lib/runtimeApi";
+import { messageCommand, useRuntimeWork, useWorkCommand } from "../lib/runtimeApi";
 import { QueuedWork, WorkFeedback } from "./QueuedWork";
 import { PlanMessage, PlanItemMessage } from "./PlanMessage";
 import { GoalCard } from "./GoalCard";
 import { TaskChanges } from "./TaskChanges";
-import { ChildApprovals, ForceStop } from "./RunControls";
+import { ChildApprovals, ForceStop, StopAllButton, useThreadRunning } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
 import { MentionMenu } from "./MentionMenu";
 import { UserMessageText } from "./UserMessageText";
@@ -80,13 +80,6 @@ const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan }: { threadId: 
   });
   return inTranscript || beforeLoaded ? null : <PlanMessage plan={plan} />;
 });
-
-function StopAllButton({ threadId }: { threadId: string }) {
-  const state = useRuntimeWork(threadId);
-  const shell = useApp(s => s.threads[threadId]);
-  const action = useWorkCommand(`${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs.filter(run => ["preparing", "running", "starting", "waiting"].includes(run.status)).map(run => `${run.id}:${run.status}`).join(",")}:${state.background}`);
-  return <div className="composer-stop relative"><IconButton disabled={action.disabled} onClick={() => void action.send({ type: "thread.stop", threadId, stopDelegatedTasks: true })} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Stop" aria-label="Stop"><Square size={13} fill="currentColor" /></IconButton>{action.state === "error" && <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg"><WorkFeedback action={action} /></div>}</div>;
-}
 
 export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = false }: { bot: Bot; threadId?: string | null; onBack?: () => void; embedded?: boolean }) {
   useEffect(() => (threadId ? watchThread(threadId) : undefined), [threadId]);
@@ -961,11 +954,8 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
 
 /** A receipt clears the draft, but only work state decides whether Stop disappears. */
 function ComposerRunAction({ threadId, working, hasDraft, inVoiceChat, onVoiceChat }: { threadId: string; working: boolean; hasDraft: boolean; inVoiceChat: boolean; onVoiceChat: () => void }) {
-  const state = useRuntimeWork(threadId);
-  const shell = useApp(s => s.threads[threadId]);
-  const status = shell?.activityRunStatus ?? shell?.status;
-  const running = working || !!shell?.activeRunId || !!activeWork(state) || state.background || !!shell?.pendingRuntimeRequest || ["preparing", "starting", "running", "waiting"].includes(status ?? "");
-  if (running) return <StopAllButton threadId={threadId} />;
+  const running = useThreadRunning(threadId, working);
+  if (running) return <StopAllButton threadId={threadId} working={working} />;
   if (hasDraft || inVoiceChat) return null;
   return <IconButton onClick={onVoiceChat} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Start voice chat"><AudioLines size={17} /></IconButton>;
 }
