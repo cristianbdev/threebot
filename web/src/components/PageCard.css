@@ -27,19 +27,33 @@
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .page-card { max-width: none; }
   .page-card-preview { padding: 16px; }
-
+  .page-card-update { margin-inline: 16px; }
+  .page-viewer-title { max-width: 40vw; }
 }
 
-.page-card-update { position: absolute; bottom: 8px; right: 12px; color: var(--fg); background: var(--bg-card); font-size: 13px; }
-.page-card-update-error, .page-viewer-update { padding: 8px 16px; background: var(--bg-card); color: var(--fg); font-size: 14px; }
-.page-card-update-error button, .page-viewer-update button { min-height: 44px; text-decoration: underline; }
+/* The update note is a chip in the card's flow under the preview, so it never covers the frame. */
+.page-card-update {
+  display: flex; width: fit-content; margin: 0 22px; padding: 0; border: 0;
+  font-size: 12.5px; line-height: 18px;
+}
+.page-card-update:not(:empty) { margin-bottom: 16px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--fg); }
+.page-card-update-error { padding: 8px 16px; border-top: 1px solid var(--border); background: var(--bg-card); color: var(--fg); font-size: 14px; }
+.page-card-update-error button, .page-viewer-update button { min-height: 44px; }
+.page-viewer-update { flex: none; padding: 0 16px; background: var(--bg-card); color: var(--fg); font-size: 14px; }
+.page-viewer-update:not(:empty) { padding-block: 8px; border-bottom: 1px solid var(--border); }
+.page-viewer-update button { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .page-viewer-content { padding-bottom: 8px; }
 .resource-composer { flex: none; padding: 8px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); color: var(--fg); background: var(--bg-app); }
 .resource-composer-input { display: flex; align-items: center; gap: 8px; max-width: 640px; margin: auto; padding: 4px 4px 4px 16px; border: 1px solid var(--border-strong); border-radius: 28px; background: var(--bg-card); }
-.resource-composer [role="status"] { max-width: 640px; margin: auto; font-size: 13px; }
-.resource-composer textarea:focus-visible, .resource-composer button:focus-visible, .page-viewer-update button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.resource-composer-input:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.resource-composer-status { max-width: 640px; margin: auto; font-size: 13px; }
+.resource-composer-note { display: block; }
+.resource-composer-note:not(:empty) { margin-top: 6px; }
+.resource-composer button:focus-visible, .page-viewer-update button:focus-visible, .page-card-update-error button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .bot-modal-backdrop.workspace-page-backdrop > [data-bot-modal].workspace-resource-sheet { height: 100%; max-height: 100%; }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .workspace-resource-sheet .bot-modal-title { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Keep the filename visible on a phone: a truncated chip, not a clipped-to-1px title. */
+  .bot-modal-backdrop.workspace-page-backdrop > [data-bot-modal].workspace-resource-sheet .bot-modal-title { display: block; position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: nowrap; }
+  .workspace-resource-sheet .workspace-file-chip { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

@@ -14,6 +14,7 @@ import type { Entry } from "../lib/transcript";
 import type { Bot } from "../lib/types";
 import { approvalDecision, approvalOptions, customQuestionAnswer, questionAnswers, requestQuestions, requestStatus, secretInputs, secretLink, secretStatus, type ApprovalDecision, type SecretInput, type QuestionAnswers } from "../lib/runtimeRequests";
 import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
+import { useVisualViewport } from "../lib/useVisualViewport";
 import "./RequestCards.css";
 import "./AutomatedCard.css";
 import "./PageCard.css";
@@ -527,14 +528,7 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
   const isOpen = useRef(false);
   const [height, setHeight] = useState(() => pageHeight(entry.height));
   const [full, setFull] = useState(false);
-  const [viewport, setViewport] = useState<{ height: number; top: number } | null>(null);
-  useEffect(() => {
-    const visual = window.visualViewport;
-    if (!full || !visual) return;
-    const update = () => setViewport({ height: visual.height, top: visual.offsetTop });
-    update(); visual.addEventListener("resize", update); visual.addEventListener("scroll", update);
-    return () => { visual.removeEventListener("resize", update); visual.removeEventListener("scroll", update); };
-  }, [full]);
+  const viewport = useVisualViewport(full);
   const frame = useRef<HTMLIFrameElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -613,7 +607,7 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
       </> : <div className="page-card-placeholder">
         {load.kind === "error" ? <div role="alert"><p>Couldn't load this page.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></div> : <span role="status" aria-label="Loading page"><Spinner /></span>}
       </div>}
-      <span role="status" className="page-card-update">{updated ? "Updated" : ""}</span>
+      <span role="status" className="page-card-update">{updated ? "Updated" : null}</span>
       {updateError && <div role="alert" className="page-card-update-error">Couldn't update this page. <button onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
       {full && viewerLoad && <dialog ref={dialog} className="page-viewer" style={viewport ? { height: viewport.height, top: viewport.top, bottom: "auto" } : undefined} aria-label={title} onCancel={event => { event.preventDefault(); isOpen.current = false; setFull(false); }} onClose={() => { isOpen.current = false; setFull(false); }}>
         <div className="page-viewer-header">
@@ -621,7 +615,7 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
           <span className="page-viewer-title">{title}</span>
           <a href={viewerLoad.url} target="_blank" rel="noreferrer" className="page-viewer-action" aria-label="Open in new tab"><ExternalLink size={20} /></a>
         </div>
-        {pending && <div className="page-viewer-update" role="status">Update available · <button onClick={() => { setViewerLoad(pending); setPending(null); interacted.current = false; }}>Reload</button> <span>Reloading resets interactive state.</span></div>}
+        <div className="page-viewer-update" role="status">{pending && <>Update available · <button type="button" onClick={() => { setViewerLoad(pending); setPending(null); interacted.current = false; }}>Reload</button> <span>Reloading resets interactive state.</span></>}</div>
         <div className="page-viewer-content" onPointerDownCapture={() => { interacted.current = true; }} onFocusCapture={() => { interacted.current = true; }}>
           <iframe srcDoc={themedPage(viewerLoad.html, dark)} title={title} sandbox="allow-scripts allow-popups" onFocus={() => { interacted.current = true; }} />
         </div>

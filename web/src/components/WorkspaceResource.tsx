@@ -6,6 +6,7 @@ import { workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../l
 import { workspaceClient } from "../lib/workspaceTransport";
 import { themedWorkspacePage } from "../lib/workspacePage";
 import { parseCsv } from "../lib/vaultCsv";
+import { useVisualViewport } from "../lib/useVisualViewport";
 import { useApp } from "../store";
 import { IconButton, Modal } from "./ui";
 import { ImageViewer, useOpenImage, type ViewerImage } from "./ImageViewer";
@@ -86,14 +87,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
   const sidebarWidth = useApp(s => s.sidebarCompact ? 72 : s.sidebarWidth);
   const workspaceContext = useContext(WorkspaceFileContext);
   const ownerThreadId = scopeThreadId ?? workspaceContext?.threadId ?? null;
-  const [viewport, setViewport] = useState<{ height: number; top: number } | null>(null);
-  useEffect(() => {
-    const visual = window.visualViewport;
-    if (!visual) return;
-    const update = () => setViewport({ height: visual.height, top: visual.offsetTop });
-    update(); visual.addEventListener("resize", update); visual.addEventListener("scroll", update);
-    return () => { visual.removeEventListener("resize", update); visual.removeEventListener("scroll", update); };
-  }, []);
+  const viewport = useVisualViewport();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   useEffect(() => { const observer = new window.MutationObserver(() => setDark(document.documentElement.classList.contains("dark"))); observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] }); return () => observer.disconnect(); }, []);
   const [state, setState] = useState<ResourceState>({ kind: "loading" });
@@ -181,23 +175,31 @@ const resourceDrafts = new Map<string, string>();
 export function ResourceComposer({ title, draftKey, onAsk }: { title: string; draftKey: string; onAsk: (text: string) => Promise<void> }) {
   const [text, setText] = useState(() => resourceDrafts.get(draftKey) ?? "");
   const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(0);
   const [error, setError] = useState("");
   const placeholder = `Message about “${title}”`;
+  // A send keeps the viewer open, so say so briefly instead of leaving the composer silent.
+  useEffect(() => {
+    if (!sent) return;
+    const timer = window.setTimeout(() => setSent(0), 2500);
+    return () => window.clearTimeout(timer);
+  }, [sent]);
   const send = async () => {
     const value = text.trim();
     if (!value || sending) return;
-    setSending(true); setError("");
+    setSending(true); setError(""); setSent(0);
     try {
       await onAsk(value);
       const current = resourceDrafts.get(draftKey) ?? "";
       if (current.trim() === value) { resourceDrafts.set(draftKey, ""); setText(""); }
+      setSent((count) => count + 1);
     } catch { setError(navigator.onLine === false ? "You're offline. Try again when connected." : "Couldn't send your message. Try again."); }
     finally { setSending(false); }
   };
   return <footer className="resource-composer">
     <div className="resource-composer-input">
       <textarea rows={1} value={text} placeholder={placeholder} aria-label={placeholder}
-        onChange={(event) => { setText(event.target.value); resourceDrafts.set(draftKey, event.target.value); }}
+        onChange={(event) => { setText(event.target.value); setSent(0); resourceDrafts.set(draftKey, event.target.value); }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
           else if (event.key === "Escape" && text) event.stopPropagation();
@@ -205,7 +207,10 @@ export function ResourceComposer({ title, draftKey, onAsk }: { title: string; dr
         className="max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-5 outline-none placeholder:text-muted" />
       <IconButton aria-label="Send" title="Send" disabled={!text.trim() || sending} onClick={() => void send()} className="size-11 shrink-0 rounded-full bg-active text-fg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} aria-hidden="true" /></IconButton>
     </div>
-    <div role="status">{sending ? "Sending…" : error}</div>
+    <div className="resource-composer-status">
+      <span role="status" className="resource-composer-note">{sending ? "Sending…" : sent ? "Sent" : null}</span>
+      {error && <span role="alert" className="resource-composer-note text-danger">{error}</span>}
+    </div>
   </footer>;
 }
 

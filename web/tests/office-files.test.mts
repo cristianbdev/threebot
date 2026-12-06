@@ -348,6 +348,7 @@ test("the viewer composer is only there when opened from a chat and stays open a
   assert.deepEqual(asked, ["What is in row 2?"]);
   assert.equal(closed, 0, "sending keeps the viewer open");
   assert.equal(input.value, "", "sending clears the draft");
+  assert.equal(document.querySelector('[role="dialog"] .resource-composer [role="status"]').textContent, "Sent", "the open viewer confirms the send");
 });
 
 test("the composer's Escape closes the viewer on an empty message and keeps it while typing", async () => {
