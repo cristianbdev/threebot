@@ -105,6 +105,7 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 ${codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
 - The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
 - To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
+- Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
 - For short-lived parallel work, use subagents or \`delegate_task\` instead of creating Bots.
 - Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, write \`${botsRoot}/<short-slug>/.bot/bot.json\` with:
   \`{"name": "...", "label": "a few words on its job", "shape": "<sphere|blob|squircle|sparkle|clover|flower|pebble|egg|wedge|hexagon|cloud|star|heart|drop>", "color": "<a colour name, or #rrggbb>", "section": ${bot.section ? JSON.stringify(bot.section) : "null"}, "createdBy": "${bot.name}", "instructions": "its standing role and rules", "brief": "its first task"}\`

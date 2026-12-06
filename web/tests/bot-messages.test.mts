@@ -5,7 +5,7 @@ import { buildOnce, entryChunk } from './support.mts';
 const modules = ['botMessages','transcript','remarkBotLinks','navigation'].map(name=>fileURLToPath(new URL(`../src/lib/${name}.ts`,import.meta.url)));
 const bundle=await buildOnce({configFile:false,logLevel:'silent',plugins:[{name:'messages-test',resolveId:id=>id.endsWith('virtual:messages-test')?'\0messages-test':undefined,load:id=>id==='\0messages-test'?modules.map(path=>`export * from ${JSON.stringify(path)};`).join('\n'):undefined}],build:{ssr:'virtual:messages-test',write:false},ssr:{noExternal:true}});
 const entry=entryChunk(bundle);assert.ok(entry);
-const {shortToolName,botDelivery,botExchange,parseThreadLink,buildEntries,workingPhrases,remarkBotLinks,navigationFor,navigationUrl,readNavigation,restoreNavigation}=await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
+const {shortToolName,botDelivery,botExchange,observedPeerStreak,parseThreadLink,buildEntries,workingPhrases,remarkBotLinks,navigationFor,navigationUrl,readNavigation,restoreNavigation}=await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
 const at='2026-10-30T01:00:00Z';
 const bot={slug:'alpha',name:'Alpha',mainThreadId:'a',color:'teal',shape:'blob',workspaceRoot:'/alpha'};
 const other={...bot,slug:'beta',name:'Beta',mainThreadId:'b'};
@@ -85,6 +85,13 @@ test('exchange includes actual messages in both directions and excludes summarie
  const entries=botExchange([outgoing,received,reply,summary,unrelated],'a','b');
  assert.deepEqual(entries.map(e=>e.text),['Hello Beta','All good']);
  assert.deepEqual(entries.map(e=>e.senderThreadId),['a','b']);
+});
+test('observed peer streak stops at human messages and deduplicates deliveries',()=>{
+ const messages=Array.from({length:8},(_,n)=>sent({id:`send-${n}`,ordinal:n,output:{threadId:'b',messageId:`m-${n}`}}));
+ assert.equal(observedPeerStreak(messages,'a','b'),8);
+ const human=item({id:'human',type:'user_message',ordinal:8,text:'Hello',createdBy:'user'});
+ assert.equal(observedPeerStreak([...messages,human],'a','b'),0);
+ assert.equal(observedPeerStreak([...messages,messages[7]],'a','b'),8);
 });
 test('thread references preserve environment and colon-containing IDs',()=>{
  assert.deepEqual(parseThreadLink('t3-thread://v2/mac/mcp:launch:child'),{environmentId:'mac',threadId:'mcp:launch:child'});

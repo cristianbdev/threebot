@@ -478,10 +478,19 @@ export function watchThread(threadId: string, bounded = true) {
 function subscribedThread(threadId: string, bounded: boolean) {
   const handle = openThreadStream(threadId, bounded);
   void handle.done.catch((error: unknown) => {
-    patchThread(threadId, (data) => ({ ...data, loaded: true }));
+    if (threadSubs.get(threadId)?.handle !== handle) return;
+    patchThread(threadId, (data) => ({ ...data, loadError: true }));
     toast(error instanceof Error ? error.message : "Couldn't read this conversation");
   });
   return handle;
+}
+
+export function retryThread(threadId: string) {
+  const sub = threadSubs.get(threadId);
+  if (!sub) return;
+  sub.handle.cancel();
+  patchThread(threadId, (data) => ({ ...data, loadError: false }));
+  sub.handle = subscribedThread(threadId, sub.bounded);
 }
 
 export function resubscribeThreads() {

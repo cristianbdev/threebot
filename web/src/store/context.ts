@@ -16,6 +16,7 @@ export type ThreadData = {
   requests: Record<string, RuntimeRequest>;
   subagents: Record<string, Subagent>;
   loaded: boolean;
+  loadError?: boolean;
   /** Painted from this device's own copy; T3's snapshot has not landed yet, so it says nothing about now. */
   stale?: boolean;
   /** The copy was looked for and found empty: what is missing is on the server, not on its way. */
