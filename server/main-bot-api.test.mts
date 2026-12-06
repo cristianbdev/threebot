@@ -430,7 +430,15 @@ test('Bot Map endpoint rebuilds counts from a bad state file', async (t) => {
 
 test('Bot ZIP export, preview and import preserve portable files without overwriting a collision', { timeout: 60000 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'bot-archive-api-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  let app: Awaited<ReturnType<typeof gateway>> | undefined;
+  let t3: Awaited<ReturnType<typeof startFakeT3>> | undefined;
+  t.after(async () => {
+    try { await app?.stop(); } finally {
+      try { await t3?.close(); } finally {
+        await rm(root, { recursive: true, force: true, maxRetries: 5 });
+      }
+    }
+  });
   const bots = await seedBots(root);
   const source = path.join(bots, 'alpha');
   await mkdir(path.join(source, 'memory'), { recursive: true });
@@ -442,10 +450,8 @@ test('Bot ZIP export, preview and import preserve portable files without overwri
     const outside = path.join(root, 'outside-secret'); await writeFile(outside, 'secret outside');
     await symlink(outside, path.join(source, '.agents', 'skills', 'demo', 'linked.md'));
   }
-  const t3 = await startFakeT3(root, 0, { scenario: 'interactions' });
-  t.after(t3.close);
-  const app = await gateway(root, `http://127.0.0.1:${t3.port}`);
-  t.after(app.stop);
+  t3 = await startFakeT3(root, 0, { scenario: 'interactions' });
+  app = await gateway(root, `http://127.0.0.1:${t3.port}`);
   await app.start();
   const sharp = (await import('sharp')).default;
   const picture = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#ee8844' } }).png().toBuffer();
