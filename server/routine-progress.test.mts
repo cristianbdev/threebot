@@ -5,6 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   ROUTINE_PROGRESS_MAX_BYTES,
+  RoutineProgressTooLargeError,
+  clearRoutineProgress,
+  inspectRoutineProgress,
   readRoutineProgress,
   routineProgressFile,
   safeRoutineId,
@@ -109,6 +112,59 @@ test("a note grown past the cap outside the gateway is refused on read, and can 
   await assert.rejects(() => readRoutineProgress({ botDir: directory, routineId: "task-1" }), /limit is 8192/u);
   await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "" });
   assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, null);
+});
+
+test("a note past the cap is a state with its size and date, and an agent read still refuses it", async (t) => {
+  const directory = await botDir(t);
+  const file = routineProgressFile(directory, "task-1");
+  await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Handled up to #40." });
+  const small = await inspectRoutineProgress({ botDir: directory, routineId: "task-1" });
+  assert.equal(small.status, "ok");
+  assert.equal(small.progress, "Handled up to #40.");
+
+  await writeFile(file, "é".repeat(ROUTINE_PROGRESS_MAX_BYTES));
+  const large = await inspectRoutineProgress({ botDir: directory, routineId: "task-1" });
+  assert.equal(large.status, "too_large");
+  assert.equal(large.progress, null);
+  assert.equal(large.bytes, ROUTINE_PROGRESS_MAX_BYTES * 2);
+  assert.equal(large.maxBytes, ROUTINE_PROGRESS_MAX_BYTES);
+  assert.ok(large.updatedAt && Number.isFinite(Date.parse(large.updatedAt)));
+
+  const error = await readRoutineProgress({ botDir: directory, routineId: "task-1" }).catch((cause: unknown) => cause);
+  assert.ok(error instanceof RoutineProgressTooLargeError);
+  assert.equal(error.code, "too_large");
+  assert.equal(error.bytes, ROUTINE_PROGRESS_MAX_BYTES * 2);
+  assert.equal(error.maxBytes, ROUTINE_PROGRESS_MAX_BYTES);
+  assert.equal(error.updatedAt, large.updatedAt);
+  assert.equal(error.routineId, "task-1");
+  assert.match(error.message, /limit is 8192/u);
+});
+
+test("clearing a note never loads it, refuses a newer save, and treats a missing note as cleared", async (t) => {
+  const directory = await botDir(t);
+  const file = routineProgressFile(directory, "task-1");
+  assert.deepEqual(await clearRoutineProgress({ botDir: directory, routineId: "task-1" }), { ok: true });
+  assert.deepEqual(await clearRoutineProgress({ botDir: directory, routineId: "task-1", expectedUpdatedAt: null }), { ok: true });
+
+  const saved = await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Handled up to #40." });
+  const current = await inspectRoutineProgress({ botDir: directory, routineId: "task-1" });
+  assert.equal(current.status, "ok");
+  const stale = await clearRoutineProgress({ botDir: directory, routineId: "task-1", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.ok === false && stale.code, "conflict");
+  assert.equal(stale.ok === false && stale.updatedAt, current.updatedAt);
+  assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, "Handled up to #40.");
+
+  // A note that grew past the cap is still a known version, so it can be cleared without a read.
+  await writeFile(file, "x".repeat(ROUTINE_PROGRESS_MAX_BYTES + 1));
+  const large = await inspectRoutineProgress({ botDir: directory, routineId: "task-1" });
+  assert.equal(large.status, "too_large");
+  assert.equal(large.updatedAt === null, false);
+  assert.deepEqual(await clearRoutineProgress({ botDir: directory, routineId: "task-1", expectedUpdatedAt: large.updatedAt }), { ok: true });
+  assert.deepEqual(await readRoutineProgress({ botDir: directory, routineId: "task-1" }).then((note) => note.progress), null);
+  assert.equal(saved.bytes > 0, true);
+
+  await assert.rejects(() => clearRoutineProgress({ botDir: directory, routineId: "task-1", expectedUpdatedAt: "yesterday" }), /expectedUpdatedAt/u);
 });
 
 test("concurrent saves leave one whole note and no temporary files", async (t) => {

@@ -71,29 +71,78 @@ export type RoutineProgress = {
   maxBytes: number;
 };
 
-async function readText(file: string): Promise<{ text: string; updatedAt: string } | null> {
-  try {
-    const [text, stat] = await Promise.all([fs.readFile(file, "utf8"), fs.stat(file)]);
-    return { text, updatedAt: stat.mtime.toISOString() };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
+/**
+ * What a note is without deciding what a caller can do about it: the gateway shows `too_large` as a
+ * state the user can clear, while an agent read still refuses it (see `readRoutineProgress`).
+ */
+export type RoutineProgressInspection =
+  | ({ status: "ok" } & RoutineProgress)
+  | { status: "too_large"; routineId: string; progress: null; updatedAt: string; bytes: number; maxBytes: number };
+
+/** A note past the cap, with the fields a caller needs, so no caller parses the message. */
+export class RoutineProgressTooLargeError extends Error {
+  readonly code = "too_large" as const;
+  readonly routineId: string;
+  readonly bytes: number;
+  readonly maxBytes: number;
+  readonly updatedAt: string;
+  constructor(note: { routineId: string; bytes: number; updatedAt: string }) {
+    super(`The progress note is ${note.bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Open the file, shorten it, and save it again in one call.`);
+    this.name = "RoutineProgressTooLargeError";
+    this.routineId = note.routineId;
+    this.bytes = note.bytes;
+    this.maxBytes = ROUTINE_PROGRESS_MAX_BYTES;
+    this.updatedAt = note.updatedAt;
   }
+}
+
+const empty = (routineId: string): RoutineProgressInspection => ({ status: "ok", routineId, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES });
+
+/**
+ * Read a routine's note, or say it is past the cap. The size is checked before the read, so a huge
+ * file is never loaded; a save between the two checks is caught again on the text.
+ */
+export async function inspectRoutineProgress({ botDir, routineId }: { botDir: string; routineId: unknown }): Promise<RoutineProgressInspection> {
+  const file = routineProgressFile(botDir, routineId);
+  const id = routineId as string;
+  try { await assertInsideBot(botDir, file); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return empty(id); throw error; }
+  const stat = await fs.stat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+  if (!stat) return empty(id);
+  if (stat.size > ROUTINE_PROGRESS_MAX_BYTES) return { status: "too_large", routineId: id, progress: null, updatedAt: stat.mtime.toISOString(), bytes: stat.size, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+  const [text, saved] = await Promise.all([fs.readFile(file, "utf8"), fs.stat(file)]);
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > ROUTINE_PROGRESS_MAX_BYTES) return { status: "too_large", routineId: id, progress: null, updatedAt: saved.mtime.toISOString(), bytes, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+  return { status: "ok", routineId: id, progress: text, updatedAt: saved.mtime.toISOString(), bytes, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
 }
 
 /** Read a routine's note. A file larger than the cap is refused, never loaded into a prompt. */
 export async function readRoutineProgress({ botDir, routineId }: { botDir: string; routineId: unknown }): Promise<RoutineProgress> {
+  const note = await inspectRoutineProgress({ botDir, routineId });
+  if (note.status === "too_large") throw new RoutineProgressTooLargeError(note);
+  return { routineId: note.routineId, progress: note.progress, updatedAt: note.updatedAt, bytes: note.bytes, maxBytes: note.maxBytes };
+}
+
+export type ClearRoutineProgress = { ok: true } | { ok: false; code: "conflict"; updatedAt: string };
+
+/**
+ * Delete a routine's note without loading it, so a note past the cap can be cleared too. `expectedUpdatedAt`
+ * (the `updatedAt` a reader last saw, or null for "no note") refuses a save that landed in between.
+ */
+export async function clearRoutineProgress({ botDir, routineId, expectedUpdatedAt }: { botDir: string; routineId: unknown; expectedUpdatedAt?: string | null }): Promise<ClearRoutineProgress> {
   const file = routineProgressFile(botDir, routineId);
-  const id = routineId as string;
-  try { await assertInsideBot(botDir, file); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES }; throw error; }
-  const saved = await readText(file);
-  if (!saved) return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
-  const bytes = Buffer.byteLength(saved.text, "utf8");
-  if (bytes > ROUTINE_PROGRESS_MAX_BYTES) {
-    throw new Error(`The progress note is ${bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Open the file, shorten it, and save it again in one call.`);
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && (typeof expectedUpdatedAt !== "string" || Number.isNaN(Date.parse(expectedUpdatedAt)))) {
+    throw new Error("expectedUpdatedAt must be the note's updatedAt, or null when there is no note.");
   }
-  return { routineId: id, progress: saved.text, updatedAt: saved.updatedAt, bytes, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+  try { await assertInsideBot(botDir, file); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ok: true }; throw error; }
+  const stat = await fs.stat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+  if (!stat) return { ok: true };
+  const updatedAt = stat.mtime.toISOString();
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== updatedAt) return { ok: false, code: "conflict", updatedAt };
+  // Windows briefly refuses a delete another process has open; the retries ride that out.
+  await fs.rm(file, { force: true, maxRetries: process.platform === "win32" ? 5 : 0 });
+  return { ok: true };
 }
 
 /**
@@ -106,9 +155,7 @@ export async function saveRoutineProgress({ botDir, routineId, content }: { botD
   if (typeof content !== "string") throw new Error("content is required: the whole note, or an empty string to clear it.");
   const text = content.trim();
   if (!text) {
-    try { await assertInsideBot(botDir, file); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES }; throw error; }
-    await fs.rm(file, { force: true });
+    await clearRoutineProgress({ botDir, routineId });
     return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
   }
   if (CONTROL.test(text)) throw new Error("The note contains a control character. Save plain Markdown; hidden characters could carry instructions.");

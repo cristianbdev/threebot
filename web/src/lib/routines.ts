@@ -181,6 +181,59 @@ export async function routineHistory(id: string, signal: AbortSignal): Promise<{
   if (!Array.isArray(r.rows) || typeof r.incomplete !== "boolean") throw new Error("Invalid routine history");
   return { observingSince: string(r.observingSince), incomplete: r.incomplete, observing: r.observing === true, rows: r.rows.map((v) => { const row = record(v); if (row.source !== "execution" && row.source !== "dispatch" && row.source !== "delivery") throw new Error("Invalid history source"); return { id: nonempty(row.id), taskId: nonempty(row.taskId), at: string(row.at), status: string(row.status), trigger: string(row.trigger), threadId: row.threadId === null ? null : string(row.threadId), runId: row.runId === null ? null : string(row.runId), source: row.source }; }) };
 }
+/** The Bot's note lives on this machine only when the machine it runs on is this one. */
+export function isLocalBot(bot: Pick<Bot, "activeEnvironmentId" | "environmentId">, machines: { environmentId: string; local: boolean }[] | null | undefined): boolean {
+  const activeId = bot.activeEnvironmentId ?? bot.environmentId ?? "local";
+  return activeId === "local" || (machines ?? []).some((machine) => machine.local && machine.environmentId === activeId);
+}
+
+/** A routine's progress note as the gateway reports it. `too_large` is a state the user can clear, not an error. */
+export type RoutineProgressNote =
+  | { status: "ok"; routineId: string; progress: string | null; updatedAt: string | null; bytes: number; maxBytes: number }
+  | { status: "too_large"; routineId: string; progress: null; updatedAt: string; bytes: number; maxBytes: number };
+/** `unsupported` is a gateway from before this feature: the section stays hidden instead of reporting an error. */
+export type RoutineProgressRead = ({ available: true } & RoutineProgressNote) | { available: false; reason: "remote" | "ambiguous" | "unsupported" };
+export type RoutineProgressClear = { ok: true } | { ok: false; code: "conflict"; updatedAt: string } | { ok: false; code: "running" | "remote" | "ambiguous" | "not_found" };
+
+const progressUrl = (slug: string, routineId: string) => `/api/bots/${encodeURIComponent(slug)}/routines/${encodeURIComponent(routineId)}/progress`;
+const count = (v: unknown) => { if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new Error("Invalid progress note"); return v; };
+
+/** Read a routine's note. The signal cancels a response that a newer routine or Bot has made obsolete. */
+export async function readRoutineProgress(slug: string, routineId: string, signal?: AbortSignal): Promise<RoutineProgressRead> {
+  const response = await fetch(progressUrl(slug, routineId), { signal, cache: "no-store" });
+  // An older gateway has no such route, and a Bot or routine this session may no longer see is hidden.
+  if (response.status === 404) return { available: false, reason: "unsupported" };
+  const r = record(await response.json().catch(() => ({})));
+  if (!response.ok) {
+    if (response.status === 409 && r.code === "ambiguous") return { available: false, reason: "ambiguous" };
+    throw new Error(typeof r.error === "string" ? r.error : "Couldn't load the progress note.");
+  }
+  if (r.available === false) return { available: false, reason: r.reason === "remote" ? "remote" : "unsupported" };
+  if (r.available !== true) throw new Error("Invalid progress note");
+  const base = { routineId: nonempty(r.routineId), bytes: count(r.bytes), maxBytes: count(r.maxBytes) };
+  if (r.status === "too_large") return { available: true, status: "too_large", ...base, progress: null, updatedAt: r.updatedAt === null ? "" : nonempty(r.updatedAt) };
+  if (r.status !== "ok" || !(r.progress === null || typeof r.progress === "string") || !(r.updatedAt === null || typeof r.updatedAt === "string")) throw new Error("Invalid progress note");
+  return { available: true, status: "ok", ...base, progress: r.progress, updatedAt: r.updatedAt };
+}
+
+/** Clear a routine's note. `expectedUpdatedAt` refuses a save that landed after the user last saw it. */
+export async function clearRoutineProgress(slug: string, routineId: string, expectedUpdatedAt?: string | null): Promise<RoutineProgressClear> {
+  const response = await fetch(progressUrl(slug, routineId), {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
+    cache: "no-store",
+  });
+  if (response.status === 404) return { ok: false, code: "not_found" };
+  const r = record(await response.json().catch(() => ({})));
+  if (response.ok && r.cleared === true) return { ok: true };
+  if (response.status === 409) {
+    if (r.code === "conflict" && typeof r.updatedAt === "string") return { ok: false, code: "conflict", updatedAt: r.updatedAt };
+    if (r.code === "running" || r.code === "remote" || r.code === "ambiguous") return { ok: false, code: r.code };
+  }
+  throw new Error(typeof r.error === "string" ? r.error : "Couldn't clear the progress note.");
+}
+
 export async function webhookDeliveries(id: string) {
   const result = record(await environmentT3(machineOf(id)).call<unknown>("scheduledTasks.listWebhookDeliveries", { id, acceptAnyOutcome: true }));
   if (!Array.isArray(result.deliveries)) throw new Error("Webhook diagnostics unavailable");
