@@ -141,7 +141,7 @@ test("a second machine adds the switcher, and every change goes to the machine t
   assert.equal(radios()[1].getAttribute("aria-checked"), "true");
   assert.deepEqual(sent.slice(-2).map((request) => request.url).sort(), ["/api/mcp/icons?environmentId=env-nas", "/api/mcp?environmentId=env-nas"]);
   assert.deepEqual(rows(), ["files", "mail", "wiki"]);
-  assert.ok(document.body.textContent!.includes("On every Bot on NAS"));
+  assert.ok(document.body.textContent!.includes("Available to Bots on NAS"));
   assert.ok(document.body.textContent!.includes("Off for Away"), "only the Bots on that machine count as exceptions");
   assert.equal(byText("button", "Sync to 1 machine"), undefined, "syncing pushes this machine's servers, so it stays with this machine");
 

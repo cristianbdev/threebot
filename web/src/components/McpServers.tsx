@@ -2,13 +2,14 @@
 // Details, the add/edit sheet and T3's sign-ins. Secrets are write-only: a stored one shows as "Stored"
 // with Replace, never its value.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Copy, ExternalLink, KeyRound, Lock, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, Lock, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { Group } from "./SettingsParts";
 import { McpServerIcon, useMcpIcons } from "./McpServerIcon";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { loadMachines, toast, useApp } from "../store";
 import type { Bot, Machine, TurnItem } from "../lib/types";
 import { asInput, botsOnMachine, gatewaySignIn, markSignedIn, mcpApi, notifyMcpChange, onMcpChange, serverSummary, signInNotices, withoutSecrets, type McpEffective, type McpList, type McpServer, type McpServerInput, type McpSignInNotice, type McpValueInput } from "../lib/mcp";
+import { ANTIGRAVITY_SIGN_IN_NOTE, PI_BOT_EMPTY, PI_BOT_NOTE, PI_PANE_HINT, PI_PANE_NOTE, botHarness, botsOnPi, canSignInThroughT3, readsOwnMcpFile } from "../lib/mcpCompatibility";
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
@@ -33,6 +34,13 @@ function useMcpMachines(): Machine[] {
   const machines = useApp((s) => s.machines);
   useEffect(() => { if (!machines) void loadMachines(); }, [machines]);
   return useMemo(() => (machines ?? []).filter((machine) => machine.local || (machine.route === "direct" && machine.status === "online")), [machines]);
+}
+
+/** This machine's own T3 id, once it has answered; Bots name it `"local"` before that. */
+function useLocalEnvironmentId(): string | undefined {
+  const machines = useApp((s) => s.machines);
+  useEffect(() => { if (!machines) void loadMachines(); }, [machines]);
+  return machines?.find((machine) => machine.local)?.environmentId;
 }
 
 /** Sign-in notices in the given threads' loaded items, newest per server, minus the ones signed in since. */
@@ -65,8 +73,13 @@ export function McpServersPane() {
   const [busy, setBusy] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [signingIn, setSigningIn] = useState<string | null>(null);
-  const targets = useMemo(() => botsOnMachine(Object.values(bots), environmentId, machines.find((machine) => machine.local)?.environmentId),
-    [bots, environmentId, machines]);
+  const localId = machines.find((machine) => machine.local)?.environmentId;
+  const targets = useMemo(() => botsOnMachine(Object.values(bots), environmentId, localId), [bots, environmentId, localId]);
+  const providers = useApp((s) => s.providers);
+  const threads = useApp((s) => s.threads);
+  const projects = useApp((s) => s.projects);
+  // Only this machine's provider list is readable here, so a Bot on another machine can't be confirmed on Pi.
+  const piBots = useMemo(() => (remote ? [] : botsOnPi(targets, providers, localId, { threads, projects })), [remote, targets, providers, localId, threads, projects]);
   // An open sheet belongs to the machine it was opened for, whether it was switched away from or went offline.
   useEffect(() => { setEditing(null); setSigningIn(null); }, [environmentId]);
   const switcher = machines.length > 1 && <MachineSwitcher machines={machines} selected={environmentId} onSelect={setPicked} />;
@@ -106,7 +119,7 @@ export function McpServersPane() {
   return <>
     {switcher}
     <SignInBanners notices={notices} icons={icons} />
-    <Group title={remote ? `On every Bot on ${remote.label}` : "On every Bot"}>
+    <Group title={remote ? `Available to Bots on ${remote.label}` : "Available to Bots"}>
       {names.length === 0 && <p className="px-4 py-3.5 text-[13px] text-muted">{remote ? `No MCP servers on ${remote.label} yet.` : "No MCP servers yet. Add one to give your Bots its tools."}</p>}
       {names.map((name) => {
         const gateway = gatewaySignIn(list, name);
@@ -118,6 +131,7 @@ export function McpServersPane() {
         </ServerRow>;
       })}
     </Group>
+    {piBots.length > 0 && <p className="mt-3 mb-3 px-1 text-[13px] leading-5 text-fg">{PI_PANE_NOTE}</p>}
     <div className="flex flex-wrap items-center gap-2">
       <Pill onClick={() => setEditing({ name: null })}><Plus size={14} /> Add server</Pill>
       {!remote && directPeers.length > 0 && names.length > 0 && (
@@ -126,7 +140,7 @@ export function McpServersPane() {
         </Pill>
       )}
     </div>
-    <p className="mt-4 px-1 text-[12.5px] leading-5 text-muted">{remote ? `Bots on ${remote.label} get changes when their next session starts.` : "Bots get changes when their next session starts. Open a server to choose which Bots get it."}</p>
+    <p className="mt-4 px-1 text-[12.5px] leading-5 text-muted">{remote ? `Bots on ${remote.label} get changes when their next session starts.` : piBots.length ? PI_PANE_HINT : "Bots get changes when their next session starts. Open a server to choose which Bots get it."}</p>
     {!remote && <CopyFromMachine taken={names} onCopy={(copy) => setEditing({ name: null, copy })} />}
     {editing && <ServerEditor name={editing.name} icon={editing.name ? icons[editing.name] : undefined} initialName={editing.copy?.name} server={editing.name ? list.servers[editing.name] : editing.copy?.server} taken={names}
       environmentId={environmentId} machine={remote?.label} targets={targets}
@@ -210,24 +224,33 @@ function ServerRow({ name, icon, command, summary, tag, enabled, busy, needsSign
   name: string; icon?: string; command?: boolean; summary: string; tag?: string; enabled: boolean; busy?: boolean; needsSignIn?: boolean; onOpen?: () => void; onToggle: (on: boolean) => void; children?: React.ReactNode;
 }) {
   const labelId = useId();
-  return <div className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0">
-    <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default">
+  // The switch takes its name from the server alone; the row's other crumbs are read as its description.
+  const signInId = `${labelId}-sign-in`;
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 last:border-0">
+    <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 basis-40 items-center gap-3 text-left disabled:cursor-default">
       <McpServerIcon icon={icon} command={command} dimmed={!enabled} />
       <span className="min-w-0 flex-1">
-      <span id={labelId} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">{name}
-        {tag && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-muted">{tag}</span>}
-        {needsSignIn && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">Needs sign-in</span>}
-      </span>
-      <span className="mt-0.5 block truncate font-mono text-[12px] text-muted">{summary}</span>
+        <span id={labelId} className="block break-words text-[13.5px]">{name}</span>
+        {(tag || needsSignIn) && <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {tag && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-muted">{tag}</span>}
+          {needsSignIn && <span id={signInId} className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">Needs sign-in</span>}
+        </span>}
+        <span className="mt-0.5 block truncate font-mono text-[12px] text-muted">{summary}</span>
       </span>
     </button>
-    {children}
-    <Switch checked={enabled} onChange={onToggle} labelledBy={labelId} busy={busy} disabled={busy} />
+    <div className="ml-auto flex shrink-0 items-center gap-3">
+      {children}
+      <Switch checked={enabled} onChange={onToggle} labelledBy={labelId} describedBy={needsSignIn ? signInId : undefined} busy={busy} disabled={busy} />
+    </div>
   </div>;
 }
 
 // ---------- A Bot's MCP servers (Details) ----------
 export function BotMcpSection({ bot }: { bot: Bot }) {
+  const localId = useLocalEnvironmentId();
+  const providers = useApp((s) => s.providers);
+  const mainThread = useApp((s) => (bot.mainThreadId ? s.threads[bot.mainThreadId] : undefined));
+  const project = useApp((s) => (bot.projectId ? s.projects[bot.projectId] : undefined));
   const { list, error, reload } = useMcpList();
   const foundIcons = useMcpIcons();
   const icons = { ...foundIcons, ...list?.icons };
@@ -235,8 +258,13 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
   const [editing, setEditing] = useState<{ name: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const projectId = bot.projectId;
+  // Which harness the Bot runs on, from its effective model (thread → project → Bot profile) in this machine's providers.
+  const model = mainThread?.modelSelection ?? project?.defaultModelSelection ?? bot.model ?? null;
+  const harness = botHarness(bot, { providers, localId, model });
+  const pi = harness.known && readsOwnMcpFile(harness.driver);
   // T3's own word on what the Bot's sessions get, re-read with the list.
   // Kept with the list and Bot it answers, so it never speaks for another Bot or an older list.
+  // It positions the switches; it is never evidence that a harness received a server.
   const [effective, setEffective] = useState<{ list: McpList; projectId: string; servers: McpEffective[] | null } | null>(null);
   useEffect(() => {
     if (!projectId || !list?.supported) return;
@@ -269,10 +297,12 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
     <div className="mb-1.5 flex items-center px-1 text-[12.5px] text-muted">MCP servers
       <button onClick={() => setEditing({ name: null })} disabled={!list} aria-label={`Add an MCP server for ${bot.name}`} className="ml-auto flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"><Plus size={14} /> Add</button>
     </div>
-    <SignInBanners notices={notices} icons={icons} />
+    {pi && <p className="mb-2.5 px-1 text-[12.5px] leading-5 text-fg"><TriangleAlert size={13} className="mr-1.5 inline-block align-[-2px] text-attention" aria-hidden="true" />{PI_BOT_NOTE}</p>}
+    {!harness.known && <p className="mb-2.5 px-1 text-[12.5px] leading-5 text-muted">{harness.note}</p>}
+    <SignInBanners notices={notices} icons={icons} harness={harness.known ? harness.driver : undefined} />
     <div className="overflow-hidden rounded-2xl bg-card">
       {!list && (error ? <p role="alert" className="px-3.5 py-3 text-[13px] text-danger">{error}</p> : <div role="status" className="grid h-16 place-items-center"><Spinner /></div>)}
-      {list && rows.length === 0 && <p className="px-3.5 py-3 text-[13px] text-muted">No MCP servers. Add one for {bot.name}, or for every Bot in Settings.</p>}
+      {list && rows.length === 0 && <p className="px-3.5 py-3 text-[13px] text-muted">{pi ? PI_BOT_EMPTY : `No MCP servers. Add one for ${bot.name}, or for every Bot in Settings.`}</p>}
       {rows.map((row) => <ServerRow key={row.name} name={row.name} icon={icons[row.name]} command={row.server.command !== undefined} summary={serverSummary(row.server)} tag={row.ownServer ? `${bot.name} only` : undefined}
         enabled={row.enabled} busy={busy === row.name} needsSignIn={notices.some((notice) => notice.server === row.name)}
         onOpen={row.ownServer ? () => setEditing({ name: row.name }) : undefined} onToggle={(on) => void change(row, on)} />)}
@@ -501,14 +531,19 @@ function ServerTitle({ icon, command, children }: { icon?: string; command?: boo
 }
 
 // ---------- Sign-in ----------
-function SignInBanners({ notices, icons }: { notices: McpSignInNotice[]; icons: Record<string, string> }) {
+/** `harness` is the Bot's own, when Details knows it: Antigravity's session can't take T3's sign-in. */
+function SignInBanners({ notices, icons, harness }: { notices: McpSignInNotice[]; icons: Record<string, string>; harness?: string }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
   if (!notices.length && !open) return null;
+  // The MCP Gateway's own sign-in on a server row is a different mechanism and stays as it is.
+  const signIn = harness === undefined || canSignInThroughT3(harness);
   return <div className="mb-4 flex flex-col gap-2">
-    {notices.map((notice) => <div key={`${notice.threadId}:${notice.server}`} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
+    {notices.map((notice) => <div key={`${notice.threadId}:${notice.server}`} className={`flex ${signIn ? "items-center" : "items-start"} gap-3 rounded-2xl bg-card px-3.5 py-3`}>
       <McpServerIcon icon={icons[notice.server]} />
-      <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in</span></span>
-      <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
+      {signIn ? <>
+        <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in</span></span>
+        <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
+      </> : <span className="min-w-0 flex-1 text-[13px] leading-5"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in.</span> {ANTIGRAVITY_SIGN_IN_NOTE}</span>}
     </div>)}
     {open && <McpSignInDialog notice={open} icon={icons[open.server]} onClose={() => setOpen(null)} />}
   </div>;

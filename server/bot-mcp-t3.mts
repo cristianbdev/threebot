@@ -1,8 +1,9 @@
 // A Bot's own tool servers (`bot`, and `executor` when it is configured), registered in T3 Code's settings
 // instead of written to dotfiles in the Bot's folder. T3 Code with MCP server settings (late 2026) keeps them
 // in `projectSettingsOverrides[projectId].mcpServers`, moves the `Authorization` header to its secret store
-// (`sensitive: true`), and hands them to every provider's sessions in that project. That works the same for a
-// Bot on another machine, where the gateway can't write files at all.
+// (`sensitive: true`), and hands them to the sessions of the harnesses it drives: Claude, Codex, Grok, OpenCode
+// and ACP agents. Pi is not one of them: it reads `.pi/mcp.json`, which the gateway keeps writing for Pi Bots.
+// The settings path also works for a Bot on another machine, where the gateway can't write files at all.
 //
 // Older T3 Code has no `mcpServers` setting: `syncBotMcpViaT3` then answers `{ managedByT3: false }` and the
 // caller keeps writing `.mcp.json` / `.codex/config.toml` as before.

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asInput, botsOnMachine, gatewaySignIn, markSignedIn, onMcpChange, safeMcpIcon, serverSummary, signInNotices, withoutSecrets } from "../src/lib/mcp.ts";
-import type { TurnItem } from "../src/lib/types.ts";
+import { HARNESS_ELSEWHERE_NOTE, HARNESS_NO_MODEL_NOTE, botHarness, botRunsHere, botsOnPi, canSignInThroughT3, readsOwnMcpFile, type HarnessBot } from "../src/lib/mcpCompatibility.ts";
+import type { Provider, TurnItem } from "../src/lib/types.ts";
 
 const store = new Map<string, string>();
 globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as Storage;
@@ -97,4 +98,45 @@ test("a machine's MCP list names only the Bots it hosts, each by its project the
   assert.deepEqual(botsOnMachine([{ name: "Named", projectId: "p", environmentId: "env-mac" }], undefined, "env-mac").length, 1);
   assert.deepEqual(botsOnMachine([{ name: "Named", projectId: "p", environmentId: "env-mac" }], undefined).length, 0);
   assert.deepEqual(names("env-vps"), []);
+});
+
+test("a Bot's harness is its model's provider on this machine, and unknown is answered as unknown", () => {
+  const provider = (instanceId: string, driver: string): Provider => ({ instanceId, driver, displayName: driver, enabled: true, status: "ready", models: [] });
+  const providers = [provider("pi-1", "pi"), provider("ag-1", "antigravity")];
+  const bot = (model: HarnessBot["model"], extra: Partial<HarnessBot> = {}): HarnessBot => ({ model, ...extra });
+  assert.deepEqual(botHarness(bot({ instanceId: "pi-1", model: "m" }), { providers }), { known: true, driver: "pi" });
+  assert.deepEqual(botHarness(bot({ instanceId: "ag-1", model: "m" }), { providers, localId: "env-mac" }), { known: true, driver: "antigravity" });
+  // No model means no harness, and no guess about one.
+  assert.deepEqual(botHarness(bot(null), { providers }), { known: false, note: HARNESS_NO_MODEL_NOTE });
+  // A provider this T3 doesn't report is not a provider it can vouch for.
+  assert.deepEqual(botHarness(bot({ instanceId: "gone-1", model: "m" }), { providers }), { known: false, note: HARNESS_ELSEWHERE_NOTE });
+  // A Bot on another machine runs on that machine's providers, which this one never reads.
+  assert.deepEqual(botHarness(bot({ instanceId: "pi-1", model: "m" }, { activeEnvironmentId: "env-nas" }), { providers, localId: "env-mac" }),
+    { known: false, note: HARNESS_ELSEWHERE_NOTE });
+  // This machine's own T3 id counts as here; nothing else does.
+  assert.equal(botRunsHere({ environmentId: "env-mac" }, "env-mac"), true);
+  assert.equal(botRunsHere({ environmentId: "env-mac" }), false);
+  assert.equal(botRunsHere({ environmentId: "local" }), true);
+  assert.equal(botRunsHere({ environmentId: "env-nas" }, "env-mac"), false);
+});
+
+test("only Bots this machine confirms on Pi are counted, and Pi alone reads its own file", () => {
+  const provider = (instanceId: string, driver: string): Provider => ({ instanceId, driver, displayName: driver, enabled: true, status: "ready", models: [] });
+  const providers = [provider("pi-1", "pi"), provider("codex-1", "codex")];
+  const target = (name: string, model: HarnessBot["model"], machine: Partial<HarnessBot> = {}) => ({ bot: { name, model, ...machine } });
+  const targets = [
+    target("Pi Bot", { instanceId: "pi-1", model: "m" }, { environmentId: "local" }),
+    target("Codex Bot", { instanceId: "codex-1", model: "m" }, { environmentId: "local" }),
+    target("Elsewhere", { instanceId: "pi-1", model: "m" }, { activeEnvironmentId: "env-nas" }),
+    target("No model", null),
+  ];
+  assert.deepEqual(botsOnPi(targets, providers, "env-mac").map((bot) => bot.name), ["Pi Bot"]);
+  assert.deepEqual(botsOnPi(targets, []).map((bot) => bot.name), []);
+  assert.equal(readsOwnMcpFile("pi"), true);
+  assert.equal(readsOwnMcpFile("codex"), false);
+  assert.equal(readsOwnMcpFile("antigravity"), false);
+  // Antigravity's ACP session can't take T3's agent sign-in, and every other harness can.
+  assert.equal(canSignInThroughT3("antigravity"), false);
+  assert.equal(canSignInThroughT3("pi"), true);
+  assert.equal(canSignInThroughT3("codex"), true);
 });
