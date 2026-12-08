@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { CodingWorkRows } from "./MachinesPane";
@@ -30,7 +30,7 @@ import { formatTokens, readBotUsage, totalIn } from "../lib/usageApi";
 import { pushDeviceStatus, type PushDeviceStatus } from "../lib/push";
 import "./routines.css";
 import { anyAlert, effectiveAlerts, routineOwner, routinePlace, taskForBot } from "../lib/routineAlerts";
-import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, clearRoutineProgress, copyWebhookUrl, displayTimezone, isLocalBot, moveRoutineToChat, readRoutineProgress, removeRoutine, routineDate, routineDestination, routineHistory, scheduleText, setRoutineModel, testRoutine, threadMode, type RoutineProgressNote } from "../lib/routines";
+import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, clearRoutineProgress, copyWebhookUrl, displayTimezone, isLocalBot, localDateTime, moveRoutineToChat, readRoutineProgress, removeRoutine, routineDate, routineDestination, routineHistory, routineScheduleDraft, routineScheduleFromDraft, routineScheduleSame, scheduleText, setRoutineModel, testRoutine, threadMode, updateRoutineDetails, type RoutineProgressNote, type RoutineSchedule, type RoutineScheduleDraft, type RoutineScheduleInput, type RoutineScheduleUnit } from "../lib/routines";
 import { shellWithCard } from "../lib/t3Cards";
 import { RichMarkdown } from "./RichMarkdown";
 export { scheduleText } from "../lib/routines";
@@ -62,6 +62,8 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   const [editing, setEditing] = useState<"name" | "label" | null>(null);
   const [draft, setDraft] = useState("");
   const [routine, setRoutine] = useState<string | null>(null);
+  // A routine with unsaved inline edits asks before it leaves the page; its own view owns that question.
+  const leaveRoutine = useRef<((next: () => void) => void) | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const allTasks = useApp((s) => s.tasks);
   const allBots = useApp((s) => s.bots);
@@ -125,12 +127,12 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   return (
     <aside className={clsx("bot-details flex h-full shrink-0 flex-col border-l border-line bg-details", (showRoutines || openRoutine) && "routine-page")} style={{ width }} aria-label="Conversation details">
       <div className="details-header flex h-[52px] shrink-0 items-center justify-end px-3">
-        <IconButton onClick={() => { if (openRoutine) { setRoutine(null); return; } if (tab !== "details" || showRoutines) { useApp.setState({ detailsTab: "details" }); setShowRoutines(false); } else setDetailsOpen(false); }} title="Back" aria-label="Back" className="details-back mr-auto hidden"><ChevronLeft size={20} /></IconButton>
+        <IconButton onClick={() => { if (openRoutine) { const go = () => setRoutine(null); if (leaveRoutine.current) leaveRoutine.current(go); else go(); return; } if (tab !== "details" || showRoutines) { useApp.setState({ detailsTab: "details" }); setShowRoutines(false); } else setDetailsOpen(false); }} title="Back" aria-label="Back" className="details-back mr-auto hidden"><ChevronLeft size={20} /></IconButton>
         <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">{openRoutine ? "Routine" : tab === "library" ? "Library" : tab === "computer" ? "Computer" : tab === "memory" ? "Memory" : tab === "instructions" ? "Instructions" : showRoutines ? "Routines" : ""}</span>
-        <IconButton onClick={() => setDetailsOpen(false)} title="Hide details" className="details-close"><ChevronsRight size={16} /></IconButton>
+        <IconButton onClick={() => { const hide = () => setDetailsOpen(false); if (openRoutine && leaveRoutine.current) leaveRoutine.current(hide); else hide(); }} title="Hide details" className="details-close"><ChevronsRight size={16} /></IconButton>
       </div>
       {openRoutine ? (
-        <RoutineDetail key={`routine-detail:${openRoutine.id}`} bot={bot} task={openRoutine} onBack={() => setRoutine(null)} onEdit={() => routineChat(`Edit your routine: ${openRoutine.title}`)} />
+        <RoutineDetail key={`routine-detail:${openRoutine.id}`} bot={bot} task={openRoutine} onBack={() => setRoutine(null)} onEdit={() => routineChat(`Edit your routine: ${openRoutine.title}`)} leaveRef={leaveRoutine} />
       ) : (
         <div className="details-content scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
           <div className={clsx("details-profile flex flex-col items-center pt-1 pb-4", (tab !== "details" || showRoutines) && "details-profile-mobile-hidden")}>
@@ -476,7 +478,34 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
   </div>;
 }
 
-function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: ScheduledTask; onBack: () => void; onEdit: () => void }) {
+type RoutineEditor = "title" | "instruction" | "schedule" | null;
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const SCHEDULE_KINDS = [{ type: "interval", label: "Every" }, { type: "fixed_time", label: "Daily & weekly" }, { type: "once", label: "Once" }] as const;
+const UNIT_LABELS: Record<RoutineScheduleUnit, string> = { seconds: "Seconds", minutes: "Minutes", hours: "Hours", days: "Days" };
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+/** The draft as T3 would store it, or why it cannot be stored yet: a form still being typed is not an error shown on open. */
+function asSchedule(draft: RoutineScheduleDraft, stored: RoutineScheduleInput): { schedule: RoutineSchedule } | { error: string } {
+  try { return { schedule: routineScheduleFromDraft(draft, stored) }; }
+  catch (cause) { return { error: cause instanceof Error ? cause.message : "Choose a valid schedule." }; }
+}
+/** A draft of another kind, starting from what the stored schedule already says where that still makes sense. */
+function scheduleKindDraft(type: RoutineScheduleDraft["type"], stored: RoutineScheduleInput): RoutineScheduleDraft {
+  const current = routineScheduleDraft(stored);
+  if (current.type === type) return current;
+  if (type === "interval") return { type, amount: "1", unit: "hours" };
+  if (type === "fixed_time") return { type, timeOfDay: current.type === "fixed_time" ? current.timeOfDay : "09:00", weekdays: current.type === "fixed_time" ? current.weekdays : [...EVERY_DAY] };
+  return { type, local: localDateTime(new Date(Date.now() + 3_600_000).toISOString()) };
+}
+/** The one question an editor asks before a draft is thrown away; its buttons are its own, so Escape keeps it open. */
+function DiscardChanges({ boxRef, busy, onKeep, onDiscard }: { boxRef: React.Ref<HTMLDivElement>; busy: boolean; onKeep: () => void; onDiscard: () => void }) {
+  return <div ref={boxRef} className="mt-2 rounded-xl bg-elevated px-3 py-2 text-[12.5px]">
+    <p>Discard changes?</p>
+    <div className="mt-2 flex flex-wrap gap-2"><Pill variant="soft" onClick={onKeep}>Keep editing</Pill><Pill variant="danger" disabled={busy} onClick={onDiscard}>Discard</Pill></div>
+  </div>;
+}
+
+function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task: ScheduledTask; onBack: () => void; onEdit: () => void; leaveRef?: { current: ((next: () => void) => void) | null } }) {
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const busy = useRef(false);
@@ -484,6 +513,26 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
   // A failure from the model control is shown in that card, next to the control that can retry it.
   const [errorAt, setErrorAt] = useState<"page" | "card">("page");
   const [confirmBack, setConfirmBack] = useState(false);
+  // One field at a time is edited in place; its draft lives here so a failed save keeps it.
+  const [editor, setEditor] = useState<RoutineEditor>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [promptDraft, setPromptDraft] = useState("");
+  const [scheduleDraft, setScheduleDraft] = useState<RoutineScheduleDraft | null>(null);
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const afterDiscard = useRef<(() => void) | null>(null);
+  const focusAfter = useRef<RoutineEditor>(null);
+  // Snapshot of the routine when an editor opened, so an external edit to the same field is detected even after React re-renders.
+  const openedTask = useRef<ScheduledTask | null>(null);
+  const editIds = useId();
+  const titleField = useRef<HTMLInputElement>(null);
+  const promptField = useRef<HTMLTextAreaElement>(null);
+  const scheduleFields = useRef<HTMLFieldSetElement>(null);
+  const titleAction = useRef<HTMLButtonElement>(null);
+  const instructionAction = useRef<HTMLButtonElement>(null);
+  const scheduleAction = useRef<HTMLButtonElement>(null);
+  const discardBox = useRef<HTMLDivElement>(null);
   const timezone = displayTimezone(useApp((s) => s.settings?.timezone ?? ""));
   // Older T3 versions keep every bound routine in the same conversation and ignore a mode.
   const modes = useApp((s) => s.runtimeFeatures.scheduledTaskThreadModes);
@@ -527,6 +576,106 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
     if (!confirmBack) return;
     confirmBox.current?.querySelector<HTMLButtonElement>("button")?.focus();
   }, [confirmBack]);
+  // The draft the form holds right now, as T3 would store it; a draft that is not a schedule yet counts as changed.
+  const draftSchedule = editor === "schedule" && scheduleDraft && task.schedule.type !== "webhook" ? asSchedule(scheduleDraft, task.schedule) : null;
+  const scheduleDirty = !!draftSchedule && (!("schedule" in draftSchedule) || !routineScheduleSame(draftSchedule.schedule, task.schedule));
+  const dirty = editor === "title" ? titleDraft.trim() !== task.title : editor === "instruction" ? promptDraft.trim() !== task.prompt : scheduleDirty;
+  const focusEditor = (which: RoutineEditor) => {
+    if (which === "title") { titleField.current?.focus(); titleField.current?.select(); }
+    else if (which === "instruction") promptField.current?.focus();
+    else if (which === "schedule") scheduleFields.current?.querySelector<HTMLElement>("input")?.focus();
+  };
+  const startEditor = (next: Exclude<RoutineEditor, null>) => {
+    setEditError(""); setDiscarding(false); afterDiscard.current = null; focusAfter.current = null;
+    openedTask.current = task;
+    if (next === "title") setTitleDraft(task.title);
+    if (next === "instruction") setPromptDraft(task.prompt);
+    if (next === "schedule" && task.schedule.type !== "webhook") setScheduleDraft(routineScheduleDraft(task.schedule));
+    setEditor(next);
+  };
+  // Opening another field goes through the same question as leaving: nothing typed is thrown away.
+  const openEditor = (next: Exclude<RoutineEditor, null>) => {
+    if (editor === next) return;
+    if (editor) requestClose(() => startEditor(next)); else startEditor(next);
+  };
+  // Nothing left behind: opening another field, Cancel, Escape or Back either goes or asks about the draft.
+  const requestClose = (next?: () => void) => {
+    if (savingEdit) return;
+    if (!dirty) { setEditor(null); setEditError(""); setDiscarding(false); afterDiscard.current = null; focusAfter.current = editor; next?.(); return; }
+    afterDiscard.current = next ?? null;
+    setDiscarding(true);
+  };
+  const keepEditing = () => {
+    setDiscarding(false); afterDiscard.current = null;
+    focusEditor(editor);
+  };
+  const discardChanges = () => {
+    const next = afterDiscard.current;
+    afterDiscard.current = null; setDiscarding(false); setEditError("");
+    if (next) { setEditor(null); next(); return; }
+    focusAfter.current = editor;
+    setEditor(null);
+  };
+  const saveEdit = async () => {
+    if (busy.current || !editor) return;
+    setEditError("");
+    const title = editor === "title" ? titleDraft : undefined;
+    const prompt = editor === "instruction" ? promptDraft : undefined;
+    let schedule: RoutineSchedule | undefined;
+    if (editor === "schedule") {
+      if (!scheduleDraft) return;
+      const next = asSchedule(scheduleDraft, task.schedule);
+      if (!("schedule" in next)) { setEditError(next.error); focusEditor("schedule"); return; }
+      schedule = next.schedule;
+    }
+    if (title !== undefined && !title.trim()) { setEditError("Enter a routine name."); titleField.current?.focus(); return; }
+    if (prompt !== undefined && !prompt.trim()) { setEditError("Enter the routine’s instructions."); promptField.current?.focus(); return; }
+    busy.current = true; setSavingEdit(true);
+    try {
+      const baseline = openedTask.current ?? task;
+      const saved = await updateRoutineDetails(baseline, { ...(title === undefined ? {} : { title }), ...(prompt === undefined ? {} : { prompt }), ...(schedule === undefined ? {} : { schedule }) });
+      setTitleDraft(saved.title); setPromptDraft(saved.prompt);
+      if (saved.schedule.type !== "webhook") setScheduleDraft(routineScheduleDraft(saved.schedule));
+      openedTask.current = null;
+      setDiscarding(false); afterDiscard.current = null;
+      focusAfter.current = editor;
+      setEditor(null);
+      announce(editor === "title" ? "Title updated." : editor === "instruction" ? "Instructions updated." : "Schedule updated.");
+    } catch (cause) {
+      // Advance the baseline to the latest version in the store so a second Save after reviewing a conflict goes through.
+      openedTask.current = useApp.getState().tasks.find((t) => t.id === task.id && (t.environmentId ?? "") === (task.environmentId ?? "")) ?? task;
+      setEditError(cause instanceof Error ? cause.message : "Couldn't save this change.");
+      focusEditor(editor);
+    } finally { busy.current = false; setSavingEdit(false); }
+  };
+  // Escape belongs to the field being edited before the app's own shortcuts, and a dialog on top keeps its own.
+  useEffect(() => {
+    if (!editor) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.repeat || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (discarding) keepEditing(); else requestClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+  useEffect(() => { if (editor) focusEditor(editor); }, [editor]);
+  useEffect(() => { if (discarding) discardBox.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [discarding]);
+  // Closing an editor unmounts the control that had focus; it goes back to the action that opens it.
+  useEffect(() => {
+    if (editor || !focusAfter.current) return;
+    const target = focusAfter.current === "title" ? titleAction : focusAfter.current === "instruction" ? instructionAction : scheduleAction;
+    focusAfter.current = null;
+    target.current?.focus();
+  }, [editor]);
+  // Back and Hide details from the panel header belong to this page while a field is open here.
+  useEffect(() => {
+    if (!leaveRef) return;
+    leaveRef.current = (next) => requestClose(next);
+    return () => { leaveRef.current = null; };
+  });
   const action = async (label: string, work: () => Promise<unknown>) => {
     if (busy.current) return;
     busy.current = true;
@@ -580,13 +729,25 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
     : destination === "chat"
       ? "Each run continues the conversation, re-reading the chat so far."
       : "Each run continues the conversation, re-reading the earlier runs.";
+  // A routine T3 accepted with an interval under a minute keeps its exact value in the form instead of being rounded.
+  const intervalUnits: RoutineScheduleUnit[] = task.schedule.type === "interval" && task.schedule.everyMs < 60_000 ? ["minutes", "hours", "days", "seconds"] : ["minutes", "hours", "days"];
+  const weekdayNote = !scheduleDraft || scheduleDraft.type !== "fixed_time" ? "" : scheduleDraft.weekdays.length === EVERY_DAY.length ? "Every day" : scheduleDraft.weekdays.length === 0 ? "Choose at least one day." : scheduleDraft.weekdays.slice().sort((a, b) => a - b).map((day) => WEEKDAY_LONG[day]).join(", ");
+  const editorFooter = (centered = false) => <>
+    <div className={clsx("mt-2 flex flex-wrap gap-2", centered && "justify-center")}><Pill disabled={savingEdit || discarding} onClick={() => void saveEdit()}>{savingEdit ? "Saving…" : "Save"}</Pill><Pill variant="soft" disabled={savingEdit} onClick={() => requestClose()}>Cancel</Pill></div>
+    {discarding && <DiscardChanges boxRef={discardBox} busy={savingEdit} onKeep={keepEditing} onDiscard={discardChanges} />}
+    {editError && <p role="alert" id={`${editIds}-error`} className="mt-2 break-words text-[12px] text-danger">{editError}</p>}
+    {running && <p className="mt-2 text-[12px] text-muted">Changes apply to future runs.</p>}
+  </>;
   return <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-    <div className="routine-detail-back mb-3 flex items-center gap-2"><IconButton onClick={onBack} aria-label="Back to routines"><ArrowLeft size={16} /></IconButton><span className="text-[14px] font-medium">Routine</span></div>
-    <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center"><span className="grid size-12 place-items-center rounded-2xl bg-card text-muted"><Clock size={20} /></span><div className="max-w-full break-words text-[16px] font-medium">{task.title}</div><div className="text-[13px] text-muted">{!task.enabled && "Paused · "}{scheduleText(task, timezone)}</div></div>
+    <div className="routine-detail-back mb-3 flex items-center gap-2"><IconButton onClick={() => requestClose(onBack)} aria-label="Back to routines"><ArrowLeft size={16} /></IconButton><span className="text-[14px] font-medium">Routine</span></div>
+    <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center"><span className="grid size-12 place-items-center rounded-2xl bg-card text-muted"><Clock size={20} /></span>{editor === "title" ? <div className="w-full" aria-busy={savingEdit || undefined}>
+      <input ref={titleField} aria-label="Routine name" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={titleDraft} onChange={(event) => { setTitleDraft(event.target.value); setEditError(""); }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); } }} className="w-full rounded-xl bg-card px-3 py-2 text-center text-[16px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent" />
+      {editorFooter(true)}
+    </div> : <button ref={titleAction} type="button" aria-label="Edit title" onClick={() => openEditor("title")} className="flex max-w-full items-center gap-1.5 rounded-lg px-2 text-[16px] font-medium hover:bg-hover"><span className="[overflow-wrap:anywhere]">{task.title}</span><Pencil size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" /></button>}<div className="text-[13px] text-muted">{!task.enabled && "Paused · "}{scheduleText(task, timezone)}</div></div>
     <div className="mb-5 flex flex-wrap justify-center gap-2">
-      <Pill variant="soft" disabled={!!pending} onClick={() => void action("state", () => changeRoutineEnabled(task, !task.enabled))}>{pending === "state" ? "Saving…" : task.enabled ? "Pause" : "Resume"}</Pill>
-      <Pill variant="soft" disabled={!!pending} onClick={onEdit}>Edit</Pill>
-      {task.schedule.type !== "webhook" && <Pill disabled={!!pending || task.lastRunStatus === "running"} onClick={() => void action("test", async () => {
+      <Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => void action("state", () => changeRoutineEnabled(task, !task.enabled))}>{pending === "state" ? "Saving…" : task.enabled ? "Pause" : "Resume"}</Pill>
+      <Pill variant="soft" disabled={!!pending || savingEdit} onClick={onEdit}>Edit in chat</Pill>
+      {task.schedule.type !== "webhook" && <Pill disabled={!!pending || savingEdit || task.lastRunStatus === "running"} onClick={() => void action("test", async () => {
         await testRoutine(task);
         if (destination === "own" && task.threadId) toast("Test run started in its own conversation.", { href: "#", label: "Open", open: () => selectThread(bot, task.threadId!) });
         else if (destination !== "chat") toast("Test run started in a new thread.");
@@ -598,8 +759,31 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
       <p className="text-muted">Bot association unavailable. This project is shared, so nothing proves which Bot owns this routine.</p>
       <button type="button" disabled={!!pending} onClick={() => void action("link", async () => { await updateRoutineAlerts(task.id, { bot: bot.slug }); announce(`Linked to ${bot.name}.`); })} className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11">{pending === "link" ? "Linking…" : `Link it to ${bot.name}`}</button>
     </div>}
-    <Section title="Instruction"><div className="whitespace-pre-wrap break-words rounded-2xl bg-card px-3.5 py-3 text-[13.5px]">{task.prompt}</div></Section>
-    <Section title="When to run"><div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">{scheduleText(task, timezone)}{!task.enabled && <p className="mt-1 text-muted">{task.schedule.type === "webhook" ? "Paused. Webhook deliveries will not dispatch work." : "Paused. Scheduled runs are off; Test still dispatches work."}</p>}{task.schedule.type === "fixed_time" && <p className="mt-1 text-[12px] text-muted">Uses the T3 server’s clock and daylight saving rules. Changing your display timezone does not change this schedule.</p>}</div></Section>
+    <Section title="Instruction" action={editor === "instruction" ? undefined : <button ref={instructionAction} type="button" aria-label="Edit instruction" onClick={() => openEditor("instruction")} className="flex min-h-9 items-center gap-1 text-fg hover:underline max-sm:min-h-11"><Pencil size={12} aria-hidden="true" /> Edit</button>}>{editor === "instruction" ? <div className="rounded-2xl bg-card px-3.5 py-3" aria-busy={savingEdit || undefined}>
+      <textarea ref={promptField} aria-label="Routine instructions" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={promptDraft} onChange={(event) => { setPromptDraft(event.target.value); setEditError(""); }} rows={4} className="min-h-[104px] w-full resize-y bg-transparent text-[13.5px] leading-relaxed outline-none" />
+      {editorFooter()}
+    </div> : <div className="whitespace-pre-wrap break-words rounded-2xl bg-card px-3.5 py-3 text-[13.5px]">{task.prompt}</div>}</Section>
+    <Section title="When to run" action={editor === "schedule" || task.schedule.type === "webhook" ? undefined : <button ref={scheduleAction} type="button" aria-label="Edit schedule" onClick={() => openEditor("schedule")} className="flex min-h-9 items-center gap-1 text-fg hover:underline max-sm:min-h-11"><Pencil size={12} aria-hidden="true" /> Edit</button>}>{editor === "schedule" && scheduleDraft ? <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]" aria-busy={savingEdit || undefined}>
+      <fieldset ref={scheduleFields} className="min-w-0" aria-describedby={editError ? `${editIds}-error` : undefined}>
+        <legend className="mb-1.5 text-[12px] text-muted">Schedule</legend>
+        <div className="flex flex-col">{SCHEDULE_KINDS.map((kind) => <label key={kind.type} className="flex min-h-11 cursor-pointer items-center gap-2 max-sm:min-h-11"><input type="radio" name={`${editIds}-kind`} className="size-4 accent-[var(--accent)]" checked={scheduleDraft.type === kind.type} onChange={() => { setScheduleDraft(scheduleKindDraft(kind.type, task.schedule)); setEditError(""); }} /><span>{kind.label}</span></label>)}</div>
+      </fieldset>
+      {scheduleDraft.type === "interval" && <div className="mt-2 flex items-center gap-2">
+        <input type="number" inputMode="numeric" min={1} step={1} aria-label="How often" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.amount} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, amount: event.target.value }); setEditError(""); }} className="min-h-11 w-20 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
+        <select aria-label="Unit" value={scheduleDraft.unit} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, unit: event.target.value as RoutineScheduleUnit }); setEditError(""); }} className="min-h-11 min-w-0 flex-1 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11">{intervalUnits.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}</select>
+      </div>}
+      {scheduleDraft.type === "fixed_time" && <div className="mt-2 space-y-2">
+        <input type="time" aria-label="Time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.timeOfDay} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, timeOfDay: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
+        <fieldset className="min-w-0">
+          <legend className="mb-1 text-[12px] text-muted">Repeat on</legend>
+          <div className="flex flex-wrap gap-1">{WEEKDAY_SHORT.map((label, day) => { const on = scheduleDraft.weekdays.includes(day); return <label key={label} className={clsx("flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl text-[12px] transition-colors focus-within:ring-2 focus-within:ring-accent max-sm:min-h-11", on ? "bg-pill text-pill-fg" : "bg-elevated text-fg hover:bg-hover")}><input type="checkbox" className="sr-only" aria-label={WEEKDAY_LONG[day]} checked={on} onChange={() => { setScheduleDraft({ ...scheduleDraft, weekdays: on ? scheduleDraft.weekdays.filter((value) => value !== day) : [...scheduleDraft.weekdays, day] }); setEditError(""); }} /><span aria-hidden="true">{label}</span></label>; })}</div>
+          <p className="mt-1 text-[12px] text-muted">{weekdayNote}</p>
+        </fieldset>
+        <p className="text-[12px] text-muted">Uses the T3 server’s clock and daylight saving rules.</p>
+      </div>}
+      {scheduleDraft.type === "once" && <div className="mt-2"><input type="datetime-local" aria-label="Date and time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.local} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, local: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" /></div>}
+      {editorFooter()}
+    </div> : <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">{scheduleText(task, timezone)}{!task.enabled && <p className="mt-1 text-muted">{task.schedule.type === "webhook" ? "Paused. Webhook deliveries will not dispatch work." : "Paused. Scheduled runs are off; Test still dispatches work."}</p>}{task.schedule.type === "fixed_time" && <p className="mt-1 text-[12px] text-muted">Uses the T3 server’s clock and daylight saving rules. Changing your display timezone does not change this schedule.</p>}</div>}</Section>
     <Section title="Where it runs"><div role="group" aria-label="Where it runs" className={clsx("rounded-2xl bg-card px-3.5 py-3 text-[13px]", busyBlock && "opacity-60")} aria-busy={busyBlock || undefined}>
       {destination === "chat" ? <>
         <div className="flex min-w-0 items-center gap-2"><ModelLabel value={chatModel} wrap /></div>
@@ -632,7 +816,7 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
       {modes && destination !== "new-thread" && <>
         <div className="mt-2.5 flex items-center gap-3 border-t border-line pt-2.5">
           <span className="flex-1" id="routine-fresh-label">Start fresh each run</span>
-          <Switch labelledBy="routine-fresh-label" describedBy="routine-fresh-note" busy={pending === "fresh"} disabled={!!pending} checked={mode === "fresh_session"} onChange={(on) => void action("fresh", async () => {
+          <Switch labelledBy="routine-fresh-label" describedBy="routine-fresh-note" busy={pending === "fresh"} disabled={!!pending || savingEdit} checked={mode === "fresh_session"} onChange={(on) => void action("fresh", async () => {
             await changeRoutineFreshSession(task, bot, on);
             announce(on ? "Each run now starts a fresh session." : "Each run now continues the conversation.");
           })} />
@@ -645,7 +829,7 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
     <Section title="Notifications"><RoutineNotifications bot={bot} task={task} /></Section>
     {task.schedule.type === "webhook" && <WebhookDetails task={task} />}
     <RoutineHistory task={task} timezone={timezone} bot={bot} />
-    {confirm ? <div className="flex flex-wrap items-center gap-2"><span className="flex-1 text-[13px]">Delete this routine?</span><Pill variant="soft" disabled={!!pending} onClick={() => setConfirm(false)}>Cancel</Pill><Pill variant="danger" disabled={!!pending} onClick={() => void action("delete", async () => { await removeRoutine(task); onBack(); })}>{pending === "delete" ? "Deleting…" : "Delete"}</Pill></div> : <button onClick={() => setConfirm(true)} className="flex min-h-10 items-center gap-2 px-1 text-[13px] text-danger hover:underline"><Trash2 size={13} /> Delete routine</button>}
+    {confirm ? <div className="flex flex-wrap items-center gap-2"><span className="flex-1 text-[13px]">Delete this routine?</span><Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => setConfirm(false)}>Cancel</Pill><Pill variant="danger" disabled={!!pending || savingEdit} onClick={() => void action("delete", async () => { await removeRoutine(task); onBack(); })}>{pending === "delete" ? "Deleting…" : "Delete"}</Pill></div> : <button disabled={!!pending || savingEdit} onClick={() => setConfirm(true)} className="flex min-h-10 items-center gap-2 px-1 text-[13px] text-danger hover:underline disabled:opacity-40"><Trash2 size={13} /> Delete routine</button>}
   </div>;
 }
 const PROGRESS_PREVIEW_LINES = 6;
