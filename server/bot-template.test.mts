@@ -40,6 +40,12 @@ test("routines can end a quiet run with (pass) and keep one progress note betwee
   assert.match(text, /at most 8 KB \(about 2,000 tokens\), never secrets/);
 });
 
+test("a Bot searches its memory instead of reading every file", () => {
+  const text = render();
+  assert.match(text, /`memory_search` on the `bot` MCP server/);
+  assert.match(text, /covers MEMORY\.md, your notes, your log and the shared memory/);
+});
+
 test("a memory snapshot is rendered as data, and the Bot edits the file itself", () => {
   const text = renderAgentsMd({
     bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" },

@@ -163,7 +163,9 @@ test('gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     const listed = await mcp(alphaToken, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     const toolNames = listed.result.tools.map((tool: { name: string }) => tool.name);
     assert.ok(toolNames.includes('vault_list'));
-    assert.ok(!toolNames.some((name: string) => name.startsWith('memory_')));
+    // Memory is searched, not edited: the one memory tool is read-only.
+    assert.ok(toolNames.includes('memory_search'));
+    assert.ok(!toolNames.some((name: string) => name.startsWith('memory_') && name !== 'memory_search'));
     const memoryFiles = await request('/api/memory?slug=alpha');
     assert.equal(memoryFiles.status, 200);
     assert.equal(memoryFiles.body.bot.text, '# Alpha memory\n\n- [preference] Prefers short answers.\n');
