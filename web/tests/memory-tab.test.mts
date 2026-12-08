@@ -7,6 +7,7 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { measureMemorySnapshot } from "../../shared/memory-snapshot.mts";
 import { fileURLToPath } from "node:url";
 
 // Real React DOM and the real Memory tab; only HTTP is mocked.
@@ -64,8 +65,8 @@ beforeEach(() => {
     }
     assert.match(String(url), /^\/api\/memory\?slug=alpha$/u);
     return new Response(JSON.stringify({
-      bot: { path: "memory/MEMORY.md", text: disk.bot, revision: revision(disk.bot) },
-      shared: { path: ".botapp/shared-memory.md", text: disk.shared, revision: revision(disk.shared) },
+      bot: { path: "memory/MEMORY.md", text: disk.bot, revision: revision(disk.bot), snapshot: measureMemorySnapshot(disk.bot, "bot") },
+      shared: { path: ".botapp/shared-memory.md", text: disk.shared, revision: revision(disk.shared), snapshot: measureMemorySnapshot(disk.shared, "shared") },
       tidyPrompt: "Tidy your memory now.\n",
     }), { status: 200 });
   }) as typeof fetch;
@@ -76,6 +77,12 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
 const button = (label: string, scope: Element = host) => [...scope.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label || candidate.textContent?.includes(label));
 const section = (label: string) => host.querySelector(`section[aria-label="${label}"]`);
+/** The "Auto-loaded in new sessions" meter, with or without the `Draft · ` prefix. */
+const meter = (scope: Element) => [...scope.querySelectorAll("p")].find((node) => node.textContent?.includes("Auto-loaded in new sessions"));
+/** The inline box for a snapshot that doesn't fit, by its visible title. */
+const notice = (scope: Element, title: string) => [...scope.querySelectorAll("div")].find((node) => node.classList.contains("bg-elevated") && node.textContent?.includes(title));
+/** What a textarea points its description at, following the ids to the elements themselves. */
+const describedBy = (textarea: HTMLTextAreaElement) => (textarea.getAttribute("aria-describedby") ?? "").split(/\s+/u).filter(Boolean).map((id) => document.getElementById(id));
 // Touch targets are a class contract here: happy-dom lays nothing out. Tailwind's spacing step is
 // 0.25rem at the 16px root the app keeps (index.css sets no `--spacing`), so `min-h-11` is 44px.
 assert.doesNotMatch(await readFile(new URL("../src/index.css", import.meta.url), "utf8"), /--spacing\s*:/u, "the app keeps Tailwind's default spacing step");
@@ -278,4 +285,164 @@ test("the tidy model row keeps its own conversation and shows the chosen model",
   assert.match(host.textContent ?? "", /Tidy model/u);
   assert.match(host.textContent ?? "", /Runs in its own conversation on this model/u);
   assert.match(host.textContent ?? "", /tidy-model/u);
+});
+
+test("each file says how much of it a new session loads, above its content", async () => {
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  assert.equal(meter(mine)?.textContent, "Auto-loaded in new sessions · 2 / 200 lines · 34 / 8,000 characters");
+  assert.equal(meter(section("Shared by all Bots")!)?.textContent, "Auto-loaded in new sessions · 0 / 60 lines · 0 / 2,500 characters");
+  const view = mine.querySelector(".memory-view");
+  assert.ok(view, "the file's Markdown is shown");
+  assert.equal(meter(mine)!.nextElementSibling === view, true, "the meter comes right before the content");
+  // A meter is a note, not something that keeps announcing itself.
+  for (const role of ["alert", "status", "progressbar"]) assert.equal(Boolean(host.querySelector(`[role="${role}"]`)), false, `no ${role} region while reading`);
+  assert.equal(Boolean(notice(mine, "Memory exceeds the session limit")), false, "a file that fits gets no notice");
+});
+
+test("an empty file shows zero counters and keeps its empty state", async () => {
+  disk.bot = "";
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  assert.equal(meter(mine)?.textContent, "Auto-loaded in new sessions · 0 / 200 lines · 0 / 8,000 characters");
+  assert.match(mine.textContent ?? "", /Nothing yet\. Alpha adds things here as it learns them/u);
+  assert.equal(Boolean(mine.querySelector("p.text-attention")), false);
+  assert.equal(Boolean(notice(mine, "Memory exceeds the session limit")), false);
+});
+
+test("a file close to a limit says so plainly, with no box and no extra button", async () => {
+  disk.bot = Array.from({ length: 170 }, (_, index) => `- fact ${index}`).join("\n");
+  disk.shared = Array.from({ length: 45 }, () => `- ${"x".repeat(46)}`).join("\n");
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  const lineWarn = mine.querySelector("p.text-attention");
+  assert.equal(lineWarn?.textContent, "Approaching the automatic loading limit for lines. Consider tidying this memory.");
+  assert.equal(lineWarn?.tagName, "P", "the warning is a line, not a box");
+  assert.equal(Boolean(lineWarn?.querySelector("button")), false, "the warning has no button of its own");
+  assert.equal(Boolean(mine.querySelector(".bg-elevated")), false, "a warning is not a box");
+  const sharedWarn = section("Shared by all Bots")!.querySelector("p.text-attention");
+  assert.equal(sharedWarn?.textContent, "Approaching the automatic loading limit for characters. Consider tidying this memory.");
+  // The tidying action stays where it was, and Edit is still one button per file.
+  assert.ok(button("Ask Alpha to tidy"));
+  assert.equal([...mine.querySelectorAll("button")].filter((control) => /Edit/u.test(control.textContent ?? "")).length, 1);
+});
+
+test("a file close to both limits warns about both", async () => {
+  disk.bot = Array.from({ length: 170 }, () => `- ${"x".repeat(38)}`).join("\n");
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  assert.equal(section("Alpha")!.querySelector("p.text-attention")?.textContent, "Approaching the automatic loading limits for lines and characters. Consider tidying this memory.");
+});
+
+test("a Bot memory past the line limit explains what is left out, without an alert region", async () => {
+  disk.bot = Array.from({ length: 201 }, (_, index) => `- fact ${index}`).join("\n");
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  const box = notice(mine, "Memory exceeds the session limit");
+  assert.ok(box, "the notice is shown");
+  assert.match(box.textContent ?? "", /^Memory exceeds the session limit/u);
+  assert.match(box.textContent ?? "", /Some of this memory won't load automatically in new sessions\. The full file is still saved\. The line limit is reached\. Edit it to make it shorter, or use Ask Alpha to tidy below\.$/u);
+  assert.ok(box.querySelector("svg"), "the notice carries its icon");
+  assert.equal(Boolean(box.querySelector("button")), false, "no duplicate actions inside the notice");
+  assert.equal(Boolean(mine.querySelector('[role="alert"]')), false, "reading is not an alert");
+  assert.equal(Boolean(box.nextElementSibling?.classList.contains("memory-view")), true, "the notice sits above the content");
+  assert.equal(Boolean(mine.querySelector("p.text-attention")), false, "a truncated file is not also warned about");
+});
+
+test("shared memory that is cut short speaks for every Bot", async () => {
+  disk.shared = `- ${"x".repeat(2_598)}`;
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const shared = section("Shared by all Bots")!;
+  const box = notice(shared, "Memory exceeds the session limit");
+  assert.ok(box);
+  assert.match(box.textContent ?? "", /Some shared memory won't load automatically in new sessions for any Bot\. The full file is still saved\. The next line doesn't fit within the character limit\. Edit it to make it shorter\.$/u);
+  assert.doesNotMatch(box.textContent ?? "", /Ask Alpha/u, "there is nothing to tidy on the shared file's behalf");
+  assert.equal(Boolean(section("Alpha")!.querySelector(".bg-elevated")), false, "the Bot's own file is unaffected");
+});
+
+test("shared memory cut at the character limit names that limit", async () => {
+  disk.shared = [...Array.from({ length: 25 }, () => `- ${"x".repeat(97)}`), `- ${"x".repeat(97)}`].join("\n");
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const box = notice(section("Shared by all Bots")!, "Memory exceeds the session limit");
+  assert.ok(box);
+  assert.match(box.textContent ?? "", /The character limit is reached\./u);
+});
+
+test("a draft is measured as it is typed, and only a change of state is announced", async () => {
+  disk.bot = "- short\n";
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  await click(button("Edit", mine));
+  const editor = mine.querySelector("textarea") as HTMLTextAreaElement;
+  const status = mine.querySelector('[role="status"]');
+  assert.equal(status?.getAttribute("aria-live"), "polite");
+  assert.equal(status?.className, "sr-only");
+  assert.equal(status?.textContent, "", "opening the editor announces nothing");
+  assert.equal(meter(mine)?.textContent, "Draft · Auto-loaded in new sessions · 1 / 200 lines · 8 / 8,000 characters");
+  const described = describedBy(editor);
+  assert.equal(described.length, 1);
+  assert.equal(described[0] === meter(mine), true, "the counter describes the editor");
+
+  await type(editor, `- ${"x".repeat(6_898)}`);
+  const nearDescribed = describedBy(editor);
+  assert.equal(nearDescribed.length, 2, "the proximity warning also describes the editor");
+  assert.equal(nearDescribed[0]?.textContent, "Draft · Auto-loaded in new sessions · 1 / 200 lines · 6,901 / 8,000 characters");
+  assert.equal(nearDescribed[1]?.textContent, "Approaching the automatic loading limit for characters. Consider tidying this draft.");
+  assert.equal(mine.querySelector("p.text-attention")?.textContent, "Approaching the automatic loading limit for characters. Consider tidying this draft.");
+  assert.equal(status?.textContent, "Draft is approaching the automatic loading limit.");
+
+  // More characters, same state: the numbers move but nothing is announced again.
+  await type(editor, `- ${"x".repeat(6_998)}`);
+  assert.match(describedBy(editor)[0]?.textContent ?? "", /7,001 \/ 8,000 characters/u);
+  assert.equal(status?.textContent, "Draft is approaching the automatic loading limit.");
+
+  await type(editor, `- ${"x".repeat(8_098)}`);
+  assert.equal(status?.textContent, "Draft exceeds the automatic loading limit, so only part of it loads in new sessions.");
+  const box = notice(mine, "Draft exceeds the session limit");
+  assert.ok(box);
+  assert.match(box.textContent ?? "", /Some of this draft won't load automatically in new sessions if saved\. The saved file hasn't changed\. The next line doesn't fit within the character limit\.$/u);
+  assert.match(box.textContent ?? "", /^Draft exceeds the session limit/u);
+  assert.equal(Boolean(mine.querySelector('[role="alert"]')), false, "a draft over the limit is not an alert");
+  const both = describedBy(editor);
+  assert.equal(both.length, 2);
+  assert.equal(both.includes(box), true, "the draft notice describes the editor");
+  assert.equal(both.includes(meter(mine)), true, "the draft counter describes the editor");
+
+  await type(editor, "- short\n");
+  assert.equal(status?.textContent, "Draft fits within the automatic loading limit.");
+  assert.equal(Boolean(notice(mine, "Draft exceeds the session limit")), false);
+  assert.equal(Boolean(mine.querySelector("p.text-attention")), false);
+  assert.equal(describedBy(editor).length, 1);
+});
+
+test("the conflict banner keeps its priority beside the draft's limit notice", async () => {
+  disk.bot = Array.from({ length: 201 }, (_, index) => `- fact ${index}`).join("\n");
+  await act(async () => root.render(h(MemoryTab, { bot })));
+  await settle();
+  const mine = section("Alpha")!;
+  await click(button("Edit", mine));
+  const editor = mine.querySelector("textarea") as HTMLTextAreaElement;
+  await type(editor, `${editor.value}- one more\n`);
+  assert.ok(notice(mine, "Draft exceeds the session limit"), "the draft is over the limit before the conflict");
+
+  disk.bot = "# Alpha memory\n\n- Bot edit\n";
+  await click(button("Save", mine));
+  const conflict = mine.querySelector('[role="alert"]');
+  assert.match(conflict?.textContent ?? "", /Alpha changed this file while you were editing/u);
+  assert.equal(Boolean(conflict?.querySelector("button")), true, "the conflict keeps its own controls");
+  assert.ok(notice(mine, "Draft exceeds the session limit"), "the limit notice is still shown");
+  assert.ok(meter(mine), "the counter is still shown");
+  assert.equal(Boolean(notice(mine, "Memory exceeds the session limit")), false, "the saved file's notice waits for reading");
+  assert.equal(describedBy(editor).length, 2);
+
+  await click(button("Load theirs", mine));
+  assert.equal((mine.querySelector("textarea") as HTMLTextAreaElement).value, "# Alpha memory\n\n- Bot edit\n");
+  assert.equal(Boolean(notice(mine, "Draft exceeds the session limit")), false);
 });

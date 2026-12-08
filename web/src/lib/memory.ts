@@ -2,9 +2,12 @@
 // whole, as plain text. Saves carry the revision they started from, so they never silently
 // replace an edit the Bot made in the meantime.
 
-export type MemoryScope = "bot" | "shared";
+import type { MemoryScope, MemorySnapshotStats } from "../../../shared/memory-snapshot.mts";
 
-export type MemoryFile = { path: string; text: string; revision: string };
+export type { MemoryScope };
+
+/** `snapshot` is what a new session loads of this file; an older gateway doesn't send it. */
+export type MemoryFile = { path: string; text: string; revision: string; snapshot?: MemorySnapshotStats };
 
 export type MemoryFiles = { bot: MemoryFile; shared: MemoryFile; tidyPrompt: string };
 

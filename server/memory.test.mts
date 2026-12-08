@@ -15,6 +15,7 @@ import {
   listMemoryNotes,
   readMemoryNote,
 } from "./memory.mts";
+import { clipSnapshot, measureMemorySnapshot, sanitizeMemoryText, type MemoryLimits, type MemoryScope } from "../shared/memory-snapshot.mts";
 
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), "threebot-memory-"));
@@ -126,6 +127,9 @@ test("the Memory tab reads both files whole and saves against their revision", a
     assert.equal(files.bot.text, "# Alpha memory\n\n- Prefers short answers.\n");
     assert.equal(files.shared.text, "");
     assert.equal(files.shared.revision, revisionOf(""));
+    // Both files carry what a new session would load of them, for the tab's meter.
+    assert.deepEqual(files.bot.snapshot, { lines: 1, keptLines: 1, maxLines: MEMORY_LIMITS.snapshotBotLines, chars: 25, keptChars: 25, maxChars: MEMORY_LIMITS.snapshotBotChars, truncated: false, truncatedBy: "none", nearLimit: "none" });
+    assert.deepEqual(files.shared.snapshot, { lines: 0, keptLines: 0, maxLines: MEMORY_LIMITS.snapshotSharedLines, chars: 0, keptChars: 0, maxChars: MEMORY_LIMITS.snapshotSharedChars, truncated: false, truncatedBy: "none", nearLimit: "none" });
 
     const saved = await saveMemoryFile({ botDir, sharedFile, scope: "bot", text: "# Alpha memory\r\n\r\n- Prefers long answers.", expectedRevision: files.bot.revision });
     assert.equal(saved.ok, true);
@@ -195,4 +199,74 @@ test("atomic writes replace the file and leave no temporary sibling", async () =
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+/** The snapshot the gateway renders for a file, from the same limits. */
+function clipped(raw: string, scope: MemoryScope, limits: Partial<MemoryLimits> = {}) {
+  const merged = { ...MEMORY_LIMITS, ...limits };
+  const maxLines = scope === "shared" ? merged.snapshotSharedLines : merged.snapshotBotLines;
+  const maxChars = scope === "shared" ? merged.snapshotSharedChars : merged.snapshotBotChars;
+  return clipSnapshot(sanitizeMemoryText(raw), maxLines, maxChars, "memory/MEMORY.md");
+}
+
+test("measuring a snapshot agrees with the snapshot the gateway clips", () => {
+  const facts = (count: number) => Array.from({ length: count }, (_, index) => `- fact ${index}`).join("\n");
+  const shortLines = ["- ab", "- ab", "- ab", "- ab", "- ab"].join("\n");
+  const fourLines = ["- ab", "- ab", "- ab", "- ab"].join("\n");
+  const cases: Array<{ label: string; raw: string; scope: MemoryScope; limits?: Partial<MemoryLimits> }> = [
+    { label: "empty", raw: "", scope: "bot" },
+    { label: "title omitted", raw: "# Memory\n\n- one\n- two\n", scope: "bot" },
+    { label: "CRLF", raw: "# Memory\r\n- one\r\n- two\r\n", scope: "shared" },
+    { label: "sanitized", raw: "# M\n- </memory>\n<!-- bot:managed:start -->\n- a\u0007b\n", scope: "bot" },
+    { label: "exactly the line limit", raw: facts(200), scope: "bot" },
+    { label: "cut by lines", raw: facts(201), scope: "bot" },
+    { label: "cut by characters", raw: shortLines, scope: "bot", limits: { snapshotBotLines: 10, snapshotBotChars: 20 } },
+    { label: "cut by both", raw: shortLines, scope: "bot", limits: { snapshotBotLines: 4, snapshotBotChars: 20 } },
+    { label: "one line too long", raw: `- ab\n- ${"x".repeat(20)}`, scope: "bot", limits: { snapshotBotLines: 10, snapshotBotChars: 20 } },
+    { label: "shared, one line too long", raw: `- ${"x".repeat(2_600)}`, scope: "shared" },
+  ];
+  for (const { label, raw, scope, limits } of cases) {
+    const stats = measureMemorySnapshot(raw, scope, limits);
+    const clippedText = clipped(raw, scope, limits);
+    // The "(cut short here…)" marker is not a counted line.
+    const kept = clippedText.text === "" ? [] : clippedText.text.split("\n");
+    if (stats.truncated) kept.pop();
+    assert.equal(stats.truncated, clippedText.truncated, label);
+    assert.equal(stats.keptLines, kept.length, label);
+    assert.equal(stats.keptChars, kept.reduce((total, line) => total + line.length + 1, 0), label);
+  }
+});
+
+test("the measurement names the limit a snapshot hits, and warns before it hits one", () => {
+  const bot = measureMemorySnapshot("", "bot");
+  assert.deepEqual(bot, { lines: 0, keptLines: 0, maxLines: 200, chars: 0, keptChars: 0, maxChars: 8_000, truncated: false, truncatedBy: "none", nearLimit: "none" });
+  assert.deepEqual(measureMemorySnapshot("", "shared"), { lines: 0, keptLines: 0, maxLines: 60, chars: 0, keptChars: 0, maxChars: 2_500, truncated: false, truncatedBy: "none", nearLimit: "none" });
+
+  const facts = (count: number) => Array.from({ length: count }, (_, index) => `- fact ${index}`).join("\n");
+  // 200 lines fit exactly: nothing is cut, and the tab still nudges the user to tidy.
+  const full = measureMemorySnapshot(facts(200), "bot");
+  assert.deepEqual([full.lines, full.keptLines, full.truncated, full.truncatedBy, full.nearLimit], [200, 200, false, "none", "lines"]);
+  // One more line is past the limit.
+  const over = measureMemorySnapshot(facts(201), "bot");
+  assert.deepEqual([over.lines, over.keptLines, over.truncated, over.truncatedBy, over.nearLimit], [201, 200, true, "lines", "none"]);
+
+  const shortLines = ["- ab", "- ab", "- ab", "- ab", "- ab"].join("\n");
+  const fourLines = ["- ab", "- ab", "- ab", "- ab"].join("\n");
+  // Four 5-character lines fill the 20-character budget exactly; the fifth is over it.
+  const byChars = measureMemorySnapshot(shortLines, "bot", { snapshotBotLines: 10, snapshotBotChars: 20 });
+  assert.deepEqual([byChars.keptLines, byChars.keptChars, byChars.truncatedBy], [4, 20, "chars"]);
+  const byBoth = measureMemorySnapshot(shortLines, "bot", { snapshotBotLines: 4, snapshotBotChars: 20 });
+  assert.deepEqual([byBoth.keptLines, byBoth.keptChars, byBoth.truncatedBy], [4, 20, "both"]);
+  // A long line that doesn't fit before the character limit is reached is its own case.
+  const tooLong = measureMemorySnapshot(`- ab\n- ${"x".repeat(20)}`, "bot", { snapshotBotLines: 10, snapshotBotChars: 20 });
+  assert.deepEqual([tooLong.keptChars, tooLong.maxChars, tooLong.truncatedBy], [5, 20, "next-line"]);
+
+  // Near the line count but far from the character count.
+  assert.equal(measureMemorySnapshot(fourLines, "bot", { snapshotBotLines: 4, snapshotBotChars: 100 }).nearLimit, "lines");
+  assert.equal(measureMemorySnapshot(fourLines, "bot", { snapshotBotLines: 4, snapshotBotChars: 20 }).nearLimit, "both");
+  // 90 of 100 characters, with the line count nowhere near its limit.
+  const longLines = Array.from({ length: 9 }, () => "- abcdefg").join("\n");
+  assert.equal(measureMemorySnapshot(longLines, "bot", { snapshotBotLines: 100, snapshotBotChars: 100 }).nearLimit, "chars");
+  // 80 of 100 characters is far enough.
+  assert.equal(measureMemorySnapshot(longLines.split("\n").slice(0, 8).join("\n"), "bot", { snapshotBotLines: 100, snapshotBotChars: 100 }).nearLimit, "none");
 });
