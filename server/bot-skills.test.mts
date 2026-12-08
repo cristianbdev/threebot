@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { ServerResponse } from "node:http";
+import { test } from "node:test";
+import type { Bot } from "./main-bot.mts";
+import { SKILL_FILE_MAX_BYTES, SKILLS_MAX_CANDIDATES, SKILLS_MAX_COUNT, isStrictlyWithin, parseSkillFrontmatter, scanBotSkills } from "./bot-skills.mts";
+import { createBotSkillsRoutes } from "./routes/bot-skills.mts";
+
+/** A directory link that works without extra privileges on Windows. */
+const dirLink = process.platform === "win32" ? "junction" : "dir";
+
+async function workspace(t: { after: (fn: () => unknown) => void }) {
+  const root = await mkdtemp(path.join(tmpdir(), "bot-skills-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+const skill = async (root: string, folder: string, name: string, content?: string) => {
+  await mkdir(path.join(root, ...folder.split("/"), name), { recursive: true });
+  await writeFile(path.join(root, ...folder.split("/"), name, "SKILL.md"), content ?? `---\nname: ${name}\ndescription: Does ${name} things.\n---\n\nBody.\n`);
+};
+
+test("a scan reads the four harness folders and nothing deeper", async (t) => {
+  const root = await workspace(t);
+  for (const folder of [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills"]) await skill(root, folder, "review", "---\nname: Code review\ndescription: Reviews a diff.\n---\n");
+  // A nested skill is not a skill the harness loads, so it must not be listed.
+  await skill(root, ".claude/skills", "nested/child", "---\nname: Child\ndescription: Hidden.\n---\n");
+  const scan = await scanBotSkills(root);
+  assert.deepEqual(scan.skills.map(({ name, title, description, folder, path: rel }) => ({ name, title, description, folder, path: rel })), [
+    { name: "review", title: "Code review", description: "Reviews a diff.", folder: ".agents/skills", path: ".agents/skills/review/SKILL.md" },
+    { name: "review", title: "Code review", description: "Reviews a diff.", folder: ".claude/skills", path: ".claude/skills/review/SKILL.md" },
+    { name: "review", title: "Code review", description: "Reviews a diff.", folder: ".codex/skills", path: ".codex/skills/review/SKILL.md" },
+    { name: "review", title: "Code review", description: "Reviews a diff.", folder: ".pi/skills", path: ".pi/skills/review/SKILL.md" },
+  ]);
+  assert.equal(scan.incomplete, false);
+});
+
+test("frontmatter supplies the title and description, and the folder name stands in when it is missing", async (t) => {
+  const root = await workspace(t);
+  await skill(root, ".agents/skills", "quoted", '---\nname: "Folded quote"\ndescription: \'Single quoted\'\n---\n');
+  await skill(root, ".agents/skills", "block", "---\nname: Block name\ndescription: |\n  First line\n  second line.\n---\n");
+  await skill(root, ".agents/skills", "bare", "No frontmatter at all.\n");
+  const scan = await scanBotSkills(root);
+  const byName = Object.fromEntries(scan.skills.map((entry) => [entry.name, entry]));
+  assert.equal(byName.quoted.title, "Folded quote");
+  assert.equal(byName.quoted.description, "Single quoted");
+  assert.equal(byName.block.description, "First line second line.");
+  assert.equal(byName.bare.title, "bare");
+  assert.equal(byName.bare.description, "");
+});
+
+test("frontmatter parsing keeps only the two fields the dialog needs", () => {
+  assert.deepEqual(parseSkillFrontmatter("---\nname: One\ndescription: Two\nallowed-tools: Read\n---\nBody"), { name: "One", description: "Two" });
+  assert.deepEqual(parseSkillFrontmatter("\uFEFF---\r\nname: Crlf\r\n---\r\n"), { name: "Crlf", description: null });
+  assert.deepEqual(parseSkillFrontmatter("---\nname: Unterminated\n"), { name: null, description: null });
+  assert.deepEqual(parseSkillFrontmatter("---\ntitle: Other\n---\n"), { name: null, description: null });
+});
+
+test("containment is decided by whole path segments, never by a shared prefix", () => {
+  const root = path.join(path.sep, "bots", "alpha");
+  assert.equal(isStrictlyWithin(root, path.join(root, "skills", "demo")), true);
+  assert.equal(isStrictlyWithin(root, root), false, "the workspace itself is not inside itself");
+  assert.equal(isStrictlyWithin(root, path.join(root, "..", "beta")), false);
+  assert.equal(isStrictlyWithin(root, path.join(path.sep, "bots", "alpha2", "skills")), false, "a sibling sharing the prefix is outside");
+  assert.equal(isStrictlyWithin(root, path.join(path.sep, "etc", "passwd")), false);
+});
+
+test("a link that stays inside the workspace is the skill it points at", async (t) => {
+  const root = await workspace(t);
+  await skill(root, ".bot/skills", "demo", "---\nname: Demo\ndescription: Lives in .bot.\n---\n");
+  // A relative link is what a Bot creates with `ln -s ../../.bot/skills/demo`.
+  const target = process.platform === "win32" ? path.join(root, ".bot", "skills", "demo") : path.join("..", "..", ".bot", "skills", "demo");
+  await mkdir(path.join(root, ".agents", "skills"), { recursive: true });
+  await symlink(target, path.join(root, ".agents", "skills", "demo"), dirLink);
+  // A linked harness folder is followed too, as long as it lands inside the same workspace.
+  await mkdir(path.join(root, ".claude"), { recursive: true });
+  await symlink(path.join(root, ".bot", "skills"), path.join(root, ".claude", "skills"), dirLink);
+  // A linked skill file needs a privilege Windows CI may not grant.
+  if (process.platform !== "win32") {
+    await mkdir(path.join(root, ".pi", "skills", "linked-file"), { recursive: true });
+    await symlink(path.join(root, ".bot", "skills", "demo", "SKILL.md"), path.join(root, ".pi", "skills", "linked-file", "SKILL.md"));
+  }
+  const scan = await scanBotSkills(root);
+  const found = scan.skills.map((entry) => `${entry.folder}/${entry.name}`).sort();
+  assert.deepEqual(found, process.platform === "win32"
+    ? [".agents/skills/demo", ".claude/skills/demo"]
+    : [".agents/skills/demo", ".claude/skills/demo", ".pi/skills/linked-file"]);
+  assert.equal(scan.incomplete, false, "an internal link is a skill like any other, not a warning");
+  assert.equal(scan.skills[0].title, "Demo");
+});
+
+test("external, broken and looping links are skipped and flagged, and the rest of the scan still runs", async (t) => {
+  const root = await workspace(t);
+  const outside = await mkdtemp(path.join(tmpdir(), "bot-skills-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await skill(outside, ".agents/skills", "secret");
+  await skill(root, ".agents/skills", "kept");
+  await mkdir(path.join(root, ".codex", "skills"), { recursive: true });
+  // 1. A skill folder pointing at a real skill elsewhere.
+  await symlink(path.join(outside, ".agents", "skills", "secret"), path.join(root, ".codex", "skills", "external"), dirLink);
+  // 2. A harness folder pointing out of the workspace.
+  await mkdir(path.join(root, ".claude"), { recursive: true });
+  await symlink(path.join(outside, ".agents", "skills"), path.join(root, ".claude", "skills"), dirLink);
+  // 3. A link to nothing, and two links that only point at each other.
+  await symlink(path.join(root, ".codex", "skills", "gone"), path.join(root, ".codex", "skills", "broken"), dirLink);
+  await symlink(path.join(root, ".codex", "skills", "loop-b"), path.join(root, ".codex", "skills", "loop-a"), dirLink);
+  await symlink(path.join(root, ".codex", "skills", "loop-a"), path.join(root, ".codex", "skills", "loop-b"), dirLink);
+  // 4. The skill file itself pointing out (a file link needs a privilege Windows CI may not grant).
+  if (process.platform !== "win32") {
+    await mkdir(path.join(root, ".pi", "skills", "linked-file"), { recursive: true });
+    await symlink(path.join(outside, ".agents", "skills", "secret", "SKILL.md"), path.join(root, ".pi", "skills", "linked-file", "SKILL.md"));
+  }
+  const scan = await scanBotSkills(root);
+  assert.deepEqual(scan.skills.map((entry) => `${entry.folder}/${entry.name}`), [".agents/skills/kept"]);
+  assert.equal(scan.incomplete, true, "a refused link is reported, never silently treated as empty");
+});
+
+test("the candidate budget covers work the skill limit never sees", async (t) => {
+  const root = await workspace(t);
+  const skillsDir = path.join(root, ".agents", "skills");
+  for (let index = 0; index < SKILLS_MAX_CANDIDATES; index++) await mkdir(path.join(skillsDir, `n${index}`), { recursive: true });
+  // Exactly the budget: every entry was looked at and none of them is a skill.
+  assert.deepEqual(await scanBotSkills(root), { skills: [], incomplete: false });
+  await mkdir(path.join(skillsDir, "one-more"), { recursive: true });
+  assert.deepEqual(await scanBotSkills(root), { skills: [], incomplete: true }, "an entry the budget could not reach is reported, never dropped silently");
+});
+
+test("a skill file larger than 64 KB is read only up to the cap", async (t) => {
+  const root = await workspace(t);
+  await skill(root, ".agents/skills", "huge", `---\nname: ${"N".repeat(SKILL_FILE_MAX_BYTES)}\ndescription: ${"D".repeat(SKILL_FILE_MAX_BYTES)}\n---\n`);
+  const scan = await scanBotSkills(root);
+  assert.equal(scan.skills.length, 1);
+  assert.equal(scan.skills[0].name, "huge");
+  assert.ok(scan.skills[0].title.length <= SKILL_FILE_MAX_BYTES, "only the first 64 KB of a skill file is read");
+});
+
+test("more than 200 skills stop the scan and report it incomplete", async (t) => {
+  const root = await workspace(t);
+  for (let index = 0; index < SKILLS_MAX_COUNT + 5; index++) {
+    const dir = path.join(root, ".agents", "skills", `s${index}`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "SKILL.md"), `---\nname: Skill ${index}\n---\n`);
+  }
+  const capped = await scanBotSkills(root);
+  assert.equal(capped.skills.length, SKILLS_MAX_COUNT);
+  assert.equal(capped.incomplete, true);
+
+  // A Bot with none of the four folders is a Bot with no skills there, and that is not a failure.
+  assert.deepEqual(await scanBotSkills((await workspace(t))), { skills: [], incomplete: false });
+  assert.deepEqual(await scanBotSkills(path.join(root, "does-not-exist")), { skills: [], incomplete: true });
+  await writeFile(path.join(root, "a-file"), "");
+  assert.deepEqual(await scanBotSkills(path.join(root, "a-file")), { skills: [], incomplete: true }, "a workspace that is not a folder is never reported as having no skills");
+});
+
+test("the route answers this machine's Bots and never scans another machine's folder", async (t) => {
+  const root = await workspace(t);
+  await skill(root, ".pi/skills", "memory");
+  const bots = new Map<string, Bot>([
+    ["local-bot", { slug: "local-bot", workspaceRoot: root, name: "Local", label: "", shape: "sphere", color: "teal", section: null, pinned: false, hidden: false, primary: false, creator: false, notifications: false, projectId: null, mainThreadId: null, createdAt: "2026-01-01", adopted: false, environmentId: "local", dataDir: root }],
+    // An adopted Bot keeps its files in the project folder it was made from.
+    ["adopted-bot", { slug: "adopted-bot", workspaceRoot: root, name: "Adopted", label: "", shape: "sphere", color: "teal", section: null, pinned: false, hidden: false, primary: false, creator: false, notifications: false, projectId: "p1", mainThreadId: null, createdAt: "2026-01-01", adopted: true, environmentId: "env-other", dataDir: path.join(root, ".bot") }],
+  ]);
+  const answers: { status: number; body: any; headers: Record<string, unknown> }[] = [];
+  const send = (_res: ServerResponse, status: number, body: unknown, headers = {}) => { answers.push({ status, body, headers }); };
+  const routes = createBotSkillsRoutes({
+    getBot: async (slug) => bots.get(slug) ?? null,
+    runsHere: async (bot) => (bot.environmentId ?? "local") === "local",
+    send,
+  });
+  const call = async (p: string) => routes.handle({} as any, {} as any, new URL(`http://x${p}`));
+
+  assert.equal(await call("/api/bots/local-bot/skills"), true);
+  assert.equal(answers[0].status, 200);
+  assert.deepEqual(answers[0].body, { available: true, skills: [{ name: "memory", title: "memory", description: "Does memory things.", folder: ".pi/skills", path: ".pi/skills/memory/SKILL.md" }], incomplete: false });
+  assert.equal(String(answers[0].headers["cache-control"]), "no-store");
+
+  await call("/api/bots/adopted-bot/skills");
+  assert.deepEqual(answers[1].body, { available: false, reason: "remote" });
+
+  await call("/api/bots/missing/skills");
+  assert.equal(answers[2].status, 404);
+
+  assert.equal(await call("/api/bots/local-bot/other"), false, "other paths are left to the rest of the gateway");
+});

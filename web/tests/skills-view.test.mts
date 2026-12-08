@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { MessageChannel } from "node:worker_threads";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow } from "./support.mts";
+
+// Real React DOM, a generic fixture and no live server: happy-dom has no layout engine.
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() { super(); channels.push(this); }
+};
+const window = domWindow(new Window({ url: "http://skills-view.test", width: 390, height: 844, settings: { device: { prefersReducedMotion: "reduce" } } }));
+for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "localStorage", "requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// Layout stand-in: happy-dom does no layout, so an element that is not hidden counts as on screen.
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) { return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList; };
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [{ name: "skills-view-test", resolveId: (id) => id.endsWith("virtual:skills-view") ? "\0skills-view" : undefined,
+    load: (id) => id === "\0skills-view" ? `
+      export { createElement, act } from "react";
+      export { createRoot } from "react-dom/client";
+      export { Details } from ${JSON.stringify(`${src}components/Details.tsx`)};
+      export { SkillsView } from ${JSON.stringify(`${src}components/SkillsView.tsx`)};
+      export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+      export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
+  ssr: { noExternal: true }, build: { ssr: "virtual:skills-view", write: false, rollupOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } } },
+});
+const testDir = await mkdtemp(join(tmpdir(), "bot-skills-view-"));
+for (const output of bundle.output) { const file = join(testDir, output.fileName); await mkdir(dirname(file), { recursive: true }); await writeFile(file, output.type === "chunk" ? output.code : output.source); }
+const testEntry = join(testDir, "entry.mjs");
+const { createElement: h, act, createRoot, Details, SkillsView, useApp, t3 } = await import(pathToFileURL(testEntry).href);
+after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true, force: true }); });
+
+const bot = (slug = "alpha", extra = {}) => ({ slug, name: slug === "alpha" ? "Alpha" : "Beta", mainThreadId: "main", projectId: null, workspaceRoot: "/lab", model: { instanceId: "codex", model: "example" }, shape: "sphere", color: "teal", createdAt: "2026-01-01", ...extra });
+const providerSkill = (name, extra = {}) => ({ name, displayName: name, enabled: true, ...extra });
+const localSkill = (folder, name, description = "") => ({ name, title: name, description, folder, path: `${folder}/${name}/SKILL.md` });
+const localAnswer = (skills, incomplete = false) => Response.json({ available: true, skills, incomplete });
+const providersAnswer = (providers) => ({ providers });
+
+let root, host, requests, reply, rpc;
+const answer = (providers) => providersAnswer(providers);
+beforeEach(() => {
+  requests = [];
+  reply = () => new Response("{}", { status: 404 });
+  rpc = async (method) => {
+    if (method === "preview.list") return { sessions: [] };
+    if (method === "projects.listEntries") return { entries: [], truncated: false };
+    if (method === "server.getConfig") return answer([]);
+    return null;
+  };
+  t3.call = async (method) => rpc(method);
+  t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
+  globalThis.fetch = async (url, init = {}) => { requests.push({ url: String(url), ...init }); return reply(String(url), init); };
+  useApp.setState({
+    bots: { alpha: bot() }, selected: "alpha", threads: {}, threadData: {}, projects: {}, providers: [], tasks: [],
+    routineAlerts: {}, routineRuns: {}, routineRunsStale: {}, detailsTab: "details", detailsOpen: true,
+    dialog: null, toast: null, toastLink: null, exchangeBotSlug: null, page: null,
+    sidebarCompact: false, sidebarWidth: 280, detailsWidth: 320,
+    settings: { userName: "", sections: [], theme: "system" },
+  });
+  host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); });
+const render = async (element) => act(async () => root.render(element));
+const settle = async () => act(async () => { await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+const click = async (element) => { assert.ok(element, "control exists"); await act(async () => element.click()); };
+const key = async (name, target = window) => act(async () => target.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
+const input = async (element, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(element, value);
+  element.dispatchEvent(new window.Event("input", { bubbles: true }));
+  element.dispatchEvent(new window.Event("change", { bubbles: true }));
+});
+const text = () => host.textContent ?? "";
+const page = () => host.querySelector(".skills-view");
+const heading = () => host.querySelector(".skills-view h2");
+const desktopTrigger = () => host.querySelector(".details-skills button");
+const mobileTrigger = () => [...host.querySelectorAll(".profile-actions button")].find((element) => element.textContent?.trim() === "Skills");
+const backButton = () => host.querySelector('[aria-label="Back to details"]');
+const sectionTitles = () => [...host.querySelectorAll(".skills-section h3")].map((node) => node.textContent);
+const sections = () => [...host.querySelectorAll(".skills-section")].map((section) => ({ title: section.querySelector("h3")?.textContent ?? "", note: section.querySelector(".skills-note")?.textContent ?? "", rows: [...section.querySelectorAll("li.skill-row")].map((row) => row.textContent ?? "") }));
+const skillRequests = () => requests.filter((request) => request.url === "/api/bots/alpha/skills");
+const details = async (target = bot(), threadId: string | null = "main") => { await render(h(Details, { bot: target, threadId })); };
+const openSkills = async (target = bot(), threadId: string | null = "main") => { await details(target, threadId); await click(desktopTrigger()); await settle(); };
+/** A closed drawer, as a fresh visit to the Bot's Details: the page is not kept between visits. */
+const openFresh = async (target = bot(), threadId: string | null = "main") => { await act(async () => root.render(null)); await openSkills(target, threadId); };
+
+test("Details reads no skill folder until Skills opens, and the page takes the focus when it does", async () => {
+  await details();
+  assert.equal(skillRequests().length, 0, "opening Details is free");
+  assert.equal(page(), null);
+  assert.equal(Boolean(mobileTrigger()), true, "the mobile entry sits with the other pages");
+  assert.equal(Boolean(desktopTrigger()), true);
+  assert.ok(desktopTrigger()!.className.includes("min-h-11"), "the row keeps a 44px target");
+  assert.match(desktopTrigger()!.textContent ?? "", /SkillsView skills/);
+
+  await click(desktopTrigger()); await settle();
+  assert.equal(skillRequests().length, 1);
+  assert.equal(document.activeElement, heading(), "the heading, not an input, takes the focus");
+  assert.equal(heading()!.textContent, "Skills");
+  assert.equal(heading()!.getAttribute("tabindex"), "-1");
+  assert.equal(host.querySelectorAll(".skills-view h2").length, 1, "one accessible heading, and the mobile bar is a span");
+  assert.match(host.querySelector(".details-page-title")?.textContent ?? "", /Skills/);
+  assert.match(text(), /Skills reported for this Bot by its provider, plus skills found in its workspace\./);
+  assert.equal(useApp.getState().detailsOpen, true, "the drawer stays open");
+});
+
+test("Back and Escape leave Skills without closing the drawer, and the trigger gets the focus back", async () => {
+  await openSkills();
+  await click(backButton()); await settle();
+  assert.equal(page(), null);
+  assert.equal(useApp.getState().detailsOpen, true, "Back is a page, not the drawer");
+  assert.equal(document.activeElement, desktopTrigger(), "the row that opened the page is focused again");
+  assert.ok(host.querySelector(".details-profile"));
+  assert.equal(skillRequests().length, 1, "coming back reads nothing new");
+
+  await click(desktopTrigger()); await settle();
+  await key("Escape");
+  assert.equal(page(), null, "Escape leaves the page first");
+  assert.equal(useApp.getState().detailsOpen, true);
+  assert.equal(document.activeElement, desktopTrigger());
+});
+
+test("Escape belongs to an open dialog before it can leave Skills", async () => {
+  await openSkills();
+  const modal = document.createElement("div");
+  modal.setAttribute("data-bot-modal", "");
+  modal.setAttribute("role", "dialog");
+  document.body.append(modal);
+  await key("Escape");
+  assert.ok(page(), "the dialog closes first, and the page stays");
+  modal.remove();
+});
+
+test("the mobile entry opens the same page and gets the focus back after it remounts", async () => {
+  await details();
+  await click(mobileTrigger()); await settle();
+  assert.equal(page()?.querySelector("h2")?.textContent, "Skills");
+  await key("Escape");
+  assert.equal(page(), null);
+  assert.equal(document.activeElement, mobileTrigger(), "focus returns to the button the user pressed");
+});
+
+test("switching Bot or tab closes the page and cancels the read it started", async () => {
+  let signals = [];
+  reply = (url, init) => {
+    if (url.includes("/skills")) {
+      signals.push(init.signal);
+      return new Promise(() => {});
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const beta = bot("beta");
+  useApp.setState({ bots: { alpha: bot(), beta } });
+  await openSkills();
+  await details(beta);
+  assert.equal(page(), null, "another Bot is another page");
+  assert.equal(signals.length, 1, "the next Bot's folder is never read on the way out");
+  assert.equal(signals[0].aborted, true, "the previous Bot's read is cancelled");
+
+  await click(desktopTrigger()); await settle();
+  assert.equal(signals.length, 2);
+  // Another tab is another page, wherever the change comes from.
+  await act(async () => { useApp.setState({ detailsTab: "memory" }); });
+  assert.equal(page(), null, "leaving Details closes the page");
+  assert.equal(signals[1].aborted, true);
+});
+
+test("the Bot's own provider is the one its model resolves to, and other providers are never mixed in", async () => {
+  const config = () => answer([
+    { instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("review", { displayName: "Review tool", scope: "workspace" })] },
+    { instanceId: "claude", displayName: "Claude", models: [], skills: [providerSkill("handbook", { displayName: "Handbook", scope: "global" })] },
+  ]);
+  rpc = async (method) => method === "server.getConfig" ? config() : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  useApp.setState({ providers: [{ instanceId: "codex", displayName: "Codex", driver: "codex", models: [] }, { instanceId: "claude", displayName: "Claude", driver: "claudeAgent", models: [] }] });
+
+  // bot.model is null: the model comes from the Bot's conversation.
+  useApp.setState({ bots: { alpha: bot("alpha", { model: null }) }, threads: { main: { id: "main", projectId: "p", title: "Chat", status: "idle", lineage: { parentThreadId: null }, modelSelection: { instanceId: "claude", model: "opus" } } } });
+  await openSkills();
+  assert.match(text(), /Handbook/);
+  assert.doesNotMatch(text(), /Review tool/, "a provider this Bot does not answer with is not its provider");
+  assert.match(text(), /Claude/, "the row and its notes name the provider that reported it");
+
+  // No conversation model either: the project's default decides.
+  useApp.setState({ threads: {}, projects: { p: { id: "p", title: "Lab", workspaceRoot: "/lab", defaultModelSelection: { instanceId: "codex", model: "gpt" } } }, bots: { alpha: bot("alpha", { model: null, projectId: "p" }) } });
+  await openFresh(bot("alpha", { model: null, projectId: "p" }));
+  assert.match(text(), /Review tool/);
+  assert.doesNotMatch(text(), /Handbook/);
+});
+
+test("an exact workspace snapshot separates this Bot's skills from the provider's own", async () => {
+  rpc = async (method) => {
+    if (method === "server.getConfig") return answer([{ instanceId: "codex", displayName: "Codex", models: [], workspaceSnapshots: [{ cwd: "/lab", skills: [providerSkill("review", { displayName: "Review tool", scope: "workspace" }), providerSkill("release", { displayName: "Release notes", scope: "global" })] }] }]);
+    if (method === "preview.list") return { sessions: [] };
+    if (method === "projects.listEntries") return { entries: [], truncated: false };
+    return null;
+  };
+  useApp.setState({ providers: [{ instanceId: "codex", displayName: "Codex", driver: "codex", models: [] }] });
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([
+    localSkill(".agents/skills", "review", "Reported above."),
+    localSkill(".claude/skills", "handbook", "Team rules."),
+    localSkill(".codex/skills", "other", "Found here only."),
+  ]) : new Response("{}", { status: 404 });
+  await openSkills();
+  assert.deepEqual(sectionTitles(), ["Reported for this Bot", "Other skills in this Bot", "Provider-wide skills"]);
+  const [reported, other, wide] = sections();
+  assert.equal(reported.note, "Skills reported by Codex for this Bot's workspace.");
+  assert.equal(wide.note, "Skills reported by Codex outside this Bot's workspace.");
+  assert.match(reported.rows.join(" "), /Review tool/);
+  assert.match(wide.rows.join(" "), /Release notes/);
+  assert.equal(other.note, "Found in this Bot's workspace, but not reported above.");
+  // The same-named skill in the folder Codex reads was confirmed above, so it is not repeated here.
+  assert.doesNotMatch(other.rows.join(" "), /Reported above\./);
+  assert.match(other.rows.join(" "), /In \.claude\/skills · Codex doesn't discover skills from this folder\./);
+  assert.match(other.rows.join(" "), /In \.codex\/skills · Not reported by the current provider\./);
+  assert.equal(Boolean(host.querySelector(".skills-section li.skill-row button")), true, "only reported rows can copy a command");
+  assert.equal(host.querySelectorAll(".skills-section")[1].querySelectorAll("button").length, 0, "a disk-only row offers no command and no tab stop");
+});
+
+test("without a snapshot the list stays one honest provider section", async () => {
+  rpc = async (method) => method === "server.getConfig"
+    ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("review", { displayName: "Review tool", scope: "workspace" }), providerSkill("release", { displayName: "Release notes", scope: "global" })] }])
+    : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  await openSkills();
+  assert.deepEqual(sectionTitles(), ["Provider skills"]);
+  assert.equal(sections()[0].note, "Workspace-specific results aren't available. These skills are reported by Codex.");
+  assert.match(sections()[0].rows.join(" "), /Review tool.*Release notes/s);
+  // A scope this view cannot place is the same answer: no guessed split.
+  rpc = async (method) => method === "server.getConfig"
+    ? answer([{ instanceId: "codex", displayName: "Codex", models: [], workspaceSnapshots: [{ cwd: "/lab", skills: [providerSkill("review", { displayName: "Review tool", scope: "provider" })] }] }])
+    : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  await openFresh();
+  assert.deepEqual(sectionTitles(), ["Provider skills"]);
+});
+
+test("a Bot with no model says so, still lists its folder, and still refreshes it", async () => {
+  rpc = async (method) => {
+    if (method === "server.refreshProviders") assert.fail("no model means nothing to refresh");
+    if (method === "server.getConfig") return answer([]);
+    if (method === "preview.list") return { sessions: [] };
+    if (method === "projects.listEntries") return { entries: [], truncated: false };
+    return null;
+  };
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([localSkill(".agents/skills", "handbook", "Team rules.")]) : new Response("{}", { status: 404 });
+  useApp.setState({ bots: { alpha: bot("alpha", { model: null }) } });
+  await openSkills(bot("alpha", { model: null }));
+  assert.match(text(), /No provider is selected for this Bot\. Workspace skills are shown when available\./);
+  assert.equal(sectionTitles().includes("Provider skills"), false, "no provider means no provider list");
+  assert.match(text(), /handbook/);
+  await click(host.querySelector(".skills-controls button")); await settle();
+  assert.equal(skillRequests().length, 2, "the folder is re-read anyway");
+  assert.match(text(), /Pick a model for this Bot to refresh its provider skills\./);
+});
+
+test("a remote Bot explains the missing folder and still lists what its provider reports", async () => {
+  rpc = async (method) => method === "server.getConfig" ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("review", { displayName: "Review tool" })] }]) : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  reply = (url) => url === "/api/bots/alpha/skills" ? Response.json({ available: false, reason: "remote" }) : new Response("{}", { status: 404 });
+  await openSkills();
+  assert.match(text(), /This Bot's workspace can't be checked from this device\. Provider-reported skills are shown when available\./);
+  assert.match(text(), /Review tool/);
+  assert.equal(Boolean(host.querySelector('[role="alert"]')), false, "a remote Bot is not an error");
+});
+
+test("an incomplete folder scan says the list may be missing something", async () => {
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([], true) : new Response("{}", { status: 404 });
+  await openSkills();
+  assert.match(text(), /Some skill folders couldn't be checked\. This list may be incomplete\./);
+});
+
+test("each source fails on its own and each Retry retries only its own read", async () => {
+  let workspaceCalls = 0, providerCalls = 0, providerFails = true;
+  rpc = async (method) => {
+    if (method === "preview.list") return { sessions: [] };
+    if (method === "projects.listEntries") return { entries: [], truncated: false };
+    if (method !== "server.getConfig") return null;
+    providerCalls++;
+    if (providerFails) throw new Error("providers unavailable");
+    return answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("later", { displayName: "Later skill" })] }]);
+  };
+  reply = (url) => {
+    if (url !== "/api/bots/alpha/skills") return new Response("{}", { status: 404 });
+    return ++workspaceCalls === 1 ? new Response(JSON.stringify({ error: "unreadable" }), { status: 500 }) : localAnswer([localSkill(".agents/skills", "later")]);
+  };
+  await openSkills();
+  assert.match(text(), /Couldn't check this Bot's workspace\. Provider skills are still shown\./);
+  assert.match(text(), /Couldn't load provider skills\. Workspace skills are still shown\./);
+  assert.equal(host.querySelectorAll('[role="alert"]').length, 2, "each source keeps its own message");
+  providerFails = false;
+  await click(host.querySelectorAll('[role="alert"]')[0].querySelector("button")); await settle();
+  assert.equal(workspaceCalls, 2, "the workspace read is retried");
+  assert.equal(providerCalls, 1, "retrying one source does not reset the other");
+  assert.doesNotMatch(text(), /Couldn't check this Bot's workspace/);
+  await click(host.querySelectorAll('[role="alert"]')[0].querySelector("button")); await settle();
+  assert.equal(providerCalls, 2);
+  assert.match(text(), /Later skill/);
+  assert.equal(Boolean(host.querySelector('[role="alert"]')), false, "both sources recovered");
+});
+
+test("search filters both sources, and both empty answers say what they know", async () => {
+  rpc = async (method) => method === "server.getConfig"
+    ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("review", { displayName: "Review tool", description: "Reviews a diff." }), providerSkill("deploy", { displayName: "Deploy tool" })] }])
+    : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([localSkill(".claude/skills", "handbook", "Team rules.")]) : new Response("{}", { status: 404 });
+  await openSkills();
+  const search = host.querySelector('[aria-label="Search skills"]');
+  await input(search, "diff");
+  assert.match(text(), /Review tool/);
+  assert.doesNotMatch(text(), /Deploy tool|handbook/);
+  await input(search, ".claude");
+  assert.match(text(), /handbook/);
+  assert.doesNotMatch(text(), /Review tool/);
+  await input(search, "nowhere");
+  assert.match(text(), /No skills match your search\./);
+
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([]) : new Response("{}", { status: 404 });
+  rpc = async (method) => method === "server.getConfig" ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [] }]) : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  await openFresh();
+  assert.match(text(), /No skills were reported or found for this Bot\./);
+});
+
+test("a disabled or agent-only skill keeps its state instead of a command", async () => {
+  rpc = async (method) => method === "server.getConfig"
+    ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("off", { displayName: "Off skill", enabled: false }), providerSkill("quiet", { displayName: "Quiet skill", userInvocable: false })] }])
+    : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
+  await openSkills();
+  const buttons = [...host.querySelectorAll(".skills-section button")];
+  assert.deepEqual(buttons.map((button) => button.textContent), ["Disabled", "Agent only"]);
+  assert.equal(buttons.every((button) => button.disabled), true);
+  assert.equal(buttons.some((button) => button.getAttribute("aria-label")), false, "a row with no command has no command label");
+});
+
+test("the view shares one heading ref and announces loading without moving focus", async () => {
+  const headingRef = { current: null };
+  reply = (url) => url === "/api/bots/alpha/skills" ? localAnswer([localSkill(".agents/skills", "demo")]) : new Response("{}", { status: 404 });
+  await render(h(SkillsView, { mode: "bot", bot: bot(), headingRef, onBack() {} }));
+  await settle();
+  assert.equal(headingRef.current, host.querySelector("h2"), "the caller focuses the heading it owns");
+  const status = host.querySelector('[role="status"]');
+  assert.ok(status, "loading is announced");
+  assert.equal(status.getAttribute("aria-live"), "polite");
+  assert.ok(status.className.includes("sr-only"), "the announcement is not shown as a line of text");
+});

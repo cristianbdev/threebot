@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { CodingWorkRows } from "./MachinesPane";
@@ -14,6 +14,7 @@ import { MemoryTab } from "./Memory";
 import { InstructionsTab } from "./Instructions";
 import { ThreadFamily } from "./ThreadFamily";
 import { SideChatList } from "./SideChat";
+import { SkillsView } from "./SkillsView";
 import { DevServersRow, runningServers, useDevServers } from "./DevServers";
 import { AuditTimeline } from "./AuditTimeline";
 import { subagentStatus, threadIdentity } from "../lib/threadFamily";
@@ -57,6 +58,14 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   // Beta → "Settle Bot threads in T3 Code" settles every quiet Bot, so on the main thread settled just means idle.
   const mainSettledByBeta = useApp((s) => s.settings?.beta?.settleBotThreads === true) && threadId === bot.mainThreadId;
   const [showRoutines, setShowRoutines] = useState(false);
+  // Skills is a page of its own, like a routine: one sub-page at a time, and nothing is fetched until it opens.
+  const [showSkills, setShowSkills] = useState(false);
+  const skillsHeading = useRef<HTMLHeadingElement | null>(null);
+  const desktopSkills = useRef<HTMLButtonElement | null>(null);
+  const mobileSkills = useRef<HTMLButtonElement | null>(null);
+  const drawer = useRef<HTMLElement | null>(null);
+  const skillsOrigin = useRef<"desktop" | "mobile" | null>(null);
+  const restoreSkillsFocus = useRef(false);
   const tab = useApp((s) => s.detailsTab);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState<"name" | "label" | null>(null);
@@ -73,6 +82,17 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   const tasks = useMemo(() => allTasks.filter((task) => taskForBot(task, bot, Object.values(allBots), routineRecords)), [allTasks, allBots, bot, routineRecords]);
   const openRoutine = tasks.find((t) => t.id === routine);
   useEffect(() => { setRoutine(null); setShowRoutines(false); }, [bot.slug]);
+  // Adjusting state during render, not in an effect: another Bot closes the page before it can read a
+  // folder that belongs to the Bot the user just left.
+  const [skillsFor, setSkillsFor] = useState(bot.slug);
+  if (skillsFor !== bot.slug) {
+    setSkillsFor(bot.slug);
+    setShowSkills(false);
+    skillsOrigin.current = null;
+    restoreSkillsFocus.current = false;
+  }
+  // Another tab is another page: Skills closes with it instead of hiding behind a panel.
+  useEffect(() => { if (tab !== "details") setShowSkills(false); }, [tab]);
   // Another device may have linked a routine or changed its alerts; Details is the place that acts on them.
   useEffect(() => { void refreshRoutineAlerts(); }, []);
   const runKey = tasks.filter((task) => (task.runCount ?? 0) > 0).map((task) => `${task.id}:${task.lastRunAt ?? ""}`).join("|");
@@ -124,15 +144,53 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
 
   const role = !archived && threadId === bot.mainThreadId ? botRole(bot) : null;
 
+  const openSkills = (from: "desktop" | "mobile") => {
+    skillsOrigin.current = from;
+    setShowRoutines(false);
+    setRoutine(null);
+    setShowSkills(true);
+  };
+  const openRoutines = () => { setShowSkills(false); setShowRoutines(true); };
+  const backToDetails = () => { restoreSkillsFocus.current = true; setShowSkills(false); };
+
+  useEffect(() => {
+    // Entering lands on the page heading: no keyboard opens, and a screen reader hears the new page.
+    if (showSkills) { skillsHeading.current?.focus(); return; }
+    if (!restoreSkillsFocus.current) return;
+    restoreSkillsFocus.current = false;
+    const order = skillsOrigin.current === "mobile" ? [mobileSkills, desktopSkills] : [desktopSkills, mobileSkills];
+    // The trigger remounts with the section it lives in, so focus returns only once it is back on screen.
+    const target = order.map((ref) => ref.current).find((element) => element && element.getClientRects().length > 0) ?? drawer.current?.querySelector<HTMLElement>(".details-back");
+    target?.focus({ preventScroll: true });
+  }, [showSkills]);
+
+  // Escape leaves Skills before it can reach the drawer or its Stop shortcut; an inner dialog keeps its own.
+  useEffect(() => {
+    if (!showSkills) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("[data-bot-modal]")) return;
+      if (document.activeElement?.closest?.("[role='dialog']")) return;
+      // Marked as used in capture phase, so the app's double-Esc Stop (registered earlier in bubble phase) never arms on it.
+      event.preventDefault();
+      event.stopPropagation();
+      backToDetails();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showSkills]);
+
   return (
-    <aside className={clsx("bot-details flex h-full shrink-0 flex-col border-l border-line bg-details", (showRoutines || openRoutine) && "routine-page")} style={{ width }} aria-label="Conversation details">
+    <aside ref={drawer} className={clsx("bot-details flex h-full shrink-0 flex-col border-l border-line bg-details", (showRoutines || openRoutine) && "routine-page")} style={{ width }} aria-label="Conversation details">
       <div className="details-header flex h-[52px] shrink-0 items-center justify-end px-3">
-        <IconButton onClick={() => { if (openRoutine) { const go = () => setRoutine(null); if (leaveRoutine.current) leaveRoutine.current(go); else go(); return; } if (tab !== "details" || showRoutines) { useApp.setState({ detailsTab: "details" }); setShowRoutines(false); } else setDetailsOpen(false); }} title="Back" aria-label="Back" className="details-back mr-auto hidden"><ChevronLeft size={20} /></IconButton>
-        <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">{openRoutine ? "Routine" : tab === "library" ? "Library" : tab === "computer" ? "Computer" : tab === "memory" ? "Memory" : tab === "instructions" ? "Instructions" : showRoutines ? "Routines" : ""}</span>
+        <IconButton onClick={() => { if (openRoutine) { const go = () => setRoutine(null); if (leaveRoutine.current) leaveRoutine.current(go); else go(); return; } if (showSkills) { backToDetails(); return; } if (tab !== "details" || showRoutines) { useApp.setState({ detailsTab: "details" }); setShowRoutines(false); } else setDetailsOpen(false); }} title="Back" aria-label="Back" className="details-back mr-auto hidden"><ChevronLeft size={20} /></IconButton>
+        <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">{openRoutine ? "Routine" : tab === "library" ? "Library" : tab === "computer" ? "Computer" : tab === "memory" ? "Memory" : tab === "instructions" ? "Instructions" : showSkills ? "Skills" : showRoutines ? "Routines" : ""}</span>
         <IconButton onClick={() => { const hide = () => setDetailsOpen(false); if (openRoutine && leaveRoutine.current) leaveRoutine.current(hide); else hide(); }} title="Hide details" className="details-close"><ChevronsRight size={16} /></IconButton>
       </div>
       {openRoutine ? (
         <RoutineDetail key={`routine-detail:${openRoutine.id}`} bot={bot} task={openRoutine} onBack={() => setRoutine(null)} onEdit={() => routineChat(`Edit your routine: ${openRoutine.title}`)} leaveRef={leaveRoutine} />
+      ) : showSkills ? (
+        <div className="details-content scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6"><SkillsView mode="bot" bot={bot} onBack={backToDetails} headingRef={skillsHeading} /></div>
       ) : (
         <div className="details-content scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
           <div className={clsx("details-profile flex flex-col items-center pt-1 pb-4", (tab !== "details" || showRoutines) && "details-profile-mobile-hidden")}>
@@ -186,13 +244,24 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
           <div role="tabpanel" id={`details-panel-${tab}`} aria-labelledby={`details-tab-${tab}`}>
           {tab === "details" && <>
             {!showRoutines && <div className="profile-actions mb-6 hidden overflow-hidden rounded-[20px] bg-card px-4">
-              <ProfileAction icon={<Clock size={20} />} label="Routines" detail={`${tasks.filter((t) => t.enabled).length} on`} onClick={() => setShowRoutines(true)} />
+              <ProfileAction icon={<Clock size={20} />} label="Routines" detail={`${tasks.filter((t) => t.enabled).length} on`} onClick={openRoutines} />
+              <ProfileAction icon={<Sparkles size={20} />} label="Skills" onClick={() => openSkills("mobile")} triggerRef={mobileSkills} />
               <ProfileAction icon={<FileText size={20} />} label="Instructions" onClick={() => useApp.setState({ detailsTab: "instructions" })} />
               <ProfileAction icon={<Brain size={20} />} label="Memory" onClick={() => useApp.setState({ detailsTab: "memory" })} />
               <ProfileAction icon={<LibraryIcon size={20} />} label="Library" onClick={() => useApp.setState({ detailsTab: "library" })} />
               <ProfileAction icon={<Monitor size={20} />} label="Computer" detail={botStatus(bot) === "working" ? "Working" : "Idle"} onClick={() => useApp.setState({ detailsTab: "computer" })} />
             </div>}
             {!showRoutines && !archived && <ModelSection bot={bot} threadId={threadId} />}
+            {/* A real row, not a counter: nothing is read until the page opens. */}
+            {!showRoutines && !archived && <div className="details-skills mb-5">
+              <button type="button" ref={desktopSkills} onClick={() => openSkills("desktop")} className="flex min-h-11 w-full items-center gap-3 rounded-2xl bg-card px-3.5 py-2.5 text-left transition-colors hover:bg-hover">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[17px]">Skills</span>
+                  <span className="block text-[12px] text-muted">View skills</span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-muted" />
+              </button>
+            </div>}
             {!showRoutines && !archived && <ConnectedAppsSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <BotMcpSection bot={bot} />}
             {!showRoutines && !archived && (threadId === bot.mainThreadId || threadId === botMainThreadKey(bot)) && <BotMachineSection bot={bot} />}
@@ -375,8 +444,8 @@ function Section({ title, children, action }: { title: string; children: React.R
   );
 }
 
-function ProfileAction({ icon, label, detail, onClick }: { icon: React.ReactNode; label: string; detail?: string; onClick: () => void }) {
-  return <button className="flex w-full items-center gap-3 border-b border-line py-4 text-left last:border-0" onClick={onClick}><span className="text-muted">{icon}</span><span className="flex-1 text-[17px]">{label}</span><span className="text-[15px] text-muted">{detail}</span><ChevronRight size={18} className="text-muted" /></button>;
+function ProfileAction({ icon, label, detail, onClick, triggerRef }: { icon: React.ReactNode; label: string; detail?: string; onClick: () => void; triggerRef?: React.Ref<HTMLButtonElement> }) {
+  return <button ref={triggerRef} className="flex w-full items-center gap-3 border-b border-line py-4 text-left last:border-0" onClick={onClick}><span className="text-muted">{icon}</span><span className="flex-1 text-[17px]">{label}</span><span className="text-[15px] text-muted">{detail}</span><ChevronRight size={18} className="text-muted" /></button>;
 }
 
 function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot: Bot; tasks: ScheduledTask[]; onOpenRoutine: (id: string) => void; onCreate: () => void; routinesOnly: boolean }) {

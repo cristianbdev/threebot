@@ -1266,21 +1266,69 @@ test("Payments reports its unsupported boundary and never offers card entry", as
 });
 
 
-test("a late workspace skill refresh cannot replace the next Bot's skills", async () => {
-  const originalCall = t3.call, originalStream = t3.stream;
-  let finishRefresh;
-  t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
-  const provider = (name) => ({ providers: [{ instanceId: "codex", displayName: "Codex", skills: [{ name, enabled: true }] }] });
-  t3.call = async (tag) => tag === "server.refreshProviders" ? new Promise((resolve) => { finishRefresh = resolve; }) : provider(useApp.getState().selected === "a" ? "skill-a" : "skill-b");
-  try {
-    const bot = (slug) => ({ slug, workspaceRoot: `/${slug}`, model: { instanceId: "codex", model: "example" } });
-    useApp.setState({ bots: { a: bot("a"), b: bot("b") }, selected: "a" });
-    await render(h(SkillsDialog, { onClose() {} })); await click(button("Refresh workspace skills"));
-    await act(async () => { useApp.setState({ selected: "b" }); });
-    assert.match(document.body.textContent, /skill-b/);
-    await act(async () => { finishRefresh(provider("stale-a")); });
-    assert.match(document.body.textContent, /skill-b/); assert.doesNotMatch(document.body.textContent, /stale-a/);
-  } finally { t3.call = originalCall; t3.stream = originalStream; }
+const providerList = (providers) => ({ providers });
+
+test("Settings → Skills lists every provider's skills and never reads a Bot's folder", async (t) => {
+  t.mock.method(t3, "stream", () => ({ cancel() {}, done: Promise.resolve(), live: () => false }));
+  t.mock.method(t3, "call", async (tag) => tag === "server.getConfig" ? providerList([
+    { instanceId: "codex", displayName: "Codex", models: [], skills: [{ name: "review", displayName: "Review tool", description: "Reviews a diff.", enabled: true }, { name: "deploy", displayName: "Deploy tool", enabled: false }] },
+    { instanceId: "claude", displayName: "Claude", models: [], skills: [{ name: "handbook", displayName: "Handbook", enabled: true, userInvocable: false }] },
+  ]) : null);
+  // A Bot is selected on purpose: the overview must not put its folder next to the providers' lists.
+  useApp.setState({ bots: { alpha: { slug: "alpha", workspaceRoot: "/lab", model: { instanceId: "codex", model: "example" } } }, selected: "alpha" });
+  await render(h(SkillsDialog, { onClose() {} }));
+  assert.match(document.body.textContent, /Skills reported by your providers\. Open a Bot's Details to see its workspace skills\./);
+  assert.deepEqual([...document.querySelectorAll(".skills-section h3")].map((node) => node.textContent), ["Codex", "Claude"]);
+  assert.match(document.body.textContent, /Review tool/);
+  assert.equal(labeled("Copy command for Review tool")?.textContent, "Copy command");
+  assert.deepEqual([...document.querySelectorAll(".skills-section button")].map((button) => button.textContent), ["Copy command", "Disabled", "Agent only"]);
+  assert.equal(requests.some((request) => String(request.url).includes("/skills")), false, "the overview reads no Bot workspace");
+  assert.equal(document.querySelectorAll('[role="alert"]').length, 0);
+  await input(labeled("Search skills"), "handbook");
+  assert.match(document.body.textContent, /Handbook/);
+  assert.doesNotMatch(document.body.textContent, /Review tool|Deploy tool/);
+  await input(labeled("Search skills"), "nowhere");
+  assert.match(document.body.textContent, /No skills match your search\./);
+});
+
+test("the provider list fails on its own, and Retry asks again", async (t) => {
+  let calls = 0, fails = true;
+  t.mock.method(t3, "stream", () => ({ cancel() {}, done: Promise.resolve(), live: () => false }));
+  t.mock.method(t3, "call", async (tag) => {
+    if (tag !== "server.getConfig") return null;
+    calls++;
+    if (fails) throw new Error("providers unavailable");
+    return providerList([{ instanceId: "codex", displayName: "Codex", models: [], skills: [{ name: "later", displayName: "Later skill", enabled: true }] }]);
+  });
+  await render(h(SkillsDialog, { onClose() {} }));
+  assert.match(document.body.textContent, /Couldn't load provider skills\./);
+  assert.equal(document.querySelector('[role="alert"]')?.getAttribute("role"), "alert");
+  fails = false;
+  await click([...document.querySelectorAll('[role="alert"]')][0].querySelector("button"));
+  assert.equal(calls, 2);
+  assert.match(document.body.textContent, /Later skill/);
+  assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
+});
+
+test("an empty overview says no provider reported anything", async (t) => {
+  t.mock.method(t3, "stream", () => ({ cancel() {}, done: Promise.resolve(), live: () => false }));
+  t.mock.method(t3, "call", async () => providerList([]));
+  await render(h(SkillsDialog, { onClose() {} }));
+  assert.match(document.body.textContent, /No skills were reported by your providers\./);
+  assert.equal(requests.some((request) => String(request.url).includes("/skills")), false);
+});
+
+test("skills CSS keeps a visible search focus, wraps rows, and stacks the search on phones", async () => {
+  const css = await readFile(new URL("../src/index.css", import.meta.url), "utf8");
+  assert.match(css, /\.skills-search:focus-within \{[^}]*outline: 2px solid var\(--accent\)/);
+  assert.match(css, /\.skill-row strong, \.skill-row small, \.skill-row p \{[^}]*overflow-wrap: anywhere/);
+  // No width media query of its own: the app has one shared mobile condition.
+  assert.match(css, /\.skill-row \{[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.skill-row > div \{[^}]*flex: 1 1 200px/);
+  assert.match(css, /\.skills-list \{[^}]*list-style: none/);
+  assert.match(css, /\.skills-controls \.skills-search \{ flex: 1 1 200px; margin-bottom: 0; \}/);
+  assert.match(css, /\.skills-controls \.skills-search \{ flex-basis: 100%; min-height: 44px; padding-block: 0; \}/, "the search takes a full line with a 44px target on phones");
+  assert.match(css, /\.skills-back \{ display: none; \}/, "the header Back is the only one on a phone");
 });
 
 test("Account and manual Time Zone open separate destinations, while automatic zone disables its picker", async () => {

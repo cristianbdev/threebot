@@ -95,7 +95,13 @@ export async function writeBotArchive(files: Map<string, Buffer>): Promise<Buffe
   return Buffer.concat(chunks);
 }
 
-const skillRoots = [".agents/skills", ".claude/skills", ".codex/skills"] as const;
+/** The folders each harness reads skills from; one list for export, import validation and restore. */
+export const SKILL_ROOTS = [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills"] as const;
+
+/** Whether an archive entry belongs to a harness skill folder, by the same rule export walks. */
+export function isSkillArchivePath(name: string): boolean {
+  return SKILL_ROOTS.some((root) => name.startsWith(`${root}/`));
+}
 const omitted = ["Chats and transcripts", "Other workspace files", "Other memory files", "Credentials, Vault and token files", ".env files and private keys", ".git and node_modules"];
 const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
 type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
@@ -184,7 +190,7 @@ export async function exportBotArchive(bot: Bot) {
       addText(name, data.toString("utf8"));
     }
   };
-  for (const root of skillRoots) await walk(root);
+  for (const root of SKILL_ROOTS) await walk(root);
   report.included = ["threebot-export.json", ...files.keys()];
   files.set("threebot-export.json", Buffer.from(JSON.stringify({ format: "threebot-bot-export", version: 1, report }, null, 2)));
   const bytes = await writeBotArchive(files);
@@ -212,14 +218,14 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
     for (let i = 1; i < parts.length; i++) if (paths.has(parts.slice(0, i).join("/"))) throw bad(`Conflicting ZIP entry: ${name}`);
   }
   for (const name of files.keys()) {
-    if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png"].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
+    if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png"].includes(name) && !isSkillArchivePath(name)) throw bad(`Unsupported ZIP entry: ${name}`);
   }
   const rawInstructions = required("AGENTS.md").toString("utf8"), instructions = sanitizeInstructions(rawInstructions), memory = required("memory/MEMORY.md").toString("utf8");
   if (instructions.length > 12000 || memory.length > 1024 * 1024) throw bad("Instructions or memory exceed the supported limit.");
   const avatar = files.get("avatar.png");
   const avatarImage = avatar ? `data:image/png;base64,${avatar.toString("base64")}` : undefined;
   if (avatarImage) await decodeAvatarImage(avatarImage);
-  const skills = [...new Set([...files.keys()].flatMap(name => skillRoots.flatMap(root => name.startsWith(`${root}/`) ? [`${root}/${name.slice(root.length + 1).split("/")[0]}`] : [])))].sort();
+  const skills = [...new Set([...files.keys()].flatMap(name => SKILL_ROOTS.flatMap(root => name.startsWith(`${root}/`) ? [`${root}/${name.slice(root.length + 1).split("/")[0]}`] : [])))].sort();
   const report: Report = { included: [...files.keys()].sort(), excluded: Array.isArray(manifest?.report?.excluded) ? manifest.report.excluded.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], redacted: Array.isArray(manifest?.report?.redacted) ? manifest.report.redacted.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], warnings: ["Archive contents are untrusted. Review instructions and skills before using this Bot."] };
   if (rawInstructions !== instructions) report.warnings.push("Some unsafe instruction markers or control characters were removed.");
   return { preview: { name: bot.name.trim(), label: bot.label, shape: appearance.shape as string, color: appearance.color, ...(bot.material !== undefined ? { material: avatarMaterial(bot.material) } : {}), avatarDefinition: appearance.avatarDefinition, avatarImage, instructions, memory, skills, report }, files };
