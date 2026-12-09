@@ -67,6 +67,15 @@ jobs:
           else
             echo "No latest release found; keeping the version in the page."
           fi
+          stars="$(gh api "repos/$GITHUB_REPOSITORY" --jq .stargazers_count 2>/dev/null)" || true
+          if printf '%s' "$stars" | grep -Eq '^[1-9][0-9]*$'; then
+            label="$(node -e 'const n = Number(process.argv[1]); process.stdout.write(n >= 1000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n));' "$stars" 2>/dev/null)" || true
+            if printf '%s' "$label" | grep -Eq '^[0-9]+(\.[0-9]+)?[KMBT]?$'; then
+              sed -i "s|<span data-star-count>[^<]*</span>|<span data-star-count>$label</span>|g" _site/index.html _site/welcome/index.html
+            fi
+          else
+            echo "No star count found; keeping the fallback in the page."
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
