@@ -85,6 +85,10 @@ export function findOnPath(name: string, pathEnv: string = process.env.PATH ?? "
 export function findTailscale(env: NodeJS.ProcessEnv = process.env): string | null {
   return env.TAILSCALE_PATH || findOnPath("tailscale", env.PATH) || (process.platform === "darwin" && exists(TAILSCALE_APP) ? TAILSCALE_APP : null);
 }
+export function tailscaleSocket(env: NodeJS.ProcessEnv = process.env): string | null {
+  const socket = env.TAILSCALE_SOCKET?.trim();
+  return socket || null;
+}
 
 /** A peer node reported by `tailscale status --json`. */
 export interface TailscalePeer {
@@ -265,11 +269,13 @@ export interface TailscaleControl {
   clearService?(serviceName: string): Promise<unknown>;
 }
 
-export function createTailscale({ bin = findTailscale(), exec = run }: { bin?: string | null; exec?: typeof run } = {}) {
+export function createTailscale({ bin = findTailscale(), socket = tailscaleSocket(), exec = run }: { bin?: string | null; socket?: string | null; exec?: typeof run } = {}) {
   // The macOS app's binary only acts as the CLI when SHLVL says a shell started it; services have none.
   const env = { ...process.env, SHLVL: process.env.SHLVL || "1" };
+  const trimmedSocket = socket?.trim() ?? "";
+  const socketArgs = trimmedSocket ? [`--socket=${trimmedSocket}`] : [];
   // Only status() checks for a missing binary; elsewhere spawn rejects, as it always has.
-  const ts = (args: string[], timeout = 10000) => exec(bin as string, args, { timeout, env });
+  const ts = (args: string[], timeout = 10000) => exec(bin as string, [...socketArgs, ...args], { timeout, env });
   return {
     bin,
     async status(): Promise<TailscaleStatus> {
@@ -278,7 +284,8 @@ export function createTailscale({ bin = findTailscale(), exec = run }: { bin?: s
       catch (error) {
         // `status --json` exits non-zero while logged out; it still prints the state.
         if ((error as RunError).stdout) { try { return { installed: true, ...parseTailscaleStatus((error as RunError).stdout!) }; } catch {} }
-        return { installed: true, running: false, state: "NotRunning", error: String((error as RunError).stderr || (error as RunError).message).trim().slice(0, 300) };
+        const detail = String((error as RunError).stderr?.trim() || (error as RunError).message || error).replace(/\s+/g, " ").trim().slice(0, 300);
+        return { installed: true, running: false, state: "NotRunning", ...(detail ? { error: detail } : {}) };
       }
     },
     async peers(): Promise<TailscalePeer[]> {
