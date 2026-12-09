@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, RefreshCw, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Pencil, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
 import { Pill, Spinner } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { chatDraft } from "../lib/chatDrafts";
-import { memoryApi, type MemoryFile, type MemoryFiles, type MemoryScope, type TidyFrequency } from "../lib/memory";
+import { memoryApi, type MemoryFile, type MemoryFiles, type TidyFrequency } from "../lib/memory";
+import { measureMemorySnapshot, type MemoryProximity, type MemoryScope, type MemorySnapshotStats, type MemoryTruncation } from "../../../shared/memory-snapshot.mts";
 import { findTidyTask, tidyScheduleText, tidyState } from "../lib/memoryTidy";
 import { setRoutineModel } from "../lib/routines";
 import { ModelPicker, modelDisplayName } from "./ModelPicker";
@@ -101,7 +102,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         <h2 className="pane-title text-[18px] font-medium">Memory</h2>
         <Pill variant="soft" onClick={() => void load()} className="ml-auto h-8" aria-label="Refresh memory" title="Refresh"><RefreshCw size={13} /></Pill>
       </div>
-      <p className="mb-4 text-[12.5px] leading-relaxed text-muted">What {bot.name} remembers between sessions. It edits these files as it learns, and so can you. New sessions start with them.</p>
+      <p className="mb-4 text-[12.5px] leading-relaxed text-muted">What {bot.name} remembers between sessions. It edits these files as it learns, and so can you. New sessions automatically load the beginning of these files, up to a limit.</p>
       {error && <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't refresh memory: {error}</div>}
 
       <MemoryFileCard
@@ -111,6 +112,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         empty={`Nothing yet. ${bot.name} adds things here as it learns them, or write them yourself.`}
         editing={editing === "bot"}
         locked={editing === "shared"}
+        scope="bot"
         onEdit={(on) => setEditing(on ? "bot" : null)}
         onSave={(text, expectedRevision) => memoryApi.save({ slug: bot.slug, scope: "bot", text, expectedRevision })}
         onSaved={() => void load(true)}
@@ -131,6 +133,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         empty="Nothing shared yet. Facts every Bot should know go here: your name, time zone, key people."
         editing={editing === "shared"}
         locked={editing === "bot"}
+        scope="shared"
         onEdit={(on) => setEditing(on ? "shared" : null)}
         onSave={(text, expectedRevision) => memoryApi.save({ slug: bot.slug, scope: "shared", text, expectedRevision })}
         onSaved={() => void load(true)}
@@ -194,13 +197,14 @@ function TopicNote({ slug, name }: { slug: string; name: string }) {
   </details>;
 }
 
-function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, onSaved, botName }: {
+function MemoryFileCard({ title, file, empty, editing, locked, scope, onEdit, onSave, onSaved, botName }: {
   title: string;
   file: MemoryFile;
   empty: string;
   editing: boolean;
   /** The other file is open in the editor; one draft at a time, so neither is lost. */
   locked: boolean;
+  scope: MemoryScope;
   onEdit: (on: boolean) => void;
   onSave: (text: string, expectedRevision: string) => ReturnType<typeof memoryApi.save>;
   onSaved: () => void;
@@ -210,6 +214,30 @@ function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, o
   const [base, setBase] = useState(file.revision);
   const [conflict, setConflict] = useState<{ revision: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const meterId = useId();
+  const noticeId = useId();
+  // The server measures the saved file; a draft is measured here, with the same code a new session uses.
+  const stats = useMemo(
+    () => editing ? measureMemorySnapshot(draft, scope) : (file.snapshot ?? measureMemorySnapshot(file.text, scope)),
+    [editing, draft, file.text, file.snapshot, scope],
+  );
+  const state = snapshotStateOf(stats);
+  const [announcement, setAnnouncement] = useState("");
+  const announced = useRef<SnapshotState>(state);
+  useEffect(() => {
+    // Only a change of state is announced: the numbers move on every keystroke and would flood it.
+    if (!editing) { announced.current = state; setAnnouncement(""); return; }
+    if (announced.current === state) return;
+    announced.current = state;
+    setAnnouncement(SNAPSHOT_ANNOUNCEMENTS[state]);
+  }, [editing, state]);
+  // The textarea's height follows its lines, but stops counting at the cap: a long draft is not split
+  // on every keystroke.
+  const rows = useMemo(() => {
+    let breaks = 0;
+    for (let index = 0; index < draft.length && breaks < 23; index++) if (draft.charCodeAt(index) === 10) breaks += 1;
+    return Math.min(24, Math.max(8, breaks + 2));
+  }, [draft]);
 
   const start = () => { setDraft(file.text); setBase(file.revision); setConflict(null); onEdit(true); };
   const cancel = () => { setConflict(null); onEdit(false); };
@@ -234,11 +262,16 @@ function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, o
       {!editing && <Pill variant="soft" className="h-7 px-2.5 text-[12px]" disabled={locked} title={locked ? "Save or cancel the other file first" : undefined} onClick={start}><Pencil size={12} /> Edit</Pill>}
     </div>
     {editing ? <div className="rounded-xl border border-line bg-card p-2">
+      {stats.truncated && <div id={noticeId} className="mx-1 mb-2 rounded-xl border border-line bg-elevated px-3 py-2.5 text-[12.5px] leading-relaxed text-fg">
+        <p className="font-medium"><TriangleAlert size={13} className="mr-1.5 inline-block align-[-2px] text-attention" aria-hidden="true" />Draft exceeds the session limit</p>
+        <p className="mt-1">Some of this draft won't load automatically in new sessions if saved. The saved file hasn't changed. {truncationCause(stats.truncatedBy)}</p>
+      </div>}
       <textarea
         aria-label={`Edit ${title} memory`}
+        aria-describedby={stats.truncated || stats.nearLimit !== "none" ? `${meterId} ${noticeId}` : meterId}
         className="memory-editor block w-full resize-y rounded-lg bg-transparent p-2 font-mono text-[12.5px] leading-[20px] outline-none"
         value={draft}
-        rows={Math.min(24, Math.max(8, draft.split("\n").length + 1))}
+        rows={rows}
         autoFocus
         spellCheck
         onChange={(event) => setDraft(event.target.value)}
@@ -253,13 +286,63 @@ function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, o
           <Pill variant="soft" className="h-7 text-[12px]" onClick={useTheirs}>Load theirs</Pill>
         </div>
       </div>}
+      <p id={meterId} className="mt-2 px-1 text-[12px] leading-relaxed text-muted">{meterText(stats, true)}</p>
+      {!stats.truncated && stats.nearLimit !== "none" && <p id={noticeId} className="px-1 text-[12px] leading-relaxed text-attention">
+        <TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />{proximityText(stats.nearLimit, true)}
+      </p>}
+      <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="mt-2 flex items-center gap-2 px-1">
         <span className="mr-auto text-[11.5px] text-muted">Markdown · ⌘S to save</span>
         <Pill variant="soft" className="h-7 text-[12px]" onClick={cancel}>Cancel</Pill>
         <Pill className="h-7 text-[12px]" disabled={saving || draft === file.text && !conflict} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Pill>
       </div>
-    </div> : file.text.trim()
-      ? <div className="memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div>
-      : <button type="button" onClick={start} disabled={locked} className="w-full rounded-xl border border-dashed border-line px-3 py-2.5 text-left text-[12.5px] text-muted hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent">{empty}</button>}
+    </div> : <>
+      <p className="mb-2 px-1 text-[12px] leading-relaxed text-muted">{meterText(stats, false)}</p>
+      {!stats.truncated && stats.nearLimit !== "none" && <p className="mb-2 px-1 text-[12px] leading-relaxed text-attention">
+        <TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />{proximityText(stats.nearLimit, false)}
+      </p>}
+      {stats.truncated && <div className="mb-2 rounded-xl border border-line bg-elevated px-3 py-2.5 text-[12.5px] leading-relaxed text-fg">
+        <p className="font-medium"><TriangleAlert size={13} className="mr-1.5 inline-block align-[-2px] text-attention" aria-hidden="true" />Memory exceeds the session limit</p>
+        <p className="mt-1">{scope === "shared"
+          ? `Some shared memory won't load automatically in new sessions for any Bot. The full file is still saved. ${truncationCause(stats.truncatedBy)} Edit it to make it shorter.`
+          : `Some of this memory won't load automatically in new sessions. The full file is still saved. ${truncationCause(stats.truncatedBy)} Edit it to make it shorter, or use Ask ${botName} to tidy below.`}</p>
+      </div>}
+      {file.text.trim()
+        ? <div className="memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div>
+        : <button type="button" onClick={start} disabled={locked} className="w-full rounded-xl border border-dashed border-line px-3 py-2.5 text-left text-[12.5px] text-muted hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent">{empty}</button>}
+    </>}
   </section>;
+}
+
+/** Numbers in the meter are en-US, whatever locale the machine reports. */
+const numbers = new Intl.NumberFormat("en-US");
+
+const SNAPSHOT_ANNOUNCEMENTS = {
+  ok: "Draft fits within the automatic loading limit.",
+  near: "Draft is approaching the automatic loading limit.",
+  truncated: "Draft exceeds the automatic loading limit, so only part of it loads in new sessions.",
+} as const;
+
+type SnapshotState = keyof typeof SNAPSHOT_ANNOUNCEMENTS;
+
+function snapshotStateOf(stats: MemorySnapshotStats): SnapshotState {
+  return stats.truncated ? "truncated" : stats.nearLimit === "none" ? "ok" : "near";
+}
+
+function meterText(stats: MemorySnapshotStats, draft: boolean): string {
+  return `${draft ? "Draft · " : ""}Auto-loaded in new sessions · ${numbers.format(stats.lines)} / ${numbers.format(stats.maxLines)} lines · ${numbers.format(stats.chars)} / ${numbers.format(stats.maxChars)} characters`;
+}
+
+function proximityText(proximity: MemoryProximity, draft: boolean): string {
+  const whose = draft ? "this draft" : "this memory";
+  if (proximity === "both") return `Approaching the automatic loading limits for lines and characters. Consider tidying ${whose}.`;
+  if (proximity === "lines") return `Approaching the automatic loading limit for lines. Consider tidying ${whose}.`;
+  return `Approaching the automatic loading limit for characters. Consider tidying ${whose}.`;
+}
+
+function truncationCause(truncatedBy: MemoryTruncation): string {
+  if (truncatedBy === "lines") return "The line limit is reached.";
+  if (truncatedBy === "chars") return "The character limit is reached.";
+  if (truncatedBy === "both") return "Both limits are reached.";
+  return "The next line doesn't fit within the character limit.";
 }

@@ -8,20 +8,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { constants } from "node:fs";
+import { MEMORY_LIMITS, clipSnapshot, measureMemorySnapshot, normalizeText, sanitizeMemoryText, type MemoryLimits, type MemoryScope, type MemorySnapshotStats } from "../shared/memory-snapshot.mts";
 
-/** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
-export const MEMORY_LIMITS = Object.freeze({
-  // The snapshot is paid for in every session, so it stays bounded.
-  snapshotBotLines: 200,
-  snapshotBotChars: 8_000,
-  snapshotSharedLines: 60,
-  snapshotSharedChars: 2_500,
-  // A save from the Memory tab larger than this is refused; it is far past what a snapshot carries.
-  fileChars: 200_000,
-});
-
-export type MemoryLimits = { -readonly [K in keyof typeof MEMORY_LIMITS]: number };
-export type MemoryScope = "bot" | "shared";
+// The tab and the gateway measure snapshots with the same code; these stay exported from here for the
+// modules that already import them from this file.
+export { MEMORY_LIMITS, measureMemorySnapshot } from "../shared/memory-snapshot.mts";
+export type { MemoryLimits, MemoryScope, MemorySnapshotStats } from "../shared/memory-snapshot.mts";
 
 /** What the gateway reads to render `AGENTS.md`, and what the watcher compares between ticks. */
 export type MemorySnapshot = {
@@ -32,23 +24,16 @@ export type MemorySnapshot = {
   truncated: { bot: boolean; shared: boolean };
 };
 
-/** One memory file as the Memory tab sees it. */
-export type MemoryFile = { path: string; text: string; revision: string };
+/** One memory file as the Memory tab sees it, with how much of it a new session loads. */
+export type MemoryFile = { path: string; text: string; revision: string; snapshot: MemorySnapshotStats };
 
 export type MemorySaveResult =
   | { ok: true; revision: string }
   | { ok: false; code: "conflict"; message: string; revision: string; text: string }
   | { ok: false; code: "invalid"; message: string };
 
-const MANAGED_START = "<!-- bot:managed:start -->";
-const MANAGED_END = "<!-- bot:managed:end -->";
-
 export function memoryFilePath(botDir: string, sharedFile: string, scope: MemoryScope): string {
   return scope === "shared" ? sharedFile : path.join(botDir, "memory", "MEMORY.md");
-}
-
-function normalizeText(value: string): string {
-  return value.replace(/\r\n?/g, "\n");
 }
 
 /** Reject recognizable unsafe content at the gateway's Memory tab write boundary. */
@@ -62,39 +47,6 @@ export function memoryTextError(value: string): string | null {
 /** The revision a save must send back, so it never silently replaces a newer edit. */
 export function revisionOf(content: string): string {
   return createHash("sha256").update(normalizeText(content)).digest("hex");
-}
-
-// The snapshot is pasted inside AGENTS.md's managed block and a `<memory>` element, so the file
-// can't close either of them early.
-function sanitizeMemoryText(value: string): string {
-  return normalizeText(value)
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "")
-    .replaceAll(MANAGED_START, "[managed marker removed]")
-    .replaceAll(MANAGED_END, "[managed marker removed]")
-    .replaceAll("<memory>", "&lt;memory&gt;")
-    .replaceAll("</memory>", "&lt;/memory&gt;");
-}
-
-function clipSnapshot(value: string, maxLines: number, maxChars: number, file: string): { text: string; truncated: boolean } {
-  const lines = normalizeText(value)
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line.trim().length > 0);
-  // The file's own title is already implied by the snapshot's headings.
-  if (lines[0] && /^#\s+/u.test(lines[0])) lines.shift();
-  let truncated = false;
-  const kept: string[] = [];
-  let chars = 0;
-  for (const line of lines) {
-    if (kept.length >= maxLines || chars + line.length + 1 > maxChars) {
-      truncated = true;
-      break;
-    }
-    kept.push(line);
-    chars += line.length + 1;
-  }
-  if (truncated) kept.push(`(cut short here; read ${file} for the rest, and tidy it so it fits)`);
-  return { text: kept.join("\n"), truncated };
 }
 
 async function readIfExists(file: string): Promise<string> {
@@ -140,13 +92,13 @@ export function memorySignature(snapshot: MemorySnapshot): string {
   return `${snapshot.revision}|${snapshot.sharedRevision}`;
 }
 
-/** Both files for the Memory tab, whole. */
+/** Both files for the Memory tab, whole, with how much of each a new session loads. */
 /** `botPath` is how the Memory tab names the Bot's file: inside its folder, `.bot/` for a Bot made from a project. */
 export async function readMemoryFiles({ botDir, sharedFile, botPath = "memory/MEMORY.md" }: { botDir: string; sharedFile: string; botPath?: string }): Promise<{ bot: MemoryFile; shared: MemoryFile }> {
   const [bot, shared] = await Promise.all([readIfExists(memoryFilePath(botDir, sharedFile, "bot")), readIfExists(sharedFile)]);
   return {
-    bot: { path: botPath, text: bot, revision: revisionOf(bot) },
-    shared: { path: ".botapp/shared-memory.md", text: shared, revision: revisionOf(shared) },
+    bot: { path: botPath, text: bot, revision: revisionOf(bot), snapshot: measureMemorySnapshot(bot, "bot") },
+    shared: { path: ".botapp/shared-memory.md", text: shared, revision: revisionOf(shared), snapshot: measureMemorySnapshot(shared, "shared") },
   };
 }
 

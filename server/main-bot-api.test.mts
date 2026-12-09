@@ -168,6 +168,9 @@ test('gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     assert.equal(memoryFiles.status, 200);
     assert.equal(memoryFiles.body.bot.text, '# Alpha memory\n\n- [preference] Prefers short answers.\n');
     assert.equal(memoryFiles.body.bot.path, 'memory/MEMORY.md');
+    // The tab's meter reads the snapshot's own numbers off the same response.
+    assert.deepEqual([memoryFiles.body.bot.snapshot.maxLines, memoryFiles.body.bot.snapshot.maxChars, memoryFiles.body.bot.snapshot.truncated], [200, 8_000, false]);
+    assert.deepEqual([memoryFiles.body.shared.snapshot.maxLines, memoryFiles.body.shared.snapshot.maxChars], [60, 2_500]);
     assert.match(memoryFiles.body.tidyPrompt, /snapshot budget/u);
     const notesDir = path.join(botsRoot, 'alpha/memory/notes');
     await mkdir(notesDir, { recursive: true });
