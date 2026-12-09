@@ -59,7 +59,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     label: "Coordinates repos, threads, and follow-ups",
     shape: "squircle",
     color: "green",
-    does: "Keep one true picture of what is in flight across repos, T3 threads, and the projects board. Hand repository work to a thread with a concrete brief, verify the result with evidence before closing it, and report what is blocked or waiting on a decision.",
+    does: "Keep one true picture of what is in flight across repos, T3 threads, and open follow-ups. Hand repository work to a thread with a concrete brief, verify the result with evidence before closing it, and report what is blocked or waiting on a decision.",
     doesNot: "Do not claim work is done before verifying it, and do not push, merge, or make irreversible changes without confirmation.",
     style: "Brief, factual, status-first.",
   },

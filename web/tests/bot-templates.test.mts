@@ -68,7 +68,8 @@ test("Project Coordinator keeps state, delegates to threads, and verifies before
   assert.match(coordinator.does, /threads?/, "it delegates repository work to T3 threads");
   assert.match(coordinator.does, /brief/i, "the brief is concrete");
   assert.match(coordinator.does, /evidence|verify/i, "results are checked before closing");
-  assert.match(coordinator.does, /board|source of truth/i, "the tracked picture stays accurate");
+  assert.match(coordinator.does, /one true picture|follow-ups/i, "the tracked picture stays accurate");
+  assert.doesNotMatch(coordinator.does, /projects?\s+board/i, "does not assume the opt-in Beta Projects board");
   assert.match(coordinator.doesNot, /verify/i, "it does not report unverified work");
   assert.match(coordinator.doesNot, /push, merge/i, "irreversible repository actions wait for a person");
   assert.match(coordinator.style, /brief/i);
