@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const src = fileURLToPath(new URL('../src/lib/', import.meta.url));
 const bundle = await buildOnce({ configFile: false, logLevel: 'silent', build: { ssr: true, write: false, rollupOptions: { input: 'virtual:package5' } }, plugins: [{ name: 'package5-data', resolveId: (id) => id === 'virtual:package5' ? '\0package5' : undefined, load: (id) => id === '\0package5' ? `export * from ${JSON.stringify(src + 'usageApi.ts')}; export * from ${JSON.stringify(src + 'skillsApi.ts')}; export * from ${JSON.stringify(src + 'librarySearch.ts')}; export * as transport from ${JSON.stringify(src + 't3.ts')};` : undefined }] });
 const entry = entryChunk(bundle);
-const { parseProviderUsage, peakUsage, resetsIn, parseSkills, parseFileSearch, isLibraryPage, searchLibrary, transport } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
+const { parseProviderUsage, peakUsage, resetsIn, parseSkills, parseFileSearch, isLibraryPage, searchLibrary, readBotSkills, skillHarness, folderCompatibility, hasWorkspaceSnapshot, skillScopeGroup, transport } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
 
 test('quota windows preserve actual provider percent, reset and availability without inventing entitlements', () => {
   const rows = parseProviderUsage({ providers: [{ instanceId: 'codex', driver: 'codex', displayName: 'Codex', usageLimits: { checkedAt: '2026-10-31T00:00:00Z', windows: [{ id: 'weekly', label: 'Weekly', usedPercent: 53, resetsAt: '2026-11-04T00:00:00Z' }, { id: 'bad', label: 'Future', usedPercent: 900 }], resetCredits: { availableCount: 1 }, externalUsage: { url: 'javascript:unsafe' } } }, { instanceId: 'other', displayName: 'Other', usageLimits: { unavailable: { reason: 'unsupported' }, windows: [] } }] });
@@ -20,6 +20,62 @@ test('skills select exact cwd snapshots and retain provider-qualified identity a
   assert.deepEqual(parseSkills({ providers: [provider] }, '/lab').map(({ key, invocable, enabled, cwd }) => ({ key, invocable, enabled, cwd })), [{ key: 'codex:local', invocable: true, enabled: true, cwd: '/lab' }, { key: 'codex:agent-only', invocable: false, enabled: true, cwd: '/lab' }, { key: 'codex:off', invocable: true, enabled: false, cwd: '/lab' }]);
   assert.equal(parseSkills({ providers: [provider] }, '/unknown')[0].name, 'global');
   assert.equal(parseSkills({ providers: [provider] }, null)[0].cwd, null);
+});
+
+test('a workspace snapshot is a fact about the Bot, and a scope is placed or honestly unknown', () => {
+  const provider = { instanceId: 'codex', displayName: 'Codex', skills: [], workspaceSnapshots: [{ cwd: '/lab', skills: [] }] };
+  assert.equal(hasWorkspaceSnapshot({ providers: [provider] }, '/lab'), true, 'an empty exact snapshot still counts');
+  assert.equal(hasWorkspaceSnapshot({ providers: [provider] }, '/private'), false, 'another workspace is not this one');
+  assert.equal(hasWorkspaceSnapshot({ providers: [provider] }, null), false, 'no workspace means no snapshot');
+  assert.equal(hasWorkspaceSnapshot({ providers: [provider] }, '/lab', 'claudeAgent'), false, 'another provider does not answer for this one');
+  assert.equal(hasWorkspaceSnapshot({ providers: [provider] }, '/lab', 'codex'), true);
+  assert.equal(hasWorkspaceSnapshot({ providers: [{ instanceId: 'codex', skills: [] }] }, '/lab'), false);
+  assert.throws(() => hasWorkspaceSnapshot({}, '/lab'), 'malformed provider data is an error, not an empty answer');
+  for (const scope of ['workspace', 'Workspace', 'project-local', 'repo', 'repository']) assert.equal(skillScopeGroup(scope), 'workspace', scope);
+  for (const scope of ['global', 'User', 'system', 'plugins', 'machine']) assert.equal(skillScopeGroup(scope), 'global', scope);
+  for (const scope of ['provider', '', 'custom', 'favourites']) assert.equal(skillScopeGroup(scope), 'unknown', scope);
+});
+
+test('each harness owns its skill folders, and an unknown provider is never called incompatible', () => {
+  const harness = (instanceId, driverKind = null) => skillHarness({ instanceId, driverKind });
+  assert.deepEqual(harness('claudeAgent'), { id: 'claude', name: 'Claude' });
+  assert.deepEqual(harness('claude', null), { id: 'claude', name: 'Claude' });
+  assert.deepEqual(harness(undefined, 'codex'), { id: 'codex', name: 'Codex' });
+  assert.deepEqual(harness('pi'), { id: 'pi', name: 'Pi' });
+  assert.deepEqual(harness('Antigravity'), { id: 'antigravity', name: 'Antigravity' });
+  assert.deepEqual(skillHarness({ instanceId: 'antigravity-personal' }, [{ instanceId: 'antigravity-personal', driver: 'antigravity' }]), { id: 'antigravity', name: 'Antigravity' });
+  const unknown = harness('some-provider');
+  assert.deepEqual(unknown, { id: 'unknown', name: 'This provider' });
+  for (const folder of ['.agents/skills', '.claude/skills', '.codex/skills', '.pi/skills']) assert.equal(folderCompatibility(unknown, folder), 'unknown');
+  const folders = ['claude', 'codex', 'pi', 'antigravity'].flatMap((id) => ['.agents/skills', '.claude/skills', '.codex/skills', '.pi/skills'].map((folder) => `${id} ${folder} ${folderCompatibility({ id, name: id }, folder)}`));
+  assert.deepEqual(folders, [
+    'claude .agents/skills mismatch', 'claude .claude/skills discovered', 'claude .codex/skills mismatch', 'claude .pi/skills mismatch',
+    'codex .agents/skills discovered', 'codex .claude/skills mismatch', 'codex .codex/skills discovered', 'codex .pi/skills mismatch',
+    'pi .agents/skills discovered', 'pi .claude/skills mismatch', 'pi .codex/skills mismatch', 'pi .pi/skills discovered',
+    'antigravity .agents/skills discovered', 'antigravity .claude/skills unknown', 'antigravity .codex/skills unknown', 'antigravity .pi/skills unknown',
+  ]);
+  assert.deepEqual(skillHarness(null), { id: 'unknown', name: 'This provider' });
+});
+
+test("a Bot's workspace skills are read without caching, and an old gateway answers unsupported", async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  const respond = (status, body) => { calls.push(status); return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); };
+  try {
+    globalThis.fetch = (async (url, init) => {
+      calls.push(String(url), init?.cache, init?.signal instanceof AbortSignal);
+      return respond(200, { available: true, skills: [{ name: 'demo', title: 'Demo', description: 'Does it.', folder: '.pi/skills', path: '.pi/skills/demo/SKILL.md' }, { name: 'escape', folder: '/etc', path: 'x' }, { name: 'bad-folder', folder: '.other/skills', path: 'y' }], incomplete: true });
+    });
+    const controller = new AbortController();
+    assert.deepEqual(await readBotSkills('alpha', controller.signal), { available: true, skills: [{ name: 'demo', title: 'Demo', description: 'Does it.', folder: '.pi/skills', path: '.pi/skills/demo/SKILL.md' }], incomplete: true });
+    assert.deepEqual(calls.slice(0, 3), ['/api/bots/alpha/skills', 'no-store', true]);
+    globalThis.fetch = async () => respond(404, { error: 'not found' });
+    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'unsupported', skills: [], incomplete: false });
+    globalThis.fetch = async () => respond(200, { available: false, reason: 'remote' });
+    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'remote', skills: [], incomplete: false });
+    globalThis.fetch = async () => respond(500, { error: 'boom' });
+    await assert.rejects(readBotSkills('alpha'), /Couldn't check this Bot's workspace/);
+  } finally { globalThis.fetch = original; }
 });
 
 test('backend search retains owner thread, deduplicates content hits and rejects paths escaping the workspace', () => {

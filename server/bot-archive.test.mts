@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as yazl from "yazl";
-import { archivePath, excludedArchivePath, readBotArchive, redactArchiveText, writeBotArchive } from "./bot-archive.mts";
+import { SKILL_ROOTS, archivePath, excludedArchivePath, exportBotArchive, isSkillArchivePath, readBotArchive, redactArchiveText, validateBotArchive, writeBotArchive } from "./bot-archive.mts";
+import type { Bot } from "./main-bot.mts";
+
+const botFor = (workspaceRoot: string): Bot => ({ slug: "alpha", workspaceRoot, name: "Alpha", label: "Reviews", shape: "sphere", color: "teal", section: null, pinned: false, hidden: false, primary: false, creator: false, notifications: false, projectId: null, mainThreadId: null, createdAt: "2026-01-01", adopted: false, environmentId: "local", dataDir: workspaceRoot });
 
 test("archive paths reject traversal on Unix and Windows", () => {
   for (const name of ["../secret", "a/../secret", "a\\..\\secret", "/etc/passwd", "C:\\secret", "a//b"]) assert.equal(archivePath(name), null);
@@ -28,6 +34,32 @@ test("redaction reports high confidence secrets without claiming complete covera
   assert.equal(assigned.text, 'password: [REDACTED]\nAPI_KEY="[REDACTED]"\nNo password here.');
   // Structured config, as a skill's JSON file would hold it.
   assert.equal(redactArchiveText('{"api_key": "abcdef123456", "name": "demo"}').text, '{"api_key": "[REDACTED]", "name": "demo"}');
+});
+
+test('export keeps every harness skill folder, so .pi/skills survives export and import', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'bot-archive-skills-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const folder of SKILL_ROOTS) {
+    await mkdir(path.join(root, ...folder.split('/'), 'demo'), { recursive: true });
+    await writeFile(path.join(root, ...folder.split('/'), 'demo', 'SKILL.md'), `---\nname: Demo for ${folder}\n---\n`);
+  }
+  // A linked skill is not exported; it could point outside the Bot.
+  const outside = await mkdtemp(path.join(tmpdir(), 'bot-archive-outside-'));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await mkdir(path.join(outside, 'linked'), { recursive: true });
+  await writeFile(path.join(outside, 'linked', 'SKILL.md'), '---\nname: Outside\n---\n');
+  await symlink(path.join(outside, 'linked'), path.join(root, '.pi', 'skills', 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const { bytes, report } = await exportBotArchive(botFor(root));
+  const files = [...(await readBotArchive(bytes)).keys()].sort();
+  for (const folder of SKILL_ROOTS) assert.ok(files.includes(`${folder}/demo/SKILL.md`), `${folder} is exported`);
+  assert.equal(isSkillArchivePath('.pi/skills/demo/SKILL.md'), true);
+  assert.equal(isSkillArchivePath('pi/skills/demo/SKILL.md'), false, 'only the leading dot form is a skill folder');
+  assert.equal(isSkillArchivePath('.pi/skills'), false, 'a bare folder is not a file to restore');
+  assert.ok(report.excluded.some((name) => name.startsWith('.pi/skills/linked')), 'the linked skill is reported as excluded');
+
+  const { preview } = await validateBotArchive(bytes);
+  for (const folder of SKILL_ROOTS) assert.ok(preview.skills.includes(`${folder}/demo`), `${folder} is previewed as a skill`);
 });
 
 test("archive round trips allowed files and rejects unsupported entries", async () => {

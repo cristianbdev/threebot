@@ -2,7 +2,8 @@
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
-import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
+import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, isSkillArchivePath, validateBotArchive, archiveRename } from "./bot-archive.mts";
+import { createBotSkillsRoutes } from "./routes/bot-skills.mts";
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
@@ -1623,6 +1624,15 @@ const routineProgressRoutes = createRoutineProgressRoutes({
   localEnvironmentId,
   readBody,
 });
+const botSkillsRoutes = createBotSkillsRoutes({
+  getBot,
+  // The same test as export: a Bot hosted or failed over to another machine keeps its files there.
+  runsHere: async (bot) => {
+    const hostedOn = bot.activeEnvironmentId ?? bot.environmentId ?? "local";
+    return hostedOn === "local" || hostedOn === (await localEnvironmentId().catch(() => null));
+  },
+  send,
+});
 const tailscaleServiceRoutes = createTailscaleServiceRoutes({
   access: remoteAccess,
   status: accessStatus,
@@ -2051,13 +2061,14 @@ const server = http.createServer(async (req, res) => {
           await archiveRename(temp, dest);
         };
         await install("memory/MEMORY.md", Buffer.from(preview.memory));
-        for (const [name, data] of files) if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some(root => name.startsWith(root))) await install(name, data);
+        for (const [name, data] of files) if (isSkillArchivePath(name)) await install(name, data);
       }));
       events.emit("bots", { action: "created", slug: created.slug });
       if (!created.mainThreadId) preview.report.warnings.push("The Bot was created, but its conversation has not started. Check the T3 connection.");
       return send(res, 200, { bot: created, report: preview.report }, { "cache-control": "no-store" });
     }
     if (await fileSnapshotRoutes.handle(req, res, url)) return;
+    if (await botSkillsRoutes.handle(req, res, url)) return;
     if (await botRoutes().handle(req, res, url)) return;
     if (p.startsWith("/api/")) return send(res, 404, { error: "not found" });
 
