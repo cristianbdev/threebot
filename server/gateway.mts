@@ -87,6 +87,7 @@ import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
+import { MEMORY_SEARCH_TOOLS, createMemorySearchTools } from "./memory-search-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { applyChatPermissions } from "./chat-permissions.mts";
@@ -1418,6 +1419,12 @@ const routineProgressTools = {
   instructions: "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
 
+const memorySearchTools = {
+  tools: MEMORY_SEARCH_TOOLS,
+  call: createMemorySearchTools({ sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md"), log: (line) => console.log(line) }),
+  instructions: "Also a read-only search over your own saved memory (memory_search): MEMORY.md, your notes, your log and the shared memory file, as matching blocks with their file and line numbers.",
+};
+
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
   if (list.length === 0) return null;
@@ -1462,7 +1469,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, routineProgressTools),
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, routineProgressTools, memorySearchTools),
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const fileSnapshots = createFileSnapshots({
