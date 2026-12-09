@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createAccessStore, createRemoteAccess, hashPassword, parseTailscaleStatus, pickServePort, serveOwner, serviceOwner, startQuickTunnel, tailnetUrl, tailscaleServiceName, tailscaleServiceUrl, verifyPassword, type ServeConfig, type TailscaleControl, type TailscaleStatus } from "./remote-access.mts";
+import { createAccessStore, createRemoteAccess, createTailscale, hashPassword, parseTailscaleStatus, pickServePort, serveOwner, serviceOwner, startQuickTunnel, tailnetUrl, tailscaleServiceName, tailscaleServiceUrl, tailscaleSocket, verifyPassword, type ServeConfig, type TailscaleControl, type TailscaleStatus } from "./remote-access.mts";
 import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 
 type Opened = { opened?: unknown };
@@ -18,6 +18,67 @@ test("Tailscale's status becomes the few facts the setup needs", () => {
   assert.equal(out.needsLogin, true);
   assert.equal(out.authUrl, "https://login.tailscale.com/a/x");
   assert.equal(parseTailscaleStatus({ BackendState: "Running", Self: { CapMap: {} }, CertDomains: [] }).https, false);
+});
+
+test("TAILSCALE_SOCKET prepends --socket=<path> on every tailscale command when non-empty", async () => {
+  assert.equal(tailscaleSocket({}), null);
+  assert.equal(tailscaleSocket({ TAILSCALE_SOCKET: "   " }), null);
+  assert.equal(tailscaleSocket({ TAILSCALE_SOCKET: "  /tmp/tailscaled.sock  " }), "/tmp/tailscaled.sock");
+
+  const calls: string[][] = [];
+  const fakeExec = (async (_cmd: string, args: string[]) => {
+    calls.push(args);
+    return args.includes("status") && !args.includes("serve") ? JSON.stringify(running) : "{}";
+  }) as unknown as Parameters<typeof createTailscale>[0] extends { exec?: infer E } ? NonNullable<E> : never;
+
+  const custom = createTailscale({ bin: "/opt/homebrew/bin/tailscale", socket: " /Users/me/.local/share/tailscale/tailscaled.sock ", exec: fakeExec });
+  assert.equal((await custom.status()).running, true);
+  await custom.peers();
+  await custom.serveConfig();
+  await custom.serve(443, "http://127.0.0.1:3781");
+  await custom.unserve(443);
+  await custom.serveService("threebot", 443, "http://127.0.0.1:3781");
+  await custom.clearService("threebot");
+  const flag = "--socket=/Users/me/.local/share/tailscale/tailscaled.sock";
+  assert.deepEqual(calls, [
+    [flag, "status", "--json"],
+    [flag, "status", "--json"],
+    [flag, "serve", "status", "--json"],
+    [flag, "serve", "--bg", "--https=443", "http://127.0.0.1:3781"],
+    [flag, "serve", "--https=443", "--set-path=/", "off"],
+    [flag, "serve", "--bg", "--service=svc:threebot", "--https=443", "http://127.0.0.1:3781"],
+    [flag, "serve", "clear", "svc:threebot"],
+  ]);
+
+  calls.length = 0;
+  const blank = createTailscale({ bin: "/opt/homebrew/bin/tailscale", socket: "   ", exec: fakeExec });
+  await blank.status();
+  assert.deepEqual(calls, [["status", "--json"]]);
+
+  const previous = process.env.TAILSCALE_SOCKET;
+  try {
+    process.env.TAILSCALE_SOCKET = " /var/tmp/ts.sock ";
+    calls.length = 0;
+    await createTailscale({ bin: "/opt/homebrew/bin/tailscale", exec: fakeExec }).status();
+    assert.deepEqual(calls, [["--socket=/var/tmp/ts.sock", "status", "--json"]]);
+  } finally {
+    if (previous === undefined) delete process.env.TAILSCALE_SOCKET;
+    else process.env.TAILSCALE_SOCKET = previous;
+  }
+
+  const failing = createTailscale({
+    bin: "/opt/homebrew/bin/tailscale",
+    socket: null,
+    exec: (async () => {
+      throw Object.assign(new Error("tailscale failed"), { stderr: "failed to connect to local tailscaled\n  dial unix /var/run/tailscaled.socket: connect: no such file or directory\n" });
+    }) as typeof fakeExec,
+  });
+  assert.deepEqual(await failing.status(), {
+    installed: true,
+    running: false,
+    state: "NotRunning",
+    error: "failed to connect to local tailscaled dial unix /var/run/tailscaled.socket: connect: no such file or directory",
+  });
 });
 
 test("Serve gets a free HTTPS port, and an existing route to this listener is reused", () => {

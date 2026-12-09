@@ -72,11 +72,14 @@ export function RemoteAccessPane() {
   </>;
   const ts = state.tailscale, tunnel = state.tunnel;
 
+  const tsError = !ts.running ? ts.error?.trim() : "";
   let tsDesc: React.ReactNode, tsAction: React.ReactNode = null;
-  if (ts.fromEnv) tsDesc = <>Set up in .env (TAILNET_PORT).{ts.url && <Address url={ts.url} />}</>;
+  if (ts.fromEnv) tsDesc = <>Set up in .env (TAILNET_PORT).{ts.url && <Address url={ts.url} />}{tsError && <span className="mt-1 block break-words font-mono text-[11.5px]">{tsError}</span>}</>;
   else if (!ts.installed) { tsDesc = "Tailscale isn't installed on this machine."; tsAction = <Link href="https://tailscale.com/download">Get Tailscale</Link>; }
   else if (ts.needsLogin) { tsDesc = "Tailscale is signed out on this machine."; tsAction = ts.authUrl ? <Link href={ts.authUrl}>Sign in</Link> : <span className="text-[12.5px] text-muted">Open Tailscale and sign in</span>; }
-  else if (!ts.running) tsDesc = "Tailscale isn't running on this machine. Start it, then check again.";
+  else if (!ts.running) tsDesc = tsError
+    ? <>Couldn't reach Tailscale. Start it, then check again.<span className="mt-1 block break-words font-mono text-[11.5px]">{tsError}</span></>
+    : "Tailscale isn't running on this machine. Start it, then check again.";
   else if (!ts.https) { tsDesc = "HTTPS certificates are off for your tailnet. Threebot needs them to work as an app on your phone."; tsAction = <Link href="https://login.tailscale.com/admin/dns">Turn on HTTPS</Link>; }
   else if (ts.enabled && ts.url) {
     tsDesc = <>{ts.serving === false ? "Tailscale isn't serving this link right now. Turn it off and on again." : `Only ${ts.users.join(", ")} can open it, from devices on your tailnet.`}<Address url={ts.url} /></>;

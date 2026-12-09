@@ -293,6 +293,29 @@ test("the shared failover URL waits for the Tailscale link, and shows Tailscale'
   assert.equal(serviceSwitch()!.getAttribute("aria-checked"), "false");
 });
 
+test("Remote access shows tailscaled's error detail when Tailscale can't be reached, without cluttering healthy state", async () => {
+  const detail = "failed to connect to local tailscaled: dial unix /var/run/tailscaled.socket: no such file or directory";
+  gateway = () => access(undefined, { running: false, enabled: false, url: undefined, error: detail });
+  await render(h(RemoteAccessPane));
+  assert.ok(document.body.textContent!.includes("Couldn't reach Tailscale."));
+  assert.ok(document.body.textContent!.includes(detail));
+
+  // Without an error string, keep the plain not-running message.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  gateway = () => access(undefined, { running: false, enabled: false, url: undefined, error: undefined });
+  await render(h(RemoteAccessPane));
+  assert.ok(document.body.textContent!.includes("Tailscale isn't running on this machine."));
+  assert.equal(document.body.textContent!.includes(detail), false);
+
+  // Healthy state ignores any stale error field.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  gateway = () => access(undefined, { running: true, error: detail });
+  await render(h(RemoteAccessPane));
+  assert.equal(document.body.textContent!.includes(detail), false);
+});
+
 // ---------- routines on every machine ----------
 const model = { instanceId: "provider", model: "example" };
 const routine = (id: string, extra = {}) => ({ id, title: `Routine ${id}`, prompt: "Do it", enabled: true, schedule: { type: "interval", everyMs: 3_600_000 }, projectId: "project", threadId: null,
