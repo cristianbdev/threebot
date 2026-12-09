@@ -1,0 +1,119 @@
+// The static site at threebot.dev (web/public/welcome, assembled by .github/workflows/landing.yml): every page's
+// canonical URL, structured data and local links, the sitemap and robots.txt, the calls to action, and the files
+// the workflow publishes. Reads the files only; nothing is built or served.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { landingPath } from '../../server/exposure.mts';
+
+const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const read = (file: string) => readFileSync(site + file, 'utf8');
+// Like assert.match, but names the pattern instead of printing the whole page when it fails.
+const has = (text: string, pattern: RegExp, where: string) => assert.ok(pattern.test(text), `${where}: expected ${pattern}`);
+const lacks = (text: string, pattern: RegExp, where: string) => assert.ok(!pattern.test(text), `${where}: unexpected ${pattern}`);
+
+// Each page, by the URL it is published at.
+const PAGES: Record<string, string> = {
+  'https://threebot.dev/': 'index.html',
+  'https://threebot.dev/docs/': 'docs/index.html',
+  'https://threebot.dev/vs/grok-bot/': 'vs/grok-bot/index.html',
+  'https://threebot.dev/vs/openclaw/': 'vs/openclaw/index.html',
+};
+const RELEASES = 'https://github.com/swk-tools/threebot/releases/latest';
+const SOURCE = 'https://github.com/swk-tools/threebot';
+
+const jsonLd = (html: string) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+const types = (html: string) => jsonLd(html).flatMap((doc) => (doc['@graph'] ?? [doc]).flatMap((node: { '@type': string | string[] }) => node['@type']));
+
+// The workflow copies welcome/ to the site root and to /welcome/, so a site path maps back to a file in welcome/.
+const fileFor = (url: string) => {
+  let file = url.replace(/[?#].*$/, '').replace(/^\/welcome\//, '/').slice(1);
+  if (file === '' || file.endsWith('/')) file += 'index.html';
+  return file;
+};
+// Built by the workflow (npm run build:ball), not checked in.
+const BUILT = new Set(['img/ball.js']);
+
+for (const [url, file] of Object.entries(PAGES)) {
+  test(`${url} names itself canonical, with valid structured data and working local links`, () => {
+    const html = read(file);
+    has(html, new RegExp(`<link rel="canonical" href="${url.replace(/[.]/g, '\\.')}"\\s*/?>`), file);
+    has(html, /<link rel="icon" href="\/welcome\/img\/favicon-32\.png"/, file);
+    assert.ok(jsonLd(html).length > 0, 'has JSON-LD');
+    // The workflow writes the latest release into this exact shape; anything else would silently go stale.
+    const versions = html.match(/"softwareVersion": "[^"]*"/g) ?? [];
+    assert.ok(versions.length > 0 && versions.every((v) => /"softwareVersion": "\d+\.\d+\.\d+"/.test(v)), `softwareVersion in ${file}`);
+    for (const [, ref] of html.matchAll(/(?:href|src|poster)="(\/[^"]*)"/g)) {
+      const target = fileFor(ref);
+      if (!BUILT.has(target)) assert.ok(existsSync(site + target), `${file} links to ${ref}, but ${target} is missing`);
+    }
+    for (const [, id] of html.matchAll(/<use href="#([^"]+)"/g)) has(html, new RegExp(`id="${id}"`), `${file} uses #${id}`);
+    lacks(html, /raw\.githubusercontent\.com|RokaSwK\/threebot/, `${file} points installs and links at threebot.dev and swk-tools`);
+    lacks(html, /Star on GitHub/, file);
+  });
+}
+
+test('the landing page also works where the gateway serves it at /welcome/: it links only to what the gateway serves', () => {
+  // Every other page lives only on threebot.dev, so the landing page names it by its full URL.
+  for (const [, ref] of read('index.html').matchAll(/(?:href|src|poster)="(\/[^"]*)"/g)) {
+    assert.ok(landingPath(ref.replace(/[?#].*$/, '')), `index.html links to ${ref}, which the gateway does not serve; use https://threebot.dev${ref}`);
+  }
+});
+
+test('the landing page describes the app and answers the common questions', () => {
+  const html = read('index.html');
+  const app = jsonLd(html).flatMap((doc) => doc['@graph'] ?? [doc]).find((node) => [node['@type']].flat().includes('SoftwareApplication'));
+  assert.equal(app.codeRepository, SOURCE);
+  assert.ok(app.featureList.length >= 8);
+  assert.ok(types(html).includes('FAQPage'));
+});
+
+test('the comparison pages carry an app and an FAQ, and are linked from the landing page and docs', () => {
+  for (const page of ['vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+    const found = types(read(page));
+    assert.ok(found.includes('SoftwareApplication') && found.includes('FAQPage'), `${page} has ${found}`);
+  }
+  for (const page of ['index.html', 'docs/index.html']) {
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/grok-bot\/"/, page);
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/openclaw\/"/, page);
+  }
+});
+
+test('every call to action offers Download and View source', () => {
+  for (const file of ['index.html', 'vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+    const ctas = [...read(file).matchAll(/<div class="cta[^"]*">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+    assert.ok(ctas.length >= 2, `${file} has a hero and a closing call to action`);
+    for (const cta of ctas) {
+      has(cta, new RegExp(`href="${RELEASES}"[^>]*>[\\s\\S]*?Download`), file);
+      has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View source on GitHub`), file);
+    }
+  }
+});
+
+test('the sitemap and robots.txt list every page', () => {
+  const urls = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.deepEqual(urls.sort(), [...Object.keys(PAGES), 'https://threebot.dev/llms.txt', 'https://threebot.dev/llms-full.txt'].sort());
+  const robots = read('robots.txt');
+  assert.match(robots, /^Allow: \/$/m);
+  assert.match(robots, /^Sitemap: https:\/\/threebot\.dev\/sitemap\.xml$/m);
+  assert.match(robots, /llms\.txt/);
+  assert.match(robots, /llms-full\.txt/);
+});
+
+test('the deploy workflow publishes the pages, the llms files and both installers', () => {
+  const workflow = readFileSync(repo + '.github/workflows/landing.yml', 'utf8');
+  for (const line of [
+    'cp -R web/public/welcome/vs _site/vs',
+    'cp -R web/public/welcome/docs _site/docs',
+    'cp web/public/welcome/llms.txt _site/llms.txt',
+    'cp web/public/welcome/llms-full.txt _site/llms-full.txt',
+    'cp install.sh _site/install.sh',
+    'cp install.ps1 _site/install.ps1',
+    'cp web/src/landing/sw-reset.js _site/sw.js',
+  ]) assert.ok(workflow.includes(line), line);
+  assert.match(workflow, /_site\/vs\/\*\/index\.html/, 'the release version is written into the comparison pages too');
+  assert.ok(existsSync(repo + 'install.ps1') && existsSync(repo + 'install.sh'));
+  for (const file of ['llms.txt', 'llms-full.txt']) assert.match(read(file), /threebot\.dev\/install\.sh/);
+});
