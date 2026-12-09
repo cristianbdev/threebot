@@ -15,6 +15,8 @@ export type RichMarkdownProps = {
   bots?: { slug: string; name: string }[];
   components?: Omit<Components, "pre" | "code">;
   urlTransform?: Options["urlTransform"];
+  /** Tables with more than three rows are sortable and filterable by default; a read-only viewer can turn that off. */
+  sortableTables?: boolean;
 };
 
 function literalCode(node: ExtraProps["node"]) {
@@ -77,7 +79,7 @@ function textOfNode(node: ReactNode): string {
  * visible, described cue that there are more columns. Tables with more than
  * three body rows also offer inline filtering and column sorting.
  */
-function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef<"table"> & ExtraProps) {
+function RichTable({ children, node: _node, sortable = true, ...props }: ComponentPropsWithoutRef<"table"> & ExtraProps & { sortable?: boolean }) {
   const hintId = useId();
   const scroll = useRef<HTMLDivElement>(null);
   const [scrollable, setScrollable] = useState(false);
@@ -89,7 +91,7 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
   const thead = parts.find((c) => isValidElement(c) && c.type === "thead");
   const tbody = parts.find((c) => isValidElement(c) && c.type === "tbody");
   const bodyRows = isValidElement<{ children?: ReactNode }>(tbody) ? Children.toArray(tbody.props.children) : [];
-  const interactive = isValidElement<{ children?: ReactNode }>(thead) && isValidElement<{ children?: ReactNode }>(tbody) && bodyRows.length > 3;
+  const interactive = sortable && isValidElement<{ children?: ReactNode }>(thead) && isValidElement<{ children?: ReactNode }>(tbody) && bodyRows.length > 3;
 
   const measure = () => {
     const element = scroll.current;
@@ -185,11 +187,13 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
 }
 
 /** Drop-in message renderer. Caller retains workspace/link/image navigation. */
-export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {
+export function RichMarkdown({ children, bots = [], components, urlTransform, sortableTables = true }: RichMarkdownProps) {
+  const table = useMemo(() => (props: ComponentPropsWithoutRef<"table"> & ExtraProps) => <RichTable {...props} sortable={sortableTables} />, [sortableTables]);
+  const renderers = useMemo(() => ({ table, ...components, pre: RichPre, code: RichCode }), [table, components]);
   return <ReactMarkdown
     skipHtml
     remarkPlugins={[[remarkGfm, { singleTilde: false }], [remarkMath, { backslashDelimiters: true }], remarkProse, [remarkBotLinks, { bots }]]}
-    components={{ table: RichTable, ...components, pre: RichPre, code: RichCode }}
+    components={renderers}
     urlTransform={urlTransform ?? ((url) => parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url))}
   >{children}</ReactMarkdown>;
 }

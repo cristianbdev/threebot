@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { CodingWorkRows } from "./MachinesPane";
@@ -30,8 +30,9 @@ import { formatTokens, readBotUsage, totalIn } from "../lib/usageApi";
 import { pushDeviceStatus, type PushDeviceStatus } from "../lib/push";
 import "./routines.css";
 import { anyAlert, effectiveAlerts, routineOwner, routinePlace, taskForBot } from "../lib/routineAlerts";
-import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, copyWebhookUrl, displayTimezone, moveRoutineToChat, removeRoutine, routineDate, routineDestination, routineHistory, scheduleText, setRoutineModel, testRoutine, threadMode } from "../lib/routines";
+import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, clearRoutineProgress, copyWebhookUrl, displayTimezone, isLocalBot, moveRoutineToChat, readRoutineProgress, removeRoutine, routineDate, routineDestination, routineHistory, scheduleText, setRoutineModel, testRoutine, threadMode, type RoutineProgressNote } from "../lib/routines";
 import { shellWithCard } from "../lib/t3Cards";
+import { RichMarkdown } from "./RichMarkdown";
 export { scheduleText } from "../lib/routines";
 
 /**
@@ -640,12 +641,186 @@ function RoutineDetail({ bot, task, onBack, onEdit }: { bot: Bot; task: Schedule
       </>}
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" ref={status} />
     </div></Section>
+    <RoutineProgress bot={bot} task={task} fresh={mode === "fresh_session"} ambiguous={ambiguous} announce={announce} />
     <Section title="Notifications"><RoutineNotifications bot={bot} task={task} /></Section>
     {task.schedule.type === "webhook" && <WebhookDetails task={task} />}
     <RoutineHistory task={task} timezone={timezone} bot={bot} />
     {confirm ? <div className="flex flex-wrap items-center gap-2"><span className="flex-1 text-[13px]">Delete this routine?</span><Pill variant="soft" disabled={!!pending} onClick={() => setConfirm(false)}>Cancel</Pill><Pill variant="danger" disabled={!!pending} onClick={() => void action("delete", async () => { await removeRoutine(task); onBack(); })}>{pending === "delete" ? "Deleting…" : "Delete"}</Pill></div> : <button onClick={() => setConfirm(true)} className="flex min-h-10 items-center gap-2 px-1 text-[13px] text-danger hover:underline"><Trash2 size={13} /> Delete routine</button>}
   </div>;
 }
+const PROGRESS_PREVIEW_LINES = 6;
+const PROGRESS_PREVIEW_CHARS = 420;
+
+/** A long note keeps its first lines; the cut is in the Markdown, so nothing focusable hides inside a clip. */
+function progressPreview(text: string): string {
+  const kept: string[] = [];
+  for (const line of text.split("\n").slice(0, PROGRESS_PREVIEW_LINES)) {
+    if (kept.length && kept.join("\n").length + 1 + line.length > PROGRESS_PREVIEW_CHARS) break;
+    kept.push(line);
+  }
+  const joined = kept.join("\n");
+  const cut = joined.length > PROGRESS_PREVIEW_CHARS ? joined.slice(0, PROGRESS_PREVIEW_CHARS).replace(/\s+\S*$/u, "") : joined;
+  return cut.trimEnd();
+}
+
+function longProgress(text: string): boolean {
+  return text.split("\n").length > PROGRESS_PREVIEW_LINES || text.length > PROGRESS_PREVIEW_CHARS;
+}
+
+/** KB with one decimal at most: `7.5 of 8 KB`, the same numbers the Bot sees. */
+function progressKb(bytes: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(bytes / 1024);
+}
+
+/**
+ * Details › Routine › Progress note: the one note a routine keeps between runs. It sits between Where
+ * it runs and Notifications, reads only this machine's Bot folder, and stays out of the way when there
+ * is nothing to say: no note, no fresh-session promise, no section.
+ */
+function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; task: ScheduledTask; fresh: boolean; ambiguous: boolean; announce: (text: string) => void }) {
+  const machines = useApp((s) => s.machines);
+  const timezone = displayTimezone(useApp((s) => s.settings?.timezone ?? ""));
+  const local = isLocalBot(bot, machines);
+  const [note, setNote] = useState<RoutineProgressNote | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [remote, setRemote] = useState(!local);
+  const [hidden, setHidden] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<"failed" | "conflict" | "running" | "remote" | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const clearAction = useRef<HTMLButtonElement>(null);
+  const confirmBox = useRef<HTMLDivElement>(null);
+  const refocusClear = useRef(false);
+  const readController = useRef<AbortController | null>(null);
+  const questionId = useId();
+  const running = task.lastRunStatus === "running";
+
+  useEffect(() => {
+    if (ambiguous) return;
+    if (!local) { setRemote(true); setHidden(false); setNote(null); setFailed(false); setLoading(false); return; }
+    const controller = new AbortController();
+    readController.current = controller;
+    setLoading(true); setFailed(false);
+    readRoutineProgress(bot.slug, task.id, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        if (!result.available) {
+          // Ambiguous or an older gateway: nothing to show, and nothing this screen may guess at.
+          setNote(null); setRemote(result.reason === "remote"); setHidden(result.reason !== "remote");
+          return;
+        }
+        // A note that arrived after a clear brings the section back to reading, not to the cleared state.
+        if (result.status === "too_large" || result.progress !== null) setCleared(false);
+        setHidden(false); setRemote(false); setNote(result); setExpanded(false);
+      })
+      .catch(() => { if (!controller.signal.aborted) { setLoading(false); setFailed(true); } });
+    return () => { controller.abort(); if (readController.current === controller) readController.current = null; };
+  }, [ambiguous, bot.slug, task.id, task.lastRunAt, task.lastRunStatus, local, revision]);
+
+  // A different routine or Bot starts clean, never showing the previous one's note or confirmation.
+  useEffect(() => {
+    setNote(null); setCleared(false); setConfirming(false); setClearError(null); setExpanded(false);
+  }, [bot.slug, task.id]);
+
+  // The confirmation opens on Cancel: the safe choice keeps the note, and the focus says so.
+  useEffect(() => {
+    if (confirming) confirmBox.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    else if (refocusClear.current) { refocusClear.current = false; clearAction.current?.focus(); }
+  }, [confirming]);
+
+  const clear = async (expected: string | null | undefined) => {
+    if (clearing) return;
+    setClearing(true); setClearError(null);
+    try {
+      const result = await clearRoutineProgress(bot.slug, task.id, expected);
+      if (result.ok) {
+        readController.current?.abort();
+        readController.current = null;
+        setLoading(false); setFailed(false);
+        setNote(null); setCleared(true); setConfirming(false); setClearError(null); setExpanded(false);
+        heading.current?.focus();
+        announce("Progress note cleared.");
+      } else if (result.code === "conflict") {
+        // Reload the newer note so the next confirmation clears what the user has just reviewed.
+        setRevision((r) => r + 1); setClearError("conflict");
+      } else if (result.code === "running") setClearError("running");
+      else if (result.code === "remote") setClearError("remote");
+      else setClearError("failed");
+    } catch { setClearError("failed"); }
+    finally { setClearing(false); }
+  };
+
+  if (ambiguous) return null;
+  if (hidden) return null;
+  if (remote && !fresh) return null;
+  // A saved note is the section; an empty read is not a note the user needs to see.
+  const saved = note && (note.status === "too_large" || note.progress !== null) ? note : null;
+  if (!remote && !saved && !failed && !cleared && !fresh) return null;
+
+  const refresh = local && !remote && (
+    <button type="button" onClick={() => setRevision((r) => r + 1)} aria-label="Refresh progress note" disabled={loading}
+      className="grid min-h-10 min-w-10 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-40 max-sm:min-h-11">
+      <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
+    </button>
+  );
+  const size = saved?.status === "ok" && saved.bytes / saved.maxBytes >= 0.9 ? <span className="ml-2">{progressKb(saved.bytes)} of {progressKb(saved.maxBytes)} KB</span> : null;
+
+  return <div className="mb-5">
+    <div className="mb-1.5 flex items-center px-1 text-[12.5px] text-muted">
+      <h3 ref={heading} tabIndex={-1} className="min-w-0 font-normal outline-none">Progress note</h3>
+      <span className="ml-auto">{refresh}</span>
+    </div>
+    <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]" aria-busy={(loading && !!saved) || undefined}>
+      <p className="text-[12px] leading-relaxed text-muted">Where this routine left off and what's next.</p>
+      {remote
+        ? <p className="mt-1">The progress note is on the Bot's machine and isn't available here.</p>
+        : loading && !saved && !failed
+          ? <p className="mt-1 text-muted">Loading progress note…</p>
+          : null}
+      {failed && <>
+        <p role="alert" className="mt-1 break-words text-danger">{saved ? "Couldn't refresh the progress note. Showing the last loaded note." : "Couldn't load the progress note."}</p>
+        <button type="button" onClick={() => setRevision((r) => r + 1)} disabled={loading} className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11">Retry</button>
+      </>}
+      {!remote && saved && <>
+        {saved.updatedAt && <p className="mt-1 text-[12px] text-muted">Updated {routineDate(saved.updatedAt, timezone)}{size}</p>}
+        {saved.status === "too_large"
+          ? <>
+            <p className="mt-1 break-words">This progress note is over the 8 KB limit and can't be read. Ask the Bot to shorten or clear it.</p>
+            <p className="mt-1 text-[12px] text-muted">It is {progressKb(saved.bytes)} KB.</p>
+          </>
+          : saved.progress !== null && <div className="md mt-1 min-w-0 max-w-full [overflow-wrap:anywhere] text-[13px] leading-[19px]">
+            <RichMarkdown sortableTables={false}>{longProgress(saved.progress) && !expanded ? progressPreview(saved.progress) : saved.progress}</RichMarkdown>
+          </div>}
+        {saved.status === "ok" && saved.progress !== null && longProgress(saved.progress) && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-1 flex min-h-10 items-center text-[13px] text-fg hover:underline max-sm:min-h-11">{expanded ? "Show less" : "Show more"}</button>}
+      </>}
+      {!remote && !saved && !failed && fresh && !loading && <p className="mt-1">No progress note yet. The routine can save one between runs.</p>}
+      {!remote && !saved && !failed && cleared && !fresh && !loading && <p className="mt-1 text-muted">Progress note cleared.</p>}
+      {!remote && saved && !confirming && <div className="mt-2 border-t border-line pt-2">
+        <button ref={clearAction} type="button" disabled={running || clearing} onClick={() => { setClearError(null); setConfirming(true); }} className="flex min-h-10 items-center text-[13px] text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11">Clear progress note</button>
+        {running && <p className="mt-1 text-[12px] text-muted">A run is in progress. You can clear the note when it finishes.</p>}
+      </div>}
+      {!remote && confirming && <div ref={confirmBox} role="group" aria-labelledby={questionId} className="mt-2 rounded-xl border border-line px-3 py-2">
+        <p id={questionId}>Clear this progress note? The next run won't have this note to refer to.</p>
+        {clearError === "failed" && <p role="alert" className="mt-1 text-[12px] text-danger">Couldn't clear the progress note.</p>}
+        {clearError === "conflict" && <p role="alert" className="mt-1 text-[12px] text-danger">A newer progress note was saved. Review it before clearing.</p>}
+        {clearError === "running" && <p role="alert" className="mt-1 text-[12px] text-danger">A run is in progress. You can clear the note when it finishes.</p>}
+        {clearError === "remote" && <p role="alert" className="mt-1 text-[12px] text-danger">The progress note is on the Bot's machine and isn't available here.</p>}
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Pill variant="soft" className="max-sm:min-h-11" disabled={clearing} onClick={() => { refocusClear.current = true; setConfirming(false); setClearError(null); }}>Cancel</Pill>
+          <Pill variant="soft" className="max-sm:min-h-11" disabled={clearing || running} onClick={() => void clear(saved?.updatedAt ?? null)}>{clearing ? "Clearing…" : clearError === "failed" ? "Retry" : "Clear note"}</Pill>
+        </div>
+        {running && <p className="mt-1 text-[12px] text-muted">A run is in progress. You can clear the note when it finishes.</p>}
+      </div>}
+    </div>
+  </div>;
+}
+
 function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) {
   const records = useApp((s) => s.routineAlerts);
   const [device, setDevice] = useState<PushDeviceStatus | null>(null);

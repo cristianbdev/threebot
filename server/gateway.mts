@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
 import { listMemoryNotes, readMemoryNote, memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, writeTextAtomic, type MemorySnapshot } from "./memory.mts";
-import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
+import { memoryTidyPrompt, listScheduledTasks, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
 import { ADOPTED_INSTRUCTIONS, instructionTextError, readAdoptedInstructions, readInstructions, readTextIfExists, sanitizeInstructions, saveInstructions, type InstructionsTarget } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
@@ -104,6 +104,7 @@ import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
+import { createRoutineProgressRoutes } from "./routes/routine-progress.mts";
 import { createFileSnapshots } from "./file-snapshots.mts";
 import { createFileSnapshotRoutes } from "./routes/files.mts";
 import { createClusterPeerRoutes, createMachineRoutes } from "./routes/machines.mts";
@@ -1607,6 +1608,14 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   readBody,
   requireJson,
 }));
+const routineProgressRoutes = createRoutineProgressRoutes({
+  getBot,
+  listBots,
+  records: () => routinePrefs.all(),
+  listTasks: async () => (await listScheduledTasks(await withTimeout(t3rpc(), 10_000, "T3 timed out"))).map(({ id, projectId, threadId, lastRunStatus }) => ({ id, projectId, threadId, lastRunStatus })),
+  localEnvironmentId,
+  readBody,
+});
 const tailscaleServiceRoutes = createTailscaleServiceRoutes({
   access: remoteAccess,
   status: accessStatus,
@@ -1988,6 +1997,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
+    if (await routineProgressRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (await roomRoutes.handle(req, res, url)) return;
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
