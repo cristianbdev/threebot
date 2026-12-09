@@ -81,28 +81,33 @@ test('the comparison pages carry an app and an FAQ, and are linked from the land
   }
 });
 
-test('every call to action offers Download and View source', () => {
+test('every call to action offers Download and the GitHub source', () => {
   for (const file of ['index.html', 'vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
     const ctas = [...read(file).matchAll(/<div class="cta[^"]*">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
     assert.ok(ctas.length >= 2, `${file} has a hero and a closing call to action`);
     for (const cta of ctas) {
       has(cta, new RegExp(`href="${RELEASES}"[^>]*>[\\s\\S]*?Download`), file);
-      has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View source on GitHub`), file);
+      has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View (?:source )?on GitHub`), file);
     }
   }
 });
 
-test('the landing page shows the GitHub star count in the nav and both GitHub CTAs', () => {
+test('the landing page leads with Download and shows the GitHub star count in the nav and both GitHub CTAs', () => {
   const html = read('index.html');
   const counts = [...html.matchAll(/<span data-star-count>(\d+(?:\.\d+)?[KMBT]?)<\/span>/g)];
   assert.equal(counts.length, 3, 'nav, hero CTA, and closing CTA each carry a star count');
   has(html, new RegExp(`<nav[\\s\\S]*?href="${SOURCE}"[^>]*>[\\s\\S]*?GitHub[\\s\\S]*?data-star-count[\\s\\S]*?</nav>`), 'nav GitHub button');
+  has(html, new RegExp(`<nav[\\s\\S]*?<a class="btn sm[^"]*" href="${RELEASES}"[^>]*>Download</a>[\\s\\S]*?</nav>`), 'nav Download button');
   const ctas = [...html.matchAll(/<div class="cta[^"]*">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
   assert.equal(ctas.length, 2, 'index.html has a hero and a closing CTA');
   for (const cta of ctas) {
-    has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View source on GitHub[\\s\\S]*?data-star-count`), 'index.html CTA');
+    has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View on GitHub[\\s\\S]*?data-star-count`), 'index.html CTA');
   }
   has(html, /https:\/\/api\.github\.com\/repos\/swk-tools\/threebot["']/, 'live star count fetch');
+  // Download and the star count come straight after the lede, before the install box, so they sit above the fold.
+  const hero = html.slice(html.indexOf('<header class="hero"'), html.indexOf('</header>'));
+  const [heroCta, heroInstall] = [hero.indexOf('<div class="cta'), hero.indexOf('id="install"')];
+  assert.ok(heroCta >= 0 && heroCta < heroInstall, 'the hero CTA comes before the install box');
 });
 
 test('the sitemap and robots.txt list every page', () => {
