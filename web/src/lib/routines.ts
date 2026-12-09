@@ -79,9 +79,11 @@ export function routineInput({ task, bot, title, prompt, schedule, commandId }: 
   const thread = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
   const modelSelection = existing?.modelSelection ?? thread?.modelSelection ?? bot.model;
   if (!modelSelection || !bot.projectId) throw new Error("This Bot needs a project and model before creating a routine.");
-  const parsedSchedule = parseSchedule(schedule);
+  // A schedule the routine already runs on is kept as T3 stored it, even when an older T3 accepted a value this form no longer offers.
+  const untouched = !!existing && routineScheduleSame(schedule, existing.schedule);
+  const parsedSchedule = parseSchedule(schedule, untouched);
   if (parsedSchedule.type === "webhook" && parsedSchedule.signature && !parsedSchedule.signature.secret && !(existing?.schedule.type === "webhook" && existing.webhook?.hasSecret)) throw new Error("Enter a signing secret for HMAC verification.");
-  return { ...(existing ? { id: existing.id, requireExisting: true } : {}), commandId, title: nonempty(title), prompt: nonempty(prompt), enabled: existing?.enabled ?? false, schedule: parsedSchedule, projectId: existing?.projectId ?? bot.projectId, threadId: existing ? existing.threadId : bot.mainThreadId, workspaceStrategy: existing?.workspaceStrategy ?? { type: "root" }, modelSelection, runtimeMode: existing?.runtimeMode ?? "approval-required", interactionMode: existing?.interactionMode ?? "default", createdBy: existing?.createdBy ?? "user", creationSource: existing?.creationSource ?? "web" };
+  return { ...(existing ? { id: existing.id, requireExisting: true } : {}), commandId, title: nonempty(title), prompt: nonempty(prompt), enabled: existing?.enabled ?? false, schedule: parsedSchedule, projectId: existing?.projectId ?? bot.projectId, threadId: existing ? existing.threadId : bot.mainThreadId, ...(existing?.threadMode === undefined ? {} : { threadMode: existing.threadMode }), workspaceStrategy: existing?.workspaceStrategy ?? { type: "root" }, modelSelection, runtimeMode: existing?.runtimeMode ?? "approval-required", interactionMode: existing?.interactionMode ?? "default", createdBy: existing?.createdBy ?? "user", creationSource: existing?.creationSource ?? "web" };
 }
 export function routineDestination(task: Pick<ScheduledTask, "threadId" | "threadMode">, bot: Pick<Bot, "mainThreadId">): RoutineDestination {
   if (threadMode(task) === "new_thread") return "new-thread";
@@ -93,9 +95,83 @@ function sameModel(left: ModelSelection, right: ModelSelection | null | undefine
   const normalize = (options: ModelSelection["options"]) => (options ?? []).map((o) => `${o.id}:${String(o.value)}`).sort().join("|");
   return normalize(left.options) === normalize(right.options);
 }
-/** A save that changes one thing and keeps everything else T3 stored, including who created the routine. */
-export function routineSaveInput(task: RoutineTask, patch: { modelSelection?: ModelSelection; threadId?: string; threadMode?: ThreadMode; workspaceStrategy?: WorkspaceStrategy } = {}): RoutineInput {
-  return { id: task.id, requireExisting: true, commandId: uuid(), title: task.title, prompt: task.prompt, enabled: task.enabled, schedule: task.schedule, projectId: task.projectId, threadId: patch.threadId ?? task.threadId, ...((patch.threadMode ?? task.threadMode) ? { threadMode: patch.threadMode ?? task.threadMode } : {}), workspaceStrategy: patch.workspaceStrategy ?? task.workspaceStrategy, modelSelection: patch.modelSelection ?? task.modelSelection, runtimeMode: task.runtimeMode, interactionMode: task.interactionMode, createdBy: task.createdBy ?? "user", creationSource: task.creationSource ?? "web" };
+/**
+ * A save that changes one thing and keeps everything else T3 stored, including who created the routine.
+ * The schedule is copied as it is unless the patch replaces it, so a routine T3 accepted before this
+ * form existed keeps running exactly as it did, and a signature secret never leaves the server.
+ */
+export function routineSaveInput(task: RoutineTask, patch: { title?: string; prompt?: string; schedule?: RoutineSchedule; modelSelection?: ModelSelection; threadId?: string; threadMode?: ThreadMode; workspaceStrategy?: WorkspaceStrategy } = {}): RoutineInput {
+  const schedule = patch.schedule === undefined ? task.schedule : routineScheduleSame(patch.schedule, task.schedule) ? task.schedule : parseSchedule(patch.schedule);
+  const mode = patch.threadMode ?? task.threadMode;
+  return { id: task.id, requireExisting: true, commandId: uuid(), title: patch.title === undefined ? task.title : nonempty(patch.title), prompt: patch.prompt === undefined ? task.prompt : nonempty(patch.prompt), enabled: task.enabled, schedule, projectId: task.projectId, threadId: patch.threadId ?? task.threadId, ...(mode ? { threadMode: mode } : {}), workspaceStrategy: patch.workspaceStrategy ?? task.workspaceStrategy, modelSelection: patch.modelSelection ?? task.modelSelection, runtimeMode: task.runtimeMode, interactionMode: task.interactionMode, createdBy: task.createdBy ?? "user", creationSource: task.creationSource ?? "web" };
+}
+/** What the schedule editor holds: the stored schedule as the form shows it, and an exact copy of a value it does not offer. */
+export type RoutineScheduleUnit = "seconds" | "minutes" | "hours" | "days";
+export type RoutineScheduleDraft =
+  | { type: "interval"; amount: string; unit: RoutineScheduleUnit }
+  | { type: "fixed_time"; timeOfDay: string; weekdays: number[] }
+  | { type: "once"; local: string };
+/** A schedule as either the editor or a task holds it: a webhook carries keys T3 alone knows. */
+export type RoutineScheduleInput = ScheduledTask["schedule"];
+const UNIT_MS: Record<RoutineScheduleUnit, number> = { seconds: 1_000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+const everyDay = [0, 1, 2, 3, 4, 5, 6];
+const pad = (value: number) => String(value).padStart(2, "0");
+/** An instant on the browser's wall clock, as a `datetime-local` field shows it. */
+export function localDateTime(at: string) { const date = new Date(at); if (Number.isNaN(date.getTime())) throw new Error("Choose a valid date and time."); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`; }
+/** An instant as ISO with the browser's offset, so the server reads the wall clock the user picked. */
+export function localOffsetIso(date: Date) { const offset = -date.getTimezoneOffset(); const abs = Math.abs(offset); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00${offset < 0 ? "-" : "+"}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`; }
+const clock = (timeOfDay: string) => (timeOfDay.length === 4 ? `0${timeOfDay}` : timeOfDay);
+/** The stored schedule in the form's own terms. Throws for a webhook, which has no schedule to edit. */
+export function routineScheduleDraft(schedule: RoutineScheduleInput): RoutineScheduleDraft {
+  if (schedule.type === "interval") {
+    // An inherited interval under a minute keeps its exact value instead of being rounded to one the form offers.
+    const unit: RoutineScheduleUnit = schedule.everyMs % UNIT_MS.days === 0 ? "days" : schedule.everyMs % UNIT_MS.hours === 0 ? "hours" : schedule.everyMs % UNIT_MS.minutes === 0 ? "minutes" : "seconds";
+    return { type: "interval", amount: String(schedule.everyMs / UNIT_MS[unit]), unit };
+  }
+  if (schedule.type === "fixed_time") return { type: "fixed_time", timeOfDay: clock(schedule.timeOfDay), weekdays: schedule.weekdays?.length ? [...schedule.weekdays] : [...everyDay] };
+  if (schedule.type === "once") return { type: "once", local: localDateTime(schedule.runAt) };
+  throw new Error("A webhook routine runs when its sender calls it, so it has no schedule to edit.");
+}
+/**
+ * The form's draft as a schedule. Strict about a new value, exact about one the routine already has,
+ * so an inherited interval under a minute, an all-days week or an untouched date stays untouched.
+ */
+export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: RoutineScheduleInput): RoutineSchedule {
+  if (draft.type === "interval") {
+    // An untouched inherited interval (even sub-second or under a minute) stays exactly as T3 stored it.
+    if (stored.type === "interval") {
+      const baseline = routineScheduleDraft(stored);
+      if (baseline.type === "interval" && baseline.unit === draft.unit && baseline.amount === draft.amount.trim()) return stored;
+    }
+    const amount = Number(draft.amount.trim());
+    if (!/^\d+$/.test(draft.amount.trim()) || !Number.isSafeInteger(amount) || amount < 1) throw new Error("Enter a whole number of at least 1.");
+    const everyMs = amount * UNIT_MS[draft.unit];
+    if (!Number.isSafeInteger(everyMs)) throw new Error("Enter a whole number of at least 1.");
+    if (stored.type === "interval" && stored.everyMs === everyMs) return stored;
+    if (everyMs < 60_000) throw new Error("Choose an interval of at least 1 minute.");
+    return { type: "interval", everyMs };
+  }
+  if (draft.type === "fixed_time") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.timeOfDay)) throw new Error("Choose a valid time.");
+    if (!draft.weekdays.length) throw new Error("Choose at least one day.");
+    const weekdays = [...new Set(draft.weekdays)].sort((a, b) => a - b);
+    return weekdays.length === everyDay.length ? { type: "fixed_time", timeOfDay: draft.timeOfDay } : { type: "fixed_time", timeOfDay: draft.timeOfDay, weekdays };
+  }
+  if (stored.type === "once" && draft.local === localDateTime(stored.runAt)) return stored;
+  const date = draft.local ? new Date(draft.local) : new Date(Number.NaN);
+  if (Number.isNaN(date.getTime())) throw new Error("Choose a valid date and time.");
+  if (date.getTime() <= Date.now()) throw new Error("Choose a date and time in the future.");
+  return { type: "once", runAt: localOffsetIso(date) };
+}
+/** Whether two schedules say the same thing to T3, including an omitted every-day list and an offset spelling. */
+export function routineScheduleSame(left: RoutineScheduleInput, right: RoutineScheduleInput) {
+  const key = (schedule: RoutineScheduleInput) => {
+    if (schedule.type === "interval") return `interval:${schedule.everyMs}`;
+    if (schedule.type === "fixed_time") { const days = schedule.weekdays?.length ? [...new Set(schedule.weekdays)].sort((a, b) => a - b) : everyDay; return `fixed_time:${clock(schedule.timeOfDay)}:${days.length === everyDay.length ? "every" : days.join(",")}`; }
+    if (schedule.type === "once") { const at = Date.parse(schedule.runAt); return `once:${Number.isNaN(at) ? schedule.runAt : new Date(at).toISOString()}`; }
+    return `webhook:${JSON.stringify(schedule)}`;
+  };
+  return key(left) === key(right);
 }
 /** The model a Bot's chat runs on, wherever the block shows it. */
 export function chatModelFrom(bot: Bot, thread: ThreadShell | undefined, project: ProjectShell | undefined): ModelSelection | null {
@@ -128,7 +204,7 @@ export async function setRoutineModel(task: ScheduledTask, bot: Bot, selection: 
     const launched = record(await client.call<unknown>("orchestration.launchThread", { commandId: uuid(), threadId: `${ROUTINE_THREAD_PREFIX}${uuid()}`, projectId: bot.projectId, title: existing.title, modelSelection: selection, runtimeMode, interactionMode, workspaceStrategy: { type: "root" } }));
     const threadId = nonempty(launched.threadId);
     try {
-      return await saveRoutine(routineSaveInput(existing, { threadId, threadMode: threadMode(existing), workspaceStrategy: { type: "root" }, modelSelection: selection }));
+      return await saveThrough(routineSaveInput(existing, { threadId, threadMode: threadMode(existing), workspaceStrategy: { type: "root" }, modelSelection: selection }), task.environmentId);
     } catch (cause) {
       // The routine stayed in the chat; keep the thread this attempt created out of the way.
       await client.dispatch({ type: "thread.archive", threadId }).catch(() => {});
@@ -139,29 +215,51 @@ export async function setRoutineModel(task: ScheduledTask, bot: Bot, selection: 
     if (!existing.threadId) throw new Error("This routine has no conversation.");
     await client.dispatch({ type: "thread.model-selection.set", threadId: existing.threadId, modelSelection: selection });
   }
-  return saveRoutine(routineSaveInput(existing, { modelSelection: selection }));
+  return saveThrough(routineSaveInput(existing, { modelSelection: selection }), task.environmentId);
 }
 /** Moves a routine back into the Bot's chat; its old conversation stays in T3. */
 export async function moveRoutineToChat(task: ScheduledTask, bot: Bot): Promise<RoutineTask> {
   const existing = parseRoutineTask(task);
   if (routineDestination(existing, bot) !== "own") throw new Error("This routine already runs in the chat.");
   if (!bot.mainThreadId) throw new Error("This Bot has no conversation yet.");
-  return saveRoutine(routineSaveInput(existing, { threadId: bot.mainThreadId, threadMode: threadMode(existing), workspaceStrategy: { type: "root" } }));
+  return saveThrough(routineSaveInput(existing, { threadId: bot.mainThreadId, threadMode: threadMode(existing), workspaceStrategy: { type: "root" } }), task.environmentId);
 }
 /** The machine whose T3 owns a routine already in the list; undefined for this machine's, and for one not saved yet. */
 const machineOf = (id: string | undefined) => (id ? useApp.getState().tasks.find((t) => t.id === id)?.environmentId : undefined);
+/** An id two machines share names two routines: the machine is part of what identifies one. */
+function sameTask(left: Pick<ScheduledTask, "id" | "environmentId">, right: Pick<ScheduledTask, "id" | "environmentId">) { return (left.environmentId ?? "") === (right.environmentId ?? "") && left.id === right.id; }
 /** T3's answer goes back into the list with the machine it came from, which T3 itself does not name. */
-function reconcile(parsed: RoutineTask, environmentId?: string) { const task = tagTask(parsed, environmentId); useApp.setState((s) => ({ tasks: s.tasks.some((t) => t.id === task.id) ? s.tasks.map((t) => t.id === task.id ? task : t) : [...s.tasks, task] })); return task; }
-export async function saveRoutine(input: RoutineInput) { const environmentId = machineOf(input.id); const result = record(await environmentT3(environmentId).call<unknown>("scheduledTasks.upsert", input)); return reconcile(parseRoutineTask(result.task), environmentId); }
+function reconcile(parsed: RoutineTask, environmentId?: string) { const task = tagTask(parsed, environmentId); useApp.setState((s) => ({ tasks: s.tasks.some((t) => sameTask(t, task)) ? s.tasks.map((t) => sameTask(t, task) ? task : t) : [...s.tasks, task] })); return task; }
+/** The save itself, always through the machine named: a routine two machines share needs no guessing. */
+async function saveThrough(input: RoutineInput, environmentId: string | undefined) { const result = record(await environmentT3(environmentId).call<unknown>("scheduledTasks.upsert", input)); return reconcile(parseRoutineTask(result.task), environmentId); }
+/** Saves through the machine that owns the routine: the one named, or the one the list knows for this id. */
+export async function saveRoutine(input: RoutineInput, environmentId?: string) { return saveThrough(input, environmentId ?? machineOf(input.id)); }
+export type RoutineDetailsPatch = { title?: string; prompt?: string; schedule?: RoutineSchedule };
+/**
+ * Saves one edited field over the version the list holds now, so a change another client made to a
+ * different field in the meantime survives. A change to the very field being edited is refused, not
+ * overwritten: the caller keeps the draft and says so.
+ */
+export async function updateRoutineDetails(task: ScheduledTask, patch: RoutineDetailsPatch): Promise<RoutineTask> {
+  if (patch.title === undefined && patch.prompt === undefined && patch.schedule === undefined) throw new Error("There is nothing to save.");
+  const stored = parseRoutineTask(task);
+  const latest = useApp.getState().tasks.find((t) => sameTask(t, task)) ?? task;
+  const current = parseRoutineTask(latest);
+  const conflict = (what: string) => new Error(`This routine’s ${what} changed somewhere else while you were editing. Your draft is still here; review it and save again.`);
+  if (patch.title !== undefined && current.title !== stored.title) throw conflict("name");
+  if (patch.prompt !== undefined && current.prompt !== stored.prompt) throw conflict("instructions");
+  if (patch.schedule !== undefined && !routineScheduleSame(current.schedule, stored.schedule)) throw conflict("schedule");
+  return saveThrough(routineSaveInput(current, patch), latest.environmentId);
+}
 /** Runs keep posting in the same thread; a fresh session drops the earlier conversation from the model's context. Needs T3's `scheduledTaskThreadModes`. */
 export async function changeRoutineFreshSession(task: ScheduledTask, bot: Bot, fresh: boolean) {
   const existing = parseRoutineTask(task);
   if (threadMode(existing) === "new_thread") throw new Error("This routine starts a new conversation each run.");
-  return saveRoutine({ ...routineInput({ task: existing, bot, title: existing.title, prompt: existing.prompt, schedule: existing.schedule, commandId: uuid() }), threadMode: fresh ? "fresh_session" : "continue" });
+  return saveThrough({ ...routineInput({ task: existing, bot, title: existing.title, prompt: existing.prompt, schedule: existing.schedule, commandId: uuid() }), threadMode: fresh ? "fresh_session" : "continue" }, task.environmentId);
 }
 export async function changeRoutineEnabled(task: ScheduledTask, enabled: boolean) { const result = record(await environmentT3(task.environmentId).call<unknown>("scheduledTasks.setEnabled", { id: task.id, enabled })); return reconcile(parseRoutineTask(result.task), task.environmentId); }
 export async function testRoutine(task: ScheduledTask) { if (task.schedule.type === "webhook") throw new Error("Webhook routines run when their sender calls the private URL."); const result = record(await environmentT3(task.environmentId).call<unknown>("scheduledTasks.runNow", { id: task.id })); return reconcile(parseRoutineTask(result.task), task.environmentId); }
-export async function removeRoutine(task: ScheduledTask) { const result = record(await environmentT3(task.environmentId).call<unknown>("scheduledTasks.delete", { id: task.id })); if (result.id !== task.id) throw new Error("The server did not confirm deletion"); useApp.setState((s) => ({ tasks: s.tasks.filter((t) => t.id !== task.id) })); }
+export async function removeRoutine(task: ScheduledTask) { const result = record(await environmentT3(task.environmentId).call<unknown>("scheduledTasks.delete", { id: task.id })); if (result.id !== task.id) throw new Error("The server did not confirm deletion"); useApp.setState((s) => ({ tasks: s.tasks.filter((t) => !sameTask(t, task)) })); }
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto") {
   const s = task.schedule;

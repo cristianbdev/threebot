@@ -12,7 +12,7 @@ const window = domWindow(new Window({ url: 'http://routines.test' }));
 for (const key of ['window','document','navigator','HTMLElement','Element','Node','Event','MouseEvent','localStorage','requestAnimationFrame','cancelAnimationFrame','IntersectionObserver']) Object.defineProperty(globalThis,key,{configurable:true,value:window[key]});
 globalThis.getComputedStyle = window.getComputedStyle.bind(window); globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL('../src/',import.meta.url));
-const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {useApp, refreshRoutineRuns} from ${JSON.stringify(src+'store.ts')}; export {t3, T3RpcError} from ${JSON.stringify(src+'lib/t3.ts')};`:undefined,transform:(code,id)=>isModule(id,src+'components/Details.tsx')?{code:code+'\nexport {RoutineDetail, RoutineRow};',map:null}:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
+const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {useApp, refreshRoutineRuns} from ${JSON.stringify(src+'store.ts')}; export {t3, T3RpcError, environmentT3} from ${JSON.stringify(src+'lib/t3.ts')};`:undefined,transform:(code,id)=>isModule(id,src+'components/Details.tsx')?{code:code+'\nexport {RoutineDetail, RoutineRow};',map:null}:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
 const temp = await mkdtemp(join(tmpdir(),'bot-routine-tests-')); const file=join(temp,'test.mjs'); await writeFile(file,entryChunk(bundle).code);
 const {createElement:h,act,createRoot,chatDraft,Details,RoutineDetail,RoutineRow,useApp,t3,T3RpcError,...r} = await import(pathToFileURL(file).href);
 after(async()=>{for(const c of channels){c.port1.close();c.port2.close();}await window.happyDOM.close();await rm(temp,{recursive:true,force:true});});
@@ -56,7 +56,7 @@ test('editing a routine prepares chat without changing its stored settings or hi
  const before=structuredClone(useApp.getState().tasks);
  await render(h(Details,{bot:b,threadId:null}));
  await click([...host.querySelectorAll('button')].find(el=>el.textContent.startsWith(original.title)));
- await click(button('Edit'));
+ await click(button('Edit in chat'));
  assert.equal(chatDraft(b,b.mainThreadId).getSnapshot().text,'Edit your routine: Check example');
  assert.equal(useApp.getState().selectedThreadId,null);
  assert.equal(useApp.getState().detailsOpen,false);
@@ -69,7 +69,7 @@ test('routine chat editing preserves the existing draft and never submits automa
  chatDraft(b,b.mainThreadId).setText('Keep my draft');
  await render(h(Details,{bot:b,threadId:null}));
  await click([...host.querySelectorAll('button')].find(el=>el.textContent.startsWith(original.title)));
- await click(button('Edit'));
+ await click(button('Edit in chat'));
  assert.equal(chatDraft(b,b.mainThreadId).getSnapshot().text,'Keep my draft\n\nEdit your routine: Check example');
  assert.equal(calls.some(c=>c.tag==='scheduledTasks.upsert'||c.payload?.type==='message.dispatch'),false);
 });
@@ -124,7 +124,7 @@ test('webhook details expose no technical form or token rotation controls',async
 test('editing an open routine closes the detail and does not mount a technical editor',async(t)=>{
  const b={...bot,shape:'blob',color:'blue'};useApp.setState({bots:{lab:b},detailsTab:'details'});
  await render(h(Details,{bot:b,threadId:null}));await click([...host.querySelectorAll('button')].find(el=>el.textContent.startsWith(original.title)));
- const errors=t.mock.method(console,'error',()=>{});await click(button('Edit'));
+ const errors=t.mock.method(console,'error',()=>{});await click(button('Edit in chat'));
  assert.equal(document.querySelector('.routine-editor'),null);
  assert.ok(!errors.mock.calls.some(call=>String(call.arguments[0]).includes('same key')));
  assert.match(chatDraft(b,b.mainThreadId).getSnapshot().text,/Edit your routine/);
@@ -687,4 +687,373 @@ test('a routine reply that ends in (pass) is a quiet pass, not a report body',as
  const reported=await r.readRoutineReport({...task,id:'routine-status'},threadShell);
  assert.equal(reported.state,'finished');
  assert.match(reported.summary,/- lint \(pass\)/);
+});
+
+// Inline editing: each field of a routine is edited where it is shown, one at a time.
+const field=(label:string)=>document.querySelector<HTMLInputElement|HTMLTextAreaElement>(`[aria-label="${label}"]`);
+const there=(label:string)=>Boolean(field(label));
+const typeInto=async(el:HTMLInputElement|HTMLTextAreaElement|null,value:string)=>{
+ assert.ok(Boolean(el),'the field is on screen');
+ const proto=el instanceof window.HTMLTextAreaElement?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;
+ Object.getOwnPropertyDescriptor(proto,'value')!.set!.call(el,value);
+ await act(async()=>{el.dispatchEvent(new window.Event('input',{bubbles:true}));});
+};
+const chooseUnit=async(unit:string)=>{
+ const select=document.querySelector<HTMLSelectElement>('[aria-label="Unit"]');
+ assert.ok(Boolean(select),'the unit picker is on screen');
+ Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value')!.set!.call(select,unit);
+ await act(async()=>{select.dispatchEvent(new window.Event('change',{bubbles:true}));});
+};
+const pressEscape=async(init:KeyboardEventInit={})=>{
+ const target=document.activeElement??document.body;
+ await act(async()=>{target.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true,...init}));});
+};
+const upserts=()=>calls.filter(c=>c.tag==='scheduledTasks.upsert');
+// A control has the focus: happy-dom nodes are compared as booleans so a failure never serializes the DOM.
+const focused=(selector:string)=>assert.ok(document.activeElement===document.querySelector(selector),`${selector} has the focus`);
+// The store is what a save reads, so a task of its own lives there before it is opened.
+const mount=async(task:any)=>{useApp.setState({tasks:[structuredClone(task)]});await render(h(LiveRoutine,{bot,task}));};
+const announcement=async()=>{await act(async()=>{await new Promise(resolve=>window.setTimeout(resolve,40));});return host.textContent;};
+
+test('an inline title edit saves only the name and keeps every other stored field',async()=>{
+ const task={...original,threadId:'thread',threadMode:'continue',workspaceStrategy:{type:'root'},createdBy:'agent',creationSource:'mcp'};
+ await mount(task);
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ assert.ok(there('Routine name'),'opening the title shows the field where the title was');
+ await typeInto(field('Routine name'),'Renamed routine');
+ await click(button('Save'));
+ assert.equal(upserts().length,1);
+ const saved=upserts()[0].payload;
+ assert.equal(saved.title,'Renamed routine');assert.equal(saved.prompt,task.prompt);assert.deepEqual(saved.schedule,task.schedule);
+ assert.equal(saved.enabled,task.enabled);assert.equal(saved.threadId,'thread');assert.equal(saved.threadMode,'continue');
+ assert.deepEqual(saved.workspaceStrategy,{type:'root'});assert.deepEqual(saved.modelSelection,model);assert.equal(saved.runtimeMode,'auto');assert.equal(saved.interactionMode,'plan');
+ assert.equal(saved.createdBy,'agent');assert.equal(saved.creationSource,'mcp');assert.equal(saved.requireExisting,true);assert.ok(saved.commandId);
+ assert.ok(!('environmentId' in saved),'the machine travels beside the payload, not inside it');
+ assert.ok(!there('Routine name'),'the field closes when the save lands');
+ focused('[aria-label="Edit title"]');
+ assert.match(await announcement(),/Title updated\./);
+});
+
+test('an inline instruction edit keeps an inherited schedule and a destination T3 never stored',async()=>{
+ const task={...original,schedule:{type:'interval',everyMs:30_000}};
+ await mount(task);
+ assert.equal(button('Edit in chat').textContent.trim(),'Edit in chat','the conversation route is still there');
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ assert.ok(!document.querySelector('[aria-label="Edit instruction"]'),'the action hides while that field is open');
+ assert.ok(there('Routine instructions'),'the card becomes a field with room for the text');
+ await typeInto(field('Routine instructions'),'New instructions');
+ await click(button('Save'));
+ const saved=upserts()[0].payload;
+ assert.equal(saved.prompt,'New instructions');
+ assert.deepEqual(saved.schedule,{type:'interval',everyMs:30_000},'an interval T3 accepted before this form existed is not rounded up');
+ assert.ok(!('threadMode' in saved),'a routine with no stored mode keeps having none');
+ focused('[aria-label="Edit instruction"]');
+ assert.match(await announcement(),/Instructions updated\./);
+});
+
+test('an empty name or instruction is refused inline and nothing is sent',async()=>{
+ await mount(original);
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'   ');
+ await click(button('Save'));
+ assert.equal(upserts().length,0);
+ assert.equal(field('Routine name')?.getAttribute('aria-invalid'),'true');
+ assert.match(host.textContent,/Enter a routine name\./);
+ focused('[aria-label="Routine name"]');
+ await click(button('Cancel'));
+ await click(button('Discard'));
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ await typeInto(field('Routine instructions'),'\n ');
+ await click(button('Save'));
+ assert.equal(upserts().length,0);
+ assert.equal(field('Routine instructions')?.getAttribute('aria-invalid'),'true');
+ assert.ok(field('Routine instructions')?.getAttribute('aria-describedby'));
+});
+
+test('the schedule editor saves an interval and refuses one under a minute',async()=>{
+ await mount(original);
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.equal(document.querySelectorAll('input[type="radio"]').length,3,'one choice per kind of schedule');
+ assert.equal(document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].checked,false,'the stored daily time is not an interval');
+ await act(async()=>{document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();});
+ await typeInto(field('How often'),'2');
+ await chooseUnit('hours');
+ await click(button('Save'));
+ assert.deepEqual(upserts()[0].payload.schedule,{type:'interval',everyMs:7_200_000});
+ focused('[aria-label="Edit schedule"]');
+ assert.match(await announcement(),/Schedule updated\./);
+
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ await typeInto(field('How often'),'0');
+ await click(button('Save'));
+ assert.equal(upserts().length,1,'an interval under a minute is not sent');
+ assert.equal(field('How often')?.getAttribute('aria-invalid'),'true');
+ assert.match(host.textContent,/at least 1/);
+});
+
+test('a daily time saves its weekdays, and all seven days read as every day',async()=>{
+ await mount(original);
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.ok(there('Time'),'the stored daily time opens on its own kind');
+ await typeInto(field('Time'),'11:15');
+ await click(button('Save'));
+ assert.deepEqual(upserts()[0].payload.schedule,{type:'fixed_time',timeOfDay:'11:15',weekdays:[1,2,3,4,5]});
+
+ // Every day checked is every day: no list to keep.
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ await act(async()=>{document.querySelector<HTMLInputElement>('[aria-label="Saturday"]')!.click();});
+ await act(async()=>{document.querySelector<HTMLInputElement>('[aria-label="Sunday"]')!.click();});
+ await click(button('Save'));
+ assert.deepEqual(upserts()[1].payload.schedule,{type:'fixed_time',timeOfDay:'11:15'});
+
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ for(const day of ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'])await act(async()=>{document.querySelector<HTMLInputElement>(`[aria-label="${day}"]`)!.click();});
+ await click(button('Save'));
+ assert.equal(upserts().length,2,'a week with no day cannot be saved');
+ assert.match(host.textContent,/Choose at least one day/);
+ assert.match(host.textContent,/Uses the T3 server’s clock and daylight saving rules\./);
+});
+
+test('a one-off keeps its exact instant when untouched and saves the picked clock with its offset',async()=>{
+ const task={...original,schedule:{type:'once',runAt:'2027-11-20T09:30:00+01:00'}};
+ await mount(task);
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.ok(there('Date and time'),'the stored date opens in a date field');
+ assert.equal(field('Date and time')?.value,r.localDateTime(task.schedule.runAt));
+ await click(button('Save'));
+ assert.deepEqual(upserts()[0].payload.schedule,{type:'once',runAt:'2027-11-20T09:30:00+01:00'},'an untouched instant keeps the offset it was stored with');
+
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ await typeInto(field('Date and time'),'2028-01-02T08:15');
+ await click(button('Save'));
+ const saved=upserts()[1].payload.schedule;
+ assert.equal(saved.type,'once');
+ assert.equal(Date.parse(saved.runAt),new Date(2028,0,2,8,15).getTime(),'the wall clock the user picked is what runs');
+ assert.match(saved.runAt,/^2028-01-02T08:15:00[+-]\d{2}:\d{2}$/);
+
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ await typeInto(field('Date and time'),'2020-01-01T09:00');
+ await click(button('Save'));
+ assert.equal(upserts().length,2,'a date in the past is not sent');
+ assert.equal(field('Date and time')?.getAttribute('aria-invalid'),'true');
+ assert.match(host.textContent,/in the future/);
+});
+
+test('a webhook routine has no schedule editor and editing its name or instruction keeps the trigger intact',async()=>{
+ const task={...original,schedule:{type:'webhook',signature:{header:'x-signature',encoding:'hex',prefix:'sha256='},filters:[{path:'body.action',op:'equals',value:'opened'}],dedupe:{replayKey:'{{headers.x-id}}',coalesceWindowSeconds:120},maxDeliveryAgeMinutes:30},webhook:{url:'https://hooks.example.invalid/private-token',path:'/private-token',hasSecret:true}};
+ await mount(task);
+ assert.ok(!document.querySelector('[aria-label="Edit schedule"]'),'a webhook has nothing to schedule');
+ assert.doesNotMatch(host.textContent,/Signature header|Replay key|Coalesce key|Rotate URL token/);
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Hook renamed');
+ await click(button('Save'));
+ const saved=upserts()[0].payload;
+ assert.equal(saved.title,'Hook renamed');
+ assert.deepEqual(saved.schedule,task.schedule,'the signature, filters and dedupe stay as they were');
+ assert.ok(!JSON.stringify(saved).includes('private-token'),'the private URL never travels in a save');
+ assert.ok(!('webhook' in saved));assert.ok(!('secret' in saved.schedule.signature));
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ await typeInto(field('Routine instructions'),'New hook instruction');
+ await click(button('Save'));
+ assert.equal(upserts()[1].payload.prompt,'New hook instruction');
+ assert.deepEqual(upserts()[1].payload.schedule,task.schedule);
+});
+
+test('the same routine id on two machines saves, reconciles and deletes on its own machine',async()=>{
+ const local={...original,title:'Local routine',threadId:'thread',threadMode:'continue'};
+ const remote={...original,environmentId:'env-remote',title:'Remote routine',threadId:'thread',threadMode:'continue'};
+ useApp.setState({tasks:[local,remote]});
+ const remoteCalls=[];
+ const client=r.environmentT3('env-remote');
+ client.connect=()=>{};
+ client.call=async(tag:string,payload:any)=>{remoteCalls.push({tag,payload});return {task:{...remote,...payload}};};
+
+ const saved=await r.updateRoutineDetails(remote,{title:'Remote renamed'});
+ assert.equal(upserts().length,0,'this machine’s T3 is not asked about another machine’s routine');
+ assert.equal(remoteCalls.length,1);assert.equal(remoteCalls[0].tag,'scheduledTasks.upsert');
+ assert.ok(!('environmentId' in remoteCalls[0].payload),'the machine travels beside the payload');
+ assert.equal(saved.environmentId,'env-remote');
+ let tasks=useApp.getState().tasks;
+ assert.equal(tasks.length,2);assert.equal(tasks.find(t=>t.environmentId==='env-remote')?.title,'Remote renamed');
+ assert.equal(tasks.find(t=>t.environmentId===undefined)?.title,'Local routine','the other machine’s entry is untouched');
+
+ await r.updateRoutineDetails(local,{prompt:'Local instruction'});
+ assert.equal(upserts().length,1);assert.equal(remoteCalls.length,1,'a save goes to the machine that owns the routine');
+ tasks=useApp.getState().tasks;
+ assert.equal(tasks.find(t=>t.environmentId===undefined)?.prompt,'Local instruction');
+ assert.equal(tasks.find(t=>t.environmentId==='env-remote')?.prompt,remote.prompt);
+
+ transport=async()=>({id:local.id});
+ await r.removeRoutine(local);
+ tasks=useApp.getState().tasks;
+ assert.equal(tasks.length,1);assert.equal(tasks[0].environmentId,'env-remote','deleting one machine’s routine leaves the other');
+});
+
+test('repeated Save clicks send one upsert, and a failure keeps the draft to retry',async()=>{
+ let resolve:((value:unknown)=>void)|undefined;
+ transport=()=>new Promise(done=>{resolve=done;});
+ await mount(original);
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Renamed once');
+ await act(async()=>{const save=button('Save');save.click();save.click();});
+ assert.equal(upserts().length,1,'a second click is not a second save');
+ assert.ok(Boolean(button('Saving…')));
+ assert.ok(there('Routine name'),'the field stays while the save is in flight');
+ assert.equal(field('Routine name')?.disabled,true,'draft controls stay disabled while saving');
+ await act(async()=>{resolve?.({task:{...original,title:'Renamed once'}});});
+ assert.ok(!there('Routine name'));
+
+ transport=async()=>{throw Error('Denied');};
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Renamed twice');
+ await click(button('Save'));
+ assert.match(host.textContent,/Denied/);
+ assert.equal(field('Routine name')?.value,'Renamed twice','the draft survives a failed save');
+ focused('[aria-label="Routine name"]');
+ transport=async(tag,payload)=>({task:{...original,...payload}});
+ await click(button('Save'));
+ assert.equal(upserts().length,3);assert.ok(!there('Routine name'));
+});
+
+test('a change another client made to the field being edited is refused and the draft stays',async()=>{
+ useApp.setState({tasks:[structuredClone(original)]});
+ // This view holds the version it opened: another client rewrites the routine while the field is being typed.
+ await render(h(RoutineDetail,{bot,task:original,onBack(){},onEdit(){}}));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'My new name');
+ await act(async()=>useApp.setState(s=>({tasks:s.tasks.map(t=>({...t,title:'Renamed elsewhere'}))})));
+ await click(button('Save'));
+ assert.equal(upserts().length,0,'the field someone else just changed is not overwritten');
+ assert.match(host.textContent,/changed somewhere else/);
+ assert.equal(field('Routine name')?.value,'My new name','the draft is still here to review');
+});
+
+test('leaving an editor with an unsaved draft asks first, and an untouched one just closes',async()=>{
+ await mount(original);
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ assert.doesNotMatch(host.textContent,/Discard changes\?/,'nothing typed, nothing to ask');
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ assert.ok(there('Routine instructions'),'an untouched field opens the next one directly');
+ await click(button('Cancel'));
+ assert.ok(!there('Routine instructions'));
+ focused('[aria-label="Edit instruction"]');
+
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ await typeInto(field('Routine instructions'),'Half-typed');
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.match(host.textContent,/Discard changes\?/);
+ assert.equal(document.activeElement?.textContent,'Keep editing','the safe choice has the focus');
+ await click(button('Keep editing'));
+ assert.doesNotMatch(host.textContent,/Discard changes\?/);
+ assert.equal(field('Routine instructions')?.value,'Half-typed','keeping the draft keeps the text');
+ focused('[aria-label="Routine instructions"]');
+ await click(button('Cancel'));
+ assert.match(host.textContent,/Discard changes\?/);
+ await click(button('Discard'));
+ assert.ok(!there('Routine instructions'),'discarding closes the editor');
+ assert.ok(Boolean(document.querySelector('[aria-label="Edit schedule"]')));
+ assert.equal(upserts().length,0,'a discarded draft sends nothing');
+
+ let chatEdits=0;
+ await render(h(RoutineDetail,{bot,task:original,onBack(){},onEdit(){chatEdits++;}}));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Draft before chat');
+ await click(button('Edit in chat'));
+ assert.equal(chatEdits,0,'Edit in chat asks before discarding an inline draft');
+ assert.match(host.textContent,/Discard changes\?/);
+ await click(button('Discard'));
+ assert.equal(chatEdits,1,'discarding proceeds to Edit in chat');
+});
+
+test('Escape closes the field without reaching the app shortcut and never interrupts a composition',async()=>{
+ const seen:string[]=[];
+ const listener=(event:KeyboardEvent)=>{seen.push(event.key);};
+ window.addEventListener('keydown',listener);
+ try{
+  await mount(original);
+  await click(document.querySelector('[aria-label="Edit title"]'));
+  await typeInto(field('Routine name'),'Typing…');
+  await pressEscape({isComposing:true});
+  assert.ok(there('Routine name'),'an Escape that belongs to an input method is left alone');
+  assert.doesNotMatch(host.textContent,/Discard changes\?/);
+  await pressEscape();
+  assert.match(host.textContent,/Discard changes\?/,'a draft asks before Escape throws it away');
+  await click(button('Discard'));
+  assert.ok(!there('Routine name'));
+  await click(document.querySelector('[aria-label="Edit title"]'));
+  await pressEscape();
+  assert.ok(!there('Routine name'),'an untouched field closes on Escape');
+  assert.deepEqual(seen,['Escape'],'only the composing key reached the app shortcut');
+  focused('[aria-label="Edit title"]');
+ }finally{window.removeEventListener('keydown',listener);}
+});
+
+test('a running routine still edits its fields, with a note about when the change applies',async()=>{
+ const task={...original,lastRunStatus:'running'};
+ await render(h(RoutineDetail,{bot,task,onBack(){},onEdit(){}}));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ assert.ok(there('Routine name'),'a run in progress does not block editing the name');
+ assert.match(host.textContent,/Changes apply to future runs\./);
+ await click(button('Cancel'));
+ await click(document.querySelector('[aria-label="Edit instruction"]'));
+ assert.match(host.textContent,/Changes apply to future runs\./);
+});
+
+test('the helpers keep a stored schedule exact and refuse a new one under a minute',()=>{
+ const inherited=r.parseRoutineTask({...original,schedule:{type:'interval',everyMs:30_000}});
+ assert.deepEqual(r.routineSaveInput(inherited,{title:'Renamed'}).schedule,{type:'interval',everyMs:30_000});
+ assert.deepEqual(r.routineSaveInput(inherited,{schedule:{type:'interval',everyMs:30_000}}).schedule,{type:'interval',everyMs:30_000});
+ assert.throws(()=>r.routineSaveInput(inherited,{schedule:{type:'interval',everyMs:45_000}}),/60000/,'a new value faces the strict rule');
+ const past=r.parseRoutineTask({...original,schedule:{type:'once',runAt:'2020-01-01T09:00:00+01:00'}});
+ assert.deepEqual(r.routineSaveInput(past,{prompt:'New'}).schedule,past.schedule,'a one-off that already ran keeps its instant');
+ for(const [mode,expected] of [['continue','continue'],['fresh_session','fresh_session'],[undefined,undefined]] as const){
+  const stored=r.parseRoutineTask({...original,threadId:'thread',...(mode?{threadMode:mode}:{})});
+  assert.equal(r.routineSaveInput(stored,{title:'Renamed'}).threadMode,expected,'the destination T3 stored is the one saved back');
+ }
+ assert.throws(()=>r.routineSaveInput(past,{prompt:'   '}),/required/);
+ assert.throws(()=>r.routineSaveInput(past,{title:''}),/required/);
+ assert.equal(r.routineScheduleSame({type:'fixed_time',timeOfDay:'9:00'},{type:'fixed_time',timeOfDay:'09:00',weekdays:[0,1,2,3,4,5,6]}),true,'an omitted every-day list says every day');
+ assert.equal(r.routineScheduleSame({type:'interval',everyMs:60_000},{type:'fixed_time',timeOfDay:'09:00'}),false);
+ assert.deepEqual(r.routineScheduleDraft({type:'interval',everyMs:90_000}),{type:'interval',amount:'90',unit:'seconds'},'an inherited value under a minute is shown exactly');
+ assert.deepEqual(r.routineScheduleDraft({type:'interval',everyMs:7_200_000}),{type:'interval',amount:'2',unit:'hours'});
+ assert.deepEqual(r.routineScheduleDraft({type:'fixed_time',timeOfDay:'09:00',weekdays:[1]}),{type:'fixed_time',timeOfDay:'09:00',weekdays:[1]});
+ assert.deepEqual(r.routineScheduleDraft({type:'fixed_time',timeOfDay:'9:00'}).weekdays,[0,1,2,3,4,5,6]);
+});
+
+test('Back from the panel while a draft is open asks before leaving the routine',async()=>{
+ const b={...bot,shape:'blob',color:'blue'};useApp.setState({bots:{lab:b},detailsTab:'details'});
+ await render(h(Details,{bot:b,threadId:null}));
+ await click([...host.querySelectorAll('button')].find(el=>el.textContent.startsWith(original.title)));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Half-typed');
+ await click(document.querySelector('.details-back'));
+ assert.match(host.textContent,/Discard changes\?/);
+ assert.match(host.textContent,/History/,'the routine is still open');
+ await click(button('Discard'));
+ assert.ok(!host.textContent.includes('History'),'discarding leaves the routine page');
+ assert.equal(upserts().length,0);
+});
+
+test('live view detects an external edit to the open field after re-render and lets a second Save proceed',async()=>{
+ await render(h(LiveRoutine,{bot,task:original}));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'My draft title');
+ // Another client updates the routine's title in the store, re-rendering LiveRoutine while the editor is open.
+ await act(async()=>{useApp.setState({tasks:[{...original,title:'Changed elsewhere'}]});});
+ await click(button('Save'));
+ assert.equal(upserts().length,0,'first Save refuses to overwrite the unseen external edit');
+ assert.match(host.textContent,/changed somewhere else/);
+ assert.equal(field('Routine name')?.value,'My draft title','draft stays intact after conflict');
+ await click(button('Save'));
+ assert.equal(upserts().length,1,'second Save after reviewing proceeds');
+ assert.equal(upserts()[0].payload.title,'My draft title');
+});
+
+test('non-integer inherited sub-minute interval survives untouched schedule save',async()=>{
+ const subSecond={type:'interval',everyMs:1500};
+ const draft=r.routineScheduleDraft(subSecond);
+ assert.deepEqual(r.routineScheduleFromDraft(draft,subSecond),subSecond);
+ await mount({...original,schedule:{type:'interval',everyMs:90_000}});
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.equal((document.querySelector('[aria-label="Unit"]') as HTMLSelectElement|null)?.value,'seconds','a 90-second interval displays Seconds, not Minutes');
 });
