@@ -523,6 +523,7 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
   const [discarding, setDiscarding] = useState(false);
   const afterDiscard = useRef<(() => void) | null>(null);
   const focusAfter = useRef<RoutineEditor>(null);
+  const refocusEditor = useRef(false);
   // Snapshot of the routine when an editor opened, so an external edit to the same field is detected even after React re-renders.
   const openedTask = useRef<ScheduledTask | null>(null);
   const editIds = useId();
@@ -645,7 +646,7 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
       // Advance the baseline to the latest version in the store so a second Save after reviewing a conflict goes through.
       openedTask.current = useApp.getState().tasks.find((t) => t.id === task.id && (t.environmentId ?? "") === (task.environmentId ?? "")) ?? task;
       setEditError(cause instanceof Error ? cause.message : "Couldn't save this change.");
-      focusEditor(editor);
+      refocusEditor.current = true;
     } finally { busy.current = false; setSavingEdit(false); }
   };
   // Escape belongs to the field being edited before the app's own shortcuts, and a dialog on top keeps its own.
@@ -662,6 +663,12 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
     return () => window.removeEventListener("keydown", onKey, true);
   });
   useEffect(() => { if (editor) focusEditor(editor); }, [editor]);
+  useEffect(() => {
+    if (!savingEdit && editor && refocusEditor.current) {
+      refocusEditor.current = false;
+      focusEditor(editor);
+    }
+  }, [savingEdit, editor]);
   useEffect(() => { if (discarding) discardBox.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [discarding]);
   // Closing an editor unmounts the control that had focus; it goes back to the action that opens it.
   useEffect(() => {
@@ -729,8 +736,8 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
     : destination === "chat"
       ? "Each run continues the conversation, re-reading the chat so far."
       : "Each run continues the conversation, re-reading the earlier runs.";
-  // A routine T3 accepted with an interval under a minute keeps its exact value in the form instead of being rounded.
-  const intervalUnits: RoutineScheduleUnit[] = task.schedule.type === "interval" && task.schedule.everyMs < 60_000 ? ["minutes", "hours", "days", "seconds"] : ["minutes", "hours", "days"];
+  // A routine T3 accepted with a sub-minute or non-minute interval keeps its exact seconds unit in the form instead of being rounded.
+  const intervalUnits: RoutineScheduleUnit[] = (scheduleDraft?.type === "interval" && scheduleDraft.unit === "seconds") || (task.schedule.type === "interval" && task.schedule.everyMs % 60_000 !== 0) ? ["minutes", "hours", "days", "seconds"] : ["minutes", "hours", "days"];
   const weekdayNote = !scheduleDraft || scheduleDraft.type !== "fixed_time" ? "" : scheduleDraft.weekdays.length === EVERY_DAY.length ? "Every day" : scheduleDraft.weekdays.length === 0 ? "Choose at least one day." : scheduleDraft.weekdays.slice().sort((a, b) => a - b).map((day) => WEEKDAY_LONG[day]).join(", ");
   const editorFooter = (centered = false) => <>
     <div className={clsx("mt-2 flex flex-wrap gap-2", centered && "justify-center")}><Pill disabled={savingEdit || discarding} onClick={() => void saveEdit()}>{savingEdit ? "Saving…" : "Save"}</Pill><Pill variant="soft" disabled={savingEdit} onClick={() => requestClose()}>Cancel</Pill></div>
@@ -741,12 +748,12 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
   return <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
     <div className="routine-detail-back mb-3 flex items-center gap-2"><IconButton onClick={() => requestClose(onBack)} aria-label="Back to routines"><ArrowLeft size={16} /></IconButton><span className="text-[14px] font-medium">Routine</span></div>
     <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center"><span className="grid size-12 place-items-center rounded-2xl bg-card text-muted"><Clock size={20} /></span>{editor === "title" ? <div className="w-full" aria-busy={savingEdit || undefined}>
-      <input ref={titleField} aria-label="Routine name" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={titleDraft} onChange={(event) => { setTitleDraft(event.target.value); setEditError(""); }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); } }} className="w-full rounded-xl bg-card px-3 py-2 text-center text-[16px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent" />
+      <input ref={titleField} disabled={savingEdit} aria-label="Routine name" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={titleDraft} onChange={(event) => { setTitleDraft(event.target.value); setEditError(""); }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); } }} className="w-full rounded-xl bg-card px-3 py-2 text-center text-[16px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent" />
       {editorFooter(true)}
     </div> : <button ref={titleAction} type="button" aria-label="Edit title" onClick={() => openEditor("title")} className="flex max-w-full items-center gap-1.5 rounded-lg px-2 text-[16px] font-medium hover:bg-hover"><span className="[overflow-wrap:anywhere]">{task.title}</span><Pencil size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" /></button>}<div className="text-[13px] text-muted">{!task.enabled && "Paused · "}{scheduleText(task, timezone)}</div></div>
     <div className="mb-5 flex flex-wrap justify-center gap-2">
       <Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => void action("state", () => changeRoutineEnabled(task, !task.enabled))}>{pending === "state" ? "Saving…" : task.enabled ? "Pause" : "Resume"}</Pill>
-      <Pill variant="soft" disabled={!!pending || savingEdit} onClick={onEdit}>Edit in chat</Pill>
+      <Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => requestClose(onEdit)}>Edit in chat</Pill>
       {task.schedule.type !== "webhook" && <Pill disabled={!!pending || savingEdit || task.lastRunStatus === "running"} onClick={() => void action("test", async () => {
         await testRoutine(task);
         if (destination === "own" && task.threadId) toast("Test run started in its own conversation.", { href: "#", label: "Open", open: () => selectThread(bot, task.threadId!) });
@@ -760,28 +767,28 @@ function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task
       <button type="button" disabled={!!pending} onClick={() => void action("link", async () => { await updateRoutineAlerts(task.id, { bot: bot.slug }); announce(`Linked to ${bot.name}.`); })} className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11">{pending === "link" ? "Linking…" : `Link it to ${bot.name}`}</button>
     </div>}
     <Section title="Instruction" action={editor === "instruction" ? undefined : <button ref={instructionAction} type="button" aria-label="Edit instruction" onClick={() => openEditor("instruction")} className="flex min-h-9 items-center gap-1 text-fg hover:underline max-sm:min-h-11"><Pencil size={12} aria-hidden="true" /> Edit</button>}>{editor === "instruction" ? <div className="rounded-2xl bg-card px-3.5 py-3" aria-busy={savingEdit || undefined}>
-      <textarea ref={promptField} aria-label="Routine instructions" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={promptDraft} onChange={(event) => { setPromptDraft(event.target.value); setEditError(""); }} rows={4} className="min-h-[104px] w-full resize-y bg-transparent text-[13.5px] leading-relaxed outline-none" />
+      <textarea ref={promptField} disabled={savingEdit} aria-label="Routine instructions" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={promptDraft} onChange={(event) => { setPromptDraft(event.target.value); setEditError(""); }} rows={4} className="min-h-[104px] w-full resize-y bg-transparent text-[13.5px] leading-relaxed outline-none" />
       {editorFooter()}
     </div> : <div className="whitespace-pre-wrap break-words rounded-2xl bg-card px-3.5 py-3 text-[13.5px]">{task.prompt}</div>}</Section>
     <Section title="When to run" action={editor === "schedule" || task.schedule.type === "webhook" ? undefined : <button ref={scheduleAction} type="button" aria-label="Edit schedule" onClick={() => openEditor("schedule")} className="flex min-h-9 items-center gap-1 text-fg hover:underline max-sm:min-h-11"><Pencil size={12} aria-hidden="true" /> Edit</button>}>{editor === "schedule" && scheduleDraft ? <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]" aria-busy={savingEdit || undefined}>
-      <fieldset ref={scheduleFields} className="min-w-0" aria-describedby={editError ? `${editIds}-error` : undefined}>
+      <fieldset ref={scheduleFields} disabled={savingEdit} className="min-w-0" aria-describedby={editError ? `${editIds}-error` : undefined}>
         <legend className="mb-1.5 text-[12px] text-muted">Schedule</legend>
-        <div className="flex flex-col">{SCHEDULE_KINDS.map((kind) => <label key={kind.type} className="flex min-h-11 cursor-pointer items-center gap-2 max-sm:min-h-11"><input type="radio" name={`${editIds}-kind`} className="size-4 accent-[var(--accent)]" checked={scheduleDraft.type === kind.type} onChange={() => { setScheduleDraft(scheduleKindDraft(kind.type, task.schedule)); setEditError(""); }} /><span>{kind.label}</span></label>)}</div>
+        <div className="flex flex-col">{SCHEDULE_KINDS.map((kind) => <label key={kind.type} className="flex min-h-11 cursor-pointer items-center gap-2 max-sm:min-h-11"><input type="radio" disabled={savingEdit} name={`${editIds}-kind`} className="size-4 accent-[var(--accent)]" checked={scheduleDraft.type === kind.type} onChange={() => { setScheduleDraft(scheduleKindDraft(kind.type, task.schedule)); setEditError(""); }} /><span>{kind.label}</span></label>)}</div>
       </fieldset>
       {scheduleDraft.type === "interval" && <div className="mt-2 flex items-center gap-2">
-        <input type="number" inputMode="numeric" min={1} step={1} aria-label="How often" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.amount} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, amount: event.target.value }); setEditError(""); }} className="min-h-11 w-20 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
-        <select aria-label="Unit" value={scheduleDraft.unit} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, unit: event.target.value as RoutineScheduleUnit }); setEditError(""); }} className="min-h-11 min-w-0 flex-1 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11">{intervalUnits.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}</select>
+        <input type="number" disabled={savingEdit} inputMode="numeric" min={1} step={1} aria-label="How often" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.amount} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, amount: event.target.value }); setEditError(""); }} className="min-h-11 w-20 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
+        <select disabled={savingEdit} aria-label="Unit" value={scheduleDraft.unit} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, unit: event.target.value as RoutineScheduleUnit }); setEditError(""); }} className="min-h-11 min-w-0 flex-1 rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11">{intervalUnits.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}</select>
       </div>}
       {scheduleDraft.type === "fixed_time" && <div className="mt-2 space-y-2">
-        <input type="time" aria-label="Time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.timeOfDay} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, timeOfDay: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
-        <fieldset className="min-w-0">
+        <input type="time" disabled={savingEdit} aria-label="Time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.timeOfDay} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, timeOfDay: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" />
+        <fieldset disabled={savingEdit} className="min-w-0">
           <legend className="mb-1 text-[12px] text-muted">Repeat on</legend>
-          <div className="flex flex-wrap gap-1">{WEEKDAY_SHORT.map((label, day) => { const on = scheduleDraft.weekdays.includes(day); return <label key={label} className={clsx("flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl text-[12px] transition-colors focus-within:ring-2 focus-within:ring-accent max-sm:min-h-11", on ? "bg-pill text-pill-fg" : "bg-elevated text-fg hover:bg-hover")}><input type="checkbox" className="sr-only" aria-label={WEEKDAY_LONG[day]} checked={on} onChange={() => { setScheduleDraft({ ...scheduleDraft, weekdays: on ? scheduleDraft.weekdays.filter((value) => value !== day) : [...scheduleDraft.weekdays, day] }); setEditError(""); }} /><span aria-hidden="true">{label}</span></label>; })}</div>
+          <div className="flex flex-wrap gap-1">{WEEKDAY_SHORT.map((label, day) => { const on = scheduleDraft.weekdays.includes(day); return <label key={label} className={clsx("flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl text-[12px] transition-colors focus-within:ring-2 focus-within:ring-accent max-sm:min-h-11", on ? "bg-pill text-pill-fg" : "bg-elevated text-fg hover:bg-hover")}><input type="checkbox" disabled={savingEdit} className="sr-only" aria-label={WEEKDAY_LONG[day]} checked={on} onChange={() => { setScheduleDraft({ ...scheduleDraft, weekdays: on ? scheduleDraft.weekdays.filter((value) => value !== day) : [...scheduleDraft.weekdays, day] }); setEditError(""); }} /><span aria-hidden="true">{label}</span></label>; })}</div>
           <p className="mt-1 text-[12px] text-muted">{weekdayNote}</p>
         </fieldset>
         <p className="text-[12px] text-muted">Uses the T3 server’s clock and daylight saving rules.</p>
       </div>}
-      {scheduleDraft.type === "once" && <div className="mt-2"><input type="datetime-local" aria-label="Date and time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.local} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, local: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" /></div>}
+      {scheduleDraft.type === "once" && <div className="mt-2"><input type="datetime-local" disabled={savingEdit} aria-label="Date and time" aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.local} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, local: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" /></div>}
       {editorFooter()}
     </div> : <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">{scheduleText(task, timezone)}{!task.enabled && <p className="mt-1 text-muted">{task.schedule.type === "webhook" ? "Paused. Webhook deliveries will not dispatch work." : "Paused. Scheduled runs are off; Test still dispatches work."}</p>}{task.schedule.type === "fixed_time" && <p className="mt-1 text-[12px] text-muted">Uses the T3 server’s clock and daylight saving rules. Changing your display timezone does not change this schedule.</p>}</div>}</Section>
     <Section title="Where it runs"><div role="group" aria-label="Where it runs" className={clsx("rounded-2xl bg-card px-3.5 py-3 text-[13px]", busyBlock && "opacity-60")} aria-busy={busyBlock || undefined}>

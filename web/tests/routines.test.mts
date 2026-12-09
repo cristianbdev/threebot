@@ -899,6 +899,7 @@ test('repeated Save clicks send one upsert, and a failure keeps the draft to ret
  assert.equal(upserts().length,1,'a second click is not a second save');
  assert.ok(Boolean(button('Saving…')));
  assert.ok(there('Routine name'),'the field stays while the save is in flight');
+ assert.equal(field('Routine name')?.disabled,true,'draft controls stay disabled while saving');
  await act(async()=>{resolve?.({task:{...original,title:'Renamed once'}});});
  assert.ok(!there('Routine name'));
 
@@ -952,6 +953,16 @@ test('leaving an editor with an unsaved draft asks first, and an untouched one j
  assert.ok(!there('Routine instructions'),'discarding closes the editor');
  assert.ok(Boolean(document.querySelector('[aria-label="Edit schedule"]')));
  assert.equal(upserts().length,0,'a discarded draft sends nothing');
+
+ let chatEdits=0;
+ await render(h(RoutineDetail,{bot,task:original,onBack(){},onEdit(){chatEdits++;}}));
+ await click(document.querySelector('[aria-label="Edit title"]'));
+ await typeInto(field('Routine name'),'Draft before chat');
+ await click(button('Edit in chat'));
+ assert.equal(chatEdits,0,'Edit in chat asks before discarding an inline draft');
+ assert.match(host.textContent,/Discard changes\?/);
+ await click(button('Discard'));
+ assert.equal(chatEdits,1,'discarding proceeds to Edit in chat');
 });
 
 test('Escape closes the field without reaching the app shortcut and never interrupts a composition',async()=>{
@@ -1038,8 +1049,11 @@ test('live view detects an external edit to the open field after re-render and l
  assert.equal(upserts()[0].payload.title,'My draft title');
 });
 
-test('non-integer inherited sub-minute interval survives untouched schedule save',()=>{
+test('non-integer inherited sub-minute interval survives untouched schedule save',async()=>{
  const subSecond={type:'interval',everyMs:1500};
  const draft=r.routineScheduleDraft(subSecond);
  assert.deepEqual(r.routineScheduleFromDraft(draft,subSecond),subSecond);
+ await mount({...original,schedule:{type:'interval',everyMs:90_000}});
+ await click(document.querySelector('[aria-label="Edit schedule"]'));
+ assert.equal((document.querySelector('[aria-label="Unit"]') as HTMLSelectElement|null)?.value,'seconds','a 90-second interval displays Seconds, not Minutes');
 });
