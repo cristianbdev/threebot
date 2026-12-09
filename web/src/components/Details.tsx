@@ -696,6 +696,7 @@ function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; 
   const clearAction = useRef<HTMLButtonElement>(null);
   const confirmBox = useRef<HTMLDivElement>(null);
   const refocusClear = useRef(false);
+  const readController = useRef<AbortController | null>(null);
   const questionId = useId();
   const running = task.lastRunStatus === "running";
 
@@ -703,6 +704,7 @@ function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; 
     if (ambiguous) return;
     if (!local) { setRemote(true); setHidden(false); setNote(null); setFailed(false); setLoading(false); return; }
     const controller = new AbortController();
+    readController.current = controller;
     setLoading(true); setFailed(false);
     readRoutineProgress(bot.slug, task.id, controller.signal)
       .then((result) => {
@@ -718,7 +720,7 @@ function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; 
         setHidden(false); setRemote(false); setNote(result); setExpanded(false);
       })
       .catch(() => { if (!controller.signal.aborted) { setLoading(false); setFailed(true); } });
-    return () => controller.abort();
+    return () => { controller.abort(); if (readController.current === controller) readController.current = null; };
   }, [ambiguous, bot.slug, task.id, task.lastRunAt, task.lastRunStatus, local, revision]);
 
   // A different routine or Bot starts clean, never showing the previous one's note or confirmation.
@@ -738,6 +740,9 @@ function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; 
     try {
       const result = await clearRoutineProgress(bot.slug, task.id, expected);
       if (result.ok) {
+        readController.current?.abort();
+        readController.current = null;
+        setLoading(false); setFailed(false);
         setNote(null); setCleared(true); setConfirming(false); setClearError(null); setExpanded(false);
         heading.current?.focus();
         announce("Progress note cleared.");

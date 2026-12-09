@@ -206,3 +206,17 @@ test('a load failure shows an alert and Retry, and a failed refresh keeps the no
  assert.match(host.textContent,/Couldn't refresh the progress note\. Showing the last loaded note\./);
  assert.ok(button('Retry'));
 });
+test('an in-flight refresh that finishes after clear cannot restore the deleted note',async()=>{
+ progressReply=async()=>reply(note());
+ await render();
+ let resolveRefresh:((r:Response)=>void)|null=null;
+ progressReply=()=>new Promise<Response>(resolve=>{resolveRefresh=resolve;});
+ await click(document.querySelector('[aria-label="Refresh progress note"]'));
+ await click(button('Clear progress note'));
+ clearReplies.push(()=>reply({available:true,cleared:true}));
+ await click(button('Clear note'));
+ assert.ok(!host.textContent.includes('Handled up to #40.'));
+ await act(async()=>{resolveRefresh?.(reply(note()));await new Promise(resolve=>setTimeout(resolve,10));});
+ assert.ok(!host.textContent.includes('Handled up to #40.'),'stale refresh must not restore a cleared note');
+ assert.equal(button('Clear progress note'),undefined);
+});
