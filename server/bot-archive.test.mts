@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as yazl from "yazl";
 import { SKILL_ROOTS, archivePath, excludedArchivePath, exportBotArchive, isSkillArchivePath, readBotArchive, redactArchiveText, validateBotArchive, writeBotArchive } from "./bot-archive.mts";
+import { inspectBotSkillsSync, syncBotSkills } from "./bot-skills-sync.mts";
 import type { Bot } from "./main-bot.mts";
 
 const botFor = (workspaceRoot: string): Bot => ({ slug: "alpha", workspaceRoot, name: "Alpha", label: "Reviews", shape: "sphere", color: "teal", section: null, pinned: false, hidden: false, primary: false, creator: false, notifications: false, projectId: null, mainThreadId: null, createdAt: "2026-01-01", adopted: false, environmentId: "local", dataDir: workspaceRoot });
@@ -94,4 +95,82 @@ test('ZIP reader rejects real traversal names, duplicate names and symlinks', as
   symlink.writeUInt32LE((0o120777 << 16) >>> 0, central + 38);
   await assert.rejects(readBotArchive(symlink), /Unsupported/);
   for (const name of ['CON', 'file:secret', 'folder/name.']) assert.equal(archivePath(name), null);
+});
+
+test('canonical skills travel once: the projected copies and the manifest stay behind', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'bot-archive-canonical-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const put = async (rel: string, text: string) => {
+    await mkdir(path.join(root, ...rel.split('/').slice(0, -1)), { recursive: true });
+    await writeFile(path.join(root, ...rel.split('/')), text);
+  };
+  await put('.bot/skills/demo/SKILL.md', '---\nname: Demo\n---\n');
+  await put('.bot/skills/demo/references/notes.md', 'Notes.\n');
+  await syncBotSkills({ workspaceRoot: root });
+  // A hand-written skill of the user's, in a folder the gateway also projects into.
+  await put('.claude/skills/manual/SKILL.md', '---\nname: Manual\n---\n');
+  // A copy of the canonical skill that somebody edited: it is not Threebot's copy any more.
+  await put('.agents/skills/demo/SKILL.md', '---\nname: Edited by hand\n---\n');
+  // A file that is not one skill folder and its files, or a temporary one: import would refuse it, so it stays here.
+  await put('.bot/skills/stray.md', 'not a skill\n');
+  const { managedPaths } = await inspectBotSkillsSync({ workspaceRoot: root });
+  assert.equal(managedPaths.length, 3, 'the edited copy is no longer one of ours');
+
+  const { bytes, report } = await exportBotArchive(botFor(root), { managed: managedPaths });
+  const names = [...(await readBotArchive(bytes)).keys()].sort();
+  assert.ok(names.includes('.bot/skills/demo/SKILL.md'), 'the canonical skill travels');
+  assert.ok(names.includes('.bot/skills/demo/references/notes.md'));
+  assert.equal(names.includes('.bot/skills/.manifest.json'), false, 'the manifest never travels');
+  assert.equal(names.includes('.claude/skills/demo/SKILL.md'), false, 'a copy Threebot still owns is not exported twice');
+  assert.ok(names.includes('.claude/skills/manual/SKILL.md'), "the user's own skill still travels");
+  assert.ok(names.includes('.agents/skills/demo/SKILL.md'), 'an edited copy is exported as the skill it now is');
+  assert.ok(report.excluded.some((name) => name.startsWith('.claude/skills/demo/SKILL.md')), 'the skipped copy is reported');
+  assert.equal(names.includes('.bot/skills/stray.md'), false, 'a stray file beside the skill folders never travels');
+  assert.ok(report.excluded.some((name) => name.startsWith('.bot/skills/stray.md')), 'and is reported as left behind');
+
+  const { preview } = await validateBotArchive(bytes);
+  assert.ok(preview.skills.includes('.bot/skills/demo'), 'the canonical skill is previewed as a skill');
+  assert.equal(isSkillArchivePath('.bot/skills/demo/SKILL.md'), true);
+  assert.equal(isSkillArchivePath('.bot/skills/.manifest.json'), false);
+  assert.equal(isSkillArchivePath('.bot/skills/demo/notes.tmp'), false);
+  assert.equal(isSkillArchivePath('.bot/skills'), false);
+});
+
+test('import refuses a manifest, a temporary file and a traversal inside the canonical folder', async () => {
+  const valid = async (extra: Record<string, string>) => {
+    const files = new Map<string, Buffer>([
+      ['threebot-export.json', Buffer.from(JSON.stringify({ format: 'threebot-bot-export', version: 1 }))],
+      ['.bot/bot.json', Buffer.from(JSON.stringify({ name: 'Alpha', label: '', shape: 'sphere', color: 'teal' }))],
+      ['AGENTS.md', Buffer.from('Be useful.\n')],
+      ['memory/MEMORY.md', Buffer.from('')],
+      ...Object.entries(extra).map(([name, text]) => [name, Buffer.from(text)] as [string, Buffer]),
+    ]);
+    return writeBotArchive(files);
+  };
+  const accepted = await validateBotArchive(await valid({ '.bot/skills/demo/SKILL.md': '---\nname: Demo\n---\n' }));
+  assert.deepEqual(accepted.preview.skills, ['.bot/skills/demo']);
+  for (const name of ['.bot/skills/.manifest.json', '.bot/skills/demo/notes.tmp']) {
+    await assert.rejects(validateBotArchive(await valid({ [name]: 'x' })), /Unsupported ZIP entry/u, name);
+  }
+});
+
+test('import refuses anything under .bot/skills that is not one skill folder and its files', async () => {
+  const valid = async (extra: Record<string, string>) => writeBotArchive(new Map<string, Buffer>([
+    ['threebot-export.json', Buffer.from(JSON.stringify({ format: 'threebot-bot-export', version: 1 }))],
+    ['.bot/bot.json', Buffer.from(JSON.stringify({ name: 'Alpha', label: '', shape: 'sphere', color: 'teal' }))],
+    ['AGENTS.md', Buffer.from('Be useful.\n')],
+    ['memory/MEMORY.md', Buffer.from('')],
+    ...Object.entries(extra).map(([name, text]) => [name, Buffer.from(text)] as [string, Buffer]),
+  ]));
+  // A Windows or macOS filesystem folds `.MANIFEST.json` into the manifest Threebot never ships, and `.TMP`
+  // into a temporary file: neither is a skill file, whatever its case.
+  for (const name of ['.bot/skills/.MANIFEST.json', '.bot/skills/demo/.hidden', '.bot/skills/demo/foo.TMP', '.bot/skills/stray.md']) {
+    assert.equal(isSkillArchivePath(name), false, name);
+    await assert.rejects(validateBotArchive(await valid({ [name]: 'x' })), /Unsupported ZIP entry/u, name);
+  }
+  // Names a restore on Windows could not even create are not skill paths either.
+  for (const name of ['.bot/skills/CON/SKILL.md', '.bot/skills/demo/node_modules/x.js', '.bot/skills/demo', '.bot/skills']) assert.equal(isSkillArchivePath(name), false, name);
+  assert.equal(isSkillArchivePath('.bot/skills/demo/SKILL.md'), true);
+  const ok = await validateBotArchive(await valid({ '.bot/skills/demo/references/notes.md': 'Notes.\n' }));
+  assert.deepEqual(ok.preview.skills, ['.bot/skills/demo']);
 });

@@ -167,13 +167,16 @@ test("the route answers this machine's Bots and never scans another machine's fo
   const routes = createBotSkillsRoutes({
     getBot: async (slug) => bots.get(slug) ?? null,
     runsHere: async (bot) => (bot.environmentId ?? "local") === "local",
+    adoptedEntry: async () => null,
     send,
+    readBody: async () => ({}),
+    requireJson: () => {},
   });
   const call = async (p: string) => routes.handle({} as any, {} as any, new URL(`http://x${p}`));
 
   assert.equal(await call("/api/bots/local-bot/skills"), true);
   assert.equal(answers[0].status, 200);
-  assert.deepEqual(answers[0].body, { available: true, skills: [{ name: "memory", title: "memory", description: "Does memory things.", folder: ".pi/skills", path: ".pi/skills/memory/SKILL.md" }], incomplete: false });
+  assert.deepEqual(answers[0].body, { available: true, skills: [{ name: "memory", title: "memory", description: "Does memory things.", folder: ".pi/skills", path: ".pi/skills/memory/SKILL.md" }], incomplete: false, canonical: [], manifestError: false });
   assert.equal(String(answers[0].headers["cache-control"]), "no-store");
 
   await call("/api/bots/adopted-bot/skills");

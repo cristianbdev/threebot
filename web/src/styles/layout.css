@@ -198,6 +198,12 @@ input.settings-input { height: 34px; }
 .skill-row p { font-size: 13px; color: var(--fg-muted); margin-top: 4px; }
 /* Names, descriptions and folders can be one unbroken word: wrap them inside the row, never beside it. */
 .skill-row strong, .skill-row small, .skill-row p { overflow-wrap: anywhere; }
+/* One line per folder that is behind, so a skill with two problems says both. */
+.skills-destination { display: block; }
+.skills-destination + .skills-destination { margin-top: 2px; }
+.skills-row-error { display: block; color: var(--fg); margin-top: 6px; }
+/* The row's action stays at the end of the line while the text can share it, and drops below otherwise. */
+.skill-row > .skill-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .skills-section { margin-top: 22px; }
 .skills-section:first-of-type { margin-top: 0; }
 .skills-section h3 { font-size: 14px; font-weight: 500; margin-bottom: 2px; }

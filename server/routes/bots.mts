@@ -10,6 +10,7 @@ import {
   isSkillArchivePath,
   validateBotArchive,
 } from "../bot-archive.mts";
+import type { ManagedSkillPath } from "../bot-skills-sync.mts";
 import {
   evaluateBotSpendBudget,
   monthKeyIn,
@@ -89,6 +90,8 @@ export function createBotRoutes({
   getBudgetConfig,
   getUsageRows,
   getTimeZone,
+  managedSkillPaths,
+  projectBotSkills,
 }: {
   appDir: string;
   listBots: () => Promise<Bot[]>;
@@ -135,6 +138,10 @@ export function createBotRoutes({
   getBudgetConfig?: () => Promise<BotBudgetConfig | null | undefined>;
   getUsageRows?: (opts: { days: number; timeZone: string }) => Promise<{ rows: UsageRow[] }>;
   getTimeZone?: () => Promise<string>;
+  /** Verified Threebot-managed skill copies, excluded from ZIP exports so canonical skills travel once. */
+  managedSkillPaths?: (bot: Bot) => Promise<ManagedSkillPath[]>;
+  /** Projects imported canonical skills into harness folders before the new Bot starts. */
+  projectBotSkills?: (bot: Bot) => Promise<void>;
 }) {
   const router = createRouter();
 
@@ -278,7 +285,9 @@ export function createBotRoutes({
     if (hostedOn !== "local" && hostedOn !== localId) {
       return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
     }
-    const archive = await exportBotArchive(bot);
+    // A copy Threebot projected is the canonical skill again, so it is not exported twice.
+    const managed = managedSkillPaths ? await managedSkillPaths(bot).catch(() => []) : [];
+    const archive = await exportBotArchive(bot, { managed });
     return send(res, 200, archive.bytes, {
       "content-type": "application/zip",
       "content-disposition": `attachment; filename="${bot.slug}.zip"`,
@@ -320,6 +329,10 @@ export function createBotRoutes({
           if (isSkillArchivePath(name)) {
             await writeInside(bot.workspaceRoot, name, data, { mode: 0o600 });
           }
+        }
+        // The canonical skills are projected before the Bot starts, so its providers read them on first load.
+        if (projectBotSkills) {
+          await projectBotSkills(bot).catch((error) => console.error(`skills: projecting ${bot.slug}'s imported skills failed`, error));
         }
       }));
       events.emit("bots", { action: "created", slug: created.slug });

@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
+import { withFileLock } from "./file-lock.mts";
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -144,20 +145,27 @@ export function excludePattern(prefix: string, relative: string) {
   return "/" + full.replace(/[\\*?[\]!#]/g, (c) => `\\${c}`).replace(/ $/, "\\ ");
 }
 
-/** Adds (or replaces) this Bot's block in the exclude file. */
+/**
+ * Adds (or replaces) this Bot's block in the exclude file. One writer per exclude file: adoption, a skill sync
+ * and the release all rewrite this block, and the last writer must not drop another's lines.
+ */
 export async function writeExcludeBlock(exclude: string, slug: string, patterns: string[]) {
-  const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
-  const base = removeBlock(current, slug);
-  const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
-  await fs.mkdir(path.dirname(exclude), { recursive: true });
-  await fs.writeFile(exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
+  await withFileLock(exclude, async () => {
+    const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
+    const base = removeBlock(current, slug);
+    const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    await fs.writeFile(exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
+  });
 }
 
 export async function removeExcludeBlock(exclude: string, slug: string) {
-  const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
-  if (current === null) return;
-  const next = removeBlock(current, slug);
-  if (next !== current) await fs.writeFile(exclude, next);
+  await withFileLock(exclude, async () => {
+    const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
+    if (current === null) return;
+    const next = removeBlock(current, slug);
+    if (next !== current) await fs.writeFile(exclude, next);
+  });
 }
 
 function removeBlock(text: string, slug: string) {

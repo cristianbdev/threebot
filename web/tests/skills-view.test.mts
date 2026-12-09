@@ -216,12 +216,13 @@ test("an exact workspace snapshot separates this Bot's skills from the provider'
   assert.match(reported.rows.join(" "), /Review tool/);
   assert.match(wide.rows.join(" "), /Release notes/);
   assert.equal(other.note, "Found in this Bot's workspace, but not reported above.");
-  // The same-named skill in the folder Codex reads was confirmed above, so it is not repeated here.
-  assert.doesNotMatch(other.rows.join(" "), /Reported above\./);
+  // A skill the provider reports can still be shared from its folder, so that folder gets a row of its own.
+  assert.match(other.rows.join(" "), /In \.agents\/skills · Not shared with the other skill folders yet\./);
   assert.match(other.rows.join(" "), /In \.claude\/skills · Codex doesn't discover skills from this folder\./);
-  assert.match(other.rows.join(" "), /In \.codex\/skills · Not reported by the current provider\./);
+  assert.match(other.rows.join(" "), /In \.codex\/skills · Not shared with the other skill folders yet\./);
+  assert.equal(Boolean(host.querySelector('[aria-label="Share review from .agents/skills across harnesses"]')), true, "the folder that was confirmed above still offers to share it");
   assert.equal(Boolean(host.querySelector(".skills-section li.skill-row button")), true, "only reported rows can copy a command");
-  assert.equal(host.querySelectorAll(".skills-section")[1].querySelectorAll("button").length, 0, "a disk-only row offers no command and no tab stop");
+  assert.equal([...host.querySelectorAll(".skills-section")[1].querySelectorAll("button")].every((button) => (button.getAttribute("aria-label") ?? "").startsWith("Share ")), true, "a disk-only row offers the share action, never a command");
 });
 
 test("without a snapshot the list stays one honest provider section", async () => {

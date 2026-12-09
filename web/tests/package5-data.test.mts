@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const src = fileURLToPath(new URL('../src/lib/', import.meta.url));
 const bundle = await buildOnce({ configFile: false, logLevel: 'silent', build: { ssr: true, write: false, rollupOptions: { input: 'virtual:package5' } }, plugins: [{ name: 'package5-data', resolveId: (id) => id === 'virtual:package5' ? '\0package5' : undefined, load: (id) => id === '\0package5' ? `export * from ${JSON.stringify(src + 'usageApi.ts')}; export * from ${JSON.stringify(src + 'skillsApi.ts')}; export * from ${JSON.stringify(src + 'librarySearch.ts')}; export * as transport from ${JSON.stringify(src + 't3.ts')};` : undefined }] });
 const entry = entryChunk(bundle);
-const { parseProviderUsage, peakUsage, resetsIn, parseSkills, parseFileSearch, isLibraryPage, searchLibrary, readBotSkills, skillHarness, folderCompatibility, hasWorkspaceSnapshot, skillScopeGroup, transport } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
+const { parseProviderUsage, peakUsage, resetsIn, parseSkills, parseFileSearch, isLibraryPage, searchLibrary, readBotSkills, requestSkillsSync, shareBotSkill, skillHarness, folderCompatibility, hasWorkspaceSnapshot, skillScopeGroup, transport } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
 
 test('quota windows preserve actual provider percent, reset and availability without inventing entitlements', () => {
   const rows = parseProviderUsage({ providers: [{ instanceId: 'codex', driver: 'codex', displayName: 'Codex', usageLimits: { checkedAt: '2026-10-31T00:00:00Z', windows: [{ id: 'weekly', label: 'Weekly', usedPercent: 53, resetsAt: '2026-11-04T00:00:00Z' }, { id: 'bad', label: 'Future', usedPercent: 900 }], resetCredits: { availableCount: 1 }, externalUsage: { url: 'javascript:unsafe' } } }, { instanceId: 'other', displayName: 'Other', usageLimits: { unavailable: { reason: 'unsupported' }, windows: [] } }] });
@@ -67,12 +67,12 @@ test("a Bot's workspace skills are read without caching, and an old gateway answ
       return respond(200, { available: true, skills: [{ name: 'demo', title: 'Demo', description: 'Does it.', folder: '.pi/skills', path: '.pi/skills/demo/SKILL.md' }, { name: 'escape', folder: '/etc', path: 'x' }, { name: 'bad-folder', folder: '.other/skills', path: 'y' }], incomplete: true });
     });
     const controller = new AbortController();
-    assert.deepEqual(await readBotSkills('alpha', controller.signal), { available: true, skills: [{ name: 'demo', title: 'Demo', description: 'Does it.', folder: '.pi/skills', path: '.pi/skills/demo/SKILL.md' }], incomplete: true });
+    assert.deepEqual(await readBotSkills('alpha', controller.signal), { available: true, skills: [{ name: 'demo', title: 'Demo', description: 'Does it.', folder: '.pi/skills', path: '.pi/skills/demo/SKILL.md' }], incomplete: true, canonical: [], manifestError: false });
     assert.deepEqual(calls.slice(0, 3), ['/api/bots/alpha/skills', 'no-store', true]);
     globalThis.fetch = async () => respond(404, { error: 'not found' });
-    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'unsupported', skills: [], incomplete: false });
+    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'unsupported', skills: [], incomplete: false, canonical: [], manifestError: false });
     globalThis.fetch = async () => respond(200, { available: false, reason: 'remote' });
-    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'remote', skills: [], incomplete: false });
+    assert.deepEqual(await readBotSkills('alpha'), { available: false, reason: 'remote', skills: [], incomplete: false, canonical: [], manifestError: false });
     globalThis.fetch = async () => respond(500, { error: 'boom' });
     await assert.rejects(readBotSkills('alpha'), /Couldn't check this Bot's workspace/);
   } finally { globalThis.fetch = original; }
@@ -108,4 +108,37 @@ test('usage hides disabled providers, reads resets the native way and finds the 
   assert.equal(resetsIn(at(45), now), 'Resets in 45 minutes');
   assert.equal(resetsIn(at(1), now), 'Resets in 1 minute');
   assert.equal(resetsIn(at(-5), now), 'Resets soon');
+});
+
+test('canonical skills and the two write actions are parsed by the shape the gateway answers', async () => {
+  const original = globalThis.fetch;
+  const canonical = { slug: 'demo', title: 'Demo', description: 'Does it.', targets: [{ root: '.agents/skills', destination: '.agents/skills/demo/SKILL.md', status: 'modified' }, { root: '.claude/skills', destination: '.claude/skills/demo', status: 'not-a-status' }, { root: '/etc', destination: 'x', status: 'synced' }] };
+  try {
+    const calls = [];
+    globalThis.fetch = async (url: string, init: RequestInit = {}) => {
+      calls.push({ url: String(url), method: init.method, body: init.body });
+      return new Response(JSON.stringify({
+        available: true, skills: [], incomplete: false, manifestError: true,
+        canonical: [canonical, { slug: '' }, 'nope'],
+        summary: { written: 2, unchanged: 1, deleted: 0, conflicts: 1 },
+        adopted: { slug: 'demo', sourceFolder: '.agents/skills', targets: canonical.targets },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const read = await readBotSkills('alpha');
+    assert.deepEqual(read.canonical, [{ slug: 'demo', title: 'Demo', description: 'Does it.', targets: [{ root: '.agents/skills', destination: '.agents/skills/demo/SKILL.md', status: 'modified' }] }], 'one unknown status and one unknown folder are dropped');
+    assert.equal(read.manifestError, true);
+
+    const synced = await requestSkillsSync('alpha');
+    assert.deepEqual(calls[1], { url: '/api/bots/alpha/skills/sync', method: 'POST', body: undefined });
+    assert.deepEqual(synced.summary, { written: 2, unchanged: 1, deleted: 0, conflicts: 1 });
+
+    const shared = await shareBotSkill('alpha', { sourceFolder: '.agents/skills', slug: 'demo' });
+    assert.deepEqual(calls[2], { url: '/api/bots/alpha/skills/adopt', method: 'POST', body: JSON.stringify({ sourceFolder: '.agents/skills', slug: 'demo' }) });
+    assert.deepEqual(shared.adopted, { slug: 'demo', sourceFolder: '.agents/skills', targets: [{ root: '.agents/skills', destination: '.agents/skills/demo/SKILL.md', status: 'modified' }] });
+
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "This Bot already has its own skill named demo." }), { status: 409 });
+    await assert.rejects(shareBotSkill('alpha', { sourceFolder: '.agents/skills', slug: 'demo' }), /already has its own skill/);
+    globalThis.fetch = async () => new Response('not json', { status: 500 });
+    await assert.rejects(requestSkillsSync('alpha'), /Couldn't update this Bot's skills/);
+  } finally { globalThis.fetch = original; }
 });
