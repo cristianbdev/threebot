@@ -92,6 +92,19 @@ test('every call to action offers Download and View source', () => {
   }
 });
 
+test('the landing page shows the GitHub star count in the nav and both GitHub CTAs', () => {
+  const html = read('index.html');
+  const counts = [...html.matchAll(/<span data-star-count>(\d+(?:\.\d+)?[KMBT]?)<\/span>/g)];
+  assert.equal(counts.length, 3, 'nav, hero CTA, and closing CTA each carry a star count');
+  has(html, new RegExp(`<nav[\\s\\S]*?href="${SOURCE}"[^>]*>[\\s\\S]*?GitHub[\\s\\S]*?data-star-count[\\s\\S]*?</nav>`), 'nav GitHub button');
+  const ctas = [...html.matchAll(/<div class="cta[^"]*">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+  assert.equal(ctas.length, 2, 'index.html has a hero and a closing CTA');
+  for (const cta of ctas) {
+    has(cta, new RegExp(`href="${SOURCE}"[^>]*>[\\s\\S]*?View source on GitHub[\\s\\S]*?data-star-count`), 'index.html CTA');
+  }
+  has(html, /https:\/\/api\.github\.com\/repos\/swk-tools\/threebot["']/, 'live star count fetch');
+});
+
 test('the sitemap and robots.txt list every page', () => {
   const urls = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   assert.deepEqual(urls.sort(), [...Object.keys(PAGES), 'https://threebot.dev/llms.txt', 'https://threebot.dev/llms-full.txt'].sort());
@@ -114,6 +127,7 @@ test('the deploy workflow publishes the pages, the llms files and both installer
     'cp web/src/landing/sw-reset.js _site/sw.js',
   ]) assert.ok(workflow.includes(line), line);
   assert.match(workflow, /_site\/vs\/\*\/index\.html/, 'the release version is written into the comparison pages too');
+  assert.match(workflow, /data-star-count/, 'the live star count is written into the landing page on deploy');
   assert.ok(existsSync(repo + 'install.ps1') && existsSync(repo + 'install.sh'));
   for (const file of ['llms.txt', 'llms-full.txt']) assert.match(read(file), /threebot\.dev\/install\.sh/);
 });
