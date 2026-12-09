@@ -3,7 +3,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { copyText } from "../lib/t3";
 import { watchProviderData } from "../lib/providerData";
 import { folderCompatibility, hasWorkspaceSnapshot, parseSkills, readBotSkills, refreshWorkspaceSkills, skillHarness, skillScopeGroup, type BotSkill, type BotSkills, type ProviderSkill, type SkillHarness } from "../lib/skillsApi";
-import { toast, useApp } from "../store";
+import { botMainThreadKey, botProject, toast, useApp } from "../store";
 import { Pill, Spinner } from "./ui";
 import type { Bot } from "../lib/types";
 
@@ -68,8 +68,11 @@ export type SkillsViewProps =
 export function SkillsView(props: SkillsViewProps) {
   const bot = props.mode === "bot" ? props.bot : null;
   const providers = useApp((s) => s.providers);
-  const threads = useApp((s) => s.threads);
-  const projects = useApp((s) => s.projects);
+  const mainThreadKey = bot ? botMainThreadKey(bot) : null;
+  const envKey = bot ? (bot.activeEnvironmentId ?? bot.environmentId ?? "") : "";
+  // The model the Bot actually answers with, not the one stored on it.
+  const threadModel = useApp((s) => (mainThreadKey ? s.threads[mainThreadKey]?.modelSelection : undefined) ?? (bot?.mainThreadId ? s.threads[bot.mainThreadId]?.modelSelection : undefined));
+  const projectModel = useApp((s) => (bot ? botProject(bot, s)?.defaultModelSelection : undefined));
   const [query, setQuery] = useState(props.mode === "overview" ? props.initialQuery ?? "" : "");
   const [skills, setSkills] = useState<ProviderSkill[] | null>(null);
   const [snapshot, setSnapshot] = useState(false);
@@ -83,12 +86,9 @@ export function SkillsView(props: SkillsViewProps) {
   const [hint, setHint] = useState("");
   // A refresh that started for one Bot must never write into the next Bot's view.
   const revision = useRef(0);
-  // The model the Bot actually answers with, not the one stored on it.
-  const threadModel = bot?.mainThreadId ? threads[bot.mainThreadId]?.modelSelection : undefined;
-  const projectModel = bot?.projectId ? projects[bot.projectId]?.defaultModelSelection : undefined;
   const effectiveModel = bot ? threadModel ?? projectModel ?? bot.model ?? null : null;
   const harness = skillHarness(effectiveModel, providers);
-  const botKey = bot ? [bot.slug, bot.workspaceRoot ?? "", bot.mainThreadId ?? "", effectiveModel?.instanceId ?? "", effectiveModel?.model ?? ""].join("\u0000") : "";
+  const botKey = bot ? [bot.slug, bot.workspaceRoot ?? "", envKey, mainThreadKey ?? "", effectiveModel?.instanceId ?? "", effectiveModel?.model ?? ""].join("\u0000") : "";
 
   useEffect(() => {
     revision.current++;
@@ -105,7 +105,7 @@ export function SkillsView(props: SkillsViewProps) {
         setSnapshot(hasWorkspaceSnapshot(value, cwd, instanceId));
         setProviderError("");
       } catch { setProviderError(PROVIDER_ERROR); }
-    }, () => setProviderError(PROVIDER_ERROR), bot?.mainThreadId ?? null);
+    }, () => setProviderError(PROVIDER_ERROR), mainThreadKey);
     return () => { revision.current++; stop(); };
   }, [botKey, providerAttempt]);
 
@@ -172,7 +172,7 @@ export function SkillsView(props: SkillsViewProps) {
     setHint("");
     setRefreshing(true);
     try {
-      const result = await refreshWorkspaceSkills(effectiveModel.instanceId, bot.workspaceRoot, bot.mainThreadId);
+      const result = await refreshWorkspaceSkills(effectiveModel.instanceId, bot.workspaceRoot, mainThreadKey);
       if (startedAt === revision.current) {
         setSkills(parseSkills(result, bot.workspaceRoot));
         setSnapshot(hasWorkspaceSnapshot(result, bot.workspaceRoot, effectiveModel.instanceId));

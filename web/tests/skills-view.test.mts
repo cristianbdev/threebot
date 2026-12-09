@@ -30,13 +30,13 @@ const bundle = await buildOnce({
       export { Details } from ${JSON.stringify(`${src}components/Details.tsx`)};
       export { SkillsView } from ${JSON.stringify(`${src}components/SkillsView.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-      export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
+      export { t3, T3Client, environmentT3, threadKey } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:skills-view", write: false, rollupOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } } },
 });
 const testDir = await mkdtemp(join(tmpdir(), "bot-skills-view-"));
 for (const output of bundle.output) { const file = join(testDir, output.fileName); await mkdir(dirname(file), { recursive: true }); await writeFile(file, output.type === "chunk" ? output.code : output.source); }
 const testEntry = join(testDir, "entry.mjs");
-const { createElement: h, act, createRoot, Details, SkillsView, useApp, t3 } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, Details, SkillsView, useApp, t3, T3Client, environmentT3, threadKey } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true, force: true }); });
 
 const bot = (slug = "alpha", extra = {}) => ({ slug, name: slug === "alpha" ? "Alpha" : "Beta", mainThreadId: "main", projectId: null, workspaceRoot: "/lab", model: { instanceId: "codex", model: "example" }, shape: "sphere", color: "teal", createdAt: "2026-01-01", ...extra });
@@ -259,13 +259,53 @@ test("a Bot with no model says so, still lists its folder, and still refreshes i
   assert.match(text(), /Pick a model for this Bot to refresh its provider skills\./);
 });
 
-test("a remote Bot explains the missing folder and still lists what its provider reports", async () => {
-  rpc = async (method) => method === "server.getConfig" ? answer([{ instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("review", { displayName: "Review tool" })] }]) : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
-  reply = (url) => url === "/api/bots/alpha/skills" ? Response.json({ available: false, reason: "remote" }) : new Response("{}", { status: 404 });
-  await openSkills();
-  assert.match(text(), /This Bot's workspace can't be checked from this device\. Provider-reported skills are shown when available\./);
-  assert.match(text(), /Review tool/);
-  assert.equal(Boolean(host.querySelector('[role="alert"]')), false, "a remote Bot is not an error");
+test("a remote Bot explains the missing folder and routes provider reads and refresh to its host machine", async () => {
+  const origConnect = T3Client.prototype.connect;
+  T3Client.prototype.connect = () => {};
+  try {
+    const localCalls: string[] = [];
+    rpc = async (method) => {
+      if (method === "server.getConfig" || method === "server.refreshProviders") localCalls.push(method);
+      if (method === "preview.list") return { sessions: [] };
+      if (method === "projects.listEntries") return { entries: [], truncated: false };
+      return null;
+    };
+    const remote = environmentT3("env-remote");
+    const remoteCalls: { method: string; payload: unknown }[] = [];
+    remote.call = async (method, payload) => {
+      remoteCalls.push({ method, payload });
+      if (method === "server.getConfig" || method === "server.refreshProviders") {
+        return answer([
+          { instanceId: "claude", displayName: "Claude", models: [], skills: [providerSkill("remote-skill", { displayName: "Remote review" })] },
+          { instanceId: "codex", displayName: "Codex", models: [], skills: [providerSkill("other-skill", { displayName: "Other skill" })] },
+        ]);
+      }
+      return null;
+    };
+    remote.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
+    reply = (url) => url === "/api/bots/alpha/skills" ? Response.json({ available: false, reason: "remote" }) : new Response("{}", { status: 404 });
+    const remoteBot = bot("alpha", { model: null, environmentId: "env-remote", activeEnvironmentId: "env-remote", projectId: "p-remote" });
+    const scopedThread = threadKey({ environmentId: "env-remote", threadId: "main" });
+    const scopedProject = threadKey({ environmentId: "env-remote", threadId: "p-remote" });
+    useApp.setState({
+      bots: { alpha: remoteBot },
+      threads: { [scopedThread]: { id: "main", projectId: "p-remote", title: "Chat", status: "idle", lineage: { parentThreadId: null }, modelSelection: { instanceId: "claude", model: "opus" } } },
+      projects: { [scopedProject]: { id: "p-remote", title: "Lab", workspaceRoot: "/lab", defaultModelSelection: { instanceId: "codex", model: "gpt" } } },
+    });
+    await openSkills(remoteBot, scopedThread);
+    assert.match(text(), /This Bot's workspace can't be checked from this device\. Provider-reported skills are shown when available\./);
+    assert.match(text(), /Remote review/);
+    assert.doesNotMatch(text(), /Other skill/, "scoped remote thread model overrides project default");
+    assert.equal(Boolean(host.querySelector('[role="alert"]')), false, "a remote Bot is not an error");
+    assert.deepEqual(localCalls, [], "remote provider discovery never falls back to local T3");
+    assert.equal(remoteCalls.some((entry) => entry.method === "server.getConfig"), true);
+
+    await click(host.querySelector(".skills-controls button")); await settle();
+    assert.deepEqual(localCalls, [], "remote refresh never falls back to local T3");
+    assert.equal(remoteCalls.some((entry) => entry.method === "server.refreshProviders"), true);
+  } finally {
+    T3Client.prototype.connect = origConnect;
+  }
 });
 
 test("an incomplete folder scan says the list may be missing something", async () => {

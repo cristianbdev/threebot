@@ -53,7 +53,9 @@ async function readSkillFile(canonicalRoot: string, relative: string): Promise<{
       return { skipped: "unsafe" };
     }
     if (!isStrictlyWithin(canonicalRoot, target)) return { skipped: "unsafe" };
-    handle = await fs.open(file, constants.O_RDONLY);
+    // Reject non-regular targets (such as a symlink to a FIFO or folder) before opening.
+    if (!(await fs.stat(target)).isFile()) return { skipped: "unsafe" };
+    handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     const opened = await handle.stat();
     if (!opened.isFile()) return { skipped: "unsafe" };
     // The name still has to resolve inside, to the very file that was opened.

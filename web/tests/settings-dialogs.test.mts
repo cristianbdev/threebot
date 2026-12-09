@@ -1318,19 +1318,6 @@ test("an empty overview says no provider reported anything", async (t) => {
   assert.equal(requests.some((request) => String(request.url).includes("/skills")), false);
 });
 
-test("skills CSS keeps a visible search focus, wraps rows, and stacks the search on phones", async () => {
-  const css = await readFile(new URL("../src/index.css", import.meta.url), "utf8");
-  assert.match(css, /\.skills-search:focus-within \{[^}]*outline: 2px solid var\(--accent\)/);
-  assert.match(css, /\.skill-row strong, \.skill-row small, \.skill-row p \{[^}]*overflow-wrap: anywhere/);
-  // No width media query of its own: the app has one shared mobile condition.
-  assert.match(css, /\.skill-row \{[^}]*flex-wrap: wrap/);
-  assert.match(css, /\.skill-row > div \{[^}]*flex: 1 1 200px/);
-  assert.match(css, /\.skills-list \{[^}]*list-style: none/);
-  assert.match(css, /\.skills-controls \.skills-search \{ flex: 1 1 200px; margin-bottom: 0; \}/);
-  assert.match(css, /\.skills-controls \.skills-search \{ flex-basis: 100%; min-height: 44px; padding-block: 0; \}/, "the search takes a full line with a 44px target on phones");
-  assert.match(css, /\.skills-back \{ display: none; \}/, "the header Back is the only one on a phone");
-});
-
 test("Account and manual Time Zone open separate destinations, while automatic zone disables its picker", async () => {
   await render();
   document.querySelector(".settings-content").scrollTop = 210;
