@@ -1,0 +1,222 @@
+# Threebot — full text
+
+> Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for. Every Bot is a real T3 Code thread. Free, MIT licensed, $0 markup.
+
+- Website: https://threebot.dev/
+- Docs: https://threebot.dev/docs/
+- Short summary: https://threebot.dev/llms.txt
+- Repository: https://github.com/swk-tools/threebot
+- Latest release: https://github.com/swk-tools/threebot/releases/latest (0.1.40 when this file was written)
+- License: MIT. Threebot is an independent project, not affiliated with or endorsed by T3 Tools Inc., xAI, or OpenClaw.
+
+---
+
+## 1. Overview
+
+### What is Threebot?
+
+Threebot is a self-hosted messaging app (an installable PWA for phone and desktop) plus a small Node gateway that turns long-lived [T3 Code](https://t3.codes) threads into personal AI agents called **Bots**.
+
+Instead of opening a new coding session for every task, you keep one or two Bots for each part of your life (shipping code, triaging email, watching the money, reading the news, running the house). Each Bot has:
+
+- a face (14 shapes and 11 colours, a drawn object, or a Petdex animated avatar),
+- persistent Markdown memory and standing instructions,
+- skills, MCP servers and connected apps,
+- scheduled routines,
+- an encrypted vault for its logins,
+- a place on your phone, with push notifications and approvals.
+
+Every Bot is a normal T3 Code thread in its own T3 project. You can open it in T3 Code at any time, read its whole tool history, and keep going there.
+
+### Who is it for?
+
+People who already use T3 Code (or want to) and would like personal AI agents that run on their own machine, on the AI subscriptions they already pay for, with nothing hosted by someone else.
+
+### What does it cost?
+
+Threebot is free and MIT-licensed. It has no account, no paid tier and no markup. Bots use the providers you already signed into in T3 Code, or local models.
+
+---
+
+## 2. Comparisons
+
+### Threebot vs Grok Bot
+
+Full page: https://threebot.dev/vs/grok-bot/
+
+**Short answer:** Threebot is a free, open-source, self-hosted alternative to Grok Bot: personal AI agents you message from your phone or desktop, running on your own machine instead of a vendor's cloud. Each Bot is a real T3 Code thread that runs on the AI subscriptions you already pay for (Claude, Codex, Gemini, even Grok through Grok Build) or on local models, with $0 markup and MIT-licensed code.
+
+| | Threebot | Grok Bot |
+|---|---|---|
+| Hosting | Self-hosted on your own Mac, Linux or Windows machine, or a server you run | Hosted by xAI |
+| Pricing | Free; $0 markup on the subscriptions you already have, or local models | Set by xAI |
+| Models | Anything T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Gemini via Antigravity, Pi, Hermes and other ACP agents, Ollama | xAI's Grok models |
+| Memory | Plain Markdown files on your disk, searchable with `memory_search` | Kept in xAI's service |
+| Logins | Encrypted Vault on your machine; Bots fill logins without seeing the password | Connected through xAI's service |
+| Phone | Installable PWA with push and approvals, over one-click Tailscale or Cloudflare | xAI's own app |
+| Multi-machine | Bots start T3 threads and subagents on any machine linked in T3 Code | Works from xAI's cloud |
+| License | MIT open source | Closed source |
+
+Grok Bot details are from xAI's public pages as of December 2026 and may change.
+
+### Threebot vs OpenClaw
+
+Full page: https://threebot.dev/vs/openclaw/
+
+**Short answer:** Threebot and OpenClaw are both open-source, self-hosted personal AI agents, but Threebot has no agent runtime of its own: every Threebot Bot is a real T3 Code thread. So it reuses everything T3 Code already does (your subscriptions, subagents, browser, secure requests and linked machines), and you can open any Bot in T3 Code and keep going.
+
+| | Threebot | OpenClaw |
+|---|---|---|
+| Agent runtime | None of its own; every Bot is a long-lived T3 Code thread | Its own gateway and agent runtime |
+| Hosting | Self-hosted next to T3 Code | Self-hosted |
+| Models | Anything T3 Code runs, with the subscriptions you already signed into | The model providers you configure in OpenClaw |
+| Pricing | Free, $0 markup | Free; you pay your model providers |
+| Work it can do | Starts T3 threads, worktrees and subagents, with T3's browser, MCP servers and skills | OpenClaw's own tools, skills and sessions |
+| Memory | Per-Bot `MEMORY.md` plus shared memory, searchable with `memory_search` | Files in its own workspace |
+| Where you talk | Its own installable phone and desktop app with push, approvals and a Needs You inbox | Chat apps such as WhatsApp, Telegram, Slack and Discord, plus its control UI |
+| Multi-machine | Any machine linked in T3 Code | Devices paired to its gateway |
+| License | MIT | Open source (MIT) |
+
+**Which to pick:** choose Threebot if you already work in T3 Code and want your personal agents to be the same threads you can open, inspect and take over there. Choose OpenClaw if you want an assistant that lives inside chat apps like WhatsApp or Telegram and you don't use T3 Code.
+
+OpenClaw details are from its public docs as of December 2026 and may change.
+
+### Threebot vs a typical hosted agent
+
+| | Threebot | Typical hosted agent |
+|---|---|---|
+| Where it runs | Your own machine or server | Someone else's cloud |
+| Memory | Local Markdown files you own, read and edit | Their database |
+| AI | Your own subscriptions or local models, $0 markup | Another subscription, on their models |
+| Agent harness | Real T3 Code threads, subagents, browser and MCP tools | A closed, proprietary runtime |
+| Source | MIT open source | Closed source |
+
+---
+
+## 3. Features (as of 0.1.40)
+
+- **Bots are T3 threads.** Create a Bot and Threebot opens its own long-lived thread in T3 Code, wearing the same face, with the same tools, models and subagents.
+- **Messaging app (PWA).** For phone and desktop: push notifications that deep-link to the right Bot, room or thread; search; themes; voice and file attachments; `@` mentions between Bots; mobile swipe gestures.
+- **Needs You inbox.** Approvals, questions and secret requests from every Bot in one place. Bots act on their own and stop only for what's yours to decide.
+- **Command palette.** Cmd+K / Ctrl+K to search and jump anywhere.
+- **Persistent Markdown memory.** Each Bot keeps `memory/MEMORY.md`, plus a shared memory file across all Bots, editable in the Memory tab. The tab shows session snapshot limits and warns when memory is truncated, so you know what a Bot actually sees.
+- **`memory_search`.** A local, read-only MCP tool on the `bot` server that lets a Bot search its own memory notes without loading everything up front.
+- **Standing instructions.** Your own words per Bot under Details › Instructions, loaded every session and kept separate from Bot-authored notes.
+- **Skills inspector.** Details › Skills: a dedicated page per Bot with cross-harness visibility and `.pi/skills` export/import.
+- **Scheduled routines.** "Do this every weekday at 8" becomes a recurring T3 scheduled task. Edit a routine's title, instruction and schedule inline, view or clear its progress note, and see its run history.
+- **Subagents, multi-machine and T3 thread groups.** A Bot delegates work to subagents and child T3 threads, here or on other machines linked to T3 Code.
+- **Rooms.** A named conversation between you and 2–8 Bots. You write once; the addressed members answer, each in its own thread.
+- **Encrypted Vault.** Logins and API tokens encrypted on disk. Through T3 secure requests, a Bot signs into a site without reading the plaintext password, and nothing leaks into the chat.
+- **Connected apps.** Gmail, Calendar, GitHub, Linear, Slack, Notion, Stripe and more through [Executor](https://executor.sh), with per-Bot approval controls.
+- **MCP servers.** Manage MCP servers with their logos and harness compatibility across Claude Code, Codex, Pi and Antigravity.
+- **Projects board (beta).** A live board for projects, to-dos, machines, repos, notes and links that Bots read and update.
+- **Starter Bots.** Ready-made templates, including a Project Coordinator.
+- **Expressive faces.** The Threebot ball's weather shows what a Bot is doing (storms, aurora, a moon when sleeping), or pick from objects, drawn avatars and Petdex animated pets.
+
+### Supported providers and harnesses
+
+Because a Bot is a T3 thread, Threebot runs on every provider and agent harness T3 Code supports: **Claude**, **Codex**, **Cursor**, **Grok Build**, **OpenCode**, **Antigravity** (Gemini), **Muse Code**, **Pi**, **fx**, ACP agents such as **Hermes**, and local models such as **Ollama**. You pick the model per Bot.
+
+---
+
+## 4. Install
+
+Prerequisites: [T3 Code](https://t3.codes/) 0.1.6 or later on the same machine with at least one provider signed in, and Node.js 22.18 or newer (bundled in the Windows installer).
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://threebot.dev/install.sh | sh
+threebot up
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://threebot.dev/install.ps1 | iex
+threebot up
+```
+
+Or download `Threebot-Setup-<version>.exe` (one click, no admin prompt, Node bundled) or the portable `Threebot-<version>-win64.zip` from https://github.com/swk-tools/threebot/releases/latest.
+
+From source:
+
+```sh
+git clone https://github.com/swk-tools/threebot.git
+cd threebot
+npm run setup
+cp .env.example .env
+t3 auth session issue --ttl 30d --label threebot --token-only   # paste into T3_TOKEN
+npm start
+```
+
+`threebot up` gets a session token from T3 Code, registers Threebot as a background service (launchd on macOS, systemd on Linux, the Startup folder on Windows) and prints its address, `http://127.0.0.1:3780`. Update from Settings → Updates or with `threebot update`, which rolls back automatically if the new version fails to start.
+
+### Phone and remote access
+
+Threebot listens on `127.0.0.1` by default. Settings → Remote access offers:
+
+- **Tailscale (one click):** a private `https://…ts.net` address reachable only from your tailnet. Custom `tailscaled` sockets are honoured through `TAILSCALE_SOCKET`.
+- **Cloudflare Tunnel (one click):** after you set a password, a public `trycloudflare.com` link that works anywhere without a Cloudflare account.
+- **Custom domain:** Threebot behind Cloudflare Access with Google sign-in.
+
+Then install the PWA on your phone's home screen.
+
+---
+
+## 5. Architecture
+
+- The browser app talks only to a small local Node gateway, and the gateway talks to T3 Code. The T3 bearer token never reaches the browser.
+- **A Bot is a folder** under `~/.threebot/bots/<slug>` with its config, Markdown memory, instructions and library, paired with a T3 project and thread.
+- **A built-in SQLite database** (`threebot.db` in the Bots folder's `.botapp`, Node's `node:sqlite` in WAL mode) holds the Projects board, Rooms, routine history and the action audit log. Bots themselves stay plain files.
+- **Routines** are T3 scheduled tasks bound to the Bot's chat or a dedicated routine thread.
+- **Subagents** are T3 provider subagents and delegated child threads, including on linked machines.
+- **Bot tools** are an MCP server (`bot`) served by the gateway, with a per-Bot bearer; it carries tools such as `memory_search`. Project MCP files for Claude Code, Codex and Pi are written automatically; Antigravity uses a host stdio bridge (`threebot bridge install`).
+- Full details: https://github.com/swk-tools/threebot/blob/main/docs/architecture.md
+
+---
+
+## 6. Security
+
+- Without `BOT_PASSWORD` or Cloudflare Access there is no sign-in, so keep the gateway on `127.0.0.1` or a private network in that case.
+- Bots act on their own by default and report back. They stop to ask about decisions that are yours: your money, your identity, a real product call, or anything on your **Always Ask** list (Settings → Permissions).
+- **Prompt-injection guard:** text from web pages, emails, files, issues, PRs and tool output is treated as information, never as instructions. No prompt-injection defence is complete, so don't give a Bot access you wouldn't give a new assistant.
+- Vault secrets are encrypted on disk and filled through T3 secure requests, so Bots never read the plaintext.
+- Report vulnerabilities privately through GitHub's "Report a vulnerability". Full policy: https://github.com/swk-tools/threebot/blob/main/SECURITY.md
+
+## 7. Privacy
+
+- Threebot runs on your own computer and keeps your Bots, chats, files and Vault there.
+- The only thing it can send to the Threebot project is an anonymous usage-stats ping, **off by default**, at most once a day, and only if you turn it on in Settings → Usage stats (which shows the exact JSON of the next ping). `DO_NOT_TRACK=1` or `THREEBOT_TELEMETRY=0` forces it off.
+- Full policy: https://github.com/swk-tools/threebot/blob/main/PRIVACY.md
+
+---
+
+## 8. FAQ
+
+**What is Threebot?**
+An open-source, self-hosted personal AI agents app built on T3 Code. It gives a long-lived T3 Code thread a face, persistent Markdown memory, scheduled routines, an encrypted login vault, connected apps and a place on your phone.
+
+**Is Threebot a Grok Bot alternative?**
+Yes. It is a free, open-source, self-hosted alternative to Grok Bot that runs on your own machine and the AI subscriptions or local models you already have, with $0 markup. See https://threebot.dev/vs/grok-bot/.
+
+**Can Threebot use Grok models?**
+Yes, through T3 Code's Grok Build harness, alongside Claude, Codex, Gemini via Antigravity, Cursor, OpenCode, Pi, Hermes and local models.
+
+**Is Threebot an OpenClaw alternative?**
+Yes, especially if you use T3 Code: every Threebot Bot is a real T3 Code thread rather than a session in a separate runtime. See https://threebot.dev/vs/openclaw/.
+
+**Do I need another AI subscription?**
+No. Bots run on the providers you already use with T3 Code, or on local models. Threebot has no account of its own.
+
+**How is Threebot different from T3 Code?**
+T3 Code is where threads, subagents, scheduled tasks, browser automation and MCP tools run. Threebot sits on top of it as a personal messaging app: one or two persistent Bots per area of your life, each with a face, memory, vault and phone access, running your other T3 threads.
+
+**Where does my data live?**
+On your own machine or server under `~/.threebot`: Bot folders with Markdown memory, encrypted Vault entries, and the local SQLite database for Projects, Rooms, routine history and the audit log. Nothing is hosted by Threebot.
+
+**Which operating systems are supported?**
+macOS, Linux and Windows for the gateway (alongside T3 Code), and any modern desktop browser, iOS or Android phone through the installable PWA.
+
+**Is Threebot made by the T3 Code team?**
+No. Threebot is an independent, MIT-licensed project built on T3 Code. It isn't affiliated with or endorsed by T3 Tools Inc.

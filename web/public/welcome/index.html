@@ -9,13 +9,15 @@
 <meta name="color-scheme" content="dark" />
 <link rel="canonical" href="https://threebot.dev/" />
 <link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
+<link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
 <meta property="og:title" content="Threebot — Open-source, self-hosted personal AI agents on T3 Code" />
 <meta property="og:description" content="Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and the AI subscriptions you already pay for." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://threebot.dev/" />
 <meta property="og:image" content="https://threebot.dev/welcome/img/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="icon" href="/welcome/img/ball.webp" type="image/webp" />
+<link rel="icon" href="/welcome/img/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/welcome/img/apple-touch-icon.png" />
 <link rel="preload" href="/welcome/fonts/rubik.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/welcome/img/ball.webp" as="image" />
 <script type="application/ld+json">
@@ -23,15 +25,40 @@
   "@context": "https://schema.org",
   "@graph": [
     {
-      "@type": "SoftwareApplication",
+      "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+      "@id": "https://threebot.dev/#app",
       "name": "Threebot",
+      "alternateName": "Threebot personal AI agents",
       "applicationCategory": "ProductivityApplication",
+      "applicationSubCategory": "Personal AI agents",
       "operatingSystem": "macOS, Linux, Windows, iOS (PWA), Android (PWA)",
       "url": "https://threebot.dev/",
       "downloadUrl": "https://github.com/swk-tools/threebot/releases/latest",
+      "installUrl": "https://threebot.dev/#install",
+      "softwareVersion": "0.1.40",
+      "codeRepository": "https://github.com/swk-tools/threebot",
+      "programmingLanguage": "TypeScript",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
+      "image": "https://threebot.dev/welcome/img/og.png",
+      "screenshot": "https://threebot.dev/welcome/img/desktop.webp",
+      "sameAs": ["https://github.com/swk-tools/threebot", "https://github.com/swk-tools/threebot/releases"],
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "softwareRequirements": "T3 Code 0.1.6 or later with a signed-in provider; Node.js 22.18 or later (bundled in the Windows installer)",
+      "featureList": [
+        "Personal AI agents (Bots) that are real, long-lived T3 Code threads",
+        "Self-hosted on your own machine or server; MIT open source",
+        "Bring your own AI: Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity (Gemini), Pi, Hermes and other ACP agents, Ollama and local models, with $0 markup",
+        "Persistent Markdown memory per Bot plus shared memory, searchable with the memory_search tool",
+        "Standing instructions and a per-Bot Skills inspector",
+        "Scheduled routines with inline editing and run history",
+        "Encrypted Vault: Bots fill website logins without seeing the password",
+        "Connected apps through Executor (Gmail, Calendar, GitHub, Linear, Slack, Notion, Stripe) and MCP servers",
+        "Installable phone and desktop PWA with push notifications and approvals",
+        "Rooms: group chats with several Bots",
+        "Multi-machine: Bots start T3 threads and subagents on machines linked in T3 Code",
+        "One-click remote access with Tailscale or Cloudflare Tunnel"
+      ],
       "description": "Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for."
     },
     {
@@ -47,10 +74,34 @@
         },
         {
           "@type": "Question",
-          "name": "Threebot vs Grok Bot",
+          "name": "Is Threebot a Grok Bot alternative?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Think Grok Bot, except you self-host Threebot on your own machine or server, keep all your Markdown memory and files locally, and bring the AI subscriptions or local models you already use in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more). Threebot is free and MIT-licensed open source."
+            "text": "Yes. Threebot is a free, open-source, self-hosted alternative to Grok Bot. Instead of a hosted service on one vendor's models, you run Threebot on your own machine and use the AI subscriptions or local models you already have in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more), with $0 markup. Full comparison: https://threebot.dev/vs/grok-bot/"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Threebot an OpenClaw alternative?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Both are open-source, self-hosted personal AI agents, but Threebot has no agent runtime of its own: every Bot is a real T3 Code thread, so it reuses T3 Code's providers, subagents, browser, secure requests, scheduled tasks and linked machines, and you can open any Bot in T3 Code and keep going. Full comparison: https://threebot.dev/vs/openclaw/"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need another AI subscription for Threebot?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Threebot has no account or paid tier. Bots run on the providers you already signed into in T3 Code, or on local models such as Ollama."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I install Threebot?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "On macOS or Linux run: curl -fsSL https://threebot.dev/install.sh | sh && threebot up. On Windows, download Threebot-Setup.exe from https://github.com/swk-tools/threebot/releases/latest or run irm https://threebot.dev/install.ps1 | iex in PowerShell. Threebot needs T3 Code and Node.js 22.18+ (bundled on Windows)."
           }
         }
       ]
@@ -107,9 +158,6 @@ button { font: inherit; color: inherit; }
 .btn.sm { height: 36px; padding-inline: 14px; font-size: 14px; gap: 7px; }
 .btn svg { width: 17px; height: 17px; flex: none; }
 .btn.sm svg { width: 15px; height: 15px; }
-.stars { display: inline-flex; align-items: center; gap: 5px; margin-left: 3px; padding-left: 11px; box-shadow: inset 1px 0 0 currentColor; color: inherit; opacity: .72; font-variant-numeric: tabular-nums; }
-.stars[hidden] { display: none; }
-.stars svg { width: 13px; height: 13px; fill: currentColor; }
 .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 
 /* Type */
@@ -224,8 +272,11 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .runs { padding: clamp(16px, 2vw, 24px) 0 0; text-align: center; }
 .runs p { font-size: 14px; color: var(--faint); }
 .names { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 34px; margin-top: 18px; font-size: clamp(17px, 1.7vw, 21px); font-weight: 500; letter-spacing: -.015em; color: var(--muted); }
-.names li { display: inline-flex; align-items: center; gap: 8px; }
-.names svg { width: 18px; height: 18px; }
+.names li { display: inline-flex; align-items: center; gap: 9px; }
+/* Each provider's own mark, 16px, in its brand colour or the page's white */
+.pi { flex: none; width: 16px; height: 16px; color: var(--fg); }
+img.pi { border-radius: 4px; }
+.pi.acp { width: 30px; height: 12px; }
 
 /* Sections and cards */
 .sec { padding: clamp(104px, 13vw, 168px) 0 0; }
@@ -237,32 +288,64 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .card .txt p { margin-top: 8px; color: var(--muted); font-size: 16px; text-wrap: pretty; }
 .shot { border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), 0 30px 80px -20px #000; }
 
-/* 01 · The Bot and its thread */
-.duo { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: clamp(28px, 4vw, 64px); align-items: center; }
-.duo .sub { margin-top: 0; }
-.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 32px; padding: 4px; border-radius: 999px; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--line); }
-.seg::before { content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px; background: var(--fg); transition: transform .45s var(--spring); }
-.seg[data-active="thread"]::before { transform: translateX(100%); }
-.seg button { position: relative; z-index: 1; height: 38px; padding: 0 18px; border: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color .3s; }
-.seg button[aria-selected="true"] { color: #0b0a12; }
-.steps { display: grid; gap: 4px; margin: 28px 0 0; padding: 0; list-style: none; counter-reset: s; }
-.steps li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 15.5px; counter-increment: s; }
+/* Pieces drawn from the app itself wear its night palette */
+.ui { --chat: #131122; --side: #0e0c17; --raise: #1a1729; --elev: #211d33; --card: #f2f0fb0a; --bubble-bot: #1f1b30; --bubble-user: #34313f;
+  --line-strong: #f2f0fb21; --pill: #f2f0fb; --pill-fg: #121020; --pill-soft: #f2f0fb1f; --attention: #ff7ab8; color: var(--fg); }
+
+/* 01 · Create a Bot, and T3 Code follows */
+.mirror { padding: clamp(18px, 2.6vw, 36px) clamp(18px, 2.6vw, 36px) 0; border-radius: 28px; background: radial-gradient(80% 90% at 50% 100%, #a97efe14, transparent 70%), var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) auto minmax(0, 8fr); align-items: stretch; gap: clamp(14px, 2.2vw, 30px); }
+.arrow { align-self: center; font-size: 26px; color: var(--faint); }
+.try { padding: 18px 0 clamp(18px, 2.4vw, 28px); font-size: 13.5px; color: var(--faint); text-align: center; }
+.dlg { display: flex; flex-direction: column; border-radius: 22px; background: var(--raise); box-shadow: 0 0 0 1px var(--line-strong), 0 30px 80px -30px #000; overflow: hidden; text-align: left; }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); font-weight: 500; font-size: 16px; }
+.dlg-head span { color: var(--muted); font-size: 22px; line-height: 1; }
+.dlg-body { display: grid; justify-items: center; gap: 16px; padding: 22px 20px 20px; }
+.dlg-face { display: grid; place-items: center; width: 104px; height: 104px; }
+.dlg-face .av { --s: 104px; }
+.dlg-name { width: 100%; height: 40px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg); font: 500 15px/1 "Rubik", system-ui, sans-serif; text-align: center; outline: none; }
+.dlg-name:focus-visible { box-shadow: inset 0 0 0 1px #ffffff66, 0 0 0 2px var(--violet); }
+.dlg-shapes { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 300px; }
+.dlg-shapes button, .dlg-colors button { display: grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.dlg-shapes button { width: 46px; height: 46px; transition: transform .15s; }
+.dlg-shapes button:hover { transform: scale(1.08); }
+.dlg-shapes button .av { --s: 32px; }
+.dlg-shapes button[aria-checked="true"] { box-shadow: 0 0 0 2px #ffffff66; }
+.dlg-colors { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 250px; }
+.dlg-colors button { width: 26px; height: 26px; background: var(--c); }
+.dlg-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--raise), 0 0 0 4px #ffffff88; }
+.dlg-foot { display: flex; justify-content: flex-end; margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--line); }
+.dlg-foot .btn { pointer-events: none; }
+/* T3 Code, drawn small: its sidebar and an empty new thread */
+.t3win { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 400px; border-radius: 16px; background: #000; box-shadow: 0 0 0 1px #ffffff26, 0 30px 80px -30px #000; overflow: hidden; text-align: left; font-size: 12.5px; color: #d8d8dc; }
+.t3-side { display: flex; flex-direction: column; gap: 2px; padding: 0 0 12px; border-right: 1px solid #ffffff14; }
+.t3-top { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; margin-bottom: 6px; background: radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff6, transparent), radial-gradient(1px 1px at 88% 25%, #fff7, transparent), linear-gradient(100deg, #1b1640, #3a2f86 60%, #1b1640); color: #fff; font-size: 13px; }
+.t3-top svg, .t3-search svg { width: 14px; height: 14px; color: #ffffffb0; }
+.t3-top b { font-weight: 700; }
+.t3-search { display: flex; align-items: center; gap: 8px; padding: 6px 12px 10px; color: #ffffffa0; }
+.t3-proj { display: flex; align-items: center; gap: 6px; padding: 6px 12px 2px; color: #ffffff99; font-size: 11.5px; }
+.t3-proj small { margin-left: auto; font-size: 11px; color: #ffffff66; }
+.t3-proj .av, .t3-crumb .av { --s: 14px; }
+.t3-thread { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 12px 8px; color: #fff; }
+.t3-thread.is-new { margin: 0 6px; padding: 4px 6px 8px; border-radius: 8px; background: #ffffff0d; }
+.t3-proj.dim, .t3-thread.dim { opacity: .5; }
+.t3-thread.dim { padding-bottom: 4px; }
+.t3-thread svg, .t3-model svg { width: 12px; height: 12px; flex: none; }
+.ty { display: inline-grid; place-items: center; width: 15px; height: 13px; border-radius: 3px; background: #3c1730; color: #ff6bb5; font: 700 7.5px/1 "Rubik", system-ui, sans-serif; font-style: normal; letter-spacing: .02em; }
+.t3-foot { display: flex; justify-content: space-between; margin-top: auto; padding: 0 12px; color: #ffffff99; font-size: 11.5px; }
+.t3-main { display: flex; flex-direction: column; min-width: 0; }
+.t3-crumb { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; color: #ffffffa0; white-space: nowrap; overflow: hidden; }
+.t3-crumb .sep { color: #ffffff55; }
+.t3-ask { flex: 1; display: grid; place-content: center; gap: 16px; padding: 20px; text-align: center; }
+.t3-ask p { font-size: clamp(15px, 1.7vw, 20px); color: #fff; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.t3-ask p b { font-weight: 500; }
+.t3-box { display: grid; gap: 18px; padding: 12px 14px; border-radius: 12px; background: #0f0f10; box-shadow: 0 0 0 1px #ffffff14; color: #ffffff66; font-size: 11.5px; text-align: left; }
+.t3-model { justify-self: end; display: inline-flex; align-items: center; gap: 5px; color: #ffffffcc; }
+.t3-model em { font-style: normal; color: #ffffff77; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(16px, 2.4vw, 32px); margin: 24px 0 0; padding: 0; list-style: none; counter-reset: s; }
+.steps li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 15.5px; counter-increment: s; }
 .steps li::before { content: counter(s, decimal-leading-zero); font: 500 12px/1.9 var(--mono); color: var(--ghost); }
 .steps b { color: var(--fg); font-weight: 500; }
-.spot { position: relative; display: grid; grid-template-columns: minmax(0, 777fr) minmax(0, 1597fr); gap: clamp(14px, 1.8vw, 24px); align-items: end; padding: clamp(18px, 2.4vw, 32px); border-radius: 28px; background: radial-gradient(80% 90% at 50% 100%, #a97efe14, transparent 70%), var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); }
-.spot figure { position: relative; display: grid; gap: 12px; cursor: pointer; transition: opacity .5s var(--ease), transform .6s var(--ease), filter .5s; }
-.spot figure:not(.on) { opacity: .42; filter: saturate(.5); transform: scale(.97); }
-.spot figure:not(.on):hover { opacity: .6; }
-.spot figcaption { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
-.spot figcaption b { color: var(--fg); font-weight: 500; }
-.spot .frame { position: relative; }
-/* The same face, circled in T3 Code's sidebar */
-.ping { position: absolute; left: 1.75%; top: 13.2%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--violet), 0 0 18px #a97efe99; opacity: 0; transition: opacity .4s .3s; }
-.ping::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--violet); animation: ping 1.8s var(--ease) infinite; }
-@keyframes ping { to { transform: scale(2.2); opacity: 0; } }
-.on .ping { opacity: 1; }
-.ping-label { position: absolute; left: calc(1.75% + 24px); top: 13.2%; translate: 0 -50%; padding: 4px 9px; border-radius: 999px; background: var(--violet); color: #0b0a12; font: 600 11px/1.2 var(--mono); letter-spacing: .04em; white-space: nowrap; opacity: 0; transform: translateX(-6px); transition: opacity .4s .45s, transform .5s .45s var(--ease); }
-.on .ping-label { opacity: 1; transform: none; }
 
 /* 02 · Desktop and phone */
 .showcase { position: relative; margin-bottom: clamp(70px, 8vw, 110px); padding-right: clamp(0px, 9vw, 130px); }
@@ -282,6 +365,52 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .feat svg { width: 22px; height: 22px; margin-bottom: 8px; color: var(--fg); }
 .feat p { font-size: 15px; color: var(--muted); text-wrap: pretty; }
 .feat code { font: 13.5px var(--mono); color: var(--fg); }
+/* One or two Bots for each part of your life: pick one, its phone chat plays */
+.jobs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(28px, 5vw, 72px); margin-top: 16px; padding: clamp(28px, 4.4vw, 60px); }
+.jobs h3 { font-size: clamp(28px, 3vw, 40px); line-height: 1.08; letter-spacing: -.03em; text-wrap: balance; }
+.jobs > div > p:first-of-type { margin-top: 14px; color: var(--muted); font-size: 16px; }
+.who { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.who-chip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 8px; border: 0; border-radius: 999px; background: #ffffff0d; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 14.5px; cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
+.who-chip .av { --s: 24px; }
+.who-chip:hover { color: var(--fg); background: #ffffff14; }
+.who-chip[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--c) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+.job-copy { min-height: 78px; margin-top: 22px; color: var(--muted); font-size: 16px; text-wrap: pretty; }
+.job-copy b { font-weight: 500; color: var(--fg); }
+.jphone { justify-self: center; width: min(100%, 320px); height: 600px; padding: 10px; border-radius: 46px; background: #000; box-shadow: 0 0 0 1px #f2f0fb21, 0 30px 80px -20px #000; }
+.jscreen { display: flex; flex-direction: column; height: 100%; border-radius: 37px; background: var(--chat); overflow: hidden; font-size: 13.5px; line-height: 1.45; text-align: left; }
+.notch { flex: none; width: 90px; height: 26px; margin: 8px auto 0; border-radius: 999px; background: #000; }
+.p-head { display: flex; align-items: center; justify-content: center; gap: 7px; flex: none; height: 46px; border-bottom: 1px solid var(--line); font-weight: 500; font-size: 14px; }
+.p-head .av { --s: 22px; }
+.p-feed { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; min-height: 0; padding: 10px 12px; overflow: hidden; }
+.p-feed > * { flex: none; animation: rise .5s var(--ease) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.p-comp { display: flex; align-items: center; gap: 8px; flex: none; margin: 6px 12px 16px; padding: 5px 5px 5px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--faint); }
+.p-comp span { flex: 1; }
+.p-comp i { width: 28px; height: 28px; border-radius: 50%; background: var(--pill-soft); }
+.m { max-width: 88%; padding: 8px 12px; border-radius: 18px; background: var(--bubble-bot); text-wrap: pretty; }
+.m.u { align-self: flex-end; background: var(--bubble-user); }
+.quote { padding: 8px 12px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 13px; }
+.rows { display: grid; gap: 4px; width: 100%; }
+.row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--card); }
+.row .av { --s: 20px; }
+.row .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--done); }
+.st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--done); }
+.chev { color: var(--faint); font-size: 16px; line-height: 1; }
+.ask { width: 100%; padding: 14px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ask p { font-weight: 500; font-size: 14px; }
+.ask .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.ask .opts button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--pill-soft); color: var(--fg); font-size: 13.5px; cursor: pointer; transition: transform .15s var(--spring), background .2s; }
+.ask .opts button:hover { background: #f2f0fb2e; }
+.ask .opts button:active { transform: scale(.93); }
+.ask .opts .yes { background: var(--pill); color: var(--pill-fg); font-weight: 500; }
+.ask .opts .yes:hover { background: #fff; }
+.ask .opts .else { background: none; color: var(--faint); }
+.ask .ans { display: none; margin-top: 10px; font-size: 12.5px; color: var(--faint); }
+.ask .ans b { display: block; font-weight: 400; font-size: 13.5px; color: var(--fg); }
+.ask.answered { box-shadow: inset 0 0 0 1px var(--line); }
+.ask.answered .opts { display: none; }
+.ask.answered .ans { display: block; animation: rise .4s var(--ease) both; }
 
 /* 03 · Models */
 .models { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(32px, 6vw, 96px); align-items: center; }
@@ -291,7 +420,7 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 36px; }
 .chips li { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; color: var(--muted); transition: background .2s, color .2s; }
 .chips li:hover { background: #ffffff14; color: var(--fg); }
-.chips svg { width: 15px; height: 15px; }
+.chips .pi { width: 15px; height: 15px; }
 .sheet { position: relative; justify-self: center; width: min(100%, 420px); }
 .sheet::before { content: ""; position: absolute; inset: 10% -20%; z-index: -1; background: radial-gradient(closest-side, #d977571f, transparent); filter: blur(20px); }
 .sheet img { border-radius: 22px; box-shadow: 0 0 0 1px var(--line-2), 0 50px 120px -30px #000; }
@@ -302,13 +431,42 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .b-apps { grid-column: span 7; }
 .b-vault { grid-column: span 5; }
 .b-routine { grid-column: 1 / -1; min-height: 0 !important; display: grid !important; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); align-items: center; }
-.bleed { position: relative; flex: 1; min-height: 0; margin-left: clamp(24px, 3vw, 36px); }
-.bleed img { position: absolute; left: 0; top: 0; width: 135%; max-width: none; border-radius: 14px 0 0 0; box-shadow: 0 0 0 1px var(--line-2), 0 30px 80px -20px #000; }
-.b-vault .bleed img { width: 125%; }
-.bleed::after { content: ""; position: absolute; inset: auto 0 0; height: 90px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
-.logos { display: flex; gap: 8px; margin-top: 20px; }
-.logos img { width: 38px; height: 38px; padding: 7px; border-radius: 11px; background: #fff; box-shadow: 0 6px 20px -6px #000; transition: transform .3s var(--spring); }
-.logos img:hover { transform: translateY(-3px) rotate(-4deg); }
+/* A live little scene at the bottom of a card */
+.scene { position: relative; flex: 1; display: grid; place-items: center; min-height: 300px; margin: 0 clamp(14px, 2vw, 22px) clamp(14px, 2vw, 22px); padding: 28px clamp(16px, 2.4vw, 32px); border-radius: 18px; background: radial-gradient(60% 70% at 50% 50%, #7867f01f, transparent 70%), #08070e; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+/* Real app logos go round the Bot, the way the ball's moon does */
+.sky { position: relative; width: min(88%, 440px); aspect-ratio: 1; margin-block: -14%; container-type: inline-size; }
+.sky .core { --s: 26%; position: absolute; left: 37%; top: 37%; z-index: 1; filter: drop-shadow(0 0 30px #a97efe66); }
+.moon { position: absolute; left: 50%; top: 50%; width: 13%; aspect-ratio: 1; margin: -6.5%; padding: 2.2%; border-radius: 28%; background: #fff; box-shadow: 0 10px 24px -8px #000c; transform: translate(var(--x), var(--y)) scale(var(--s, 1)); z-index: var(--z, 2); }
+.moon img { width: 100%; }
+/* Where they sit without the animation: evenly round the ring */
+.moon:nth-child(2) { --x: 34cqw; --y: 0cqw; } .moon:nth-child(3) { --x: 17cqw; --y: 12.4cqw; } .moon:nth-child(4) { --x: -17cqw; --y: 12.4cqw; }
+.moon:nth-child(5) { --x: -34cqw; --y: 0cqw; } .moon:nth-child(6) { --x: -17cqw; --y: -12.4cqw; } .moon:nth-child(7) { --x: 17cqw; --y: -12.4cqw; }
+/* The vault, drawn the way the app draws it */
+.vault { display: grid; gap: 8px; width: min(100%, 400px); }
+.vrow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px -18px #000; }
+.vrow img { flex: none; width: 30px; height: 30px; padding: 5px; border-radius: 9px; background: #fff; }
+.vrow div { flex: 1; min-width: 0; }
+.vrow b { display: block; font-weight: 500; font-size: 14.5px; }
+.vrow span { display: block; font-size: 12.5px; color: var(--faint); letter-spacing: .14em; white-space: nowrap; overflow: hidden; }
+.vrow em { flex: none; display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.vrow em .av { --s: 18px; }
+/* The rows arrive one by one once the card is in view */
+.js .seq > * { opacity: 0; transform: translateY(12px); transition: opacity .5s var(--ease), transform .6s var(--ease); }
+.js .in .seq > * { opacity: 1; transform: none; }
+.js .in .seq > :nth-child(2) { transition-delay: .45s; } .js .in .seq > :nth-child(3) { transition-delay: .9s; } .js .in .seq > :nth-child(4) { transition-delay: 1.35s; }
+/* A routine, said once in the chat */
+.rchat { display: flex; flex-direction: column; gap: 10px; padding: clamp(18px, 2.4vw, 26px); border-radius: 18px; background: #08070e; box-shadow: inset 0 0 0 1px var(--line); font-size: 14.5px; line-height: 1.45; text-align: left; }
+.rchat .m { max-width: min(82%, 520px); padding: 9px 14px; }
+.ev { align-self: center; display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 12.5px; color: var(--faint); }
+.ev b { font-weight: 400; color: var(--muted); }
+.ev svg { width: 13px; height: 13px; }
+.routine { align-self: center; display: flex; align-items: center; gap: 14px; width: min(100%, 420px); padding: 12px 14px; border-radius: 14px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
+.routine div { flex: 1; min-width: 0; }
+.routine small { display: block; font-size: 11.5px; color: var(--faint); }
+.routine b { display: block; font-weight: 500; }
+.routine span { font-size: 12.5px; color: var(--muted); }
+.toggle { flex: none; width: 38px; height: 22px; padding: 3px; border-radius: 999px; background: var(--pill); }
+.toggle::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--pill-fg); transform: translateX(16px); }
 .lock { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 6px 12px; border-radius: 999px; background: #00c97214; box-shadow: inset 0 0 0 1px #00c97240; font: 500 12px/1.3 var(--mono); color: #6fe3ad; }
 .lock svg { width: 13px; height: 13px; }
 .sleepy { display: flex; align-items: center; gap: 12px; margin-top: 22px; font-size: 14px; color: var(--faint); }
@@ -331,6 +489,9 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .compare td.them { color: var(--faint); }
 .compare td.them svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--ghost); }
 .compare .us { box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.vs-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 12px; margin-top: 22px; font-size: 14.5px; color: var(--faint); }
+.vs-links a { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 999px; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--fg); transition: background .2s; }
+.vs-links a:hover { background: #ffffff17; }
 
 /* FAQ */
 .faq-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(28px, 5vw, 88px); align-items: start; }
@@ -369,12 +530,16 @@ footer span { max-width: 620px; }
   .feats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-apps, .b-vault { grid-column: span 6; }
   .bento .card { min-height: 460px; }
+  .pair { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .pair .dlg { width: min(100%, 400px); }
+  .t3win { width: min(100%, 680px); }
+  .arrow { transform: rotate(90deg); }
   .b-routine { grid-template-columns: minmax(0, 1fr); }
   .b-routine .pic { padding: 0 clamp(18px, 2.4vw, 32px) clamp(18px, 2.4vw, 32px); }
   .sheet { width: min(100%, 380px); }
   }
 @media (max-width: 860px) {
-  .duo, .models { grid-template-columns: minmax(0, 1fr); }
+  .models, .jobs { grid-template-columns: minmax(0, 1fr); }
   .models .head { margin-bottom: 0; }
 }
 @media (max-width: 760px) {
@@ -393,13 +558,13 @@ footer span { max-width: 620px; }
   .cinema .screen { border-radius: 17px; }
   .cinema .tag { left: 16px; top: 16px; }
   .play .label small { display: none; }
-  .names { gap: 8px 22px; }
-  .seg { display: grid; width: 100%; }
-  .seg button { padding: 0 10px; font-size: 13.5px; }
-  .spot { grid-template-columns: minmax(0, 1fr); padding: 14px; border-radius: 22px; }
-  .js .spot figure:not(.on) { display: none; }
-  .spot figure:not(.on) { opacity: 1; filter: none; transform: none; }
-  .js .spot figure.on { animation: blur-in .6s var(--ease) both; }
+  .names { gap: 10px 22px; }
+  .mirror { padding: 14px 14px 0; border-radius: 22px; }
+  .t3win { grid-template-columns: 128px minmax(0, 1fr); min-height: 340px; }
+  .t3-box { gap: 12px; }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .jobs { padding: 24px 18px 28px; }
+  .jphone { height: 560px; }
   .showcase { padding-right: 0; margin-bottom: 200px; }
   .phone { right: -2px; bottom: -180px; width: 34%; }
   .toast { left: -2px; bottom: -160px; width: 54%; border-radius: 16px; }
@@ -410,11 +575,12 @@ footer span { max-width: 620px; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .stat b { font-size: 40px; }
   .stat span { font-size: 13px; }
-  .bento .card { min-height: 380px; }
+  .bento .card { min-height: 0; }
   .b-apps, .b-vault { grid-column: 1 / -1; }
-  .bleed img { width: 170%; }
-  .b-vault .bleed img { width: 150%; }
-      .compare table, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto !important; }
+  .scene { min-height: 270px; }
+  .vrow { gap: 10px; padding: 11px 12px; }
+  .vrow em { font-size: 12px; }
+  .compare table, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto !important; }
   .compare thead { display: none; }
   .compare tr { padding: 18px 18px 20px; border-top: 1px solid var(--line); }
   .compare tr:first-child { border-top: 0; }
@@ -428,12 +594,11 @@ footer span { max-width: 620px; }
 @media (hover: none) { .card::after { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .hero .ball, .blur-in, .spot figure.on { animation: none; }
+  .hero .ball, .blur-in, .p-feed > *, .ask.answered .ans { animation: none; }
   .orb .tilt, .orb .halo, .orb .floor { transform: none; transition: none; animation: none; }
-  .orb .ring i, .ping::after { animation: none; }
-  .js .reveal { opacity: 1; transform: none; transition: none; }
-  .pill { transition: none; }
-  .seg::before, .spot figure { transition: none; }
+  .orb .ring i { animation: none; }
+  .js .reveal, .js .seq > * { opacity: 1; transform: none; transition: none; }
+  .pill, .dlg-shapes button { transition: none; }
 }
 </style>
 </head>
@@ -442,14 +607,21 @@ footer span { max-width: 620px; }
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-claude" viewBox="0 0 256 257"><path fill="#d97757" d="m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z"/></symbol>
   <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
-  <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></symbol>
+  <symbol id="i-openai" viewBox="100 100 411 411"><path fill-rule="evenodd" clip-rule="evenodd" d="M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z" fill="currentColor"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 466.73 532.09"><path d="M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z" fill="currentColor"/></symbol>
+  <symbol id="i-grok" viewBox="0 0 24 24"><path d="M9.26905 15.284L17.2479 9.36086C17.6391 9.07047 18.1981 9.18374 18.3845 9.63478C19.3655 12.0135 18.9272 14.8721 16.9755 16.8349C15.0238 18.7976 12.3082 19.228 9.8261 18.2477L7.1146 19.5102C11.0037 22.1834 15.7263 21.5223 18.6774 18.5525C21.0182 16.1985 21.7432 12.9897 21.0653 10.0961L21.0714 10.1023C20.0884 5.85143 21.3131 4.15233 23.8218 0.677913C23.8812 0.595532 23.9406 0.513151 24 0.428711L20.6987 3.74866V3.73836L9.267 15.2861" fill="currentColor"/><path d="M7.62249 16.7237C4.83113 14.0422 5.3124 9.89222 7.69417 7.49905C9.45541 5.72786 12.341 5.00497 14.86 6.06768L17.5653 4.81138C17.0779 4.45714 16.4533 4.07613 15.7365 3.80839C12.4966 2.46764 8.6178 3.13492 5.98413 5.78141C3.45081 8.32904 2.65415 12.2463 4.02219 15.5889C5.04412 18.0871 3.36889 19.8541 1.68137 21.6377C1.08337 22.2699 0.483318 22.9022 0 23.5716L7.62045 16.7257" fill="currentColor"/></symbol>
+  <symbol id="i-opencode" viewBox="0 0 32 40"><path d="M24 32H8V16H24V32Z" fill="#4B4646"/><path d="M24 8H8V32H24V8ZM32 40H0V0H32V40Z" fill="currentColor"/></symbol>
+  <symbol id="i-pi" viewBox="165.29 165.29 469.43 469.43"><path fill-rule="evenodd" d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z" fill="currentColor"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="currentColor"/></symbol>
+  <symbol id="i-ollama" viewBox="0 0 24 24"><path d="M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z" fill="currentColor"/></symbol>
+  <symbol id="i-acp" viewBox="0 0 576 220"><path d="M568.003 115.821L517.278 27.9661C507.183 10.4816 489.084 0.0227367 468.894 0.0227367C448.727 0.0227367 430.674 10.4361 420.556 27.8752L343.251 161.749H242.755C236.23 161.749 230.386 158.384 227.135 152.745C223.861 147.106 223.861 140.376 227.135 134.715L277.861 46.8603C281.112 41.2216 286.955 37.8338 293.481 37.8338C300.006 37.8338 305.827 41.1988 309.101 46.8603L312.125 52.0897C313.353 54.2042 315.604 55.5002 318.036 55.5002C320.469 55.5002 322.743 54.1815 323.948 52.067L337.385 28.5118C338.795 26.0335 338.522 22.9413 336.703 20.7586C325.699 7.57131 309.874 0 293.322 0C292.662 0 292.003 0 291.321 0.0454733C272.04 0.75031 254.76 11.1864 245.074 27.9434L200.215 105.657L155.81 29.1484C145.465 11.2092 126.594 0.0227367 106.608 0.0227367C105.949 0.0227367 105.289 0.0227367 104.607 0.06821C85.3265 0.773047 68.0467 11.2092 58.3608 27.9661L7.65806 115.821C-6.25678 139.899 -0.868187 168.82 21.05 187.759C29.8945 195.422 41.6039 199.628 54.0181 199.628H148.648C151.081 199.628 153.332 198.332 154.56 196.217L168.52 172.026C169.748 169.911 169.748 167.319 168.52 165.205C167.292 163.09 165.041 161.794 162.608 161.794H56.0417C49.5163 161.794 43.6729 158.429 40.4216 152.79C37.1475 147.152 37.1475 140.422 40.4216 134.76L91.1471 46.9057C94.3985 41.2671 100.242 37.8793 106.767 37.8793C113.293 37.8793 119.113 41.2443 122.387 46.9057L194.826 172.526C195.031 172.89 195.258 173.208 195.531 173.526C198.76 178.665 202.83 183.485 207.786 187.782C216.631 195.444 228.34 199.651 240.754 199.651H321.424L315.581 209.769C314.353 211.883 314.353 214.475 315.581 216.59C316.809 218.704 319.059 220 321.492 220H349.436C351.868 220 354.119 218.704 355.347 216.59L364.396 200.901L367.17 196.468C367.17 196.468 367.261 196.331 367.284 196.263L453.274 46.9285C456.525 41.2898 462.369 37.902 468.894 37.902C475.42 37.902 481.263 41.2671 484.514 46.9285L535.24 134.783C538.491 140.422 538.514 147.174 535.24 152.813C531.988 158.452 526.145 161.84 519.62 161.84H418.669C416.236 161.84 413.985 163.136 412.757 165.25L398.774 189.442C397.546 191.556 397.546 194.148 398.774 196.263C400.002 198.377 402.253 199.673 404.686 199.673H518.21C539.81 199.673 559.295 188.237 569.026 169.843C578.053 152.79 577.666 132.623 567.981 115.843L568.003 115.821Z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m3.5 8.5 3 3 6-7"/></symbol>
   <symbol id="i-x" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
 </svg>
 
 <nav class="nav" aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="/welcome/img/ball.webp" width="28" height="28" alt="" />Threebot</a>
+    <a class="brand" href="#top"><img src="/welcome/img/mark.webp" width="28" height="28" alt="" />Threebot</a>
     <div class="links">
       <a href="#how">Product</a>
       <a href="#models" class="opt">Models</a>
@@ -457,7 +629,7 @@ footer span { max-width: 620px; }
       <a href="#film">Film</a>
       <a href="/docs/">Docs</a>
     </div>
-    <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span class="hide-sm">Star</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>61</span><span class="sr"> stars on GitHub</span></span></a>
+    <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener" aria-label="Threebot on GitHub"><svg aria-hidden="true"><use href="#i-gh"/></svg><span class="hide-sm">GitHub</span></a>
   </div>
 </nav>
 
@@ -465,7 +637,7 @@ footer span { max-width: 620px; }
   <header class="hero" id="top">
     <div class="horizon" aria-hidden="true"></div>
     <div class="wrap">
-      <a class="badge blur-in" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-release><span class="dot" aria-hidden="true"></span><b data-release-name>Threebot 0.1.18</b><span>is out</span><i aria-hidden="true">&#8599;</i></a>
+      <a class="badge blur-in" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-release><span class="dot" aria-hidden="true"></span><b data-release-name>Threebot 0.1.40</b><span>is out</span><i aria-hidden="true">&#8599;</i></a>
       <div class="orb">
         <i class="halo" aria-hidden="true"></i>
         <div class="tilt">
@@ -487,7 +659,7 @@ footer span { max-width: 620px; }
         </div>
         <div class="line" role="tabpanel" aria-label="Install command">
           <span class="ps" aria-hidden="true">$</span>
-          <code data-cmd>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh &amp;&amp; threebot up</code>
+          <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code>
           <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
         </div>
         <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
@@ -495,8 +667,8 @@ footer span { max-width: 620px; }
       </div>
 
       <div class="cta blur-in d4">
-        <a class="btn" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>Star on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>61</span><span class="sr"> stars</span></span></a>
-        <a class="btn ghost" href="#film" data-watch><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3.4v9.2a.6.6 0 0 0 .92.5l7.2-4.6a.6.6 0 0 0 0-1L5.92 2.9A.6.6 0 0 0 5 3.4Z"/></svg>Watch the launch film</a>
+        <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+        <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View source on GitHub</a>
       </div>
       <div class="trust blur-in d5">
         <span><svg aria-hidden="true"><use href="#i-check"/></svg>MIT licensed</span>
@@ -508,7 +680,7 @@ footer span { max-width: 620px; }
       <div class="cinema reveal" id="film" data-film>
         <span class="tag" aria-hidden="true">Launch film</span>
         <div class="screen">
-          <video controls playsinline preload="none" poster="/welcome/img/film-poster.webp" width="1920" height="1080" aria-label="The Threebot launch film" data-video><source src="/welcome/img/film.mp4?v=4" type="video/mp4" /></video>
+          <video controls playsinline preload="none" poster="/welcome/img/film-poster.webp?v=2" width="1920" height="1080" aria-label="The Threebot launch film" data-video><source src="/welcome/img/film.mp4?v=4" type="video/mp4" /></video>
           <button type="button" class="play" data-play><span class="disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 2.6v10.8a.7.7 0 0 0 1.07.6l8.6-5.4a.7.7 0 0 0 0-1.2l-8.6-5.4A.7.7 0 0 0 4 2.6Z"/></svg></span><span class="label">Watch the launch film<small>The launch film. Turn your sound on.</small></span></button>
         </div>
       </div>
@@ -518,7 +690,18 @@ footer span { max-width: 620px; }
   <section class="runs" aria-label="Supported AI providers">
     <div class="wrap">
       <p>Runs on whatever T3 Code runs. Threebot doesn't sell you AI.</p>
-      <ul class="names"><li><svg aria-hidden="true"><use href="#i-claude"/></svg>Claude</li><li>Codex</li><li>Cursor</li><li>Grok Build</li><li>OpenCode</li><li>Antigravity</li><li>Pi</li><li>Hermes</li><li>Ollama</li><li>any ACP agent</li></ul>
+      <ul class="names">
+        <li><svg class="pi" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-openai"/></svg>Codex</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-cursor"/></svg>Cursor</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-grok"/></svg>Grok Build</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-opencode"/></svg>OpenCode</li>
+        <li><img class="pi" src="/welcome/img/p-antigravity.webp" width="48" height="48" alt="" loading="lazy" />Antigravity</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-pi"/></svg>Pi</li>
+        <li><img class="pi" src="/welcome/img/p-hermes.webp" width="48" height="48" alt="" loading="lazy" />Hermes</li>
+        <li><svg class="pi" aria-hidden="true"><use href="#i-ollama"/></svg>Ollama</li>
+        <li><svg class="pi acp" aria-hidden="true"><use href="#i-acp"/></svg>any ACP agent</li>
+      </ul>
     </div>
   </section>
 
@@ -527,31 +710,48 @@ footer span { max-width: 620px; }
       <div class="head reveal">
         <span class="eyebrow">01 · The Bot ↔ the thread</span>
         <h2>Same Bot, same face. <br /><span class="dim">A real T3 Code thread underneath.</span></h2>
-      </div>
-      <div class="duo">
-      <div class="reveal">
         <p class="sub">Pick a face and a name. Threebot opens the Bot's own long-lived thread in T3 Code, wearing the same face, with the same tools, models and subagents.</p>
-        <div class="seg" role="tablist" aria-label="Show" data-seg data-active="bot">
-          <button type="button" role="tab" data-show="bot" aria-selected="true" aria-controls="shot-bot">In Threebot</button>
-          <button type="button" role="tab" data-show="thread" aria-selected="false" aria-controls="shot-thread" tabindex="-1">In T3 Code</button>
+      </div>
+      <div class="mirror reveal d1">
+        <div class="pair">
+          <div class="dlg ui" data-create>
+            <div class="dlg-head">Create New Bot<span aria-hidden="true">&times;</span></div>
+            <div class="dlg-body">
+              <div class="dlg-face" data-create-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></div>
+              <input class="dlg-name" value="Ship" maxlength="20" spellcheck="false" autocomplete="off" aria-label="The Bot's name" data-create-name />
+              <div class="dlg-shapes" role="radiogroup" aria-label="Shape" data-create-shapes></div>
+              <div class="dlg-colors" role="radiogroup" aria-label="Colour" data-create-colors></div>
+            </div>
+            <div class="dlg-foot"><span class="btn sm" aria-hidden="true">Create</span></div>
+          </div>
+          <span class="arrow" aria-hidden="true">&rarr;</span>
+          <div class="t3win" role="img" aria-label="T3 Code's sidebar with the new Bot's thread, wearing the same face and name" data-t3win>
+            <div class="t3-side">
+              <div class="t3-top"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6.5 2.5v11"/></svg><b>T3</b> Code</div>
+              <div class="t3-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search</div>
+              <div class="t3-proj"><span data-t3-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></span><span data-t3-proj>Ship</span><small>now</small></div>
+              <div class="t3-thread is-new"><span data-t3-name>Ship</span><svg aria-hidden="true"><use href="#i-claude"/></svg></div>
+              <div class="t3-proj dim"><i class="ty">TY</i>Tally<small>2h</small></div>
+              <div class="t3-thread dim">Fix 3-way split losing a cent</div>
+              <div class="t3-thread dim">Make search case-insensitive</div>
+              <div class="t3-foot">Settled<span>0 &rsaquo;</span></div>
+            </div>
+            <div class="t3-main">
+              <div class="t3-crumb"><span data-t3-crumb-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></span><span data-t3-crumb>Ship</span><span class="sep">/</span><span data-t3-crumb-thread>Ship</span></div>
+              <div class="t3-ask">
+                <p>What should we build in <b data-t3-ask>Ship</b>?</p>
+                <div class="t3-box"><span>Ask anything. @ files, $ skills, / commands</span><span class="t3-model"><svg aria-hidden="true"><use href="#i-claude"/></svg>Opus 5.5 <em>Medium</em></span></div>
+              </div>
+            </div>
+          </div>
         </div>
-        <ol class="steps">
-          <li><span><b>Create a Bot.</b> 14 shapes, 11 colours, a name.</span></li>
-          <li><span><b>It's a T3 thread.</b> Open it in T3 Code any time and keep going.</span></li>
-          <li><span><b>Message it like a person</b> from your desktop or phone.</span></li>
-        </ol>
+        <p class="try">Try it: pick a shape, a colour or a name. T3 Code follows.</p>
       </div>
-      <div class="spot reveal d1" data-spot>
-        <figure class="on" id="shot-bot" data-shot="bot" role="tabpanel">
-          <div class="frame"><img class="shot" src="/welcome/img/create.webp" width="760" height="978" alt="Threebot's Create New Bot dialog: a starry ball face named Ship, with shape and colour pickers" loading="lazy" /></div>
-          <figcaption><b>Create New Bot</b> in Threebot</figcaption>
-        </figure>
-        <figure id="shot-thread" data-shot="thread" role="tabpanel">
-          <div class="frame"><img class="shot" src="/welcome/img/thread.webp" width="1150" height="720" alt="T3 Code's sidebar with the new Ship thread, wearing the same starry face" loading="lazy" /><i class="ping" aria-hidden="true"></i><span class="ping-label" aria-hidden="true">same face</span></div>
-          <figcaption><b>Its thread</b> in T3 Code</figcaption>
-        </figure>
-      </div>
-      </div>
+      <ol class="steps reveal">
+        <li><span><b>Create a Bot.</b> 14 shapes, 11 colours, a name.</span></li>
+        <li><span><b>It's a T3 thread.</b> Open it in T3 Code any time and keep going.</span></li>
+        <li><span><b>Message it like a person</b> from your desktop or phone.</span></li>
+      </ol>
     </div>
   </section>
 
@@ -579,6 +779,25 @@ footer span { max-width: 620px; }
         <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v13a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5Z"/><path d="M13.5 2.5V7.5H18.5M8 13l1.5 3 1.5-3 1.5 3L14 13"/></svg><h3>Markdown memory</h3><p>Each Bot keeps a <code>MEMORY.md</code> you can read and edit. Plain files on your disk.</p></div>
         <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.7 3.8 6 3.8 9.5S14.6 18.8 12 21.5C9.4 18.8 8.2 15.5 8.2 12S9.4 5.2 12 2.5Z"/></svg><h3>One-click remote access</h3><p>Tailscale or Cloudflare from Settings. An installable phone app with notifications.</p></div>
       </div>
+      <div class="card jobs reveal" id="crew">
+        <div>
+          <h3>One or two Bots for each part of your life</h3>
+          <p>Each one is its own thread with its own memory. Pick one to see its morning.</p>
+          <div class="who" role="tablist" aria-label="Example Bots" data-chips></div>
+          <p class="job-copy" data-job-copy><b>Runs the code side.</b> Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies.</p>
+        </div>
+        <div class="jphone ui" role="tabpanel" aria-label="The Bot's chat on the phone" data-jphone>
+          <div class="jscreen">
+            <div class="notch" aria-hidden="true"></div>
+            <div class="p-head" data-p-head><i class="av" data-bot data-shape="t3" data-color="purple" style="--c:#A97EFE"></i>Ship</div>
+            <div class="p-feed" data-p-feed>
+              <p class="m u">Anything broken overnight?</p>
+              <p class="m">Two tests failed on main. I started a thread for each and both are green now.</p>
+            </div>
+            <div class="p-comp" aria-hidden="true"><span data-p-ask>Ask Ship</span><i></i></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -594,7 +813,15 @@ footer span { max-width: 620px; }
           <div class="stat"><b>MIT</b><span>open source</span></div>
         </div>
         <ul class="chips" aria-label="Providers">
-          <li><svg aria-hidden="true"><use href="#i-claude"/></svg>Claude</li><li>Codex</li><li>Gemini via Antigravity</li><li>Cursor</li><li>Grok Build</li><li>OpenCode</li><li>Pi</li><li>Local models</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-openai"/></svg>Codex</li>
+          <li><img class="pi" src="/welcome/img/p-antigravity.webp" width="48" height="48" alt="" loading="lazy" />Gemini via Antigravity</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-cursor"/></svg>Cursor</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-grok"/></svg>Grok Build</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-opencode"/></svg>OpenCode</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-pi"/></svg>Pi</li>
+          <li><img class="pi" src="/welcome/img/p-hermes.webp" width="48" height="48" alt="" loading="lazy" />Hermes</li>
+          <li><svg class="pi" aria-hidden="true"><use href="#i-ollama"/></svg>Local models</li>
         </ul>
       </div>
       <div class="sheet reveal d1">
@@ -614,11 +841,18 @@ footer span { max-width: 620px; }
           <div class="txt">
             <h3>Connect your apps</h3>
             <p>Gmail, Calendar, GitHub, Linear, Slack, Notion, Stripe: connect the ones a Bot should work with. Powered by Executor.</p>
-            <div class="logos" aria-label="GitHub, Slack, Linear, Notion, Stripe and Gmail">
-              <img src="/welcome/img/logo-github.webp" width="96" height="96" alt="" loading="lazy" /><img src="/welcome/img/logo-slack.webp" width="96" height="96" alt="" loading="lazy" /><img src="/welcome/img/logo-linear.webp" width="96" height="96" alt="" loading="lazy" /><img src="/welcome/img/logo-notion.webp" width="96" height="96" alt="" loading="lazy" /><img src="/welcome/img/logo-stripe.webp" width="96" height="96" alt="" loading="lazy" /><img src="/welcome/img/logo-gmail.webp" width="96" height="96" alt="" loading="lazy" />
+          </div>
+          <div class="scene" role="img" aria-label="GitHub, Slack, Linear, Notion, Stripe and Gmail going round a Bot">
+            <div class="sky" data-sky>
+              <i class="av core" data-bot data-shape="t3" style="--c:#A97EFE"></i>
+              <i class="moon"><img src="/welcome/img/logo-gmail.webp" width="96" height="96" alt="" loading="lazy" /></i>
+              <i class="moon"><img src="/welcome/img/logo-linear.webp" width="96" height="96" alt="" loading="lazy" /></i>
+              <i class="moon"><img src="/welcome/img/logo-github.webp" width="96" height="96" alt="" loading="lazy" /></i>
+              <i class="moon"><img src="/welcome/img/logo-slack.webp" width="96" height="96" alt="" loading="lazy" /></i>
+              <i class="moon"><img src="/welcome/img/logo-notion.webp" width="96" height="96" alt="" loading="lazy" /></i>
+              <i class="moon"><img src="/welcome/img/logo-stripe.webp" width="96" height="96" alt="" loading="lazy" /></i>
             </div>
           </div>
-          <div class="bleed"><img src="/welcome/img/connect.webp" width="1400" height="754" alt="Threebot's Connect apps sheet with Gmail, Google Calendar, Linear, GitHub, Slack, Notion and Stripe" loading="lazy" /></div>
         </article>
         <article class="card b-vault reveal d1">
           <div class="txt">
@@ -626,7 +860,13 @@ footer span { max-width: 620px; }
             <p>Bots fill website logins without ever seeing the password, and nothing leaks into the chat. It all stays on your machine.</p>
             <span class="lock"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>passwords never reach the chat</span>
           </div>
-          <div class="bleed"><img src="/welcome/img/vault-logos.webp" width="1100" height="932" alt="Threebot's Vault with saved logins for Figma, GitHub, Linear, Notion, Stripe and Vercel" loading="lazy" /></div>
+          <div class="scene" role="img" aria-label="Saved logins for GitHub, Stripe and Gmail, each shown as dots and filled by a Bot">
+            <div class="vault seq">
+              <div class="vrow"><img src="/welcome/img/logo-github.webp" width="96" height="96" alt="" loading="lazy" /><div><b>GitHub</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="t3" style="--c:#A97EFE"></i>Ship, just now</em></div>
+              <div class="vrow"><img src="/welcome/img/logo-stripe.webp" width="96" height="96" alt="" loading="lazy" /><div><b>Stripe</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="squircle" data-color="green" style="--c:#00C972"></i>Ledger</em></div>
+              <div class="vrow"><img src="/welcome/img/logo-gmail.webp" width="96" height="96" alt="" loading="lazy" /><div><b>Gmail</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="spark" data-color="magenta" style="--c:#FF309B"></i>Inbox</em></div>
+            </div>
+          </div>
         </article>
         <article class="card b-routine reveal">
           <div class="txt">
@@ -634,7 +874,14 @@ footer span { max-width: 620px; }
             <p>Say "do this every weekday at 8." It becomes a routine: the Bot wakes on time, does the work, and tells you how it went.</p>
             <div class="sleepy"><i class="av" data-bot data-shape="t3" data-state="sleeping" style="--c:#A97EFE"></i><span><b>Ship is asleep</b>Next run: weekdays at 8:00</span></div>
           </div>
-          <div class="pic"><img class="shot" src="/welcome/img/routine-chat.webp" width="1240" height="434" alt="Chat: Do this every weekday at 8. Created routine Morning feedback triage. Updated memory for Ship." loading="lazy" /></div>
+          <div class="pic">
+            <div class="rchat ui seq" role="img" aria-label="Chat: Do this every weekday at 8. Ship created the routine Morning feedback triage, weekdays at 8:00, and will wait for your Send before any replies go out.">
+              <p class="m u">Do this every weekday at 8.</p>
+              <p class="ev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>Created routine <b>Morning feedback triage</b></p>
+              <div class="routine"><div><small>Routine</small><b>Morning feedback triage</b><span>Weekdays at 8:00 AM</span></div><i class="toggle"></i></div>
+              <p class="m">Done: I'll run the triage here every weekday at 8, starting tomorrow, and wait for your Send before any replies go out.</p>
+            </div>
+          </div>
         </article>
       </div>
     </div>
@@ -648,7 +895,7 @@ footer span { max-width: 620px; }
       </div>
       <div class="compare reveal d1">
         <table>
-          <thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/ball.webp" width="22" height="22" alt="" loading="lazy" />Threebot</span></th><th scope="col">Typical hosted agent</th></tr></thead>
+          <thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/mark.webp" width="22" height="22" alt="" loading="lazy" />Threebot</span></th><th scope="col">Typical hosted agent</th></tr></thead>
           <tbody>
             <tr><th scope="row">Where it runs</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Self-hosted on your own machine or server</span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg>Someone else's cloud</span></td></tr>
             <tr><th scope="row">Memory</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Local Markdown files you own, read and edit</span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg>Kept in their database</span></td></tr>
@@ -658,6 +905,7 @@ footer span { max-width: 620px; }
           </tbody>
         </table>
       </div>
+      <p class="vs-links reveal">Weighing a specific app?<a href="/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a><a href="/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p>
     </div>
   </section>
 
@@ -671,7 +919,8 @@ footer span { max-width: 620px; }
       </div>
       <div class="faq reveal d1">
         <details open><summary><h3>What is Threebot?</h3></summary><p>Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. It gives a long-lived T3 Code thread a face, persistent Markdown memory, scheduled routines, an encrypted login vault, connected apps, and a place on your phone. You message it like a person, and it runs your other threads for you.</p></details>
-        <details open><summary><h3>Threebot vs Grok Bot</h3></summary><p>Think Grok Bot, except you self-host Threebot on your own machine or server, own all your Markdown memory and files locally, and use the AI subscriptions or local models you already have in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more). Threebot is free, MIT-licensed open source, and an alternative to Grok Bot, OpenClaw, and hosted personal AI assistants. <a href="/docs/#threebot-vs-grok-bot">Full comparison &rarr;</a></p></details>
+        <details open><summary><h3>Threebot vs Grok Bot</h3></summary><p>Think Grok Bot, except you self-host Threebot on your own machine or server, own all your Markdown memory and files locally, and use the AI subscriptions or local models you already have in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more). Threebot is free, MIT-licensed open source, and an alternative to Grok Bot and hosted personal AI assistants. <a href="/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a></p></details>
+        <details><summary><h3>Threebot vs OpenClaw</h3></summary><p>Both are open-source personal AI agents you host yourself. OpenClaw runs its own gateway and agent runtime; Threebot has none of its own: every Bot is a real T3 Code thread, so it uses T3 Code's providers, subagents, browser, secure requests and linked machines, and you can open any Bot in T3 Code and keep going. <a href="/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p></details>
         <details><summary><h3>How is it different from T3 Code?</h3></summary><p>T3 Code is where threads run. Threebot sits on top of it and keeps things small: one or two Bots for each part of your life, each with its own thread, running the others.</p></details>
         <details><summary><h3>Do I need another subscription?</h3></summary><p>No. Your Bots run on the provider you already use with T3 Code, or on your own local models. Threebot has no account of its own.</p></details>
         <details><summary><h3>Where does it run?</h3></summary><p>On your own machine or server. Your Bots, their memory and your saved logins all stay there. Nothing is hosted for you.</p></details>
@@ -702,16 +951,15 @@ footer span { max-width: 620px; }
           </div>
           <div class="line" role="tabpanel" aria-label="Install command">
             <span class="ps" aria-hidden="true">$</span>
-            <code data-cmd>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh &amp;&amp; threebot up</code>
+            <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code>
             <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
           </div>
           <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
           <span class="sr" aria-live="polite" data-copy-status></span>
         </div>
         <div class="cta">
-          <a class="btn" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>Star on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>61</span><span class="sr"> stars</span></span></a>
-          <a class="btn ghost" href="/docs/">Read the docs</a>
-          <a class="btn ghost" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
+          <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+          <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View source on GitHub</a>
         </div>
       </div>
     </div>
@@ -719,7 +967,7 @@ footer span { max-width: 620px; }
 </main>
 
 <footer class="wrap">
-  <span>Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. · <a href="/docs/">Docs</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener">MIT License</a></span>
+  <span>Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener">MIT License</a></span>
   <span>Screenshots are of the real app on sample data. Film music: "House Vibes" by Alejandro Magaña, Mixkit.</span>
 </footer>
 
@@ -731,17 +979,6 @@ footer span { max-width: 620px; }
   // Only on the landing's own hosts: this page is also served by every Threebot at /welcome, under the app's own worker.
   if (["bot.swk.tools", "threebot.dev", "www.threebot.dev"].includes(location.hostname)) navigator.serviceWorker?.getRegistrations().then((all) => all.forEach((r) => r.unregister())).catch(() => {});
 
-  // The star count in the HTML is a fallback from the last edit; the live one replaces it when GitHub answers.
-  const stars = (n) => {
-    const text = n >= 1000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n);
-    for (const el of document.querySelectorAll("[data-star-count]")) el.textContent = text;
-    for (const el of document.querySelectorAll("[data-stars]")) el.hidden = n < 1;
-  };
-  fetch("https://api.github.com/repos/swk-tools/threebot").then(async (r) => {
-    if (!r.ok) return;
-    const n = (await r.json()).stargazers_count;
-    if (Number.isFinite(n)) stars(n);
-  }).catch(() => {});
   // The release pill: the version in the HTML is the latest one when the page was deployed (the Pages
   // workflow writes it in), and the live latest release replaces it.
   fetch("https://api.github.com/repos/swk-tools/threebot/releases/latest").then((r) => r.ok ? r.json() : null).then((release) => {
@@ -753,9 +990,9 @@ footer span { max-width: 620px; }
 
   /* ---------- Install: one command per OS, the same choice in every box ---------- */
   const INSTALL = {
-    unix: { cmd: "curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh && threebot up", ps: "$",
+    unix: { cmd: "curl -fsSL https://threebot.dev/install.sh | sh && threebot up", ps: "$",
       note: 'Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.' },
-    win: { cmd: "irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex; threebot up", ps: "PS>",
+    win: { cmd: "irm https://threebot.dev/install.ps1 | iex; threebot up", ps: "PS>",
       note: 'In PowerShell. Or get the one-click <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a>, which brings its own Node.' },
     src: { cmd: "git clone https://github.com/swk-tools/threebot.git && cd threebot && npm run setup", ps: "$",
       note: 'Then put a T3 token in <code>.env</code> and run <code>npm start</code>. <a href="/docs/#install">Full steps</a>' },
@@ -808,34 +1045,129 @@ footer span { max-width: 620px; }
   };
   playButton.addEventListener("click", start);
   video.addEventListener("ended", () => { film.classList.remove("playing"); playButton.hidden = false; video.controls = false; });
-  document.querySelector("[data-watch]").addEventListener("click", (e) => {
-    e.preventDefault();
-    film.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-    start();
-  });
 
-  /* ---------- The Bot and its thread ---------- */
-  const seg = document.querySelector("[data-seg]"), spot = document.querySelector("[data-spot]");
-  const segTabs = [...seg.querySelectorAll("[data-show]")];
-  let touched = false;
-  const show = (which) => {
-    seg.dataset.active = which;
-    segTabs.forEach((tab) => { const on = tab.dataset.show === which; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; });
-    spot.querySelectorAll("[data-shot]").forEach((shot) => shot.classList.toggle("on", shot.dataset.shot === which));
+  /* ---------- Faces: the app's own shapes and colours; ball.js makes them live ---------- */
+  const COLORS = { white: "#f2f2f0", brown: "#936439", yellow: "#FF9800", cyan: "#00BCA6", gray: "#777777", violet: "#9159FE", purple: "#A97EFE", magenta: "#FF309B", pink: "#FF5EB1", green: "#00C972", blue: "#1084FE", orange: "#FF6700", teal: "#1CC3B0", red: "#FF263C" };
+  const mount = (el) => window.threebotMount?.(el);
+  const face = (shape, color = "purple") => `<i class="av" data-bot data-shape="${shape}" data-color="${color}" style="--c:${COLORS[color] || COLORS.purple}"></i>`;
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  /* ---------- Create New Bot: the real shapes and colours, and T3 Code follows ---------- */
+  const SHAPES = ["ball", "cloud", "squircle", "spark", "clover", "heart", "flower", "drop", "tablet", "wedge", "dome", "star", "hex", "t3"];
+  const SWATCHES = ["white", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray"];
+  const create = document.querySelector("[data-create]"), t3win = document.querySelector("[data-t3win]");
+  const shapesEl = create.querySelector("[data-create-shapes]"), colorsEl = create.querySelector("[data-create-colors]"), nameEl = create.querySelector("[data-create-name]");
+  const pick = { shape: "t3", color: "violet" };
+  // Radio groups: one tab stop each, arrow keys move the choice.
+  const radios = (group, checked) => group.querySelectorAll("button").forEach((b) => { const on = b === checked; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
+  const wear = () => {
+    create.querySelector("[data-create-face]").innerHTML = face(pick.shape, pick.color);
+    t3win.querySelectorAll("[data-t3-face], [data-t3-crumb-face]").forEach((slot) => { slot.innerHTML = face(pick.shape, pick.color); });
+    radios(shapesEl, shapesEl.querySelector(`[data-pick="${pick.shape}"]`));
+    radios(colorsEl, colorsEl.querySelector(`[data-swatch="${pick.color}"]`));
+    mount(create); mount(t3win);
   };
-  seg.addEventListener("click", (e) => { const tab = e.target.closest("[data-show]"); if (tab) { touched = true; show(tab.dataset.show); } });
-  seg.addEventListener("keydown", (e) => {
-    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    e.preventDefault(); touched = true;
-    const next = seg.dataset.active === "bot" ? "thread" : "bot";
-    show(next); segTabs.find((t) => t.dataset.show === next).focus();
+  const paint = () => {
+    shapesEl.innerHTML = SHAPES.map((s) => `<button type="button" role="radio" aria-label="${s === "t3" ? "The T3 ball" : s}" data-pick="${s}">${face(s, pick.color)}</button>`).join("");
+    colorsEl.innerHTML = SWATCHES.map((c) => `<button type="button" role="radio" aria-label="${c}" data-swatch="${c}" style="--c:${COLORS[c]}"></button>`).join("");
+    wear();
+  };
+  const select = { shape: (s) => { pick.shape = s; wear(); }, color: (c) => { pick.color = c; if (pick.shape === "t3") pick.shape = "ball"; paint(); } };
+  shapesEl.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) select.shape(b.dataset.pick); });
+  colorsEl.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) select.color(b.dataset.swatch); });
+  for (const [group, list, key, attr] of [[shapesEl, SHAPES, "shape", "pick"], [colorsEl, SWATCHES, "color", "swatch"]]) {
+    group.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const next = list[(list.indexOf(pick[key]) + step + list.length) % list.length];
+      select[key](next);
+      group.querySelector(`[data-${attr}="${next}"]`).focus();
+    });
+  }
+  nameEl.addEventListener("input", () => {
+    const name = nameEl.value.trim() || "Ship";
+    t3win.querySelectorAll("[data-t3-proj], [data-t3-name], [data-t3-crumb], [data-t3-crumb-thread], [data-t3-ask]").forEach((el) => { el.textContent = name; });
   });
-  for (const el of [seg, spot]) { el.addEventListener("focusin", () => { touched = true; }); el.addEventListener("pointerenter", () => { touched = true; }); }
-  spot.addEventListener("click", (e) => { const shot = e.target.closest("[data-shot]"); if (shot && !shot.classList.contains("on")) { touched = true; show(shot.dataset.shot); } });
+  paint();
+
+  /* ---------- One or two Bots for each part of your life ---------- */
+  const BOTS = [
+    { name: "Ship", shape: "t3", color: "purple", role: "Runs the code side.", blurb: "Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies.",
+      chat: [["u", "Anything broken overnight?"], ["b", "Two tests failed on main. I started a thread for each and both are green now."], ["rows", [["Fix the flaky date test", "drop", "teal"], ["Pin the parser version", "hex", "blue"]]], ["ask", "Tell the two people who reported it?", "I'll let them both know it's fixed."]] },
+    { name: "Inbox", shape: "spark", color: "magenta", role: "Keeps your email at zero.", blurb: "Reads everything, archives the noise, drafts in your voice and only sends what you approve.",
+      chat: [["u", "What came in?"], ["b", "23 new. I archived 19, passed 2 invoices to Ledger and drafted a reply to Noor."], ["q", "\"Hi Noor, thanks for the report. It's fixed in 1.2.1, out today.\""], ["ask", "Send this to Noor?", "Sent to Noor."]] },
+    { name: "Ledger", shape: "squircle", color: "green", role: "Watches the money.", blurb: "Checks payouts, chases late invoices and tells you when a number looks wrong.",
+      chat: [["u", "Anything I should know this week?"], ["b", "Stripe paid out €4,210 on Tuesday. Two invoices from Globex are 30 days late."], ["b", "I drafted a polite reminder for each."], ["ask", "Send both reminders?", "Both reminders are out."]] },
+    { name: "Scout", shape: "cloud", color: "blue", role: "Reads so you don't.", blurb: "Follows the repos, papers and feeds you care about and sends you a short digest.",
+      chat: [["u", "Morning digest, please."], ["b", "Three things: a new release of the parser you pin, a paper on agent memory and a price drop on your hosting plan."], ["b", "The release fixes the bug Ship pinned around."], ["ask", "Ask Ship to unpin it?", "Asked Ship. It's on it."]] },
+    { name: "Home", shape: "heart", color: "orange", role: "Remembers the rest.", blurb: "Renewals, bookings, birthdays: the small admin of a life.",
+      chat: [["u", "When does my passport expire?"], ["b", "March 14. Renewals open six months before, on September 14."], ["b", "I put a reminder on that Monday at 9:00 with the form linked."], ["ask", "Book the photo appointment too?", "Booked for Saturday at 10:00."]] },
+  ];
+  const chips = document.querySelector("[data-chips]"), jobCopy = document.querySelector("[data-job-copy]"), jphone = document.querySelector("[data-jphone]");
+  const pHead = jphone.querySelector("[data-p-head]"), pFeed = jphone.querySelector("[data-p-feed]"), pAsk = jphone.querySelector("[data-p-ask]");
+  const row = (title, shape, color) => `<div class="row">${face(shape, color)}<span class="t">${esc(title)}</span><span class="st">Done</span><span class="chev" aria-hidden="true">&rsaquo;</span></div>`;
+  chips.innerHTML = BOTS.map((b, i) => `<button type="button" class="who-chip" role="tab" id="who-${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" style="--c:${COLORS[b.color]}" data-i="${i}">${face(b.shape, b.color)}${b.name}</button>`).join("");
+  let current = 0, touched = false;
+  const show = (i) => {
+    const b = BOTS[current = i];
+    chips.querySelectorAll(".who-chip").forEach((c, j) => { c.setAttribute("aria-selected", String(i === j)); c.tabIndex = i === j ? 0 : -1; });
+    jphone.setAttribute("aria-labelledby", `who-${i}`);
+    jobCopy.innerHTML = `<b>${b.role}</b> ${esc(b.blurb)}`;
+    pHead.innerHTML = `${face(b.shape, b.color)}${b.name}`; pAsk.textContent = `Ask ${b.name}`;
+    pFeed.innerHTML = b.chat.map(([k, v, done], n) => {
+      const d = ` style="animation-delay:${n * .18}s"`;
+      if (k === "u") return `<p class="m u"${d}>${esc(v)}</p>`;
+      if (k === "b") return `<p class="m"${d}>${esc(v)}</p>`;
+      if (k === "q") return `<p class="quote"${d}>${esc(v)}</p>`;
+      if (k === "rows") return `<div class="rows"${d}>${v.map(([t, s, c]) => row(t, s, c)).join("")}</div>`;
+      return `<div class="ask"${d}><p>${esc(v)}</p><div class="opts"><button type="button" class="yes" data-answer="${esc(done)}">Send</button><button type="button" data-answer="OK, not yet. I'll ask again tomorrow.">Not yet</button><button type="button" class="else" data-answer="Tell me what you'd like instead.">Something else</button></div><p class="ans" aria-live="polite"></p></div>`;
+    }).join("");
+    mount(chips); mount(pHead); mount(pFeed);
+  };
+  chips.addEventListener("click", (e) => { const c = e.target.closest(".who-chip"); if (c) { touched = true; show(Number(c.dataset.i)); } });
+  chips.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault(); touched = true;
+    show((current + step + BOTS.length) % BOTS.length);
+    chips.querySelector(`[data-i="${current}"]`).focus();
+  });
+  // The approval buttons answer, the way they do in the app.
+  pFeed.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-answer]");
+    if (!b) return;
+    touched = true;
+    const ask = b.closest(".ask");
+    ask.querySelector(".ans").innerHTML = `You chose ${esc(b.textContent)}<b>${esc(b.dataset.answer)}</b>`;
+    ask.classList.add("answered");
+  });
+  for (const el of [chips, jphone]) { el.addEventListener("focusin", () => { touched = true; }); el.addEventListener("pointerenter", () => { touched = true; }); }
+  show(0);
   if (!reduced && "IntersectionObserver" in window) {
     let visible = false;
-    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { threshold: .5 }).observe(spot);
-    setInterval(() => { if (visible && !touched && !document.hidden) show(seg.dataset.active === "bot" ? "thread" : "bot"); }, 4200);
+    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { threshold: .4 }).observe(jphone);
+    setInterval(() => { if (visible && !touched && !document.hidden) show((current + 1) % BOTS.length); }, 6500);
+  }
+
+  /* ---------- Real app logos go round the ball, the way its moon does ---------- */
+  const sky = document.querySelector("[data-sky]"), moons = [...sky.querySelectorAll(".moon")];
+  if (!reduced && "IntersectionObserver" in window) {
+    let raf = 0;
+    const orbit = (now) => {
+      const size = sky.clientWidth, t = now / 1000;
+      moons.forEach((moon, i) => {
+        const a = t * .55 + i * 1.047, r = size * (.3 + (i % 3) * .08), x = Math.cos(a) * r, y = Math.sin(a) * r * .42;
+        moon.style.setProperty("--x", `${(x * .976 + y * .216).toFixed(1)}px`); moon.style.setProperty("--y", `${(y * .976 - x * .216).toFixed(1)}px`);
+        moon.style.setProperty("--s", (.86 + .18 * Math.sin(a)).toFixed(3)); moon.style.setProperty("--z", Math.sin(a) > 0 ? 2 : 0);
+      });
+      raf = requestAnimationFrame(orbit);
+    };
+    // Only while the card is on screen.
+    new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(raf); raf = 0;
+      if (entry.isIntersecting) raf = requestAnimationFrame(orbit);
+    }).observe(sky);
   }
 
   /* ---------- Cards light up under the cursor ---------- */

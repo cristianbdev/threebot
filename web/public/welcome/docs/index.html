@@ -9,13 +9,15 @@
 <meta name="color-scheme" content="dark" />
 <link rel="canonical" href="https://threebot.dev/docs/" />
 <link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
+<link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
 <meta property="og:title" content="Threebot Docs — Open-source, self-hosted personal AI agents on T3 Code" />
 <meta property="og:description" content="What is Threebot, Threebot vs Grok Bot, install steps, phone access, supported models, architecture, and FAQ." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://threebot.dev/docs/" />
 <meta property="og:image" content="https://threebot.dev/welcome/img/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="icon" href="/welcome/img/ball.webp" type="image/webp" />
+<link rel="icon" href="/welcome/img/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/welcome/img/apple-touch-icon.png" />
 <link rel="preload" href="/welcome/fonts/rubik.woff2" as="font" type="font/woff2" crossorigin />
 <script type="application/ld+json">
 {
@@ -28,7 +30,7 @@
       "operatingSystem": "macOS, Linux, Windows, iOS (PWA), Android (PWA)",
       "url": "https://threebot.dev/",
       "downloadUrl": "https://github.com/swk-tools/threebot/releases/latest",
-      "softwareVersion": "0.1.18",
+      "softwareVersion": "0.1.40",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -173,10 +175,11 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
 <body>
 <nav class="nav" aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="/"><img src="/welcome/img/ball.webp" width="26" height="26" alt="" />Threebot</a>
+    <a class="brand" href="/"><img src="/welcome/img/mark.webp" width="26" height="26" alt="" />Threebot</a>
     <a href="/#how">How it works</a>
     <a href="/docs/" aria-current="page">Docs</a>
-    <a href="/llms.txt">llms.txt</a>
+    <a href="/vs/grok-bot/">vs Grok Bot</a>
+    <a href="/vs/openclaw/">vs OpenClaw</a>
     <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
   </div>
@@ -194,7 +197,10 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="#architecture">Architecture &amp; Security</a>
     <a href="#faq">FAQ</a>
     <div class="toc-sep"></div>
+    <a href="/vs/grok-bot/">Threebot vs Grok Bot (full)</a>
+    <a href="/vs/openclaw/">Threebot vs OpenClaw (full)</a>
     <a href="/llms.txt">llms.txt summary</a>
+    <a href="/llms-full.txt">llms-full.txt</a>
     <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub repository</a>
   </aside>
 
@@ -248,9 +254,10 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
           </tbody>
         </table>
       </div>
+      <p style="margin-top:14px">The full side-by-side, with install steps and FAQ: <a href="/vs/grok-bot/">Threebot vs Grok Bot</a>.</p>
 
       <h3>Threebot vs OpenClaw</h3>
-      <p>Both Threebot and OpenClaw are open-source, self-hosted personal AI agent apps. The key architectural difference is that Threebot does not build a separate agent runtime from scratch — it builds directly on <strong>T3 Code</strong>. That gives Threebot immediate access to T3's multi-provider harnesses, delegated worktree threads, headless browser, encrypted secret requests, scheduled tasks, and multi-machine environments, while keeping the Threebot codebase small and focused on the personal-agent experience.</p>
+      <p>Both Threebot and OpenClaw are open-source, self-hosted personal AI agent apps. The key architectural difference is that Threebot does not build a separate agent runtime from scratch — it builds directly on <strong>T3 Code</strong>. That gives Threebot immediate access to T3's multi-provider harnesses, delegated worktree threads, headless browser, encrypted secret requests, scheduled tasks, and multi-machine environments, while keeping the Threebot codebase small and focused on the personal-agent experience. Read the full <a href="/vs/openclaw/">Threebot vs OpenClaw</a> comparison.</p>
     </section>
 
     <section id="install">
@@ -258,12 +265,12 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
       <p><strong>Prerequisites:</strong> <a href="https://t3.codes/" rel="noopener">T3 Code</a> (0.1.6 or later) running on the same machine with at least one AI provider signed in, plus Node.js 22.18 or newer (bundled automatically in the Windows installers).</p>
 
       <h3>macOS and Linux</h3>
-      <pre><code>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh
+      <pre><code>curl -fsSL https://threebot.dev/install.sh | sh
 threebot up</code></pre>
 
       <h3>Windows</h3>
       <p>Download <code>Threebot-Setup-&lt;version&gt;.exe</code> from <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">GitHub Releases</a> for a one-click install (no admin prompt, Node bundled), grab the portable <code>Threebot-&lt;version&gt;-win64.zip</code>, or install from PowerShell:</p>
-      <pre><code>irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex
+      <pre><code>irm https://threebot.dev/install.ps1 | iex
 threebot up</code></pre>
 
       <div class="callout">
@@ -319,7 +326,7 @@ npm start</code></pre>
 
     <section id="architecture">
       <h2>Architecture &amp; Security</h2>
-      <p>The browser app talks only to a lightweight local Node gateway, and the gateway talks to T3 Code. There is no database: each Bot is a folder containing its config, Markdown memory, instructions, and library, paired with a T3 project and thread. Read the full <a href="https://github.com/swk-tools/threebot/blob/main/docs/architecture.md" rel="noopener">architecture guide</a>.</p>
+      <p>The browser app talks only to a lightweight local Node gateway, and the gateway talks to T3 Code. Each Bot is a plain folder containing its config, Markdown memory, instructions, and library, paired with a T3 project and thread. Since v0.1.40, Projects, Rooms, routine history, and the action audit log live in a built-in SQLite database (<code>threebot.db</code> in the Bots folder's <code>.botapp</code>, using Node's <code>node:sqlite</code> in WAL mode); Bots themselves stay plain files. Read the full <a href="https://github.com/swk-tools/threebot/blob/main/docs/architecture.md" rel="noopener">architecture guide</a>.</p>
       <ul>
         <li><strong>Local-first by default:</strong> Listens on <code>127.0.0.1:3780</code>; the T3 bearer token never reaches the browser.</li>
         <li><strong>Independent Bots with guardrails:</strong> Bots act on their own and report back, stopping to ask for decisions that involve your money, your identity, or anything on your <em>Always Ask</em> list.</li>
@@ -358,7 +365,7 @@ npm start</code></pre>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/docs/">Docs</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>

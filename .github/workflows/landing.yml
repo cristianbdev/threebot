@@ -4,7 +4,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ["web/public/welcome/**", "web/src/landing/**", "install.sh", ".github/workflows/landing.yml"]
+    paths: ["web/public/welcome/**", "web/src/landing/**", "install.sh", "install.ps1", ".github/workflows/landing.yml"]
   workflow_dispatch:
   # Redeploy after each release so the page's fallback release version is the new one.
   workflow_run:
@@ -40,10 +40,16 @@ jobs:
           cp -R web/public/welcome _site/welcome
           cp web/public/welcome/index.html _site/index.html
           cp web/public/welcome/llms.txt _site/llms.txt
+          cp web/public/welcome/llms-full.txt _site/llms-full.txt
           cp -R web/public/welcome/docs _site/docs
+          # The comparison pages: /vs/grok-bot/ and /vs/openclaw/.
+          cp -R web/public/welcome/vs _site/vs
           cp web/public/welcome/robots.txt _site/robots.txt
           cp web/public/welcome/sitemap.xml _site/sitemap.xml
+          cp web/public/welcome/img/favicon-32.png _site/favicon.ico
+          # The one-line installers: curl -fsSL https://threebot.dev/install.sh | sh, irm https://threebot.dev/install.ps1 | iex
           cp install.sh _site/install.sh
+          cp install.ps1 _site/install.ps1
           # Retires the old app's service worker in browsers that visited bot.swk.tools when it was a Threebot.
           cp web/src/landing/sw-reset.js _site/sw.js
           printf 'threebot.dev\n' > _site/CNAME
@@ -56,7 +62,7 @@ jobs:
           version="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//')" || true
           if printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             sed -i "s|<b data-release-name>Threebot [^<]*</b>|<b data-release-name>Threebot $version</b>|" _site/index.html _site/welcome/index.html
-            sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/docs/index.html _site/welcome/docs/index.html
+            sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/index.html _site/welcome/index.html _site/docs/index.html _site/welcome/docs/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
             grep -c "Threebot $version</b>" _site/index.html
           else
             echo "No latest release found; keeping the version in the page."
