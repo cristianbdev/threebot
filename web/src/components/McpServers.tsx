@@ -80,6 +80,12 @@ export function McpServersPane() {
   const projects = useApp((s) => s.projects);
   // Only this machine's provider list is readable here, so a Bot on another machine can't be confirmed on Pi.
   const piBots = useMemo(() => (remote ? [] : botsOnPi(targets, providers, localId, { threads, projects })), [remote, targets, providers, localId, threads, projects]);
+  const noticeHarness = (notice: McpSignInNotice) => {
+    const owner = Object.values(bots).find((bot) => bot.mainThreadId === notice.threadId);
+    if (!owner) return undefined;
+    const resolved = botHarness(owner, { providers, localId, threads, projects });
+    return resolved.known ? resolved.driver : undefined;
+  };
   // An open sheet belongs to the machine it was opened for, whether it was switched away from or went offline.
   useEffect(() => { setEditing(null); setSigningIn(null); }, [environmentId]);
   const switcher = machines.length > 1 && <MachineSwitcher machines={machines} selected={environmentId} onSelect={setPicked} />;
@@ -118,7 +124,7 @@ export function McpServersPane() {
   };
   return <>
     {switcher}
-    <SignInBanners notices={notices} icons={icons} />
+    <SignInBanners notices={notices} icons={icons} harness={noticeHarness} />
     <Group title={remote ? `Available to Bots on ${remote.label}` : "Available to Bots"}>
       {names.length === 0 && <p className="px-4 py-3.5 text-[13px] text-muted">{remote ? `No MCP servers on ${remote.label} yet.` : "No MCP servers yet. Add one to give your Bots its tools."}</p>}
       {names.map((name) => {
@@ -299,7 +305,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
     </div>
     {pi && <p className="mb-2.5 px-1 text-[12.5px] leading-5 text-fg"><TriangleAlert size={13} className="mr-1.5 inline-block align-[-2px] text-attention" aria-hidden="true" />{PI_BOT_NOTE}</p>}
     {!harness.known && <p className="mb-2.5 px-1 text-[12.5px] leading-5 text-muted">{harness.note}</p>}
-    <SignInBanners notices={notices} icons={icons} harness={harness.known ? harness.driver : undefined} />
+    <SignInBanners notices={notices} icons={icons} harness={harness.known ? () => harness.driver : undefined} />
     <div className="overflow-hidden rounded-2xl bg-card">
       {!list && (error ? <p role="alert" className="px-3.5 py-3 text-[13px] text-danger">{error}</p> : <div role="status" className="grid h-16 place-items-center"><Spinner /></div>)}
       {list && rows.length === 0 && <p className="px-3.5 py-3 text-[13px] text-muted">{pi ? PI_BOT_EMPTY : `No MCP servers. Add one for ${bot.name}, or for every Bot in Settings.`}</p>}
@@ -531,20 +537,23 @@ function ServerTitle({ icon, command, children }: { icon?: string; command?: boo
 }
 
 // ---------- Sign-in ----------
-/** `harness` is the Bot's own, when Details knows it: Antigravity's session can't take T3's sign-in. */
-function SignInBanners({ notices, icons, harness }: { notices: McpSignInNotice[]; icons: Record<string, string>; harness?: string }) {
+/** `harness` resolves a notice's owning Bot harness when known: Antigravity's session can't take T3's sign-in. */
+function SignInBanners({ notices, icons, harness }: { notices: McpSignInNotice[]; icons: Record<string, string>; harness?: (notice: McpSignInNotice) => string | undefined }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
   if (!notices.length && !open) return null;
-  // The MCP Gateway's own sign-in on a server row is a different mechanism and stays as it is.
-  const signIn = harness === undefined || canSignInThroughT3(harness);
   return <div className="mb-4 flex flex-col gap-2">
-    {notices.map((notice) => <div key={`${notice.threadId}:${notice.server}`} className={`flex ${signIn ? "items-center" : "items-start"} gap-3 rounded-2xl bg-card px-3.5 py-3`}>
-      <McpServerIcon icon={icons[notice.server]} />
-      {signIn ? <>
-        <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in</span></span>
-        <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
-      </> : <span className="min-w-0 flex-1 text-[13px] leading-5"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in.</span> {ANTIGRAVITY_SIGN_IN_NOTE}</span>}
-    </div>)}
+    {notices.map((notice) => {
+      // The MCP Gateway's own sign-in on a server row is a different mechanism and stays as it is.
+      const driver = harness?.(notice);
+      const signIn = driver === undefined || canSignInThroughT3(driver);
+      return <div key={`${notice.threadId}:${notice.server}`} className={`flex ${signIn ? "items-center" : "items-start"} gap-3 rounded-2xl bg-card px-3.5 py-3`}>
+        <McpServerIcon icon={icons[notice.server]} />
+        {signIn ? <>
+          <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in</span></span>
+          <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
+        </> : <span className="min-w-0 flex-1 text-[13px] leading-5"><span className="font-medium">{notice.server}</span> <span className="text-attention">needs sign-in.</span> {ANTIGRAVITY_SIGN_IN_NOTE}</span>}
+      </div>;
+    })}
     {open && <McpSignInDialog notice={open} icon={icons[open.server]} onClose={() => setOpen(null)} />}
   </div>;
 }

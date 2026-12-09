@@ -164,6 +164,10 @@ test('Antigravity explains its sign-in instead of offering one that cannot work'
   assert.ok(text().includes(ANTIGRAVITY), 'the honest reason is shown');
   assert.ok(text().includes('docs'), 'the server that needs it is still named');
   assert.equal(byText('button', 'Sign in'), undefined, 'no sign-in button that would fail');
+
+  await render(h(McpServersPane));
+  assert.ok(text().includes(ANTIGRAVITY), 'Settings also explains why Antigravity cannot sign in');
+  assert.equal(byText('button', 'Sign in'), undefined, 'Settings hides the unsupported agent sign-in button too');
 });
 
 test('the MCP Gateway keeps its own sign-in, whatever harness a Bot runs', async () => {
