@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { landingPath } from '../../server/exposure.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -54,6 +55,13 @@ for (const [url, file] of Object.entries(PAGES)) {
   });
 }
 
+test('the landing page also works where the gateway serves it at /welcome/: it links only to what the gateway serves', () => {
+  // Every other page lives only on threebot.dev, so the landing page names it by its full URL.
+  for (const [, ref] of read('index.html').matchAll(/(?:href|src|poster)="(\/[^"]*)"/g)) {
+    assert.ok(landingPath(ref.replace(/[?#].*$/, '')), `index.html links to ${ref}, which the gateway does not serve; use https://threebot.dev${ref}`);
+  }
+});
+
 test('the landing page describes the app and answers the common questions', () => {
   const html = read('index.html');
   const app = jsonLd(html).flatMap((doc) => doc['@graph'] ?? [doc]).find((node) => [node['@type']].flat().includes('SoftwareApplication'));
@@ -68,8 +76,8 @@ test('the comparison pages carry an app and an FAQ, and are linked from the land
     assert.ok(found.includes('SoftwareApplication') && found.includes('FAQPage'), `${page} has ${found}`);
   }
   for (const page of ['index.html', 'docs/index.html']) {
-    has(read(page), /href="\/vs\/grok-bot\/"/, page);
-    has(read(page), /href="\/vs\/openclaw\/"/, page);
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/grok-bot\/"/, page);
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/openclaw\/"/, page);
   }
 });
 
