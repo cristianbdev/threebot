@@ -3,7 +3,7 @@
 // and the notes are long, so a Bot that half-remembers something looks it up here instead of reading
 // every file. It only reads, and it never names a path outside the Bot's own memory.
 import { MEMORY_SEARCH_MAX_LIMIT, searchBotMemory } from "./memory-search.mts";
-import type { BotRef } from "./vault-mcp.mts";
+import type { BotRef, McpAuth } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type ToolArgs = Record<string, unknown>;
@@ -42,14 +42,21 @@ export function createMemorySearchTools({ sharedFile, log = (_line: string) => {
   return async function callMemorySearchTool(
     name: string,
     args: ToolArgs = {},
-    context: { botFor?: (threadId: unknown) => Promise<BotRef> } = {},
+    context: { botFor?: (threadId: unknown) => Promise<BotRef>; auth?: McpAuth } = {},
   ): Promise<ToolResult> {
     try {
       if (!context.botFor) return toolError("Searching memory needs a Bot's threadId.");
       if (name !== "memory_search") return toolError(`Unknown tool ${name}`);
+      // The legacy shared bearer remains only for Vault/Projects; memory search requires a Bot's own bearer.
+      if (!context.auth || context.auth.legacy || !context.auth.botSlug) {
+        return toolError("memory_search requires a Bot's own MCP credentials.");
+      }
       const bot = await context.botFor(args.threadId);
+      if (bot.slug !== context.auth.botSlug) {
+        return toolError("That threadId belongs to another Bot. Use your own main thread id from AGENTS.md.");
+      }
       // A Bot made from a project keeps its memory in `.bot/`, so the paths it reads say so.
-      const botDir = bot.dataDir ?? bot.workspaceRoot;
+      const botDir = bot.adopted ? bot.dataDir : (bot.dataDir ?? bot.workspaceRoot);
       if (!botDir) return toolError("This Bot has no folder to search.");
       const found = await searchBotMemory({
         botDir,
@@ -59,7 +66,7 @@ export function createMemorySearchTools({ sharedFile, log = (_line: string) => {
         limit: args.limit,
         displayPrefix: bot.adopted ? ".bot/memory" : "memory",
       });
-      log(`memory: ${bot.slug} searched ${found.searchedFiles} file(s) for "${found.query}" (${found.totalMatches} match(es))`);
+      log(`memory: ${bot.slug} searched ${found.searchedFiles} file(s) for "${found.query.replace(/\s+/gu, " ")}" (${found.totalMatches} match(es))`);
       return toolJson(found);
     } catch (error) {
       return toolError(String((error as { message?: unknown } | null | undefined)?.message ?? error));

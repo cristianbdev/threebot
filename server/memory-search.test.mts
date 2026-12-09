@@ -163,12 +163,21 @@ test("tombstones, other files and links out of memory are never read", async (t)
   await writeFile(path.join(botDir, "memory", "notes", "tombstones.json"), JSON.stringify(["cofre"]));
   await writeFile(path.join(botDir, "memory", "notes", "raw.txt"), "El código del cofre es 1234.\n");
   // Directory junction works even without elevated privileges on Windows.
-  await symlink(outsideDir, path.join(botDir, "memory", "notes", "escape-dir"), process.platform === "win32" ? "junction" : "dir");
+  const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+  await symlink(outsideDir, path.join(botDir, "memory", "notes", "escape-dir"), dirLinkType);
+  // A redirected `.botapp` or Bot data directory is refused too.
+  const linkedBotDir = path.join(root, "bots", "linked-bot");
+  await symlink(botDir, linkedBotDir, dirLinkType);
+  const linkedAppDir = path.join(root, "bots", "linked-botapp");
+  await symlink(path.dirname(sharedFile), linkedAppDir, dirLinkType);
+  assert.deepEqual((await searchBotMemory({ botDir: linkedBotDir, sharedFile: path.join(linkedAppDir, "shared-memory.md"), query: "decision" })).results, []);
+  assert.deepEqual((await searchBotMemory({ botDir, sharedFile: path.join(linkedAppDir, "shared-memory.md"), query: "Alex", scope: "shared" })).results, []);
 
   // File symlinks require elevation on some Windows runners; cover them everywhere they are allowed.
   let fileLinksOk = false;
   try {
     await symlink(secret, path.join(botDir, "memory", "notes", "escape.md"));
+    await symlink(path.join(botDir, "memory", "tombstones.json"), path.join(botDir, "memory", "notes", "tombstone-link.md"));
     await rm(path.join(botDir, "memory", "log.md"));
     await symlink(secret, path.join(botDir, "memory", "log.md"));
     fileLinksOk = true;
@@ -186,13 +195,30 @@ test("tombstones, other files and links out of memory are never read", async (t)
     assert.deepEqual(log.results, []);
     assert.equal(log.searchedFiles, 0);
 
-    // A shared file that links out of `.botapp` is refused too.
+    // A shared file that is a symlink (outside `.botapp` OR to a sibling like tombstones/vault) is refused.
     const elsewhere = path.join(outsideDir, "shared.md");
     await writeFile(elsewhere, "Cofre compartido.\n");
     const linked = path.join(root, "bots", ".botapp", "linked.md");
     await symlink(elsewhere, linked);
     assert.deepEqual((await searchBotMemory({ botDir, sharedFile: linked, query: "cofre" })).results, []);
+    const siblingSecret = path.join(root, "bots", ".botapp", "vault-sibling.txt");
+    await writeFile(siblingSecret, "Cofre en vault.\n");
+    const linkedSibling = path.join(root, "bots", ".botapp", "linked-sibling.md");
+    await symlink(siblingSecret, linkedSibling);
+    assert.deepEqual((await searchBotMemory({ botDir, sharedFile: linkedSibling, query: "cofre" })).results, []);
   }
+});
+
+test("long headings and snippets stay bounded in tool output", async (t) => {
+  const { botDir, sharedFile } = await fixture(t);
+  await writeFile(
+    path.join(botDir, "memory", "notes", "long-heading.md"),
+    `# ${"titulo ".repeat(100)}\n\nHallazgo con marcador unico.\n`,
+  );
+  const found = await searchBotMemory({ botDir, sharedFile, query: "marcador unico", scope: "notes" });
+  assert.equal(found.results.length, 1);
+  assert.ok((found.results[0].heading?.length ?? 0) <= 200);
+  assert.ok(found.results[0].heading?.endsWith("…"));
 });
 
 test("a huge file and a full notes folder are skipped and reported as truncated", async (t) => {

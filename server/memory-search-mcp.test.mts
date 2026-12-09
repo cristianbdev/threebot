@@ -50,10 +50,16 @@ test("the bot MCP server lists memory_search as a read-only tool beside the Vaul
   const instructions = (init!.result as { instructions: string }).instructions;
   assert.match(instructions, /Memory search too\./u);
 
-  const call = async (args: Record<string, unknown>) => {
-    const response = await tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_search", arguments: args } });
+  const alphaAuth: { botSlug: string | null; legacy: boolean } = { botSlug: "alpha", legacy: false };
+  const call = async (args: Record<string, unknown>, auth = alphaAuth) => {
+    const response = await tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_search", arguments: args } }, auth);
     return response!.result as ToolResult;
   };
+
+  // Legacy shared bearer is rejected so it cannot read another Bot's memory by threadId.
+  const legacyDenied = await call({ query: "autorización", threadId: "main" }, { botSlug: null, legacy: true });
+  assert.equal(legacyDenied.isError, true);
+  assert.match(textOf(legacyDenied), /own MCP credentials/u);
 
   const memory = JSON.parse(textOf(await call({ query: "autorización", threadId: "main" })));
   assert.equal(memory.query, "autorización");
@@ -73,6 +79,7 @@ test("the bot MCP server lists memory_search as a read-only tool beside the Vaul
   const adopted = createMemorySearchTools({ sharedFile });
   const adoptedResult = await adopted("memory_search", { query: "gateway", threadId: "main" }, {
     botFor: async () => ({ slug: "beta", workspaceRoot: "/projects/beta", dataDir: botDir, adopted: true }),
+    auth: { botSlug: "beta", legacy: false },
   });
   assert.equal(JSON.parse(textOf(adoptedResult)).results[0].path, ".bot/memory/notes/gateway.md");
 });
@@ -85,6 +92,7 @@ test("memory_search refuses another Bot's thread, a missing thread and bad argum
       if (threadId !== "main") throw new Error("That threadId isn't a Bot's main conversation.");
       return { slug: "alpha", workspaceRoot: botDir, dataDir: botDir, adopted: false };
     },
+    auth: { botSlug: "alpha", legacy: false },
   };
 
   const refused = await call("memory_search", { query: "gateway", threadId: "elsewhere" }, context);
@@ -115,7 +123,7 @@ test("memory_search refuses another Bot's thread, a missing thread and bad argum
   assert.equal(limit.isError, true);
   assert.match(textOf(limit), /limit must be a whole number/u);
 
-  const noFolder = await call("memory_search", { query: "gateway", threadId: "main" }, { botFor: async () => ({ slug: "alpha" }) });
+  const noFolder = await call("memory_search", { query: "gateway", threadId: "main" }, { botFor: async () => ({ slug: "alpha" }), auth: { botSlug: "alpha", legacy: false } });
   assert.equal(noFolder.isError, true);
   assert.match(textOf(noFolder), /no folder/u);
 
@@ -128,7 +136,7 @@ test("a search reads the files it names, and the tool says how many", async (t) 
   const { botDir, sharedFile } = await fixture(t);
   const lines: string[] = [];
   const call = createMemorySearchTools({ sharedFile, log: (line) => lines.push(line) });
-  const result = await call("memory_search", { query: "gateway", threadId: "main" }, { botFor: async () => ({ slug: "alpha", dataDir: botDir }) });
+  const result = await call("memory_search", { query: "gateway", threadId: "main" }, { botFor: async () => ({ slug: "alpha", dataDir: botDir }), auth: { botSlug: "alpha", legacy: false } });
   const found = JSON.parse(textOf(result));
   assert.equal(found.searchedFiles, 4);
   assert.ok(found.totalMatches >= 2);

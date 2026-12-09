@@ -3,7 +3,7 @@
 // snapshot in `AGENTS.md` is bounded and the notes are long, so reading everything to find one line
 // costs a whole session. This returns the few blocks that match, with the file and line range to read
 // for the rest. It only reads: nothing here writes, and nothing outside the Bot's memory is opened.
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 
 /** Normalize line endings and strip control or bidi characters before indexing or returning snippets. */
@@ -52,6 +52,8 @@ const MAX_NOTE_DEPTH = 3;
 const MAX_NOTE_FILES = 200;
 /** A snippet is an excerpt, not the block; the Bot reads the file when it needs the rest. */
 const SNIPPET_CHARS = 400;
+/** Bound heading strings too, so a single pathological heading line can't bloat search output. */
+const MAX_HEADING_CHARS = 200;
 /** A long section is split, so one heading can't swallow a whole file into a single hit. */
 const MAX_BLOCK_LINES = 40;
 
@@ -125,7 +127,10 @@ function blocksOf(text: string): Block[] {
     const headingMatch = HEADING.exec(trimmed);
     if (headingMatch) {
       close();
-      heading = headingMatch[1].trim() || null;
+      const rawHeading = headingMatch[1].trim();
+      heading = rawHeading
+        ? (rawHeading.length > MAX_HEADING_CHARS ? `${rawHeading.slice(0, MAX_HEADING_CHARS - 1).trimEnd()}…` : rawHeading)
+        : null;
       current = { heading, startLine: index + 1, endLine: index + 1, lines: [line] };
       previous = trimmed;
       continue;
@@ -230,25 +235,43 @@ function snippetOf(block: Block, query: Query): string {
   const picked = lines.slice(start, end + 1).map((line) => line.trim());
   const focused = picked[focus - start] ?? "";
   if (focused.length > SNIPPET_CHARS) picked[focus - start] = clipAroundMatch(focused, query);
-  const body = picked.filter(Boolean).join("\n").slice(0, SNIPPET_CHARS);
-  return `${start > 0 ? "…" : ""}${body}${end < lines.length - 1 ? "…" : ""}`.trim();
+  const joined = picked.filter(Boolean).join("\n");
+  const body = joined.slice(0, SNIPPET_CHARS);
+  const clippedEnd = joined.length > SNIPPET_CHARS || end < lines.length - 1;
+  return `${start > 0 ? "…" : ""}${body}${clippedEnd && !body.endsWith("…") ? "…" : ""}`.trim();
 }
 
 type Candidate = { source: MemorySearchSource; path: string; fileHint: string; file: string; root: string };
+type ReadResult = { status: "ok"; real: string; text: string } | { status: "oversize"; real: string };
 
 const skip = (error: unknown) => ["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException)?.code ?? "");
 
-/** Whether `real` is inside `root`; both are resolved paths. */
+/** Whether `real` is strictly inside `root`; both are resolved paths. */
 function inside(root: string, real: string): boolean {
   const relation = path.relative(root, real);
-  return Boolean(relation) && !relation.startsWith("..") && !path.isAbsolute(relation);
+  return Boolean(relation) && relation !== ".." && !relation.startsWith(`..${path.sep}`) && !path.isAbsolute(relation);
 }
 
-/** The resolved folder `dir` when it is a real directory inside `root`, or "" when it is missing or a link out. */
+/** The resolved folder `dir` when it is a real, non-symlink directory inside `root`, or "" otherwise. */
 async function insideDir(dir: string, root: string): Promise<string> {
   try {
+    const lstat = await fs.lstat(dir, { bigint: true });
+    if (!lstat.isDirectory()) return "";
     const real = await fs.realpath(dir);
-    return (await fs.stat(real)).isDirectory() && inside(root, real) ? real : "";
+    if (!inside(root, real)) return "";
+    const stat = await fs.stat(real, { bigint: true });
+    return stat.isDirectory() && stat.dev === lstat.dev && stat.ino === lstat.ino ? real : "";
+  } catch (error) {
+    if (skip(error)) return "";
+    throw error;
+  }
+}
+
+/** Validate that `dir` itself is a real, non-symlink directory directly under its resolved parent. */
+async function realOwnDir(dir: string): Promise<string> {
+  try {
+    const parent = await fs.realpath(path.dirname(dir));
+    return await insideDir(path.join(parent, path.basename(dir)), parent);
   } catch (error) {
     if (skip(error)) return "";
     throw error;
@@ -256,22 +279,45 @@ async function insideDir(dir: string, root: string): Promise<string> {
 }
 
 /**
- * A file's real path when it is a regular file inside `root`, or null when it is missing, a link out
- * of `root`, or not a file at all. `root` must be resolved.
+ * Read a regular (non-symlink) file strictly inside `root` without exceeding `MAX_FILE_BYTES`.
+ * Rejects symlinks (`lstat` + `O_NOFOLLOW`), binds the opened descriptor to the validated `(dev, ino)`
+ * and resolved path (failing closed if a file or parent directory is replaced), and reads at most
+ * `MAX_FILE_BYTES + 1` bytes so a growing file never allocates unbounded memory.
  */
-async function readableFile(file: string, root: string): Promise<{ real: string; size: number } | null> {
+async function readBoundedFile(file: string, root: string): Promise<ReadResult | null> {
   try {
+    const before = await fs.lstat(file, { bigint: true });
+    if (!before.isFile()) return null;
     const real = await fs.realpath(file);
     if (!inside(root, real)) return null;
-    const stat = await fs.stat(real);
-    return stat.isFile() ? { real, size: stat.size } : null;
+    const fh = await fs.open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const opened = await fh.stat({ bigint: true });
+      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) return null;
+      const afterReal = await fs.realpath(file);
+      if (afterReal !== real || !inside(root, afterReal)) return null;
+      const after = await fs.lstat(file, { bigint: true });
+      if (!after.isFile() || after.dev !== opened.dev || after.ino !== opened.ino) return null;
+      if (opened.size > BigInt(MAX_FILE_BYTES)) return { status: "oversize", real };
+      const buf = Buffer.allocUnsafe(MAX_FILE_BYTES + 1);
+      let total = 0;
+      while (total < buf.length) {
+        const { bytesRead } = await fh.read(buf, total, buf.length - total, null);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+      }
+      if (total > MAX_FILE_BYTES) return { status: "oversize", real };
+      return { status: "ok", real, text: buf.subarray(0, total).toString("utf8") };
+    } finally {
+      await fh.close();
+    }
   } catch (error) {
     if (skip(error)) return null;
     throw error;
   }
 }
 
-/** Every `.md` under `dir`, depth-first and bounded; true when more notes existed than the cap allows. */
+/** Every regular `.md` file under `dir`, depth-first and bounded; true when caps cut the walk short. */
 async function noteFiles(dir: string, root: string, depth: number, found: string[]): Promise<boolean> {
   let entries: import("node:fs").Dirent[];
   try {
@@ -289,12 +335,13 @@ async function noteFiles(dir: string, root: string, depth: number, found: string
         continue;
       }
       if (found.length >= MAX_NOTE_FILES) return true;
-      if (await noteFiles(file, root, depth + 1, found)) truncated = true;
+      const subDir = await insideDir(file, root);
+      if (subDir && (await noteFiles(subDir, root, depth + 1, found))) truncated = true;
       continue;
     }
     if (!NOTE_FILE.test(entry.name)) continue;
-    // A note is a regular file or a link that stays inside the notes folder; nothing else is read.
-    if (entry.isSymbolicLink() ? !(await readableFile(file, root)) : !entry.isFile()) continue;
+    // Notes are regular Markdown files inside `memory/notes/`, never symlinks.
+    if (!entry.isFile()) continue;
     if (found.length >= MAX_NOTE_FILES) return true;
     found.push(file);
   }
@@ -306,8 +353,9 @@ async function candidatesOf({ botDir, sharedFile, scope, displayPrefix }: { botD
   const candidates: Candidate[] = [];
   let truncated = false;
   if (scope !== "shared") {
-    // `memory/` must be the Bot's own folder, not a link somewhere else.
-    const memoryDir = await insideDir(path.join(botDir, "memory"), await fs.realpath(botDir).catch(() => botDir));
+    // Both the Bot folder (`.bot` for adopted Bots) and `memory/` must be real directories, not symlinks.
+    const realBotDir = await realOwnDir(botDir);
+    const memoryDir = realBotDir ? await insideDir(path.join(realBotDir, "memory"), realBotDir) : "";
     if (memoryDir) {
       const file = (name: string) => path.join(memoryDir, name);
       if (scope === "all" || scope === "memory") candidates.push({ source: "memory", path: `${displayPrefix}/MEMORY.md`, fileHint: "MEMORY", file: file("MEMORY.md"), root: memoryDir });
@@ -315,20 +363,20 @@ async function candidatesOf({ botDir, sharedFile, scope, displayPrefix }: { botD
       if (scope === "all" || scope === "notes") {
         const notesDir = await insideDir(file("notes"), memoryDir);
         const notes: string[] = [];
-        if (notesDir && (await noteFiles(notesDir, memoryDir, 1, notes))) truncated = true;
+        if (notesDir && (await noteFiles(notesDir, notesDir, 1, notes))) truncated = true;
         for (const note of notes) {
           const name = path.relative(notesDir, note).replaceAll("\\", "/");
-          candidates.push({ source: "notes", path: `${displayPrefix}/notes/${name}`, fileHint: path.basename(name, path.extname(name)), file: note, root: memoryDir });
+          candidates.push({ source: "notes", path: `${displayPrefix}/notes/${name}`, fileHint: path.basename(name, path.extname(name)), file: note, root: notesDir });
         }
       }
     }
   }
   if (scope === "all" || scope === "shared") {
-    // The shared file may be a link, but only one that stays in its own folder (`.botapp`).
-    const parent = path.dirname(sharedFile);
-    const root = await fs.realpath(parent).catch(() => parent);
-    const readable = await readableFile(sharedFile, root);
-    if (readable) candidates.push({ source: "shared", path: ".botapp/shared-memory.md", fileHint: "shared", file: readable.real, root });
+    // Both `.botapp` and `shared-memory.md` must be real, non-symlink entries in their parent directory.
+    const root = await realOwnDir(path.dirname(sharedFile));
+    if (root) {
+      candidates.push({ source: "shared", path: ".botapp/shared-memory.md", fileHint: "shared", file: path.join(root, path.basename(sharedFile)), root });
+    }
   }
   return { candidates, truncated };
 }
@@ -354,8 +402,10 @@ export async function searchBotMemory({
   displayPrefix?: string;
 }): Promise<MemorySearchResult> {
   if (typeof query !== "string" || !query.trim()) throw new Error("query is required: what to look for in memory.");
-  const wanted = query.trim();
-  if (wanted.length > MEMORY_SEARCH_MAX_QUERY_CHARS) throw new Error(`query is limited to ${MEMORY_SEARCH_MAX_QUERY_CHARS} characters.`);
+  const trimmed = query.trim();
+  if (trimmed.length > MEMORY_SEARCH_MAX_QUERY_CHARS) throw new Error(`query is limited to ${MEMORY_SEARCH_MAX_QUERY_CHARS} characters.`);
+  const wanted = cleanText(trimmed).trim();
+  if (!wanted) throw new Error("query is required: what to look for in memory.");
   if (typeof scope !== "string" || !SCOPES.includes(scope as MemorySearchScope)) throw new Error(`scope must be one of ${SCOPES.join(", ")}.`);
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MEMORY_SEARCH_MAX_LIMIT) {
     throw new Error(`limit must be a whole number from 1 to ${MEMORY_SEARCH_MAX_LIMIT}.`);
@@ -370,27 +420,15 @@ export async function searchBotMemory({
   let searchedFiles = 0;
   let truncated = capped;
   for (const candidate of candidates) {
-    const readable = await readableFile(candidate.file, candidate.root);
-    if (!readable || seenFiles.has(readable.real)) continue;
-    seenFiles.add(readable.real);
-    if (readable.size > MAX_FILE_BYTES) {
-      truncated = true;
-      continue;
-    }
-    let text: string;
-    try {
-      text = await fs.readFile(readable.real, "utf8");
-    } catch (error) {
-      if (skip(error)) continue;
-      throw error;
-    }
-    // A file that grew between the stat and the read is still never loaded past the cap.
-    if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+    const read = await readBoundedFile(candidate.file, candidate.root);
+    if (!read || seenFiles.has(read.real)) continue;
+    seenFiles.add(read.real);
+    if (read.status === "oversize") {
       truncated = true;
       continue;
     }
     searchedFiles += 1;
-    for (const block of blocksOf(text)) {
+    for (const block of blocksOf(read.text)) {
       const score = scoreBlock(block, parsed, candidate.fileHint);
       if (score <= 0) continue;
       hits.push({
