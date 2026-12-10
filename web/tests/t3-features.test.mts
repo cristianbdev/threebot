@@ -6,7 +6,7 @@ import { ExtensionError, currentT3Features, loadT3Features, noteFeature, resetT3
 import { activeTiming, paragraphsOf, readAloud, requestReadAloud, wordAt, type ReadAloudTiming } from "../src/lib/readAloud.ts";
 import { anchoredScrollTop, shouldPrefetch } from "../src/lib/historyPrefetch.ts";
 import {
-  AUTONOMY_LEVELS, FEATURED_ACCOUNTS, OTHER_ACCOUNTS, STARTER_TEMPLATES, accentTint, autonomyInstructions, firstStep, nextStep, previousStep, stepPosition, visibleSteps,
+  AUTONOMY_LEVELS, FEATURED_ACCOUNTS, OTHER_ACCOUNTS, STARTER_TEMPLATES, accentTint, autonomyInstructions, firstStep, nextStep, previousStep, stepPosition, t3SetupAction, visibleSteps,
 } from "../src/lib/firstRun.ts";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
@@ -131,17 +131,30 @@ test("history prefetch fires within two screens of the top and keeps the reader'
   assert.equal(anchoredScrollTop({ scrollTop: 120, scrollHeight: 4000 }, 6000), 2120);
 });
 
-test("first-run rules: step 1 only while T3 is unreachable, three autonomy levels, Claude and Codex first", () => {
-  assert.deepEqual(visibleSteps(true), ["account", "permissions", "bot", "celebrate"]);
+test("first-run rules: at most three steps, skipping T3 and the account when they're ready, three autonomy levels, Claude and Codex first", () => {
+  assert.deepEqual(visibleSteps(false), ["connect-t3", "account", "bot", "celebrate"], "a fresh machine: three steps, then the celebration");
+  assert.deepEqual(visibleSteps(true), ["account", "bot", "celebrate"]);
+  assert.deepEqual(visibleSteps({ t3Ready: true, accountReady: true }), ["bot", "celebrate"], "T3 and an AI account ready: just the Bot");
   assert.equal(firstStep(true), "account", "T3 already answers: skip step 1");
+  assert.equal(firstStep({ t3Ready: true, accountReady: true }), "bot");
   assert.equal(firstStep(false), "connect-t3");
   assert.equal(nextStep("connect-t3", true), "account");
+  assert.equal(nextStep("connect-t3", { t3Ready: true, accountReady: true }), "bot", "connected, and an account was already ready");
+  assert.equal(nextStep("account", true), "bot");
   assert.equal(nextStep("bot", true), "celebrate");
   assert.equal(previousStep("account", true), null);
   assert.equal(previousStep("account", false), "connect-t3");
+  assert.equal(previousStep("bot", { t3Ready: true, accountReady: true }), null);
   assert.equal(previousStep("celebrate", true), null, "no going back once the Bot exists");
-  assert.deepEqual(stepPosition("permissions", true), { index: 2, total: 4 });
+  assert.deepEqual(stepPosition("connect-t3", false), { index: 1, total: 3 });
+  assert.deepEqual(stepPosition("bot", true), { index: 2, total: 2 });
+  assert.deepEqual(stepPosition("bot", { t3Ready: true, accountReady: true }), { index: 1, total: 1 });
+  assert.equal(stepPosition("celebrate", true), null, "the celebration isn't numbered");
   assert.deepEqual(AUTONOMY_LEVELS.map((level) => level.title), ["Ask before acting", "Act on routine work, ask on money/identity", "Full autonomy"]);
+  assert.deepEqual(AUTONOMY_LEVELS.map((level) => level.short), ["Ask first", "Routine", "Full auto"]);
+  assert.equal(t3SetupAction({ t3Installed: false, t3Reachable: false }), "Install & connect T3 Code");
+  assert.equal(t3SetupAction({ t3Installed: true, t3Reachable: false }), "Start & connect T3 Code");
+  assert.equal(t3SetupAction({ t3Installed: true, t3Reachable: true }), "Connect T3 Code");
   assert.match(autonomyInstructions("routine"), /spends money/);
   assert.deepEqual(FEATURED_ACCOUNTS.map((account) => account.name), ["Claude", "Codex"]);
   assert.ok(OTHER_ACCOUNTS.length >= 3);

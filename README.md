@@ -46,18 +46,18 @@ The screens are real runs on sample data.
 
 ## Run it (zero prerequisites)
 
-No pre-installed T3 Code required. On macOS and Linux (Node 22.18+), run two lines — `threebot up` installs T3 Code headlessly if it isn't on the machine yet, issues a token, starts Threebot as a background service, and opens the guided 5-step first-run wizard to sign into Claude, Codex, Gemini, or any other provider right in your browser:
+No pre-installed Node.js or T3 Code required. On macOS and Linux, run one line. It fetches Node.js into `~/.threebot` if yours is missing or older than 22.18 (checksum-verified, no sudo), adds `threebot` to your PATH, then runs `threebot up`: that installs T3 Code headlessly if needed, issues a token, starts Threebot as a background service, and opens the first-run wizard in your browser to sign into Claude, Codex, Gemini, or any other provider:
 
 ```sh
 curl -fsSL https://threebot.dev/install.sh | sh
-threebot up
 ```
+
+Pass `sh -s -- --no-up` to install without starting (CI and scripts without a terminal do this automatically), or `--no-path` to leave your shell startup files alone.
 
 On **Windows**, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/swk-tools/threebot/releases) for a one-click install with no admin prompt (Node 24 bundled), or grab the portable `Threebot-<version>-win64.zip` and double-click `Threebot.exe`. Or use PowerShell:
 
 ```powershell
 irm https://threebot.dev/install.ps1 | iex
-threebot up
 ```
 
 - **Already run T3 Desktop or `t3 serve`?** Pass `threebot up --no-start-t3` so Threebot leaves your T3 service untouched (`--no-install-t3` also skips downloading T3 Code).

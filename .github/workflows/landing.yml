@@ -101,6 +101,10 @@ jobs:
           version="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//')" || true
           if printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             sed -i "s|<b data-release-name>Threebot [^<]*</b>|<b data-release-name>Threebot $version</b>|" _site/index.html _site/welcome/index.html
+            # The Windows button downloads that release's installer directly, once the release has one.
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name' 2>/dev/null | grep -qx "Threebot-Setup-$version.exe"; then
+              sed -i "s|releases/download/v[0-9.]*/Threebot-Setup-[0-9.]*\.exe|releases/download/v$version/Threebot-Setup-$version.exe|g" _site/index.html _site/welcome/index.html
+            fi
             sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/index.html _site/welcome/index.html _site/docs/index.html _site/welcome/docs/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html _site/catalog/index.html _site/welcome/catalog/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
             grep -c "Threebot $version</b>" _site/index.html
           else

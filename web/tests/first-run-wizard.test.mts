@@ -8,8 +8,9 @@ import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
-// The five-step first-run wizard, driven end to end: T3 check, account sign-in (in the browser, or the CLI
-// fallback on an older T3), autonomy, the first Bot with its tinted page, and the starter prompts.
+// The first-run wizard, driven end to end: at most three steps (T3 Code, installed and started in one click;
+// account sign-in in the browser, or the CLI fallback on an older T3; the first Bot with its autonomy and
+// tinted page), skipping what's already ready, then the starter prompts.
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
   constructor() { super(); channels.push(this); }
@@ -52,14 +53,15 @@ const bundle = await buildOnce({
       export { FirstRunWizard } from ${JSON.stringify(join(src, "components/FirstRunWizard.tsx"))};
       export { AddProviderButton } from ${JSON.stringify(join(src, "components/AddProviderButton.tsx"))};
       export { FIRST_RUN_DONE_KEY } from ${JSON.stringify(join(src, "lib/firstRun.ts"))};
-      export { resetT3Features } from ${JSON.stringify(join(src, "lib/t3Extensions.ts"))};` : undefined,
+      export { resetT3Features } from ${JSON.stringify(join(src, "lib/t3Extensions.ts"))};
+      export { useApp } from ${JSON.stringify(join(src, "store.ts"))};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:first-run", write: false },
 });
 const directory = await mkdtemp(join(tmpdir(), "first-run-test-"));
 const file = join(directory, "first-run.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, FirstRunWizard, AddProviderButton, FIRST_RUN_DONE_KEY, resetT3Features } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, FirstRunWizard, AddProviderButton, FIRST_RUN_DONE_KEY, resetT3Features, useApp } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -95,10 +97,11 @@ beforeEach(() => {
   calls.length = 0;
   olderT3 = false;
   resetT3Features();
+  useApp.setState({ providers: [] });
   document.body.innerHTML = "";
 });
 
-test("with T3 ready the wizard skips step 1 and walks account → permissions → Bot → celebration", async () => {
+test("with T3 ready the wizard skips step 1 and walks account → Bot (with its autonomy) → celebration", async () => {
   const finished: Array<Bot | null> = [];
   const chats: Array<[Bot, string]> = [];
   const autonomy: string[] = [];
@@ -112,9 +115,9 @@ test("with T3 ready the wizard skips step 1 and walks account → permissions �
     onImport: () => {},
   });
 
-  // Step 2 of the full flow, numbered 1 of 4 because T3 already answers.
+  // Step 2 of the full flow, numbered 1 of 2 because T3 already answers.
   assert.equal(step(), "account");
-  assert.match(text(), /Step 1 of 4/);
+  assert.match(text(), /Step 1 of 2/);
   assert.match(text(), /Claude/);
   assert.match(text(), /Codex/);
   assert.ok(!document.querySelector('[data-provider="cursor"]'), "other accounts start folded");
@@ -134,19 +137,18 @@ test("with T3 ready the wizard skips step 1 and walks account → permissions �
   assert.match(document.querySelector('[data-provider="claudeAgent"]')!.textContent!, /Connected/);
   await click(button("Continue"));
 
-  // Permissions: three plain-language levels.
-  assert.equal(step(), "permissions");
-  const levels = [...document.querySelectorAll('[role="radio"][data-autonomy]')].map((radio) => radio.textContent);
-  assert.equal(levels.length, 3);
-  assert.match(levels[0]!, /Ask before acting/);
-  assert.match(levels[1]!, /Act on routine work, ask on money\/identity/);
-  assert.match(levels[2]!, /Full autonomy/);
-  await click(document.querySelector('[data-autonomy="full"]')!);
-  await click(button("Continue"));
-  assert.deepEqual(autonomy, ["full"]);
-
   // The first Bot: the page takes on its color, and a template fills in the name.
   assert.equal(step(), "bot");
+  assert.match(text(), /Step 2 of 2/);
+  assert.ok(!document.querySelector("[data-accounts-ready]"), "the account was connected in this run, on its own step");
+  // Its autonomy: three levels in one compact toggle, Routine by default.
+  const levels = [...document.querySelectorAll('[role="radiogroup"][aria-label="Autonomy"] [role="radio"][data-autonomy]')];
+  assert.deepEqual(levels.map((radio) => radio.textContent), ["Ask first", "Routine", "Full auto"]);
+  assert.deepEqual(levels.map((radio) => radio.getAttribute("aria-label")), ["Ask before acting", "Act on routine work, ask on money/identity", "Full autonomy"]);
+  assert.equal(document.querySelector('[data-autonomy="routine"]')!.getAttribute("aria-checked"), "true");
+  assert.match(document.querySelector("[data-autonomy-detail]")!.textContent!, /checks with you before spending money/);
+  await click(document.querySelector('[data-autonomy="full"]')!);
+  assert.match(document.querySelector("[data-autonomy-detail]")!.textContent!, /acts on its own/);
   // (happy-dom drops color-mix() from inline styles; the tint string itself is checked in t3-features.test.mts.)
   const teal = dialog().getAttribute("data-accent");
   assert.match(teal!, /^#[0-9a-f]{6}$/i);
@@ -154,6 +156,7 @@ test("with T3 ready the wizard skips step 1 and walks account → permissions �
   assert.equal((document.querySelector('input[aria-label="Name your Bot"]') as HTMLInputElement).value, "Researcher");
   assert.notEqual(dialog().getAttribute("data-accent"), teal, "the tint follows the template's color");
   await click(button("Create Bot"));
+  assert.deepEqual(autonomy, ["full"], "the host keeps the chosen level as a setting");
   assert.equal(created.length, 1);
   assert.equal(created[0].name, "Researcher");
   assert.match(created[0].instructions, /Act on your own judgment/, "the autonomy level travels in the instructions");
@@ -170,11 +173,13 @@ test("with T3 ready the wizard skips step 1 and walks account → permissions �
   await act(async () => root.unmount());
 });
 
-test("with T3 unreachable the wizard starts on step 1 and moves on once T3 answers", async () => {
+test("with T3 unreachable and no one-click setup (no gateway answer) step 1 offers the manual route and moves on once T3 answers", async () => {
   let up = false;
   const root = await mount({ checkT3: async () => up, onFinish: () => {} });
   assert.equal(step(), "connect-t3");
-  assert.match(text(), /Step 1 of 5/);
+  assert.match(text(), /Step 1 of 3/);
+  assert.ok(calls.some((call) => call.path === "/api/setup"), "it asked the gateway about one-click setup");
+  assert.ok(!document.querySelector("[data-setup-t3]"), "the 404 leaves just the manual route");
   assert.ok(document.querySelector('a[href="https://t3.codes"]'));
   await click(button("Check again"));
   assert.equal(step(), "connect-t3");
@@ -182,7 +187,7 @@ test("with T3 unreachable the wizard starts on step 1 and moves on once T3 answe
   up = true;
   await click(button("Check again"));
   assert.equal(step(), "account");
-  assert.match(text(), /Step 2 of 5/);
+  assert.match(text(), /Step 2 of 3/);
   await click(button("Back"));
   assert.equal(step(), "connect-t3");
   await act(async () => root.unmount());
@@ -204,12 +209,123 @@ test("\"Not now\" on the Bot step finishes without a Bot", async () => {
   const finished: Array<Bot | null> = [];
   const root = await mount({ checkT3: async () => true, onFinish: (bot: Bot | null) => finished.push(bot), createBot: async () => { throw new Error("not expected"); } });
   await click(button("Skip for now"));
-  await click(button("Continue"));
   assert.equal(step(), "bot");
   await click(button("Not now"));
   assert.deepEqual(finished, [null]);
   assert.equal(localStorage.getItem(FIRST_RUN_DONE_KEY), "1");
   await act(async () => root.unmount());
+});
+
+test("with T3 and an AI account already ready, setup is one step: the Bot, with Add another for more accounts", async () => {
+  useApp.setState({ providers: [{ instanceId: "claudeAgent", driver: "claudeAgent", enabled: true, status: "ready", models: [] }] });
+  const finished: Array<Bot | null> = [];
+  const autonomy: string[] = [];
+  const root = await mount({
+    checkT3: async () => true,
+    createBot: async (input: Record<string, string>) => ({ slug: "threebot", name: input.name }),
+    onFinish: (bot: Bot | null) => finished.push(bot),
+    onAutonomy: (level: string) => autonomy.push(level),
+  });
+  assert.equal(step(), "bot", "straight to the Bot");
+  assert.match(text(), /Step 1 of 1/);
+  assert.ok(![...document.querySelectorAll("button")].some((candidate) => candidate.textContent?.includes("Back")), "nothing to go back to");
+  const note = document.querySelector("[data-accounts-ready]")!;
+  assert.match(note.textContent!, /1 AI account ready/);
+  assert.ok(!document.querySelector('[data-provider="codex"]'), "the account list starts folded");
+  await click(button("Add another"));
+  assert.ok(document.querySelector('[data-provider="codex"]'), "one click shows the accounts");
+  assert.match(document.querySelector('[data-provider="claudeAgent"]')!.textContent!, /Connected/);
+  await click(button("Create Bot"));
+  assert.equal(step(), "celebrate");
+  assert.ok(!document.querySelector("[data-position]"), "the celebration isn't a numbered step");
+  assert.deepEqual(autonomy, ["routine"], "the default level when untouched");
+  await click(button(/Say hi to Threebot/));
+  assert.deepEqual(finished, [{ slug: "threebot", name: "Threebot" }]);
+  await act(async () => root.unmount());
+});
+
+test("a ready AI account that arrives after T3 answers still skips the account step, until the user acts on it", async () => {
+  const root = await mount({ checkT3: async () => true, onFinish: () => {} });
+  assert.equal(step(), "account", "no providers yet");
+  await act(async () => { useApp.setState({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, status: "ready", models: [] }] }); await flush(); });
+  assert.equal(step(), "bot", "T3's providers arrived with one ready");
+  assert.match(text(), /Step 1 of 1/);
+  assert.match(document.querySelector("[data-accounts-ready]")!.textContent!, /1 AI account ready/);
+  await act(async () => root.unmount());
+
+  // Someone already picking an account isn't moved on under their cursor.
+  document.body.innerHTML = "";
+  useApp.setState({ providers: [] });
+  const second = await mount({ checkT3: async () => true, onFinish: () => {} });
+  await act(async () => { document.querySelector('[data-provider="claudeAgent"]')!.dispatchEvent(new window.Event("pointerdown", { bubbles: true })); await flush(); });
+  await act(async () => { useApp.setState({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, status: "ready", models: [] }] }); await flush(); });
+  assert.equal(step(), "account");
+  await act(async () => second.unmount());
+});
+
+test("step 1 installs and starts T3 Code in one click, shows its progress, and moves on once T3 answers", async () => {
+  const task = (state: string, step: string | null, extra: Record<string, unknown> = {}) => ({ state, step, message: null, error: null, warning: null, ...extra });
+  const status = (t: ReturnType<typeof task>) => ({ needsT3: true, remoteOnly: false, localAllowed: true, t3Url: "http://127.0.0.1:3773", t3Installed: false, t3Reachable: false, t3Version: null, platform: "darwin", task: t });
+  let current = status(task("idle", null));
+  let up = false, connected = 0, starts = 0;
+  const root = await mount({
+    checkT3: async () => up,
+    onFinish: () => {},
+    setup: {
+      status: async () => current,
+      start: async () => { starts++; current = status(task("running", "installing", { message: "Installing T3 Code…" })); return current; },
+      connected: () => { connected++; },
+    },
+  });
+  assert.equal(step(), "connect-t3");
+  assert.match(text(), /Step 1 of 3/);
+  const primary = document.querySelector("[data-setup-t3]") as HTMLButtonElement;
+  assert.ok(primary, "the one-click button");
+  assert.match(primary.textContent!, /Install & connect T3 Code/);
+  assert.ok(document.querySelector('a[href="https://t3.codes"]'), "the manual route stays as a fallback");
+
+  await click(primary);
+  assert.equal(starts, 1);
+  const progress = () => [...document.querySelectorAll("[data-setup-step]")].map((item) => `${item.getAttribute("data-setup-step")}:${item.getAttribute("data-state")}`);
+  assert.deepEqual(progress(), ["checking:done", "installing:active", "starting:waiting", "token:waiting", "ready:waiting"]);
+  assert.match(text(), /Installing T3 Code…/);
+  assert.equal((document.querySelector("[data-setup-t3]") as HTMLButtonElement).disabled, true, "no second install while one runs");
+
+  // The gateway finishes; the wizard notices on its next poll, reconnects, and moves on by itself.
+  current = status(task("done", "ready"));
+  up = true;
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); await flush(); });
+  assert.equal(connected, 1);
+  assert.equal(step(), "account");
+  assert.match(text(), /Step 2 of 3/);
+  await act(async () => root.unmount());
+});
+
+test("a failed one-click setup says why and keeps the manual route; remote-only offers only the manual route", async () => {
+  const base = { needsT3: true, remoteOnly: false, localAllowed: true, t3Url: "http://127.0.0.1:3773", t3Installed: true, t3Reachable: false, t3Version: null, platform: "linux" };
+  const idle = { state: "idle", step: null, message: null, error: null, warning: null };
+  const root = await mount({
+    checkT3: async () => false,
+    onFinish: () => {},
+    setup: {
+      status: async () => ({ ...base, task: idle }),
+      start: async () => ({ ...base, task: { ...idle, state: "error", step: "starting", error: "T3 Code didn't start: port 3773 is busy" } }),
+    },
+  });
+  const primary = document.querySelector("[data-setup-t3]") as HTMLButtonElement;
+  assert.match(primary.textContent!, /Start & connect T3 Code/, "already installed: start it");
+  await click(primary);
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /port 3773 is busy/);
+  assert.equal(step(), "connect-t3");
+  assert.equal((document.querySelector("[data-setup-t3]") as HTMLButtonElement).disabled, false, "it can be tried again");
+  assert.ok(button("Check again"));
+  await act(async () => root.unmount());
+
+  document.body.innerHTML = "";
+  const remote = await mount({ checkT3: async () => false, onFinish: () => {}, setup: { status: async () => ({ ...base, remoteOnly: true, task: idle }), start: async () => { throw new Error("not expected"); } } });
+  assert.ok(!document.querySelector("[data-setup-t3]"), "remote-only: no local install");
+  assert.ok(document.querySelector('a[href="https://t3.codes"]'));
+  await act(async () => remote.unmount());
 });
 
 test("+ Add provider opens the same accounts list for the model picker", async () => {

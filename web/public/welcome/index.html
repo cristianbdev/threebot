@@ -101,7 +101,7 @@
           "name": "How do I install Threebot?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "On macOS or Linux run curl -fsSL https://threebot.dev/install.sh | sh && threebot up. On Windows, download Threebot-Setup.exe from https://github.com/swk-tools/threebot/releases/latest or run irm https://threebot.dev/install.ps1 | iex in PowerShell. Threebot needs T3 Code and Node.js 22.18+ (bundled on Windows)."
+            "text": "On macOS or Linux run curl -fsSL https://threebot.dev/install.sh | sh. On Windows, download Threebot-Setup.exe from https://github.com/swk-tools/threebot/releases/latest or run irm https://threebot.dev/install.ps1 | iex in PowerShell. The installer fetches Node.js and T3 Code if they're missing, starts Threebot and opens it in your browser."
           }
         }
       ]
@@ -247,6 +247,12 @@ h3 { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .copy .ok { display: none; }
 .copy.done { background: var(--done); color: #0b0a12; box-shadow: none; }
 .copy.done .ok { display: block; } .copy.done .cp { display: none; }
+.exe { display: flex; align-items: center; justify-content: center; gap: 9px; height: 48px; margin-bottom: 5px; border-radius: 13px; background: var(--fg); color: #0b0a12; font-size: 15px; font-weight: 600; letter-spacing: -.005em; transition: transform .25s var(--spring), box-shadow .2s; }
+.exe:hover { transform: translateY(-1px); box-shadow: 0 8px 30px -8px #ffffff40; }
+.exe:active { transform: scale(.98); }
+.exe[hidden] { display: none; }
+.exe svg { width: 17px; height: 17px; flex: none; }
+.exe span { font-weight: 500; opacity: .6; }
 .install-note { min-height: 22px; padding: 7px 10px 3px; font-size: 13px; line-height: 1.5; color: var(--faint); }
 .install-note a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .install-note a:hover { color: var(--fg); }
@@ -802,12 +808,13 @@ footer span { max-width: 620px; }
           <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1">From source</button></div>
           <a class="doc" href="https://threebot.dev/docs/#install">Install guide &rarr;</a>
         </div>
+        <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.41/Threebot-Setup-0.1.41.exe" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
         <div class="line" role="tabpanel" aria-label="Install command">
           <span class="ps" aria-hidden="true">$</span>
-          <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code>
+          <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh</code>
           <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
         </div>
-        <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
+        <p class="install-note" data-note>Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
         <span class="sr" aria-live="polite" data-copy-status></span>
       </div>
       <div class="trust blur-in d5">
@@ -1162,7 +1169,7 @@ footer span { max-width: 620px; }
         <details><summary><h3>How is it different from T3 Code?</h3></summary><p>T3 Code is where threads run. Threebot sits on top of it and keeps things small: one or two Bots for each part of your life, each with its own thread, running the others.</p></details>
         <details><summary><h3>Do I need another subscription?</h3></summary><p>No. Your Bots run on the provider you already use with T3 Code, or on your own local models. Threebot has no account of its own.</p></details>
         <details><summary><h3>Where does it run?</h3></summary><p>On your own machine or server. Your Bots, their memory and your saved logins all stay there. Nothing is hosted for you.</p></details>
-        <details><summary><h3>How do I install Threebot?</h3></summary><p>On macOS or Linux run <code>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code>. On Windows, download <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a> or run <code>irm https://threebot.dev/install.ps1 | iex</code> in PowerShell. Threebot needs T3 Code and Node.js 22.18+ (bundled on Windows).</p></details>
+        <details><summary><h3>How do I install Threebot?</h3></summary><p>On macOS or Linux run <code>curl -fsSL https://threebot.dev/install.sh | sh</code>. On Windows, download <a href="https://github.com/swk-tools/threebot/releases/download/v0.1.41/Threebot-Setup-0.1.41.exe" rel="noopener" data-exe-link>Threebot-Setup.exe</a> or run <code>irm https://threebot.dev/install.ps1 | iex</code> in PowerShell. The installer fetches Node.js and T3 Code if they're missing, starts Threebot and opens it in your browser.</p></details>
         <details><summary><h3>Can I use it?</h3></summary><p>Yes, if you run T3 Code. It's free and open source: install it with the one-line installer at the top of this page, or from the <a href="https://github.com/swk-tools/threebot" rel="noopener">repository</a>. Settings then gets it onto your phone through Tailscale or a Cloudflare link in one click.</p></details>
         <details><summary><h3>Is this made by the T3 Code team?</h3></summary><p>No. Threebot is an independent project built on T3 Code. It isn't affiliated with or endorsed by its team.</p></details>
       </div>
@@ -1192,12 +1199,13 @@ footer span { max-width: 620px; }
             <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1">From source</button></div>
             <a class="doc" href="https://threebot.dev/docs/#install">Install guide &rarr;</a>
           </div>
+          <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.41/Threebot-Setup-0.1.41.exe" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
           <div class="line" role="tabpanel" aria-label="Install command">
             <span class="ps" aria-hidden="true">$</span>
-            <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code>
+            <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh</code>
             <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
           </div>
-          <p class="install-note" data-note>Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.</p>
+          <p class="install-note" data-note>Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
           <span class="sr" aria-live="polite" data-copy-status></span>
         </div>
       </div>
@@ -1237,14 +1245,17 @@ footer span { max-width: 620px; }
     if (!version) return;
     document.querySelector("[data-release-name]").textContent = `Threebot ${version}`;
     if (release.html_url?.startsWith("https://github.com/swk-tools/threebot/releases/")) document.querySelector("[data-release]").href = release.html_url;
+    // The Windows button downloads the installer itself, not the release page.
+    const exe = (release.assets || []).find((a) => /^Threebot-Setup-[\w.-]+\.exe$/.test(a?.name || "") && String(a.browser_download_url).startsWith("https://github.com/swk-tools/threebot/releases/download/"));
+    if (exe) for (const link of document.querySelectorAll("[data-exe], [data-exe-link]")) link.href = exe.browser_download_url;
   }).catch(() => {});
 
   /* ---------- Install: one command per OS, the same choice in every box ---------- */
   const INSTALL = {
-    unix: { cmd: "curl -fsSL https://threebot.dev/install.sh | sh && threebot up", ps: "$",
-      note: 'Needs Node 22.18+ and T3 Code. <code>threebot</code> not found? Add <code>~/.local/bin</code> to your PATH.' },
-    win: { cmd: "irm https://threebot.dev/install.ps1 | iex; threebot up", ps: "PS>",
-      note: 'In PowerShell. Or get the one-click <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a>, which brings its own Node.' },
+    unix: { cmd: "curl -fsSL https://threebot.dev/install.sh | sh", ps: "$",
+      note: "Installs Node &amp; T3 Code automatically if needed, then opens Threebot." },
+    win: { cmd: "irm https://threebot.dev/install.ps1 | iex", ps: "PS>", exe: true,
+      note: "One click: the installer brings its own Node and opens Threebot. Or paste the line above in PowerShell." },
     src: { cmd: "git clone https://github.com/swk-tools/threebot.git && cd threebot && npm run setup", ps: "$",
       note: 'Then put a T3 token in <code>.env</code> and run <code>npm start</code>. <a href="https://threebot.dev/docs/#install">Full steps</a>' },
   };
@@ -1255,11 +1266,14 @@ footer span { max-width: 620px; }
       box.querySelector("[data-cmd]").textContent = INSTALL[os].cmd;
       box.querySelector(".ps").textContent = INSTALL[os].ps;
       box.querySelector("[data-note]").innerHTML = INSTALL[os].note;
+      box.querySelector("[data-exe]").hidden = !INSTALL[os].exe;
       box.querySelector("[data-cmd]").scrollLeft = 0;
     }
   };
+  // Open on the visitor's OS: Windows gets the one-click .exe, macOS and Linux the one-line command.
   const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
-  if (platform.startsWith("win")) choose("win");
+  const windowsVisitor = platform.startsWith("win") || (!platform && /windows/i.test(navigator.userAgent));
+  choose(windowsVisitor ? "win" : "unix");
   for (const box of boxes) {
     const tabs = [...box.querySelectorAll("[data-os]")];
     box.querySelector(".os").addEventListener("click", (e) => { const tab = e.target.closest("[data-os]"); if (tab) choose(tab.dataset.os); });
