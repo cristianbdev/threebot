@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "Deine Bots nutzen ihn, wenn sie mit dir sprechen.",
   "settings.general.yourNamePlaceholder": "Gib deinen Namen ein",
   "settings.general.privacyTitle": "Datenschutz",
+  "settings.general.reportBug": "Fehler melden",
   "settings.general.keyboardShortcuts": "Tastenkürzel",
   "settings.general.keyboardShortcutsDesc": "Lässt Browser-Tab-Tastenkürzel frei, außer im Fenster einer installierten App.",
   "settings.general.keyboardShortcutsAuto": "Nur im App-Fenster",

@@ -18,7 +18,7 @@ import {
 import { Avatar, type AvatarState } from "./Avatar";
 import { ProviderAccountList } from "./AddProviderButton";
 import { Pill, Spinner, Switch } from "./ui";
-import { NextPing, PRIVACY_URL } from "./UsageStats";
+import { NextPing, PRIVACY_URL, TELEMETRY_TRUST_LINE } from "./UsageStats";
 import { completeT3Setup, createBot as createStoreBot, saveSettings, useApp } from "../store";
 import { api, type SetupStatus } from "../lib/api";
 import { STAR_URL, dismissedHere, rememberDismissedHere } from "../lib/starReminder";
@@ -782,9 +782,18 @@ export function FirstRunWizard({
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-fg">Share anonymous usage stats</p>
                     <p className="mt-0.5 text-[12px] leading-5 text-muted">
-                      Versions, OS and feature counts once a day. Never messages, names or files.{" "}
+                      {TELEMETRY_TRUST_LINE}{" "}
+                      <button
+                        type="button"
+                        data-wizard-stats-preview
+                        aria-expanded={showPing}
+                        className="underline underline-offset-2 hover:text-fg"
+                        onClick={() => setShowPing((open) => !open)}
+                      >
+                        {showPing ? "Hide payload" : "Preview payload"}
+                      </button>
+                      {" · "}
                       <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-fg">Privacy details</a>
-                      {!showPing && <> · <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={() => setShowPing(true)}>See what's sent</button></>}
                     </p>
                   </div>
                   <Switch checked={shareStats} onChange={setShareStats} label="Share anonymous usage stats" />

@@ -40,6 +40,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (path === "/api/t3/providers/auth/auth-1") return json({ session: session("waiting", { kind: "api-key", label: "Anthropic API key", helpUrl: null }) });
   if (path === "/api/t3/providers/auth/auth-1/respond") return json({ session: session("signed-in", { kind: "done", account: "me@example.test" }) });
+  if (path === "/api/telemetry/preview") {
+    return json({ schema: 1, installId: "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93", threebot: "0.1.44", os: "win32", installType: "exe" });
+  }
   if (path === "/api/telemetry" && telemetry) return init?.method === "PUT" ? json({ ...telemetry, asked: true, enabled: body.enabled }) : json({ enabled: false, ...telemetry });
   if (path === "/api/settings" && init?.method === "PUT") return json(body);
   return json({}, 404);
@@ -379,7 +382,16 @@ test("the last step asks once about anonymous usage stats, off by default, and s
   const root = await celebrate((bot) => finished.push(bot));
   const stats = document.querySelector("[data-wizard-stats]");
   assert.ok(stats, "the stats opt-in shows");
+  assert.match(stats!.textContent ?? "", /Only Threebot version, OS, and token counts per model/);
   assert.ok(stats!.querySelector(`a[href="https://github.com/swk-tools/threebot/blob/main/PRIVACY.md"]`));
+  const previewBtn = stats!.querySelector("[data-wizard-stats-preview]") as HTMLButtonElement;
+  assert.ok(previewBtn, "inline Preview payload toggle shows");
+  assert.equal(previewBtn.getAttribute("aria-expanded"), "false");
+  await click(previewBtn);
+  assert.equal(previewBtn.getAttribute("aria-expanded"), "true");
+  assert.match(stats!.querySelector("pre")?.textContent ?? "", /"installType": "exe"/);
+  await click(previewBtn);
+  assert.equal(stats!.querySelector("pre"), null, "toggle collapses preview cleanly");
   const toggle = stats!.querySelector('[role="switch"]') as HTMLButtonElement;
   assert.equal(toggle.getAttribute("aria-checked"), "false");
   assert.ok(document.querySelector("[data-wizard-star]"), "the star ask sits beside it");

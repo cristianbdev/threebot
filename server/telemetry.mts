@@ -3,8 +3,9 @@
 // and how many tokens their Bots use per model. PRIVACY.md lists every field; Settings → Usage stats
 // shows the exact next ping. Nothing here may block startup or a request: every failure is silent.
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
+import { homeDir, installedRuntime, packageRoot } from "./release.mts";
 
 /** Bump when the payload's shape changes; the collector refuses schemas it doesn't know. */
 export const TELEMETRY_SCHEMA = 1;
@@ -22,6 +23,7 @@ export const MIN_T3_FOR_TOKENS = "0.1.5";
 const MAX_MODELS = 30;
 
 export type Bucket = "0" | "1" | "2-5" | "6-10" | "11+";
+export type InstallType = "exe" | "runtime" | "source";
 export type UsageTotals = { turns: number; inputTokens: number; cachedInputTokens: number; cacheCreationTokens: number; outputTokens: number };
 export type TelemetryPayload = {
   schema: typeof TELEMETRY_SCHEMA;
@@ -31,6 +33,7 @@ export type TelemetryPayload = {
   node: string;
   os: string;
   arch: string;
+  installType?: InstallType;
   bots: Bucket;
   routines: Bucket | null;
   features: { projects: boolean; autoUpdate: boolean; freshSessionRoutines: boolean };
@@ -40,6 +43,7 @@ export type TelemetryPayload = {
 /** What the gateway gathers for a ping. */
 export type PayloadInput = {
   installId: string; threebot: string; t3code: string | null; node: string; os: string; arch: string;
+  installType?: InstallType | null;
   bots: number; routines: number | null; features: TelemetryPayload["features"]; tokens: Record<string, UsageTotals> | null;
 };
 /** telemetry.json. `enabled` is null until the user has answered the one-time question. */
@@ -75,8 +79,28 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,48})?$/;
 export const cleanVersion = (value: unknown): string => typeof value === "string" && VERSION.test(value) ? value : "other";
 const OS = new Set(["linux", "darwin", "win32", "freebsd", "openbsd", "android"]);
 const ARCH = new Set(["x64", "arm64", "arm", "ia32", "riscv64", "ppc64", "s390x", "loong64"]);
+const INSTALL_TYPES = new Set<InstallType>(["exe", "runtime", "source"]);
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
 const cleanModel = (value: unknown): string | null => typeof value === "string" && MODEL.test(value) ? value : null;
+
+/** How this Threebot copy was installed: Windows launcher/installer ("exe"), managed runtime ("runtime"), or source checkout ("source"). */
+export function detectInstallType({
+  root = packageRoot,
+  home = homeDir(),
+  platform = process.platform,
+}: {
+  root?: string;
+  home?: string;
+  platform?: NodeJS.Platform;
+} = {}): InstallType {
+  if (platform === "win32" && existsSync(path.join(path.dirname(root), "Threebot.exe"))) {
+    return "exe";
+  }
+  if (installedRuntime(root, home)) {
+    return "runtime";
+  }
+  return "source";
+}
 
 /** `a >= b` for release versions; pre-release suffixes count as their release. Unparseable is false. */
 export function versionAtLeast(a: unknown, b: string): boolean {
@@ -134,6 +158,9 @@ export function aggregateTurnUsage(projections: ProjectionLike[], { since, until
 
 /** The ping, built only from the fields listed in PRIVACY.md. Everything is cleaned or bucketed here. */
 export function buildPayload(input: PayloadInput): TelemetryPayload {
+  const installType = typeof input.installType === "string" && INSTALL_TYPES.has(input.installType as InstallType)
+    ? (input.installType as InstallType)
+    : undefined;
   return {
     schema: TELEMETRY_SCHEMA,
     installId: input.installId,
@@ -142,6 +169,7 @@ export function buildPayload(input: PayloadInput): TelemetryPayload {
     node: cleanVersion(input.node),
     os: OS.has(input.os) ? input.os : "other",
     arch: ARCH.has(input.arch) ? input.arch : "other",
+    ...(installType ? { installType } : {}),
     bots: bucket(input.bots),
     routines: input.routines == null ? null : bucket(input.routines),
     features: { projects: input.features.projects === true, autoUpdate: input.features.autoUpdate === true, freshSessionRoutines: input.features.freshSessionRoutines === true },

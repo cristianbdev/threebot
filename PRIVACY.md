@@ -4,7 +4,7 @@ Threebot runs on your own computer and keeps your Bots, chats, files and Vault t
 
 ## Usage stats
 
-**Off by default.** Threebot asks once: new installs on the last step of setup (the switch starts off), and other installs with a small card at the foot of the Bot list after a Bot first answers (**Share**, or × for no). Change it any time in **Settings → General → Privacy**, which also shows the exact JSON of the next ping (**See what's sent**) and when the last one went out.
+**Off by default.** Threebot asks once: new installs on the last step of setup (the switch starts off), and other installs with a small card at the foot of the Bot list after a Bot first answers (**Share**, or × for no). Both places include an inline **Preview payload** toggle so you can inspect the exact JSON before opting in. Change it any time in **Settings → General → Privacy**, which also shows the exact JSON of the next ping (**See what's sent**) and when the last one went out.
 
 **Forced off** when the computer running Threebot sets `DO_NOT_TRACK=1` or `THREEBOT_TELEMETRY=0`, whatever the setting says.
 
@@ -20,6 +20,7 @@ When on, the Threebot gateway (not your browser) sends at most one ping a day. I
 | `t3code` | `0.1.7` | T3 Code version (or `null` if T3 Code didn't answer) |
 | `node` | `22.18.0` | Node version |
 | `os`, `arch` | `linux`, `arm64` | Operating system and processor type |
+| `installType` | `runtime` | Optional install method: `exe` (Windows installer/launcher), `runtime` (managed `~/.threebot/runtime`), or `source` (git checkout) |
 | `bots` | `2-5` | How many Bots, as a range: `0`, `1`, `2-5`, `6-10`, `11+` |
 | `routines` | `1` | How many routines your Bots have, same ranges |
 | `features` | `{ "projects": true, "autoUpdate": false, "freshSessionRoutines": false }` | Whether the Projects board (beta), Update automatically, and fresh-session routines are on |
@@ -36,6 +37,7 @@ A full example:
   "node": "22.18.0",
   "os": "linux",
   "arch": "arm64",
+  "installType": "runtime",
   "bots": "2-5",
   "routines": "1",
   "features": { "projects": true, "autoUpdate": true, "freshSessionRoutines": false },

@@ -5,6 +5,8 @@ export const SCHEMA = 1;
 export const MAX_BODY_BYTES = 16 * 1024;
 const BUCKETS = ["0", "1", "2-5", "6-10", "11+"] as const;
 export type Bucket = (typeof BUCKETS)[number];
+const INSTALL_TYPES = new Set(["exe", "runtime", "source"] as const);
+export type InstallType = "exe" | "runtime" | "source";
 export type ModelUsage = { turns: number; inputTokens: number; cachedInputTokens: number; cacheCreationTokens: number; outputTokens: number };
 export type Ping = {
   schema: typeof SCHEMA;
@@ -14,6 +16,7 @@ export type Ping = {
   node: string;
   os: string;
   arch: string;
+  installType: InstallType | null;
   bots: Bucket;
   routines: Bucket | null;
   features: { projects: boolean; autoUpdate: boolean; freshSessionRoutines: boolean };
@@ -43,6 +46,9 @@ export function validatePing(body: unknown): Result {
   if (body.t3code !== null && (typeof body.t3code !== "string" || !VERSION.test(body.t3code))) return fail("t3code must be a version or null");
   if (typeof body.os !== "string" || !OS.has(body.os)) return fail("unknown os");
   if (typeof body.arch !== "string" || !ARCH.has(body.arch)) return fail("unknown arch");
+  const installType: InstallType | null = typeof body.installType === "string" && INSTALL_TYPES.has(body.installType as InstallType)
+    ? (body.installType as InstallType)
+    : null;
   if (!BUCKETS.includes(body.bots as Bucket)) return fail("bots must be a bucket");
   if (body.routines !== null && !BUCKETS.includes(body.routines as Bucket)) return fail("routines must be a bucket or null");
   const f = body.features;
@@ -62,7 +68,7 @@ export function validatePing(body: unknown): Result {
   }
   return { ok: true, ping: {
     schema: SCHEMA, installId: body.installId, threebot: body.threebot as string, t3code: body.t3code as string | null, node: body.node as string,
-    os: body.os, arch: body.arch, bots: body.bots as Bucket, routines: body.routines as Bucket | null,
+    os: body.os, arch: body.arch, installType, bots: body.bots as Bucket, routines: body.routines as Bucket | null,
     features: { projects: f.projects, autoUpdate: f.autoUpdate, freshSessionRoutines: f.freshSessionRoutines }, tokens,
   } };
 }

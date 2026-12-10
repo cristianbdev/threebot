@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { aggregateTurnUsage, bucket, buildPayload, createTelemetry, envOptOut, SEND_INTERVAL_MS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
+import { aggregateTurnUsage, bucket, buildPayload, createTelemetry, detectInstallType, envOptOut, SEND_INTERVAL_MS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { validatePing } from "../telemetry/src/schema.ts";
 
 const DAY = SEND_INTERVAL_MS;
@@ -142,6 +142,34 @@ test("the payload has only the documented fields, bucketed and cleaned", () => {
   const older = buildPayload(input({ tokens: null, t3code: null, routines: null }));
   assert.equal("tokens" in older, false); assert.equal(older.t3code, null); assert.equal(older.routines, null);
   assert.ok(validatePing(older).ok);
+  const withInstall = buildPayload(input({ installType: "exe" }));
+  assert.equal(withInstall.installType, "exe");
+  assert.ok(validatePing(withInstall).ok);
+  const invalidInstall = buildPayload(input({ installType: "docker" as PayloadInput["installType"] }));
+  assert.equal("installType" in invalidInstall, false);
+});
+
+test("detectInstallType distinguishes Windows exe, managed runtime, and source checkouts", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "telemetry-install-type-"));
+  try {
+    const exeBundle = path.join(dir, "win-bundle");
+    const exeApp = path.join(exeBundle, "app");
+    await mkdir(exeApp, { recursive: true });
+    await writeFile(path.join(exeBundle, "Threebot.exe"), "");
+    assert.equal(detectInstallType({ root: exeApp, home: path.join(dir, "home"), platform: "win32" }), "exe");
+    assert.equal(detectInstallType({ root: exeApp, home: path.join(dir, "home"), platform: "linux" }), "source");
+
+    const home = path.join(dir, "threebot-home");
+    const runtimeVersion = path.join(home, "runtime", "versions", "0.1.44");
+    await mkdir(runtimeVersion, { recursive: true });
+    assert.equal(detectInstallType({ root: runtimeVersion, home, platform: "darwin" }), "runtime");
+
+    const checkout = path.join(dir, "git-checkout");
+    await mkdir(checkout, { recursive: true });
+    assert.equal(detectInstallType({ root: checkout, home, platform: "linux" }), "source");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("versionAtLeast reads release and nightly versions", () => {

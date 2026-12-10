@@ -42,7 +42,14 @@ const bundle = await buildOnce({
     load: (id) => (id === "\0feedback-card"
       ? `export { createElement as h, act } from 'react';
          export { createRoot } from 'react-dom/client';
-         export { ThreadFeedbackCards, GithubFeedbackSettings } from ${JSON.stringify(`${src}components/FeedbackCard.tsx`)};
+         export {
+           ThreadFeedbackCards,
+           GithubFeedbackSettings,
+           ReportBugLink,
+           buildManualIssueLink,
+           buildBugReportUrl,
+           MAX_ISSUE_URL_LENGTH,
+         } from ${JSON.stringify(`${src}components/FeedbackCard.tsx`)};
          export { useApp } from ${JSON.stringify(`${src}store.ts`)};
          export { notifyFeedbackChange } from ${JSON.stringify(`${src}store/events.ts`)};`
       : undefined),
@@ -165,6 +172,10 @@ test("pending card sends edited issue with background opt-in and renders receipt
 
   assert.match(host.textContent ?? "", /Suggest a Threebot bug report/);
   assert.match(host.textContent ?? "", /via @octocat/);
+  // Browser fallback link is also available alongside direct gh sending.
+  const fallbackLink = host.querySelector('a[href^="https://github.com/swk-tools/threebot/issues/new"]') as HTMLAnchorElement;
+  assert.ok(fallbackLink);
+  assert.equal(new URL(fallbackLink.href).searchParams.get("labels"), "bug");
 
   const checkbox = host.querySelector('input[type="checkbox"]') as HTMLInputElement;
   assert.ok(checkbox);
@@ -230,7 +241,7 @@ test("Don't ask again permanently turns off feedback cards until re-enabled", as
   assert.equal(fetchCount, countAfterOff);
 });
 
-test("falls back to prefilled GitHub link when gh is not authenticated", async () => {
+test("falls back to prefilled GitHub link with labels and URL clamping when gh is not authenticated", async () => {
   fetchHandler = async () => Response.json({
     mode: "ask",
     repo: "swk-tools/threebot",
@@ -243,10 +254,63 @@ test("falls back to prefilled GitHub link when gh is not authenticated", async (
     await flush();
   });
 
-  assert.match(host.textContent ?? "", /Install GitHub CLI/);
+  assert.match(host.textContent ?? "", /no GitHub CLI/i);
   const link = host.querySelector('a[href^="https://github.com/swk-tools/threebot/issues/new"]') as HTMLAnchorElement;
   assert.ok(link);
   assert.match(link.textContent ?? "", /Open on GitHub/);
+  const parsed = new URL(link.href);
+  assert.equal(parsed.searchParams.get("labels"), "feature");
+  assert.equal(parsed.searchParams.get("title"), "Keyboard shortcut for search");
+
+  // Long body is safely clamped to MAX_ISSUE_URL_LENGTH and marked truncated for clipboard fallback.
+  const longLink = mod.buildManualIssueLink("swk-tools/threebot", "bug", "Huge stack trace", "Error line & details\n".repeat(450));
+  assert.equal(longLink.truncated, true);
+  assert.ok(longLink.url.length <= mod.MAX_ISSUE_URL_LENGTH);
+  assert.equal(new URL(longLink.url).searchParams.get("labels"), "bug");
+});
+
+test("defaults to ask when settings omit githubFeedback and keeps explicit off hidden", async () => {
+  const { githubFeedback: _, ...settingsWithoutFeedback } = baseSettings;
+  mod.useApp.setState({ settings: settingsWithoutFeedback, offline: false });
+  fetchHandler = async () => Response.json({
+    mode: "ask",
+    repo: "swk-tools/threebot",
+    gh: { installed: false, authenticated: false, login: null },
+    proposals: [sampleProposal()],
+  });
+  await mod.act(async () => {
+    root.render(mod.h(mod.ThreadFeedbackCards, { threadId: "thread-1" }));
+    await flush();
+  });
+  assert.match(host.textContent ?? "", /Suggest a Threebot bug report/);
+
+  // Explicit "off" stays off.
+  mod.useApp.setState({ settings: { ...baseSettings, githubFeedback: "off" }, offline: false });
+  await mod.act(async () => {
+    root.render(mod.h(mod.ThreadFeedbackCards, { threadId: "thread-1" }));
+    await flush();
+  });
+  assert.equal(host.querySelector('[data-testid="thread-feedback-cards"]'), null);
+});
+
+test("buildBugReportUrl and ReportBugLink pre-fill template=bug.yml with sanitized versions only", async () => {
+  const url = mod.buildBugReportUrl({ threebotVersion: "0.1.44", t3Version: "0.1.9", platform: "win32" });
+  const parsed = new URL(url);
+  assert.equal(parsed.pathname, "/swk-tools/threebot/issues/new");
+  assert.equal(parsed.searchParams.get("template"), "bug.yml");
+  assert.equal(parsed.searchParams.get("versions"), "Threebot v0.1.44 · T3 Code 0.1.9 · Windows");
+
+  // Non-version strings are dropped so free text / secrets never enter the URL.
+  const bad = new URL(mod.buildBugReportUrl({ threebotVersion: "ghp_secret123", t3Version: "/Users/alice", platform: "linux" }));
+  assert.equal(bad.searchParams.get("versions"), "Linux");
+
+  await mod.act(async () => {
+    root.render(mod.h(mod.ReportBugLink, { threebotVersion: "0.1.44", t3Version: "0.1.9", platform: "darwin" }));
+    await flush();
+  });
+  const anchor = host.querySelector("a[data-report-bug]") as HTMLAnchorElement;
+  assert.ok(anchor);
+  assert.equal(new URL(anchor.href).searchParams.get("versions"), "Threebot v0.1.44 · T3 Code 0.1.9 · macOS");
 });
 
 test("GithubFeedbackSettings renders 3-state select and gh status", async () => {

@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "Bot があなたに呼びかけるときに使います。",
   "settings.general.yourNamePlaceholder": "名前を入力",
   "settings.general.privacyTitle": "プライバシー",
+  "settings.general.reportBug": "バグを報告",
   "settings.general.keyboardShortcuts": "キーボードショートカット",
   "settings.general.keyboardShortcutsDesc": "インストール済みアプリとして実行している場合を除き、ブラウザータブのショートカットをそのままにします。",
   "settings.general.keyboardShortcutsAuto": "アプリウィンドウのみ",

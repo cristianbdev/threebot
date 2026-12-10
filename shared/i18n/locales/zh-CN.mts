@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "你的 Bot 在与你交流时会这样称呼你。",
   "settings.general.yourNamePlaceholder": "输入你的名字",
   "settings.general.privacyTitle": "隐私",
+  "settings.general.reportBug": "报告问题",
   "settings.general.keyboardShortcuts": "键盘快捷键",
   "settings.general.keyboardShortcutsDesc": "除非作为已安装应用运行，否则保留浏览器标签页的原生快捷键。",
   "settings.general.keyboardShortcutsAuto": "仅应用窗口",

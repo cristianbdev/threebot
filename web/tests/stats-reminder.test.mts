@@ -26,6 +26,9 @@ const telemetryPuts: unknown[] = [];
 const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = String(input);
+  if (path.endsWith("/api/telemetry/preview")) {
+    return json({ schema: 1, installId: "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93", threebot: "0.1.44", os: "linux", installType: "runtime" });
+  }
   if (path.endsWith("/api/telemetry") && init?.method === "PUT") {
     const body = JSON.parse(String(init.body));
     telemetryPuts.push(body);
@@ -100,7 +103,24 @@ test("an unanswered install sees the stats card once a Bot has answered, and nev
     await act(async () => { useApp.setState(answered); await flush(); });
     assert.ok(view.stats(), "shown after a completed reply");
     assert.match(view.stats()!.textContent ?? "", /Usage stats\?/);
+    assert.match(view.stats()!.textContent ?? "", /Only Threebot version, OS, and token counts per model/);
     assert.equal(view.star(), null, "one quiet card at a time");
+  } finally { await view.unmount(); }
+});
+
+test("inline Preview payload toggle shows sanitized JSON directly in the sidebar card", async () => {
+  const view = await mount(answered);
+  try {
+    const toggle = view.stats()!.querySelector("[data-stats-preview-toggle]") as HTMLButtonElement;
+    assert.ok(toggle);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    await act(async () => { toggle.click(); await flush(); });
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    const pre = view.stats()!.querySelector("pre");
+    assert.ok(pre, "JSON preview renders inline");
+    assert.match(pre!.textContent ?? "", /"installType": "runtime"/);
+    await act(async () => { toggle.click(); await flush(); });
+    assert.equal(view.stats()!.querySelector("pre"), null, "toggle hides preview cleanly");
   } finally { await view.unmount(); }
 });
 

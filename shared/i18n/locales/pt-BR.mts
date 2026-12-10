@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "Seus Bots usam esse nome ao falar com você.",
   "settings.general.yourNamePlaceholder": "Digite seu nome",
   "settings.general.privacyTitle": "Privacidade",
+  "settings.general.reportBug": "Relatar um bug",
   "settings.general.keyboardShortcuts": "Atalhos de teclado",
   "settings.general.keyboardShortcutsDesc": "Mantém livres os atalhos de aba do navegador, exceto quando aberto como app instalado.",
   "settings.general.keyboardShortcutsAuto": "Somente janela do app",
