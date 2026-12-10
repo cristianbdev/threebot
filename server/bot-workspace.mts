@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, promises as fs, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { cleanupAdoptedSkills } from "./bot-skills-sync.mts";
 import {
   BRIDGE_CONFIG,
   CLAUDE_FILE,
@@ -970,6 +971,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
 
   /** Everything but the archive: the Bot's files and exclude lines, Codex trust, and its registry entry. */
   async function undoAdoption(entry: AdoptedBot) {
+    // The copies Threebot projected are taken away first: `.bot/` is archived next, and the copies outlive it.
+    await cleanupAdoptedSkills({ entry }).catch((error) => console.error(`removing ${entry.slug}'s skill copies failed`, error));
     await undoAdoptionFiles(entry);
     if (entry.codexTrust) await untrustInCodex(entry.path);
     await unregisterAdopted(botsRoot, entry.slug);
@@ -987,6 +990,13 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
       releasing.add(slug);
       try {
         await withFileLock(adoptedLock(slug), async () => {
+          // Before `.bot/` is archived: the projected copies are Threebot's, and the manifest that names them
+          // travels with the archive. A copy edited by hand is left where it is.
+          const skills = await cleanupAdoptedSkills({ entry }).catch((error) => {
+            console.error(`skills: cleaning ${slug}'s projected copies failed`, error);
+            return null;
+          });
+          if (skills?.preserved.length) console.log(`skills: ${slug} keeps ${skills.preserved.length} skill files that were changed by hand`);
           await undoAdoptionFiles(entry);
           if (entry.codexTrust) await untrustInCodex(entry.path);
           archive = await archiveAdoptedData(botsRoot, entry);

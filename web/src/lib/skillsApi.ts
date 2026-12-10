@@ -26,8 +26,18 @@ export async function refreshWorkspaceSkills(instanceId: string, cwd: string, th
 export type SkillFolder = ".agents/skills" | ".claude/skills" | ".codex/skills" | ".pi/skills";
 export const SKILL_FOLDERS: readonly SkillFolder[] = [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills"];
 export type BotSkill = { name: string; title: string; description: string; folder: SkillFolder; path: string };
+
+/** What one canonical skill's copy in one harness folder looks like, as the gateway last read it. */
+export type SkillSyncStatus = "synced" | "pending" | "unmanaged" | "modified" | "git-tracked" | "symlink";
+export type SkillTargetState = { root: SkillFolder; destination: string; status: SkillSyncStatus };
+/** A skill in the Bot's own `.bot/skills/`, which the gateway copies into the harness folders. */
+export type CanonicalSkill = { slug: string; title: string; description: string; targets: SkillTargetState[] };
+export type SkillSyncSummary = { written: number; unchanged: number; deleted: number; conflicts: number };
+/** What came back from sharing one harness skill: the canonical skill and where its copies stand. */
+export type SharedSkill = { slug: string; sourceFolder: SkillFolder; targets: SkillTargetState[] };
 /** What one Bot's workspace holds. `available: false` says why nothing was read; never that there are none. */
-export type BotSkills = { available: boolean; reason?: "remote" | "unsupported"; skills: BotSkill[]; incomplete: boolean };
+export type BotSkills = { available: boolean; reason?: "remote" | "unsupported"; skills: BotSkill[]; incomplete: boolean; canonical: CanonicalSkill[]; manifestError: boolean };
+export type BotSkillsResult = BotSkills & { summary?: SkillSyncSummary; adopted?: SharedSkill };
 
 export type SkillHarness = { id: "claude" | "codex" | "pi" | "antigravity" | "unknown"; name: string };
 const HARNESSES: Record<Exclude<SkillHarness["id"], "unknown">, { name: string; folders: SkillFolder[]; unknown: SkillFolder[] }> = {
@@ -74,15 +84,81 @@ const describeSkill = (value: unknown): BotSkill | null => {
   return { name, title: typeof title === "string" && title ? title : name, description: typeof description === "string" ? description : "", folder: folder as SkillFolder, path: file };
 };
 
+const TARGET_STATUSES: readonly SkillSyncStatus[] = ["synced", "pending", "unmanaged", "modified", "git-tracked", "symlink"];
+
+const describeTarget = (value: unknown): SkillTargetState | null => {
+  if (!isRecord(value)) return null;
+  const { root, destination, status } = value;
+  if (typeof root !== "string" || !SKILL_FOLDERS.includes(root as SkillFolder)) return null;
+  if (typeof destination !== "string" || !destination) return null;
+  if (typeof status !== "string" || !TARGET_STATUSES.includes(status as SkillSyncStatus)) return null;
+  return { root: root as SkillFolder, destination, status: status as SkillSyncStatus };
+};
+
+const describeCanonical = (value: unknown): CanonicalSkill | null => {
+  if (!isRecord(value) || typeof value.slug !== "string" || !value.slug) return null;
+  return {
+    slug: value.slug,
+    title: typeof value.title === "string" && value.title ? value.title : value.slug,
+    description: typeof value.description === "string" ? value.description : "",
+    targets: Array.isArray(value.targets) ? value.targets.flatMap((target) => describeTarget(target) ?? []) : [],
+  };
+};
+
+/** One answer from the skills routes, whether it was a read or a write. */
+function parseBotSkills(value: unknown): BotSkills {
+  if (!isRecord(value) || typeof value.available !== "boolean") throw new Error("Couldn't check this Bot's workspace.");
+  if (!value.available) return { available: false, reason: value.reason === "remote" ? "remote" : "unsupported", skills: [], incomplete: false, canonical: [], manifestError: false };
+  return {
+    available: true,
+    skills: Array.isArray(value.skills) ? value.skills.flatMap((entry) => describeSkill(entry) ?? []) : [],
+    incomplete: value.incomplete === true,
+    canonical: Array.isArray(value.canonical) ? value.canonical.flatMap((entry) => describeCanonical(entry) ?? []) : [],
+    manifestError: value.manifestError === true,
+  };
+}
+
 /** The skills in this Bot's own workspace. A gateway from before this route answers 404. */
 export async function readBotSkills(slug: string, signal?: AbortSignal): Promise<BotSkills> {
   const response = await fetch(`/api/bots/${encodeURIComponent(slug)}/skills`, { signal, cache: "no-store", headers: { accept: "application/json" } });
-  if (response.status === 404) return { available: false, reason: "unsupported", skills: [], incomplete: false };
+  if (response.status === 404) return { available: false, reason: "unsupported", skills: [], incomplete: false, canonical: [], manifestError: false };
   const value: unknown = await response.json().catch(() => null);
-  if (!response.ok || !isRecord(value) || typeof value.available !== "boolean") throw new Error("Couldn't check this Bot's workspace.");
-  if (!value.available) return { available: false, reason: value.reason === "remote" ? "remote" : "unsupported", skills: [], incomplete: false };
-  const skills = Array.isArray(value.skills) ? value.skills.flatMap((entry) => describeSkill(entry) ?? []) : [];
-  return { available: true, skills, incomplete: value.incomplete === true };
+  if (!response.ok) throw new Error("Couldn't check this Bot's workspace.");
+  return parseBotSkills(value);
+}
+
+const describeShared = (value: unknown): SharedSkill | undefined => {
+  if (!isRecord(value) || typeof value.slug !== "string" || typeof value.sourceFolder !== "string") return undefined;
+  if (!SKILL_FOLDERS.includes(value.sourceFolder as SkillFolder)) return undefined;
+  return { slug: value.slug, sourceFolder: value.sourceFolder as SkillFolder, targets: Array.isArray(value.targets) ? value.targets.flatMap((target) => describeTarget(target) ?? []) : [] };
+};
+
+/** One explicit write against a Bot's skills; the whole state comes back, so the page never guesses. */
+async function writeBotSkills(path: string, body: unknown, signal?: AbortSignal): Promise<BotSkillsResult> {
+  const response = await fetch(path, {
+    method: "POST",
+    signal,
+    cache: "no-store",
+    headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(isRecord(value) && typeof value.error === "string" ? value.error : "Couldn't update this Bot's skills.");
+  return {
+    ...parseBotSkills(value),
+    summary: isRecord(value) && isRecord(value.summary) ? (value.summary as SkillSyncSummary) : undefined,
+    adopted: isRecord(value) ? describeShared(value.adopted) : undefined,
+  };
+}
+
+/** Copies the Bot's canonical skills into the harness folders, and removes the copies it still owns. */
+export async function requestSkillsSync(slug: string, signal?: AbortSignal): Promise<BotSkillsResult> {
+  return writeBotSkills(`/api/bots/${encodeURIComponent(slug)}/skills/sync`, undefined, signal);
+}
+
+/** Copies one harness skill into the Bot's canonical folder, so every harness reads it. */
+export async function shareBotSkill(slug: string, skill: { sourceFolder: SkillFolder; slug: string }, signal?: AbortSignal): Promise<BotSkillsResult> {
+  return writeBotSkills(`/api/bots/${encodeURIComponent(slug)}/skills/adopt`, { sourceFolder: skill.sourceFolder, slug: skill.slug }, signal);
 }
 
 /**

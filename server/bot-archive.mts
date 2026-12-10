@@ -1,4 +1,5 @@
 /** ZIP and file primitives for portable Bot archives. Never extract untrusted paths to disk. */
+import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -98,9 +99,34 @@ export async function writeBotArchive(files: Map<string, Buffer>): Promise<Buffe
 /** The folders each harness reads skills from; one list for export, import validation and restore. */
 export const SKILL_ROOTS = [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills"] as const;
 
-/** Whether an archive entry belongs to a harness skill folder, by the same rule export walks. */
+/** A Bot's canonical skills, projected into the harness folders; the manifest beside them is never exported. */
+export const CANONICAL_SKILL_ROOT = ".bot/skills";
+export const SKILLS_MANIFEST_PATH = `${CANONICAL_SKILL_ROOT}/.manifest.json`;
+
+const SKILL_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** Names Windows refuses whatever the extension, so a skill folder or file survives a restore there. */
+const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+/**
+ * A canonical skill path, split into its slug and the files below it; null when Threebot must not ship or take it.
+ * `.bot/skills` holds `<slug>/<file…>` and nothing else: a stray file, the manifest, a hidden file or a temporary
+ * one would be refused on import, so none of them is ever written or read. The checks ignore case, because the
+ * filesystem that mounts the restored folder may not (`.MANIFEST.json`, `foo.TMP`).
+ */
+function canonicalSkillPath(name: string): { slug: string; files: string[] } | null {
+  const prefix = `${CANONICAL_SKILL_ROOT}/`;
+  if (!name.startsWith(prefix)) return null;
+  const [slug = "", ...files] = name.slice(prefix.length).split("/");
+  if (!SKILL_SLUG.test(slug) || WINDOWS_RESERVED.test(slug)) return null;
+  const clean = files.every((segment) => Boolean(segment) && segment !== "node_modules" && !segment.startsWith(".") && !segment.toLowerCase().endsWith(".tmp") && !WINDOWS_RESERVED.test(segment));
+  return clean ? { slug, files } : null;
+}
+
+/** Whether an archive entry belongs to a skill folder, by the same rule export walks and import accepts. */
 export function isSkillArchivePath(name: string): boolean {
-  return SKILL_ROOTS.some((root) => name.startsWith(`${root}/`));
+  if (SKILL_ROOTS.some((root) => name.startsWith(`${root}/`) && name.length > root.length + 1)) return true;
+  // The canonical folder travels as `.bot/skills/<slug>/<file…>`, never as the manifest or a bare file.
+  return (canonicalSkillPath(name)?.files.length ?? 0) > 0;
 }
 const omitted = ["Chats and transcripts", "Other workspace files", "Other memory files", "Credentials, Vault and token files", ".env files and private keys", ".git and node_modules"];
 const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
@@ -132,7 +158,7 @@ async function readLocalFile(root: string, relative: string): Promise<Buffer | n
   } finally { await handle?.close(); }
 }
 
-export async function exportBotArchive(bot: Bot) {
+export async function exportBotArchive(bot: Bot, { managed = [] }: { managed?: readonly { path: string; sha256: string }[] } = {}) {
   const files = new Map<string, Buffer>();
   const report: Report = { included: [], excluded: [...omitted], redacted: [], warnings: ["Text is scanned for some recognizable secrets; review the archive before sharing."] };
   const exclude = (name: string) => report.excluded.push(redactArchiveText(name).text);
@@ -158,6 +184,7 @@ export async function exportBotArchive(bot: Bot) {
     catch { exclude("avatar.png (unavailable)"); }
   }
   let seen = 0, scannedBytes = 0;
+  const managedHashes = new Map(managed.map((entry) => [entry.path, entry.sha256]));
   const workspace = await fs.realpath(bot.workspaceRoot);
   const walk = async (rel: string): Promise<void> => {
     const abs = path.join(workspace, ...rel.split("/"));
@@ -174,6 +201,11 @@ export async function exportBotArchive(bot: Bot) {
     for (const entry of entries) {
       const name = `${rel}/${entry.name}`;
       if (++seen > ARCHIVE_MAX_ENTRIES - 5) throw bad("Too many skill files to export.");
+      // The manifest records this machine's copies; it travels nowhere, and no temporary file travels either.
+      if (name === SKILLS_MANIFEST_PATH || name.endsWith(".tmp")) { exclude(name); continue; }
+      // `.bot/skills` is `.bot/skills/<slug>/<file…>`: a stray or hidden file there would be refused on import,
+      // so it stays behind here too. A folder is walked when it is, or may hold, one of them.
+      if (name.startsWith(`${CANONICAL_SKILL_ROOT}/`) && !(entry.isDirectory() ? canonicalSkillPath(name) : isSkillArchivePath(name))) { exclude(name); continue; }
       if (!archivePath(name) || excludedArchivePath(name) || entry.isSymbolicLink() || redactArchiveText(name).redacted) { exclude(name); continue; }
       if (entry.isDirectory()) { await walk(name); continue; }
       if (!entry.isFile()) { exclude(name); continue; }
@@ -187,10 +219,12 @@ export async function exportBotArchive(bot: Bot) {
       if (!data) { exclude(`${name} (unavailable)`); continue; }
       // Opaque files cannot be scanned for secrets, so they are excluded.
       if (data.includes(0)) { exclude(`${name} (binary, not scanned)`); continue; }
+      // A copy Threebot projected is the canonical skill again: exporting both would restore it twice.
+      if (managedHashes.get(name) === createHash("sha256").update(data).digest("hex")) { exclude(`${name} (copy of ${CANONICAL_SKILL_ROOT} skill)`); continue; }
       addText(name, data.toString("utf8"));
     }
   };
-  for (const root of SKILL_ROOTS) await walk(root);
+  for (const root of [...SKILL_ROOTS, CANONICAL_SKILL_ROOT]) await walk(root);
   report.included = ["threebot-export.json", ...files.keys()];
   files.set("threebot-export.json", Buffer.from(JSON.stringify({ format: "threebot-bot-export", version: 1, report }, null, 2)));
   const bytes = await writeBotArchive(files);
@@ -218,6 +252,7 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
     for (let i = 1; i < parts.length; i++) if (paths.has(parts.slice(0, i).join("/"))) throw bad(`Conflicting ZIP entry: ${name}`);
   }
   for (const name of files.keys()) {
+    if (name === SKILLS_MANIFEST_PATH || name.endsWith(".tmp")) throw bad(`Unsupported ZIP entry: ${name}`);
     if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png"].includes(name) && !isSkillArchivePath(name)) throw bad(`Unsupported ZIP entry: ${name}`);
   }
   const rawInstructions = required("AGENTS.md").toString("utf8"), instructions = sanitizeInstructions(rawInstructions), memory = required("memory/MEMORY.md").toString("utf8");
@@ -225,7 +260,8 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
   const avatar = files.get("avatar.png");
   const avatarImage = avatar ? `data:image/png;base64,${avatar.toString("base64")}` : undefined;
   if (avatarImage) await decodeAvatarImage(avatarImage);
-  const skills = [...new Set([...files.keys()].flatMap(name => SKILL_ROOTS.flatMap(root => name.startsWith(`${root}/`) ? [`${root}/${name.slice(root.length + 1).split("/")[0]}`] : [])))].sort();
+  const skillRoots: readonly string[] = [...SKILL_ROOTS, CANONICAL_SKILL_ROOT];
+  const skills = [...new Set([...files.keys()].flatMap(name => skillRoots.flatMap(root => name.startsWith(`${root}/`) ? [`${root}/${name.slice(root.length + 1).split("/")[0]}`] : [])))].sort();
   const report: Report = { included: [...files.keys()].sort(), excluded: Array.isArray(manifest?.report?.excluded) ? manifest.report.excluded.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], redacted: Array.isArray(manifest?.report?.redacted) ? manifest.report.redacted.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], warnings: ["Archive contents are untrusted. Review instructions and skills before using this Bot."] };
   if (rawInstructions !== instructions) report.warnings.push("Some unsafe instruction markers or control characters were removed.");
   return { preview: { name: bot.name.trim(), label: bot.label, shape: appearance.shape as string, color: appearance.color, ...(bot.material !== undefined ? { material: avatarMaterial(bot.material) } : {}), avatarDefinition: appearance.avatarDefinition, avatarImage, instructions, memory, skills, report }, files };

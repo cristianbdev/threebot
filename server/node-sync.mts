@@ -1,13 +1,16 @@
 // Peer-to-peer Threebot state sync over HTTPS (Tailscale or paired peer URLs).
-// Replicates portable Bot state (bot.json, AGENTS.md, memory/, library/, last-context.md),
+// Replicates portable Bot state (bot.json, AGENTS.md, memory/, library/, .bot/skills/, last-context.md),
 // .botapp/ shared JSON files, and vault.enc (encrypted ciphertext only!) between Threebot nodes so
 // any online node (e.g. Air M5) can take over seamlessly if the NAS goes down.
 // Conflict rule:
 // - For `.bot/bot.json`: higher `placementEpoch` always wins, then `updatedAt`, then `mtimeMs`.
 // - For all other files: different SHA-256 -> newer `mtimeMs` wins.
+// There are no deletion tombstones, exactly as for memory/ and library/: removing a file on one node does
+// not remove it on another, it simply stops being sent from here. Each node then projects the canonical
+// skills it received into its own harness folders (bot-skills-sync.mts); the manifest never travels.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { safeOrigin } from "./machines.mts";
@@ -74,10 +77,57 @@ export function isAllowedSyncPath(rel: string): boolean {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return false;
   const sub = rest.join("/");
   if (sub === ".bot/bot.json" || sub === ".bot/last-context.md" || sub === "AGENTS.md") return true;
+  // A Bot's canonical skills: real files only, never the manifest, a temporary file or a hidden one.
+  // Each machine projects them itself (see bot-skills-sync.mts), so only the canonical folder travels.
+  if (sub.startsWith(".bot/skills/")) {
+    // `.bot/skills/<slug>/<file…>`: a stray file beside the skills, a folder name Windows would refuse and a
+    // temporary file are all refused, whatever their case.
+    if (rest.length < 4) return false;
+    const slug = rest[2];
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(slug)) return false;
+    return rest.slice(3).every((seg) => Boolean(seg) && seg !== "." && seg !== ".." && seg !== "node_modules" && !seg.startsWith(".") && !seg.toLowerCase().endsWith(".tmp"));
+  }
   if (sub.startsWith("memory/") || sub.startsWith("library/")) {
     return !sub.endsWith(".tmp") && !rest.some((seg) => seg === ".git" || seg === "node_modules" || seg === "" || seg === ".");
   }
   return false;
+}
+
+function isBotSkillSyncPath(rel: string): boolean {
+  const parts = rel.split("/");
+  return parts.length >= 4 && parts[1] === ".bot" && parts[2] === "skills";
+}
+
+/** True only while every one of these folders, from `root` down, exists and is a real folder and not a link. */
+async function realFolderChain(root: string, segments: readonly string[]): Promise<boolean> {
+  let current = root;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const info = await lstat(current).catch(() => null);
+    if (!info || info.isSymbolicLink() || !info.isDirectory()) return false;
+  }
+  return true;
+}
+
+/**
+ * Creates the folders `rel` needs under `botsRoot`, refusing to write through a link: a peer sends a path, and a
+ * link there would decide where the bytes land. Each level is checked as it is created, so a folder that appears
+ * as a link in between stops the write instead of being followed.
+ */
+async function ensureSyncParents(botsRoot: string, rel: string): Promise<string> {
+  const parts = rel.split("/");
+  let current = botsRoot;
+  for (const part of parts.slice(0, -1)) {
+    current = path.join(current, part);
+    const info = await lstat(current).catch(() => null);
+    if (info?.isSymbolicLink()) throw failure("Refusing to write through a symbolic link.", 409);
+    if (info && !info.isDirectory()) throw failure("Refusing to write over a file.", 409);
+    if (!info) await mkdir(current);
+  }
+  const full = path.join(botsRoot, ...parts);
+  const target = await lstat(full).catch(() => null);
+  if (target?.isSymbolicLink() || (target && !target.isFile())) throw failure("Refusing to write over a symbolic link.", 409);
+  return full;
 }
 
 function resolveSyncTarget(botsRoot: string, vaultFile: string, rel: string): string {
@@ -254,8 +304,12 @@ export function createNodeSync({
       relPaths.push(`${entry.name}/.bot/bot.json`);
       if (existsSync(path.join(dir, ".bot", "last-context.md"))) relPaths.push(`${entry.name}/.bot/last-context.md`);
       if (existsSync(path.join(dir, "AGENTS.md"))) relPaths.push(`${entry.name}/AGENTS.md`);
-      await walkDir(path.join(dir, "memory"), `${entry.name}/memory`, relPaths);
-      await walkDir(path.join(dir, "library"), `${entry.name}/library`, relPaths);
+      if (await realFolderChain(dir, ["memory"])) await walkDir(path.join(dir, "memory"), `${entry.name}/memory`, relPaths);
+      if (await realFolderChain(dir, ["library"])) await walkDir(path.join(dir, "library"), `${entry.name}/library`, relPaths);
+      // The canonical skills folder is a dotfile tree, so the walk starts at it by name; walkDir skips the
+      // manifest and temporary files. A deleted skill has no tombstone: the copy just stops being sent. A link
+      // anywhere on the way is not walked at all, so nothing outside the Bot is offered.
+      if (await realFolderChain(dir, [".bot", "skills"])) await walkDir(path.join(dir, ".bot", "skills"), `${entry.name}/.bot/skills`, relPaths);
     }
 
     const entries: SyncFileEntry[] = [];
@@ -319,12 +373,22 @@ export function createNodeSync({
       { sha256, mtimeMs, epoch },
     );
     if (!shouldWrite) return false;
-    await mkdir(path.dirname(full), { recursive: true });
-    const tmp = `${full}.${process.pid}.sync.tmp`;
-    await writeFile(tmp, bytes, { mode: 0o600 });
-    const time = new Date(mtimeMs);
-    await utimes(tmp, time, time);
-    await rename(tmp, full);
+    // For `.bot/skills/`, never `mkdir`, write or rename through a link: a peer sends a path, and a link there
+    // would decide where the bytes land. Other paths (vault, memory/, library/, …) keep `mkdir` so bots that
+    // intentionally link `memory/` or `library/` keep syncing as before.
+    if (isBotSkillSyncPath(rel)) await ensureSyncParents(botsRoot, rel);
+    else await mkdir(path.dirname(full), { recursive: true, mode: 0o700 });
+    const tmp = `${full}.${process.pid}.${randomBytes(6).toString("hex")}.sync.tmp`;
+    let renamed = false;
+    try {
+      await writeFile(tmp, bytes, { flag: "wx", mode: 0o600 });
+      const time = new Date(mtimeMs);
+      await utimes(tmp, time, time);
+      await rename(tmp, full);
+      renamed = true;
+    } finally {
+      if (!renamed) await unlink(tmp).catch(() => {});
+    }
     return true;
   }
 
@@ -343,7 +407,7 @@ export function createNodeSync({
     let pushed = 0;
     const appliedPaths: string[] = [];
 
-    // Pull files where remote wins.
+    // Pull files where remote wins. One skipped or refused path (for example a local symlink) must not abort the cycle.
     for (const remote of remoteList) {
       if (!isAllowedSyncPath(remote.path)) continue;
       if (!incomingWins(localMap.get(remote.path), remote)) continue;
@@ -351,8 +415,12 @@ export function createNodeSync({
       if (!res.ok) continue;
       const bytes = Buffer.from(await res.arrayBuffer());
       if (createHash("sha256").update(bytes).digest("hex") !== remote.sha256) continue;
-      const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
-      if (wrote) { pulled++; appliedPaths.push(remote.path); }
+      try {
+        const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
+        if (wrote) { pulled++; appliedPaths.push(remote.path); }
+      } catch {
+        continue;
+      }
     }
 
     // Push files where local wins.
