@@ -84,11 +84,11 @@ jobs:
           else
             echo "Live catalog unavailable or invalid; keeping the bundled snapshot."
           fi
-          for id in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync("_site/catalog/index.json", "utf8")).connectors) console.log(c.id)'); do
+          # Only icons an entry references (v1/icons/<id>.svg), and only if they pass the catalog's own SVG allowlist.
+          for id in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync("_site/catalog/index.json", "utf8")).connectors) if (c.icon === "v1/icons/" + c.id + ".svg") console.log(c.id)'); do
             icon="$RUNNER_TEMP/icon-$id.svg"
             if curl -fsSL --max-time 15 "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/$id.svg" -o "$icon" \
-              && [ "$(wc -c < "$icon")" -lt 65536 ] && grep -q '<svg' "$icon" \
-              && ! grep -Eiq '<script|<foreignObject|[[:space:]]on[a-z]+=|javascript:|href="(https?:)?//' "$icon"; then
+              && node scripts/catalog-svg.mts "$icon"; then
               cp "$icon" "_site/catalog/icons/$id.svg"
               cp "$icon" "_site/welcome/catalog/icons/$id.svg"
             fi

@@ -1113,6 +1113,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
         if (!VAR.test(name)) { errs["c-env"] = `Line ${i + 1}: "${name}" isn't a valid env var name.`; break; }
         if (description.length < 4 || description.length > 240) { errs["c-env"] = `Line ${i + 1}: describe ${name} in 4–240 characters.`; break; }
         if (/=/.test(name) || fl.some((f) => !["required", "optional", "secret", "public", ""].includes(f))) { errs["c-env"] = `Line ${i + 1}: use NAME | description | required | secret — never a value.`; break; }
+        if (env.some((e) => e.name === name)) { errs["c-env"] = `Line ${i + 1}: ${name} is already listed.`; break; }
         env.push({ name, description, required: fl.includes("required"), secret: fl.includes("secret") });
       }
       if (env.length > 24) errs["c-env"] = "At most 24 env vars.";
@@ -1269,23 +1270,26 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
 
   $("[data-copy-json]").addEventListener("click", async () => { update(); toast((await copy(current.text)) ? `Copied ${current.dir}/${current.id || "<id>"}.json` : "Couldn't copy — select the preview instead"); });
 
+  // GitHub drops very long links, so past this many characters of URL the JSON goes through the clipboard.
   const PR_LIMIT = 6500;
-  const openGitHub = (url) => { const w = window.open(url, "_blank", "noopener"); if (!w) location.assign(url); };
+  // "noopener" makes window.open return null even when the tab opened, so cut the opener by hand instead.
+  const openGitHub = (url) => { const w = window.open(url, "_blank"); if (w) w.opener = null; else location.assign(url); };
   prBtn.addEventListener("click", async () => {
     update();
     if (prBtn.disabled) return;
     const filename = `${current.dir}/${current.id}.json`;
     const base = `${REPO}/new/main?filename=${encodeURIComponent(filename)}`;
     const body = current.text + "\n";
-    if (body.length > PR_LIMIT) {
+    const prefilled = `${base}&value=${encodeURIComponent(body)}`;
+    if (prefilled.length > PR_LIMIT) {
       const ok = await copy(body);
       notice.hidden = false;
-      notice.textContent = ok ? `Your JSON is ${body.length.toLocaleString()} characters — too long for a GitHub link, so it's on your clipboard. Paste it into the editor that just opened, then click "Propose new file".` : `Your JSON is too long for a GitHub link. Use "Copy JSON", then paste it into the editor that opened.`;
+      notice.textContent = ok ? `Your JSON is too long for a GitHub link, so it's on your clipboard. Paste it into the editor that just opened, then click "Propose new file".` : `Your JSON is too long for a GitHub link. Use "Copy JSON", then paste it into the editor that opened.`;
       openGitHub(base);
     } else {
       notice.hidden = false;
       notice.textContent = `Opened GitHub with ${filename} pre-filled. Click "Commit changes…" → "Propose changes", then open the pull request.`;
-      openGitHub(`${base}&value=${encodeURIComponent(body)}`);
+      openGitHub(prefilled);
     }
   });
   issueBtn.addEventListener("click", async () => {

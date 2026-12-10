@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { landingPath } from '../../server/exposure.mts';
+import { assertSafeSvgContent } from '../../scripts/catalog-svg.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -173,8 +174,14 @@ test('the catalog directory ships a valid bundled threebot-catalog-v1 index with
     assert.match(c.iconUrl, new RegExp(`^https://raw\\.githubusercontent\\.com/swk-tools/threebot-catalog/main/v1/icons/${c.id}\\.svg$`));
     const svg = read(`catalog/icons/${c.id}.svg`);
     has(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `icons/${c.id}.svg`);
-    lacks(svg, /<script|<foreignObject|\son[a-z]+=|javascript:|href=/i, `icons/${c.id}.svg is inert`);
+    assert.doesNotThrow(() => assertSafeSvgContent(svg, `icons/${c.id}.svg`));
   }
+  // The deploy publishes a fetched icon only if this allowlist accepts it; these slip past a simple blocklist.
+  for (const bad of [
+    '<svg viewBox="0 0 1 1" onload ="alert(1)"></svg>',
+    "<svg viewBox='0 0 1 1'><use href='//evil.example/x.svg#a'/></svg>",
+    '<svg viewBox="0 0 1 1"><image href="#a"/></svg>',
+  ]) assert.throws(() => assertSafeSvgContent(bad), bad);
   for (const t of index.templates) {
     assert.equal(t.schemaVersion, 'threebot-template-v2', t.id);
     assert.ok(index.categories.templates.includes(t.category), `${t.id} category`);
@@ -208,6 +215,8 @@ test('the catalog page browses connectors and templates and submits through GitH
   }
   has(html, /const REPO = "https:\/\/github\.com\/swk-tools\/threebot-catalog"/, 'catalog repo');
   has(html, /const PR_LIMIT = 6500/, 'long JSON goes through the clipboard');
+  has(html, /prefilled\.length > PR_LIMIT/, 'the limit is measured on the encoded link, not the raw JSON');
+  lacks(html, /window\.open\([^)]*noopener/, 'window.open keeps its return value, so a successful open does not also navigate this tab');
   for (const pattern of ['PRIVATE KEY', 'sk-', 'gh[pousr]_', 'github_pat_', 'xox', 'AKIA', 'AIza', 'Bearer', 'Email address', 'Phone number']) {
     assert.ok(html.includes(pattern), `secret guard covers ${pattern}`);
   }
@@ -278,6 +287,7 @@ test('the deploy workflow publishes the pages, the llms files and both installer
   assert.ok(workflow.includes('cp "$live" _site/catalog/index.json') && workflow.includes('cp "$live" _site/welcome/catalog/index.json'), 'writes both catalog copies');
   assert.match(workflow, /keeping the bundled snapshot/, 'falls back to the bundled snapshot');
   assert.ok(workflow.includes('v1/icons/$id.svg'), 'syncs connector icons');
+  assert.ok(workflow.includes('node scripts/catalog-svg.mts "$icon"'), 'fetched icons pass the catalog SVG allowlist');
   assert.ok(workflow.indexOf('Write in the live catalog') < workflow.indexOf('upload-pages-artifact'), 'the catalog is written before upload');
   for (const file of ['llms.txt', 'llms-full.txt']) assert.match(read(file), /threebot\.dev\/install\.sh/);
 });
