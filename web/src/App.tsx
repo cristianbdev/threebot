@@ -26,7 +26,8 @@ import { DEFAULT_PALETTE } from "./lib/themes";
 import { resolveThemePreferences, watchThemePreferences } from "./lib/themeEngine";
 import { globalShortcutsActive } from "./lib/shortcuts";
 import { readStoredLocale, useLocale } from "./i18n";
-import { WhatsNewDialog } from "./components/WhatsNewDialog";
+import { WhatsNewDialog, whatsNewOnLaunch, writeLastSeenVersion } from "./components/WhatsNewDialog";
+import { completedReplies, hasOwnRoutine, recordValueSignals } from "./lib/valueSignals";
 import type { ReleaseSummary } from "./components/ReleaseNotes";
 
 const BotMap = lazy(() => import("./components/BotMap").then((module) => ({ default: module.BotMap })));
@@ -456,9 +457,18 @@ function Dialogs() {
         {typeof dialog === "object" && dialog?.kind === "main-bot" && <MainBotDialog intent={dialog.intent} initialSlug={dialog.initialSlug} />}
       </Suspense>
       <WhatsNewHost />
+      <ValueSignalsRecorder />
       {toastMsg && <div className="pop-in fixed bottom-6 left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl bg-pill px-4 py-2 text-[13px] text-pill-fg shadow-[var(--shadow-pop)]" role="status">{toastMsg}{toastLink && <> <a href={toastLink.href} target="_blank" rel="noopener noreferrer" onClick={toastLink.open && ((e) => { e.preventDefault(); toastLink.open!(); useApp.setState({ toast: null, toastLink: null }); })} className="font-medium underline underline-offset-2">{toastLink.label}</a></>}</div>}
     </>
   );
+}
+
+/** Counts finished Bot turns and notices a routine of the user's own, for the growth nudges (valueSignals). */
+function ValueSignalsRecorder() {
+  const completions = useApp((s) => JSON.stringify(completedReplies(s.bots, s.threads, s.previews)));
+  const routine = useApp((s) => hasOwnRoutine(s.bots, s.tasks));
+  useEffect(() => { recordValueSignals(JSON.parse(completions), routine); }, [completions, routine]);
+  return null;
 }
 
 function WhatsNewHost() {
@@ -480,9 +490,14 @@ function WhatsNewHost() {
           }
         : null;
       if (summary) setRelease({ runningVersion: info.version, summary });
+      // A fresh install saves this version quietly; the first launch after an upgrade shows its notes once.
+      if (whatsNewOnLaunch(info.version) === "show" && summary?.notes.trim() && !useApp.getState().dialog) {
+        writeLastSeenVersion(info.version);
+        setOpen(true);
+      }
     }).catch(() => { /* Offline or mocked gateway without /api/system */ });
     const onOpen = () => {
-      if (releaseRef.current) setOpen(true);
+      if (releaseRef.current) { writeLastSeenVersion(releaseRef.current.runningVersion); setOpen(true); }
       else { useApp.setState({ settingsPane: "updates" }); openDialog("settings"); }
     };
     window.addEventListener("threebot:open-whats-new", onOpen);

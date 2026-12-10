@@ -72,6 +72,8 @@ import { requestEntryId } from "../lib/runtimeRequests";
 import "../mobile-chat.css";
 import { shellWithCard } from "../lib/t3Cards";
 import { useT, type TranslateFn } from "../i18n";
+import { HabitHint, StarterPrompts } from "./ChatNudges";
+import { onPhone, useCompletedTurns } from "../lib/valueSignals";
 
 // Overlays most chats never open load on first use, outside the startup code.
 const loadVoiceDock = () => import("./VoiceDock");
@@ -315,6 +317,15 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
+  // The Bot's own conversation, live and idle: where the starter prompts and the first-reply hint may show.
+  const nudgeable = !!threadId && !embedded && !isChild && !archived && !offline && !working && data?.loaded === true && data.stale !== true && !shell?.pendingRuntimeRequest;
+  const turnsSoFar = useCompletedTurns();
+  // The first reply ever: one message asked, the Bot's answer last, and no earlier finished turn anywhere.
+  // Older history not loaded yet means this isn't the start of the conversation; a failed or stopped
+  // turn isn't a successful reply.
+  const latestRun = runs.reduce<Run | undefined>((latest, run) => (!latest || run.ordinal > latest.ordinal ? run : latest), undefined);
+  const firstReply = nudgeable && turnsSoFar <= 1 && !data?.hasMoreHistory && latestRun?.status === "completed" && entries.filter((e) => e.kind === "user").length === 1
+    && entries.findLast((e) => e.kind === "user" || e.kind === "bot")?.kind === "bot";
   // Row callbacks keep one identity for the chat's life: a new function would re-render every row.
   const replyTo = useRef({ bot, threadId });
   replyTo.current = { bot, threadId };
@@ -436,6 +447,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {greeting && !embedded && (
             <BotBubble text={settings?.userName ? t("chat.greetingNamed", { name: settings.userName }) : t("chat.greeting")} />
           )}
+          {greeting && nudgeable && <StarterPrompts bot={bot} threadId={threadId} />}
           {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? t("common.loading") : t("chat.loadEarlier")}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
           {visibleEntries.map((e, i) => (
@@ -443,6 +455,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
               <EntryView entry={e} prevKind={visibleEntries[i - 1]?.kind} bot={bot} threadId={threadId!} onOpenFile={openWorkspaceFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} showToolActivity={showToolActivity} />
             </div>
           ))}
+          {firstReply && !onPhone() && <HabitHint bot={bot} threadId={threadId} />}
           {emptyTurn && threadId && (
             <EmptyTurnCard
               runId={emptyTurn.runId}

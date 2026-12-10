@@ -3,20 +3,22 @@ import clsx from "clsx";
 import { Star, X } from "lucide-react";
 import { saveSettings, useApp } from "../store";
 import { api } from "../lib/api";
-import { STAR_URL, dismissedHere, hasCompletedReply, rememberDismissedHere, starReminderDue } from "../lib/starReminder";
+import { STAR_URL, dismissedHere, rememberDismissedHere, starReminderDue } from "../lib/starReminder";
+import { useStarValueReached } from "../lib/valueSignals";
 
 /**
- * A quiet one-time card at the foot of the Bot list, shown once a Bot has answered. Star (which opens
+ * A quiet one-time card at the foot of the Bot list, shown only after real value: three finished Bot turns
+ * or a routine of the user's own, never on a cold boot. Star (which opens
  * GitHub in a new tab, or the system browser in the installed app) and × both put it away for good.
  */
 export function StarReminder({ large = false }: { large?: boolean }) {
   const settings = useApp((s) => s.settings);
-  const used = useApp((s) => hasCompletedReply(s.bots, s.threads, s.previews));
+  const valued = useStarValueReached();
   const [dismissed, setDismissed] = useState(dismissedHere);
   // The app may have painted from this device's saved copy: ask the gateway before offering it, in case
   // another device already dismissed it.
   const [confirmed, setConfirmed] = useState(false);
-  const due = starReminderDue(settings, used, dismissed);
+  const due = starReminderDue(settings, valued, dismissed);
   useEffect(() => {
     if (!due || confirmed) return;
     let live = true;
