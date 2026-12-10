@@ -555,6 +555,11 @@ test("ThemeCustomizer is one calm pane: a single theme and color-theme control, 
   assert.ok(library, "library dialog opens");
   assert.equal(library.getAttribute("role"), "dialog");
   assert.deepEqual([...library.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent), ["Open VSX", "VS Code file", "Installed (0)"]);
+  for (const tab of library.querySelectorAll('[role="tab"]')) {
+    const panel = document.getElementById(tab.getAttribute("aria-controls")!);
+    assert.equal(panel?.getAttribute("role"), "tabpanel", "every tab controls a real panel");
+    assert.equal(panel?.hidden, tab.getAttribute("aria-selected") !== "true", "only the selected panel shows");
+  }
   const installTokyo = library.querySelector<HTMLButtonElement>('[aria-label="Install Tokyo Night"]')!;
   await act(async () => installTokyo.click());
   assert.equal(latestPrefs?.themeSource, "openvsx");

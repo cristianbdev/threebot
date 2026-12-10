@@ -84,16 +84,21 @@ export function ThemeLibraryDialog({
           </button>
         ))}
       </div>
-      <div
-        className="theme-library-panel"
-        role="tabpanel"
-        id={`${tabsId}-${tab}-panel`}
-        aria-labelledby={`${tabsId}-${tab}-tab`}
-      >
-        {tab === "openvsx" && <OpenVsxBrowser prefs={prefs} commit={commit} fetchImpl={fetchImpl} />}
-        {tab === "file" && <VsCodeImport commit={commit} />}
-        {tab === "installed" && <InstalledThemes prefs={prefs} commit={commit} />}
-      </div>
+      {/* Every tab's panel exists (inactive ones hidden) so each tab's aria-controls resolves. */}
+      {tabs.map((item) => (
+        <div
+          key={item.id}
+          className="theme-library-panel"
+          role="tabpanel"
+          id={`${tabsId}-${item.id}-panel`}
+          aria-labelledby={`${tabsId}-${item.id}-tab`}
+          hidden={tab !== item.id}
+        >
+          {tab === item.id && item.id === "openvsx" && <OpenVsxBrowser prefs={prefs} commit={commit} fetchImpl={fetchImpl} />}
+          {tab === item.id && item.id === "file" && <VsCodeImport commit={commit} />}
+          {tab === item.id && item.id === "installed" && <InstalledThemes prefs={prefs} commit={commit} />}
+        </div>
+      ))}
     </Modal>
   );
 }
