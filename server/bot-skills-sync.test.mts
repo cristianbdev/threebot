@@ -603,3 +603,53 @@ test("de-adoption keeps a file the user already had, and still removes the copie
   assert.equal(exists(root, ".claude/skills/demo/SKILL.md"), false);
   assert.deepEqual(Object.keys((await manifestOf(root)).projections), []);
 });
+
+test("adopted git lookup queries only the two projection roots even with many skill files", async (t) => {
+  const root = await workspace(t);
+  const entry = adoptedAt(root);
+  // 7 skills × 20 files = 140 files (280 destinations), well inside caps and enough to hit Windows ENAMETOOLONG
+  // if passed one pathspec per destination.
+  for (let s = 0; s < 7; s++) {
+    const extra: Record<string, string> = {};
+    for (let f = 0; f < 19; f++) extra[`notes/file-${f}.md`] = `skill ${s} file ${f}\n`;
+    await canonical(root, `skill-${s}`, extra);
+  }
+  const calls: string[][] = [];
+  const trackedFile = ".claude/skills/skill-3/notes/file-7.md";
+  const spyGit: Git = async (_cwd, args) => {
+    calls.push(args);
+    return fakeGit([trackedFile])(_cwd, args);
+  };
+
+  const first = await syncBotSkills({ workspaceRoot: root, adopted: entry, git: spyGit });
+  const inspected = await inspectBotSkillsSync({ workspaceRoot: root, adopted: entry, git: spyGit });
+  assert.equal(calls.length, 2);
+  for (const args of calls) {
+    assert.deepEqual(args, ["ls-files", "-z", "--", ":(literal).agents/skills", ":(literal).claude/skills"]);
+  }
+  const skill3 = first.canonical.find((item) => item.slug === "skill-3")!;
+  assert.equal(skill3.targets[0].status, "synced");
+  assert.deepEqual(skill3.targets[1], { root: ".claude/skills", destination: trackedFile, status: "git-tracked" });
+  assert.equal(exists(root, trackedFile), false, "tracked file was never overwritten");
+  assert.deepEqual(inspected.canonical.find((item) => item.slug === "skill-3")!.targets[1], skill3.targets[1]);
+});
+
+test("stray dotfiles and .tmp files inside a canonical skill are ignored instead of stalling sync", async (t) => {
+  const root = await workspace(t);
+  await canonical(root, "tidy", { "references/guide.md": "Guide.\n" });
+  await put(root, ".bot/skills/tidy/.DS_Store", "mac");
+  await put(root, ".bot/skills/tidy/.gitkeep", "");
+  await put(root, ".bot/skills/tidy/SKILL.md.123.sync.tmp", "partial");
+  await put(root, ".bot/skills/tidy/references/.DS_Store", "mac");
+  await put(root, ".bot/skills/tidy/references/scratch.TMP", "temp");
+
+  const result = await syncBotSkills({ workspaceRoot: root });
+  assert.equal(result.incomplete, false);
+  assert.equal(result.summary.written, 4, "SKILL.md + guide.md in both roots");
+  assert.deepEqual(result.canonical[0].targets.map((target) => target.status), ["synced", "synced"]);
+  assert.equal(exists(root, ".agents/skills/tidy/.DS_Store"), false);
+  assert.equal(exists(root, ".agents/skills/tidy/.gitkeep"), false);
+  assert.equal(exists(root, ".agents/skills/tidy/SKILL.md.123.sync.tmp"), false);
+  assert.equal(exists(root, ".agents/skills/tidy/references/.DS_Store"), false);
+  assert.equal(exists(root, ".agents/skills/tidy/references/scratch.TMP"), false);
+});

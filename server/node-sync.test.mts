@@ -221,3 +221,74 @@ test("a link in .bot/skills, or on the way to it, is neither walked nor written 
   await assert.rejects(sync.applyIncomingFile("peer/.bot/skills/demo/SKILL.md", Buffer.from("---\nname: Other\n---\n"), Date.now() + 60_000), refusal);
   assert.deepEqual(await readdir(elsewhere), [], "no folder or file was created through the link");
 });
+
+test("linked memory/ keeps syncing, a refused skill link does not abort peer sync, and failed writes clean up .sync.tmp", async (t) => {
+  const nas = await makeNode("node-sync-link-nas-");
+  const m5 = await makeNode("node-sync-link-m5-");
+  const outside = await mkdtemp(path.join(tmpdir(), "node-sync-link-outside-"));
+  t.after(() => rm(nas.root, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rm(m5.root, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rm(outside, { recursive: true, force: true, maxRetries: 5 }));
+
+  // Sender (nas) has a newer skill on `blocked`, a newer memory on `linked-mem`, and a newer skill on `good`.
+  await mkdir(path.join(nas.root, "blocked", ".bot", "skills", "demo"), { recursive: true });
+  await writeFile(path.join(nas.root, "blocked", ".bot", "bot.json"), JSON.stringify({ name: "Blocked" }));
+  await writeFile(path.join(nas.root, "blocked", ".bot", "skills", "demo", "SKILL.md"), "---\nname: Blocked\n---\n");
+  await mkdir(path.join(nas.root, "linked-mem", ".bot"), { recursive: true });
+  await mkdir(path.join(nas.root, "linked-mem", "memory"), { recursive: true });
+  await writeFile(path.join(nas.root, "linked-mem", ".bot", "bot.json"), JSON.stringify({ name: "LinkedMem" }));
+  await writeFile(path.join(nas.root, "linked-mem", "memory", "MEMORY.md"), "# Synced via link\n");
+  await mkdir(path.join(nas.root, "good", ".bot", "skills", "ok"), { recursive: true });
+  await writeFile(path.join(nas.root, "good", ".bot", "bot.json"), JSON.stringify({ name: "Good" }));
+  await writeFile(path.join(nas.root, "good", ".bot", "skills", "ok", "SKILL.md"), "---\nname: Good\n---\n");
+
+  // Receiver (m5) links `linked-mem/memory` (allowed as before) and links `blocked/.bot/skills` (refused for skills).
+  const linkedMemTarget = path.join(outside, "shared-mem");
+  const blockedSkillsTarget = path.join(outside, "blocked-skills");
+  await mkdir(linkedMemTarget, { recursive: true });
+  await mkdir(blockedSkillsTarget, { recursive: true });
+  await mkdir(path.join(m5.root, "linked-mem", ".bot"), { recursive: true });
+  await mkdir(path.join(m5.root, "blocked", ".bot"), { recursive: true });
+  if (!(await linkFolder(linkedMemTarget, path.join(m5.root, "linked-mem", "memory")))) return t.skip("links need extra privileges here");
+  if (!(await linkFolder(blockedSkillsTarget, path.join(m5.root, "blocked", ".bot", "skills")))) return t.skip("links need extra privileges here");
+  // Also put a newer local file on m5 to verify the push phase still runs after a skipped pull.
+  await mkdir(path.join(m5.root, "local-only", ".bot"), { recursive: true });
+  await writeFile(path.join(m5.root, "local-only", ".bot", "bot.json"), JSON.stringify({ name: "LocalOnly" }));
+
+  await writeFile(nas.vaultKeyFile, "test-key");
+  await writeFile(nas.vaultFile, JSON.stringify({ format: "bot-vault", version: 1, data: "cipher" }));
+  await writeFile(nas.sessionSecretFile, "shared-session-secret");
+
+  const nasSync = createNodeSync({ botsRoot: nas.root, appDir: nas.appDir, vaultFile: nas.vaultFile, vaultKeyFile: nas.vaultKeyFile, sessionSecretFile: nas.sessionSecretFile });
+  const inMemoryFetch = async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url);
+    const auth = (init.headers as Record<string, string> | undefined)?.authorization;
+    if (u.pathname === "/api/cluster/redeem" && init.method === "POST") return Response.json(await nasSync.redeemJoinCode(JSON.parse(String(init.body))));
+    if (!(await nasSync.verifyBearer(auth))) return Response.json({ error: "unauthorized" }, { status: 401 });
+    if (u.pathname === "/api/cluster/manifest") return Response.json({ files: await nasSync.manifest() });
+    if (u.pathname === "/api/cluster/file" && (!init.method || init.method === "GET")) {
+      const data = await nasSync.readSyncFile(u.searchParams.get("path") ?? "");
+      return data ? new Response(new Uint8Array(data.bytes), { status: 200 }) : new Response("missing", { status: 404 });
+    }
+    if (u.pathname === "/api/cluster/file" && init.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      const applied = await nasSync.applyIncomingFile(body.path, Buffer.from(body.contentBase64, "base64"), body.mtimeMs, body.epoch);
+      return Response.json({ applied });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const m5Sync = createNodeSync({ botsRoot: m5.root, appDir: m5.appDir, vaultFile: m5.vaultFile, vaultKeyFile: m5.vaultKeyFile, sessionSecretFile: m5.sessionSecretFile, fetcher: inMemoryFetch });
+  const { code } = await nasSync.createJoinCode();
+  const joined = await m5Sync.joinPeer({ peerUrl: "https://nas.ts.net", code, self: { id: "env-m5", label: "Air M5", url: "https://m5.ts.net" } });
+  assert.equal(await readFile(path.join(linkedMemTarget, "MEMORY.md"), "utf8"), "# Synced via link\n", "linked memory/ keeps syncing");
+  assert.equal(await readFile(path.join(m5.root, "good", ".bot", "skills", "ok", "SKILL.md"), "utf8"), "---\nname: Good\n---\n", "other bots' skills still pull after a refused skill link");
+  assert.deepEqual(await readdir(blockedSkillsTarget), [], "linked .bot/skills stays untouched");
+  assert.equal(joined.synced.pushed >= 1, true, "push phase still runs");
+
+  // If rename fails (e.g. a directory sits where the file goes), writeIncomingFile cleans up its .sync.tmp file.
+  const collision = path.join(m5.root, "crash", "memory", "MEMORY.md");
+  await mkdir(collision, { recursive: true });
+  await assert.rejects(m5Sync.applyIncomingFile("crash/memory/MEMORY.md", Buffer.from("data"), Date.now()));
+  const leftovers = (await readdir(path.dirname(collision))).filter((name) => name.endsWith(".tmp"));
+  assert.deepEqual(leftovers, [], "failed writes leave no .sync.tmp files behind");
+});

@@ -10,7 +10,7 @@
 // skills it received into its own harness folders (bot-skills-sync.mts); the manifest never travels.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { safeOrigin } from "./machines.mts";
@@ -91,6 +91,11 @@ export function isAllowedSyncPath(rel: string): boolean {
     return !sub.endsWith(".tmp") && !rest.some((seg) => seg === ".git" || seg === "node_modules" || seg === "" || seg === ".");
   }
   return false;
+}
+
+function isBotSkillSyncPath(rel: string): boolean {
+  const parts = rel.split("/");
+  return parts.length >= 4 && parts[1] === ".bot" && parts[2] === "skills";
 }
 
 /** True only while every one of these folders, from `root` down, exists and is a real folder and not a link. */
@@ -368,15 +373,22 @@ export function createNodeSync({
       { sha256, mtimeMs, epoch },
     );
     if (!shouldWrite) return false;
-    // Never `mkdir`, write or rename through a link: the path came from a peer, and so does where a link points.
-    // The vault file is this machine's own configured path, not a peer path, so it only needs its folder.
-    if (rel === "vault.enc") await mkdir(path.dirname(full), { recursive: true, mode: 0o700 });
-    else await ensureSyncParents(botsRoot, rel);
+    // For `.bot/skills/`, never `mkdir`, write or rename through a link: a peer sends a path, and a link there
+    // would decide where the bytes land. Other paths (vault, memory/, library/, …) keep `mkdir` so bots that
+    // intentionally link `memory/` or `library/` keep syncing as before.
+    if (isBotSkillSyncPath(rel)) await ensureSyncParents(botsRoot, rel);
+    else await mkdir(path.dirname(full), { recursive: true, mode: 0o700 });
     const tmp = `${full}.${process.pid}.${randomBytes(6).toString("hex")}.sync.tmp`;
-    await writeFile(tmp, bytes, { flag: "wx", mode: 0o600 });
-    const time = new Date(mtimeMs);
-    await utimes(tmp, time, time);
-    await rename(tmp, full);
+    let renamed = false;
+    try {
+      await writeFile(tmp, bytes, { flag: "wx", mode: 0o600 });
+      const time = new Date(mtimeMs);
+      await utimes(tmp, time, time);
+      await rename(tmp, full);
+      renamed = true;
+    } finally {
+      if (!renamed) await unlink(tmp).catch(() => {});
+    }
     return true;
   }
 
@@ -395,7 +407,7 @@ export function createNodeSync({
     let pushed = 0;
     const appliedPaths: string[] = [];
 
-    // Pull files where remote wins.
+    // Pull files where remote wins. One skipped or refused path (for example a local symlink) must not abort the cycle.
     for (const remote of remoteList) {
       if (!isAllowedSyncPath(remote.path)) continue;
       if (!incomingWins(localMap.get(remote.path), remote)) continue;
@@ -403,8 +415,12 @@ export function createNodeSync({
       if (!res.ok) continue;
       const bytes = Buffer.from(await res.arrayBuffer());
       if (createHash("sha256").update(bytes).digest("hex") !== remote.sha256) continue;
-      const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
-      if (wrote) { pulled++; appliedPaths.push(remote.path); }
+      try {
+        const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
+        if (wrote) { pulled++; appliedPaths.push(remote.path); }
+      } catch {
+        continue;
+      }
     }
 
     // Push files where local wins.

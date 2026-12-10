@@ -18,7 +18,7 @@
 import { constants, promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import { excludePattern, excludePatterns, trackedPaths, writeExcludeBlock, type AdoptedBot, type Git } from "./adopted-bots.mts";
+import { excludePattern, excludePatterns, runGit, writeExcludeBlock, type AdoptedBot, type Git } from "./adopted-bots.mts";
 import { CANONICAL_SKILL_ROOT, SKILL_ROOTS, SKILLS_MANIFEST_PATH } from "./bot-archive.mts";
 import { parseSkillFrontmatter } from "./bot-skills.mts";
 import { withFileLock } from "./file-lock.mts";
@@ -62,7 +62,7 @@ function segmentProblem(segment: string): string | null {
   if (!segment) return "empty segment";
   if (segment === "." || segment === "..") return "traversal";
   if (segment.startsWith(".")) return "hidden file";
-  if (segment.endsWith(".tmp")) return "temporary file";
+  if (segment.toLowerCase().endsWith(".tmp")) return "temporary file";
   if (UNSAFE_CHARACTERS.test(segment)) return "unsafe character";
   if (segment.endsWith(".") || segment.endsWith(" ")) return "trailing dot or space";
   if (WINDOWS_RESERVED.test(segment)) return "name reserved by Windows";
@@ -306,6 +306,8 @@ async function readSkillFolder(workspaceRoot: string, folder: string, slug: stri
     try { entries = await fs.readdir(abs, { withFileTypes: true }); }
     catch { return false; }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      // Skip OS clutter, git placeholders and leftover atomic-write temps (matching export and node-sync).
+      if (entry.name.startsWith(".") || entry.name.toLowerCase().endsWith(".tmp")) continue;
       const childRel = `${relative}/${entry.name}`;
       const problem = segmentProblem(entry.name);
       if (problem) return false;
@@ -477,21 +479,35 @@ function problemState(skill: { slug: string; title: string; description: string 
   };
 }
 
-async function trackedLookup(workspaceRoot: string, adopted: AdoptedBot | null | undefined, paths: string[], git?: Git): Promise<Tracked> {
+async function trackedLookup(workspaceRoot: string, adopted: AdoptedBot | null | undefined, hasPaths: boolean, git: Git = runGit): Promise<Tracked> {
   const repo = adopted?.git;
-  if (!repo || paths.length === 0) return () => false;
-  let tracked: Set<string>;
-  try { tracked = await trackedPaths(workspaceRoot, paths, git); }
-  catch (error) {
+  if (!repo || !hasPaths) return () => false;
+  let out: string;
+  try {
+    // Query only the two constant projection roots once (never one pathspec per skill file, which hits Windows ENAMETOOLONG).
+    out = await git(workspaceRoot, ["ls-files", "-z", "--", ...PROJECTION_ROOTS.map((root) => `:(literal)${root}`)]);
+  } catch (error) {
     // Without git's answer, a write could land on a tracked file: refuse instead of guessing.
     throw failure(`Couldn't ask git which skill files this project tracks: ${(error as Error).message}`, 409);
   }
-  return (relative) => tracked.has(relative);
-}
-
-/** Every destination path this Bot's canonical skills want, whether or not it exists yet. */
-function candidatePaths(skills: CanonicalSkill[]): string[] {
-  return skills.flatMap((skill) => PROJECTION_ROOTS.flatMap((root) => skill.files.map((file) => `${root}/${skill.slug}/${file.rel}`)));
+  const trackedFiles = new Set(out.split("\0").filter(Boolean));
+  const trackedAncestors = new Set<string>();
+  for (const file of trackedFiles) {
+    let slash = file.indexOf("/");
+    while (slash !== -1) {
+      trackedAncestors.add(file.slice(0, slash));
+      slash = file.indexOf("/", slash + 1);
+    }
+  }
+  return (relative) => {
+    if (trackedFiles.has(relative) || trackedAncestors.has(relative)) return true;
+    let slash = relative.indexOf("/");
+    while (slash !== -1) {
+      if (trackedFiles.has(relative.slice(0, slash))) return true;
+      slash = relative.indexOf("/", slash + 1);
+    }
+    return false;
+  };
 }
 
 async function collectState(read: CanonicalRead, tracked: Tracked): Promise<BotSkillsSyncState> {
@@ -529,8 +545,8 @@ export async function inspectBotSkillsSync({ workspaceRoot, adopted, git }: {
     const state = await collectState({ ...read, manifest: emptyManifest() }, () => false);
     return { ...state, manifestError: true, managedPaths: [] };
   }
-  const paths = [...candidatePaths(read.skills), ...Object.keys(read.manifest.projections)];
-  const tracked = await trackedLookup(workspace, adopted, paths, git);
+  const hasPaths = read.skills.length > 0 || Object.keys(read.manifest.projections).length > 0;
+  const tracked = await trackedLookup(workspace, adopted, hasPaths, git);
   return collectState(read, tracked);
 }
 
@@ -588,7 +604,7 @@ async function runSync({ workspaceRoot, adopted, git }: RunOptions): Promise<Bot
     return { ...state, manifestError: true, managedPaths: [], summary };
   }
   const manifest = read.manifest;
-  const tracked = await trackedLookup(workspaceRoot, adopted, [...candidatePaths(read.skills), ...Object.keys(manifest.projections)], git);
+  const tracked = await trackedLookup(workspaceRoot, adopted, read.skills.length > 0 || Object.keys(manifest.projections).length > 0, git);
   const createdDirs = new Set(manifest.createdDirs);
   // Every destination a readable skill still wants: a copy that is not written here is never treated as obsolete.
   const live = new Set<string>();
@@ -712,7 +728,8 @@ export async function adoptSkillToCanonical({ workspaceRoot, sourceFolder, slug,
     if (sourceState.kind !== "dir") throw failure(`There is no skill folder at ${sourceFolder}/${slug}.`, 409);
     const source = await readSkillFolder(workspace, sourceFolder, slug);
     if ("problem" in source) throw failure(`${sourceFolder}/${slug} has files Threebot can't copy safely.`, 409);
-    const tracked = await trackedLookup(workspace, adopted, source.skill.files.map((file) => `${sourceFolder}/${slug}/${file.rel}`), git);
+    const inProjectionRoot = (PROJECTION_ROOTS as readonly string[]).includes(sourceFolder);
+    const tracked = await trackedLookup(workspace, adopted, inProjectionRoot && source.skill.files.length > 0, git);
 
     try {
       for (const file of source.skill.files) {
@@ -728,7 +745,7 @@ export async function adoptSkillToCanonical({ workspaceRoot, sourceFolder, slug,
     }
 
     // The folder the user shared from becomes one of the managed copies, untouched and already up to date.
-    if ((PROJECTION_ROOTS as readonly string[]).includes(sourceFolder)) {
+    if (inProjectionRoot) {
       const eligible = source.skill.files.every((file) => !tracked(`${sourceFolder}/${slug}/${file.rel}`));
       if (eligible) {
         for (const file of source.skill.files) {
@@ -776,7 +793,7 @@ export async function cleanupAdoptedSkills({ entry, git }: { entry: AdoptedBot; 
     const destinations = Object.keys(manifest.projections);
     if (destinations.length === 0) return { removed: [], preserved: [], manifestError: false };
     const before = serializeManifest(manifest);
-    const tracked = await trackedLookup(workspace, entry, destinations, git);
+    const tracked = await trackedLookup(workspace, entry, destinations.length > 0, git);
     const removed: string[] = [];
     const preserved: string[] = [];
     for (const dest of destinations.sort()) {
