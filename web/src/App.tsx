@@ -24,6 +24,7 @@ import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
 import { DEFAULT_PALETTE } from "./lib/themes";
 import { resolveThemePreferences, watchThemePreferences } from "./lib/themeEngine";
+import { globalShortcutsActive } from "./lib/shortcuts";
 import { readStoredLocale, useLocale } from "./i18n";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import type { ReleaseSummary } from "./components/ReleaseNotes";
@@ -103,23 +104,55 @@ function useLocaleSync() {
   }, [serverLocale, locale, setLocale]);
 }
 
+export function handleGlobalShortcutKeydown(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || !globalShortcutsActive()) return false;
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return false;
+  const key = e.key.toLowerCase();
+  if (key === "k" && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    openDialog("search");
+    return true;
+  }
+  if (e.key === "," && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    openDialog("settings");
+    return true;
+  }
+  if (key === "n" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    openDialog("new-bot");
+    return true;
+  }
+  if (key === "i" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    openWork();
+    return true;
+  }
+  if (key === "b" && !e.shiftKey) {
+    e.preventDefault();
+    if (e.altKey) setDetailsOpen(!useApp.getState().detailsOpen);
+    else setSidebarCompact(!useApp.getState().sidebarCompact);
+    return true;
+  }
+  if (/^[1-9]$/.test(e.key) && !e.altKey && !e.shiftKey) {
+    const bots = Object.values(useApp.getState().bots).filter((b) => !b.hidden);
+    const pinned = bots.filter(isPinnedBot).sort(comparePinnedBots);
+    const ordered = [...pinned, ...bots.filter((bot) => !isPinnedBot(bot))];
+    const b = ordered[Number(e.key) - 1];
+    if (b) {
+      e.preventDefault();
+      select(b.slug);
+      return true;
+    }
+  }
+  return false;
+}
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
-      if (e.key === "k") { e.preventDefault(); openDialog("search"); }
-      else if (e.key === ",") { e.preventDefault(); openDialog("settings"); }
-      else if (e.key === "n" && !e.shiftKey) { e.preventDefault(); openDialog("new-bot"); }
-      else if (e.key === "i" && !e.shiftKey && !e.altKey) { e.preventDefault(); openWork(); }
-      else if (e.key === "b") { e.preventDefault(); if (e.altKey) setDetailsOpen(!useApp.getState().detailsOpen); else setSidebarCompact(!useApp.getState().sidebarCompact); }
-      else if (/^[1-9]$/.test(e.key)) {
-        const bots = Object.values(useApp.getState().bots).filter((b) => !b.hidden);
-        const pinned = bots.filter(isPinnedBot).sort(comparePinnedBots);
-        const ordered = [...pinned, ...bots.filter((bot) => !isPinnedBot(bot))];
-        const b = ordered[Number(e.key) - 1];
-        if (b) { e.preventDefault(); select(b.slug); }
-      }
+      handleGlobalShortcutKeydown(e);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

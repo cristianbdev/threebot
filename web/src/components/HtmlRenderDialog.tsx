@@ -22,6 +22,7 @@ import {
   type HtmlRenderThemeTokens,
 } from "../lib/htmlRenderProtocol";
 import { useHtmlRenderTheme } from "../lib/useHtmlRenderTheme";
+import { globalShortcutsActive, useGlobalShortcutsActive } from "../lib/shortcuts";
 import "./HtmlRender.css";
 
 export type HtmlRenderDialogProps = {
@@ -100,6 +101,9 @@ export function HtmlRenderDialog({
   const activeTheme = themeOverride ?? liveTheme;
   const activeThemeRef = useRef(activeTheme);
   activeThemeRef.current = activeTheme;
+  const shortcutsActive = useGlobalShortcutsActive();
+  const shortcutsActiveRef = useRef(shortcutsActive);
+  shortcutsActiveRef.current = shortcutsActive;
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -132,15 +136,21 @@ export function HtmlRenderDialog({
 
   // Build `srcDoc` ONLY when `html`, `instanceId`, or dialog open state changes — never on live theme changes.
   const srcDoc = useMemo(
-    () => (open ? buildHtmlRenderSrcDoc(html, activeThemeRef.current, { instanceId }) : ""),
+    () =>
+      open
+        ? buildHtmlRenderSrcDoc(html, activeThemeRef.current, {
+            instanceId,
+            forwardCommandPaletteShortcut: shortcutsActiveRef.current,
+          })
+        : "",
     [html, instanceId, open],
   );
 
-  const pushTheme = useCallback((tokens: HtmlRenderThemeTokens) => {
+  const pushTheme = useCallback((tokens: HtmlRenderThemeTokens, forwardCommandPaletteShortcut = shortcutsActiveRef.current) => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     try {
-      win.postMessage(buildThemeMessage(tokens), "*");
+      win.postMessage(buildThemeMessage(tokens, { forwardCommandPaletteShortcut }), "*");
     } catch {
       // Frame may not be attached yet.
     }
@@ -156,8 +166,8 @@ export function HtmlRenderDialog({
       didMountThemeRef.current = true;
       return;
     }
-    pushTheme(activeTheme);
-  }, [activeTheme, open, pushTheme]);
+    pushTheme(activeTheme, shortcutsActive);
+  }, [activeTheme, shortcutsActive, open, pushTheme]);
 
   // Modal lifecycle: open native `<dialog>`, lock body scroll, manage focus restoration.
   useEffect(() => {
@@ -247,7 +257,8 @@ export function HtmlRenderDialog({
       const mod = event.metaKey || event.ctrlKey;
       if (!mod) return;
       const lower = event.key.toLowerCase();
-      if (lower === "k" && !event.altKey) {
+      if (lower === "k" && !event.altKey && !event.shiftKey) {
+        if (!globalShortcutsActive()) return;
         event.preventDefault();
         forwardCommandPalette(event.metaKey, event.ctrlKey, event.shiftKey, event.altKey);
       } else if (event.key === "+" || event.key === "=") {
@@ -282,7 +293,7 @@ export function HtmlRenderDialog({
       if (parsed.kind === "shortcut") {
         if (parsed.key === "Escape") {
           onCloseRef.current();
-        } else if (parsed.key === "k" && (parsed.metaKey || parsed.ctrlKey)) {
+        } else if (parsed.key === "k" && (parsed.metaKey || parsed.ctrlKey) && globalShortcutsActive()) {
           forwardCommandPalette(parsed.metaKey, parsed.ctrlKey, parsed.shiftKey, parsed.altKey);
         }
       }

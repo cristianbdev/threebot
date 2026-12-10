@@ -17,10 +17,10 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.HTMLElement.prototype.getClientRects = () => [{ width: 32, height: 32 }] as unknown as DOMRectList;
 const src = fileURLToPath(new URL('../src/', import.meta.url));
-const bundle = await buildOnce({ configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"development"' }, plugins: [{ name: 'palette', resolveId: id => id.endsWith('virtual:palette') ? '\0palette' : undefined, load: id => id === '\0palette' ? `export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client'; export { SearchDialog } from ${JSON.stringify(src + 'components/SearchDialog.tsx')}; export * from ${JSON.stringify(src + 'store.ts')}; export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};` : undefined }], ssr: { noExternal: true }, build: { ssr: 'virtual:palette', write: false, rollupOptions: { output: { codeSplitting: false } } } });
+const bundle = await buildOnce({ configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"development"' }, plugins: [{ name: 'palette', resolveId: id => id.endsWith('virtual:palette') ? '\0palette' : undefined, load: id => id === '\0palette' ? `export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client'; export { SearchDialog } from ${JSON.stringify(src + 'components/SearchDialog.tsx')}; export { setKeyboardShortcutsMode } from ${JSON.stringify(src + 'lib/shortcuts.ts')}; export * from ${JSON.stringify(src + 'store.ts')}; export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};` : undefined }], ssr: { noExternal: true }, build: { ssr: 'virtual:palette', write: false, rollupOptions: { output: { codeSplitting: false } } } });
 const directory = await mkdtemp(path.join(tmpdir(), 'bot-palette-test-'));
 await writeFile(path.join(directory, 'entry.mjs'), entryChunk(bundle).code);
-const { createElement: h, act, createRoot, SearchDialog, useApp, t3 } = await import(pathToFileURL(path.join(directory, 'entry.mjs')).href);
+const { createElement: h, act, createRoot, SearchDialog, setKeyboardShortcutsMode, useApp, t3 } = await import(pathToFileURL(path.join(directory, 'entry.mjs')).href);
 
 const bot = { slug: 'sample', name: 'Sample', projectId: 'project', mainThreadId: 'main', shape: 'blob', color: 'blue', createdAt: '2026-01-01', workspaceRoot: '/fixture', notifications: true };
 const quiet = { ...bot, slug: 'quiet', name: 'Quiet', projectId: 'quiet-project', mainThreadId: 'quiet-main' };
@@ -32,6 +32,8 @@ let root, host, calls;
 
 beforeEach(() => {
   calls = [];
+  localStorage.clear();
+  setKeyboardShortcutsMode('auto');
   useApp.setState({
     searchSession: { query: '', filter: 'All', index: 0, scrollTop: 0 }, dialog: 'search', bots: { sample: bot, quiet }, historicalBots: {}, rooms: {},
     threads: { main: shell('main', '2026-01-02T00:00:00Z'), 'quiet-main': shell('quiet-main', '2026-01-01T00:00:00Z') }, previews: {}, projects: {}, providers, providerModelPreferences: {},
@@ -77,7 +79,10 @@ test('an empty query offers what needs you, recent Bots and quick actions with s
   for (const action of ['Open Work', 'New Bot', 'Open Settings', 'Toggle sidebar']) assert.ok(list.includes(action), `quick action ${action}`);
   assert.ok(!list.includes('Open Memory'), 'no Bot is open, so no Bot actions');
   const newBot = options().find((option) => option.textContent.includes('New Bot'));
-  assert.match(newBot.querySelector('.rounded-md').textContent, /^(⌘N|Ctrl\+N)$/);
+  assert.equal(newBot.querySelector('.rounded-md'), null, 'shortcut badge hidden in regular browser tabs by default');
+  await act(async () => setKeyboardShortcutsMode('always'));
+  const newBotWithShortcuts = options().find((option) => option.textContent.includes('New Bot'));
+  assert.match(newBotWithShortcuts.querySelector('.rounded-md').textContent, /^(⌘N|Ctrl\+N)$/);
   assert.equal(options().find((option) => option.textContent.includes('Open Work')).textContent.includes('2 waiting for you'), true);
   await key('Enter');
   assert.equal(useApp.getState().selectedThreadId, 'side-1', 'Enter opens the waiting thread');
@@ -219,6 +224,16 @@ test('arrows move the active option, wrap at the ends, and drive aria-activedesc
   await key('ArrowDown');
   assert.equal(activeId(), options()[1].id);
   assert.equal(selectedId(), activeId());
+  const blockedCtrlN = new window.KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true });
+  await act(async () => { input().dispatchEvent(blockedCtrlN); });
+  assert.equal(blockedCtrlN.defaultPrevented, false, 'Ctrl+N is not intercepted in regular browser tabs');
+  assert.equal(activeId(), options()[1].id);
+  await act(async () => setKeyboardShortcutsMode('always'));
+  const activeCtrlN = new window.KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true });
+  await act(async () => { input().dispatchEvent(activeCtrlN); });
+  assert.equal(activeCtrlN.defaultPrevented, true, 'Ctrl+N navigates when shortcuts are active');
+  assert.equal(activeId(), options()[2].id);
+  await key('ArrowUp');
   await key('ArrowUp'); await key('ArrowUp');
   assert.equal(activeId(), options().at(-1).id, 'up from the first wraps to the last');
   await key('ArrowDown');

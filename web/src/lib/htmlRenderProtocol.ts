@@ -79,6 +79,7 @@ export type HtmlRenderThemeMessage = {
   css: string;
   variables: Readonly<Record<string, string>>;
   theme: HtmlPreviewThemePayload;
+  forwardCommandPaletteShortcut?: boolean;
 };
 
 export type HtmlRenderInboundMessage =
@@ -757,7 +758,10 @@ export function buildHtmlPreviewThemeFromTokens(theme: HtmlRenderThemeTokens): H
   };
 }
 
-export function buildThemeMessage(theme: HtmlRenderThemeTokens): HtmlRenderThemeMessage {
+export function buildThemeMessage(
+  theme: HtmlRenderThemeTokens,
+  options?: { forwardCommandPaletteShortcut?: boolean },
+): HtmlRenderThemeMessage {
   const payload = buildHtmlPreviewThemeFromTokens(theme);
   return {
     type: HTML_RENDER_THEME_MESSAGE_TYPE,
@@ -765,6 +769,9 @@ export function buildThemeMessage(theme: HtmlRenderThemeTokens): HtmlRenderTheme
     css: payload.css,
     variables: theme.cssVariables,
     theme: payload,
+    ...(typeof options?.forwardCommandPaletteShortcut === "boolean"
+      ? { forwardCommandPaletteShortcut: options.forwardCommandPaletteShortcut }
+      : {}),
   };
 }
 
@@ -772,15 +779,16 @@ function escapeInlineScript(value: string): string {
   return JSON.stringify(value).replace(/<\//g, "<\\/");
 }
 
-function buildBridgeScript(instanceId: string): string {
+function buildBridgeScript(instanceId: string, forwardCommandPaletteShortcut = true): string {
   const idLiteral = escapeInlineScript(instanceId);
   const themeType = escapeInlineScript(HTML_RENDER_THEME_MESSAGE_TYPE);
   const resizeType = escapeInlineScript(HTML_RENDER_RESIZE_MESSAGE_TYPE);
   const shortcutType = escapeInlineScript(HTML_RENDER_SHORTCUT_MESSAGE_TYPE);
   const readyType = escapeInlineScript(HTML_RENDER_READY_MESSAGE_TYPE);
   const maxHeight = String(HTML_RENDER_MAX_FIT_HEIGHT);
+  const fwdKInit = forwardCommandPaletteShortcut ? "true" : "false";
 
-  return `<script data-t3-html-render-bridge>(()=>{const ID=${idLiteral};let lastH=0;let raf=0;const measure=()=>{const b=document.body;const d=document.documentElement;const h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.offsetHeight:0,d?d.scrollHeight:0));return Math.min(${maxHeight},Math.max(0,h));};const postHeight=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const h=measure();if(h>0&&h!==lastH){lastH=h;parent.postMessage({type:${resizeType},instanceId:ID,height:h,botPageHeight:h},"*");}});};addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object"||d.type!==${themeType})return;let tag=document.getElementById("t3-theme");if(!tag){tag=document.createElement("style");tag.id="t3-theme";(document.head||document.documentElement).appendChild(tag);}if(typeof d.css==="string"){tag.textContent=d.css;}if(d.colorScheme==="dark"||d.colorScheme==="light"){document.documentElement.style.colorScheme=d.colorScheme;}try{window.dispatchEvent(new CustomEvent("t3-theme-change",{detail:{colorScheme:d.colorScheme,variables:d.variables||null,theme:d.theme||null}}));}catch{}});addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!e.defaultPrevented){parent.postMessage({type:${shortcutType},instanceId:ID,key:"Escape",metaKey:false,ctrlKey:false,shiftKey:false,altKey:false},"*");return;}if((e.metaKey||e.ctrlKey)&&!e.altKey&&String(e.key).toLowerCase()==="k"){e.preventDefault();parent.postMessage({type:${shortcutType},instanceId:ID,key:"k",metaKey:!!e.metaKey,ctrlKey:!!e.ctrlKey,shiftKey:!!e.shiftKey,altKey:!!e.altKey},"*");}},true);if(typeof ResizeObserver==="function"){const ro=new ResizeObserver(postHeight);if(document.documentElement)ro.observe(document.documentElement);if(document.body)ro.observe(document.body);}if(typeof MutationObserver==="function"&&document.body){new MutationObserver(postHeight).observe(document.body,{childList:true,subtree:true,attributes:true});}addEventListener("load",postHeight);parent.postMessage({type:${readyType},instanceId:ID},"*");postHeight();})();</script>`;
+  return `<script data-t3-html-render-bridge>(()=>{const ID=${idLiteral};let fwdK=${fwdKInit};let lastH=0;let raf=0;const measure=()=>{const b=document.body;const d=document.documentElement;const h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.offsetHeight:0,d?d.scrollHeight:0));return Math.min(${maxHeight},Math.max(0,h));};const postHeight=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const h=measure();if(h>0&&h!==lastH){lastH=h;parent.postMessage({type:${resizeType},instanceId:ID,height:h,botPageHeight:h},"*");}});};addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object"||d.type!==${themeType})return;if(typeof d.forwardCommandPaletteShortcut==="boolean"){fwdK=d.forwardCommandPaletteShortcut;}let tag=document.getElementById("t3-theme");if(!tag){tag=document.createElement("style");tag.id="t3-theme";(document.head||document.documentElement).appendChild(tag);}if(typeof d.css==="string"){tag.textContent=d.css;}if(d.colorScheme==="dark"||d.colorScheme==="light"){document.documentElement.style.colorScheme=d.colorScheme;}try{window.dispatchEvent(new CustomEvent("t3-theme-change",{detail:{colorScheme:d.colorScheme,variables:d.variables||null,theme:d.theme||null}}));}catch{}});addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!e.defaultPrevented){parent.postMessage({type:${shortcutType},instanceId:ID,key:"Escape",metaKey:false,ctrlKey:false,shiftKey:false,altKey:false},"*");return;}if(fwdK&&(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&String(e.key).toLowerCase()==="k"){e.preventDefault();parent.postMessage({type:${shortcutType},instanceId:ID,key:"k",metaKey:!!e.metaKey,ctrlKey:!!e.ctrlKey,shiftKey:!!e.shiftKey,altKey:!!e.altKey},"*");}},true);if(typeof ResizeObserver==="function"){const ro=new ResizeObserver(postHeight);if(document.documentElement)ro.observe(document.documentElement);if(document.body)ro.observe(document.body);}if(typeof MutationObserver==="function"&&document.body){new MutationObserver(postHeight).observe(document.body,{childList:true,subtree:true,attributes:true});}addEventListener("load",postHeight);parent.postMessage({type:${readyType},instanceId:ID},"*");postHeight();})();</script>`;
 }
 
 /**
@@ -791,12 +799,12 @@ function buildBridgeScript(instanceId: string): string {
 export function buildHtmlRenderSrcDoc(
   html: string,
   theme: HtmlRenderThemeTokens,
-  options?: { instanceId?: string; opaqueBackground?: boolean },
+  options?: { instanceId?: string; opaqueBackground?: boolean; forwardCommandPaletteShortcut?: boolean },
 ): string {
   const instanceId = options?.instanceId ?? "html-render";
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${HTML_RENDER_CSP}">`;
   const styleTag = `<style id="t3-theme">${buildThemeCss(theme, { opaqueBackground: options?.opaqueBackground })}</style>`;
-  const bridge = buildBridgeScript(instanceId);
+  const bridge = buildBridgeScript(instanceId, options?.forwardCommandPaletteShortcut ?? true);
 
   // Strip any untrusted <base> or duplicate CSP tags before injecting our authoritative CSP.
   let out = html

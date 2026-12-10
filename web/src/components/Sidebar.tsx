@@ -20,6 +20,7 @@ import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import { chatOnScreen, isThreadWorking, threadDot, threadNeedsRead, notificationStateSuffix, notificationStateWords, type ChatSurface, type NotificationDot } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
 import { prefetchIntent } from "../lib/prefetchIntent";
+import { useGlobalShortcutsActive } from "../lib/shortcuts";
 import type { Bot, ThreadShell } from "../lib/types";
 import { useT, type TranslateFn } from "../i18n";
 
@@ -92,6 +93,7 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
     return key ? threadDot(thread, { viewed: chatOnScreen(surface, bot, key, { visible: documentVisible, narrow: wide }), quiet: !!thread && quietRoutinePass(thread) }) : null;
   };
   const projectsOn = useProjectsOn();
+  const shortcutsActive = useGlobalShortcutsActive();
   const [, tick] = useState(0);
   useEffect(() => { const timer = setInterval(() => tick((v) => v + 1), 30_000); return () => clearInterval(timer); }, []);
   const [showHidden, setShowHidden] = useState(false);
@@ -275,9 +277,9 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
     },
   } : {};
 
-  if (!wide && compact) return <aside className="compact-sidebar flex h-full w-[88px] shrink-0 flex-col bg-sidebar" aria-label={t("nav.sidebarAria")} aria-description={t("nav.toggleCompactDescription")} aria-keyshortcuts="Meta+B">
+  if (!wide && compact) return <aside className="compact-sidebar flex h-full w-[88px] shrink-0 flex-col bg-sidebar" aria-label={t("nav.sidebarAria")} aria-description={shortcutsActive ? t("nav.toggleCompactDescription") : undefined} aria-keyshortcuts={shortcutsActive ? "Meta+B" : undefined}>
     <div className="flex h-[60px] shrink-0 items-end justify-center">
-      <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(false)} title={t("nav.expandSidebarShortcut", { shortcut: "⌘B" })} aria-label={t("nav.expandSidebar")} aria-keyshortcuts="Meta+B"><PanelLeftOpen size={16} /></RoundButton>
+      <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(false)} title={shortcutsActive ? t("nav.expandSidebarShortcut", { shortcut: "⌘B" }) : t("nav.expandSidebar")} aria-label={t("nav.expandSidebar")} aria-keyshortcuts={shortcutsActive ? "Meta+B" : undefined}><PanelLeftOpen size={16} /></RoundButton>
     </div>
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
       <div className="flex justify-center"><ProfileSwitcher /></div>
@@ -298,17 +300,17 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
   </aside>;
 
   return (
-    <aside aria-description={t("nav.toggleCompactDescription")} aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "")} style={wide ? undefined : { width }}>
+    <aside aria-description={shortcutsActive ? t("nav.toggleCompactDescription") : undefined} aria-keyshortcuts={shortcutsActive ? "Meta+B" : undefined} className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "")} style={wide ? undefined : { width }}>
       <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
-        <RoundButton onClick={() => openDialog("search")} title={t("nav.searchShortcut", { shortcut: "⌘K" })} aria-label={t("common.search")}>
+        <RoundButton onClick={() => openDialog("search")} title={shortcutsActive ? t("nav.searchShortcut", { shortcut: "⌘K" }) : t("common.search")} aria-label={t("common.search")}>
           <Search size={wide ? 19 : 15} />
         </RoundButton>
         {wide
           ? <button className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold" aria-label={t("nav.settings")} onClick={() => { useApp.setState({ settingsPane: "overview" }); openDialog("settings"); }}>{(settings?.userName || t("common.you"))[0].toUpperCase()}</button>
           : <>
               <RoundButton className="new-bot-button" onClick={openCreate} title={t("common.create")} aria-label={t("common.create")}><Plus size={16} /></RoundButton>
-              <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title={t("nav.collapseSidebarShortcut", { shortcut: "⌘B" })} aria-label={t("nav.collapseSidebar")} aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
+              <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title={shortcutsActive ? t("nav.collapseSidebarShortcut", { shortcut: "⌘B" }) : t("nav.collapseSidebar")} aria-label={t("nav.collapseSidebar")} aria-keyshortcuts={shortcutsActive ? "Meta+B" : undefined}><PanelLeftClose size={16} /></RoundButton>
             </>}
       </div>
 
@@ -433,9 +435,10 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
 /** Shown only while something waits on the user; the compact sidebar puts the count on Work instead. */
 function NeedsYouRow({ large }: { large: boolean }) {
   const t = useT();
+  const shortcutsActive = useGlobalShortcutsActive();
   const count = needsYouCount(useWorkRows());
   if (!count) return null;
-  return <button type="button" onClick={openWork} aria-label={t("nav.needsYouAria", { count })} aria-keyshortcuts="Meta+I Control+I"
+  return <button type="button" onClick={openWork} aria-label={t("nav.needsYouAria", { count })} aria-keyshortcuts={shortcutsActive ? "Meta+I Control+I" : undefined}
     className={clsx("mb-1 flex min-w-0 items-center gap-2 rounded-[10px] bg-attention/15 px-3 text-left font-medium text-attention hover:bg-attention/20", large ? "mx-2 min-h-11 w-[calc(100%-16px)] text-[15px]" : "min-h-9 w-full text-[13.5px]")}>
     <span className="size-2 shrink-0 rounded-full bg-attention" aria-hidden="true" />
     <span className="min-w-0 flex-1 truncate">{t("nav.needsYou")} · <span className="tabular-nums">{count}</span></span>

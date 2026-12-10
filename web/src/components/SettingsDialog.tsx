@@ -25,6 +25,7 @@ import { activeThemeLabel, resolveThemePreferences } from "../lib/themeEngine";
 import { BUILTIN_PALETTE_IDS, type ThemePreferences } from "../../../shared/theme-preferences.mts";
 import { LOCALE_LIST, useLocale, useT, type MessageKey } from "../i18n";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../lib/fullscreen";
+import { setKeyboardShortcutsMode, useKeyboardShortcutsMode, type KeyboardShortcutsMode } from "../lib/shortcuts";
 import { fastDrawingModel } from "../lib/avatarDrawing";
 import { defaultModel, forgetDeviceCopy, openDialog, saveFallbackModel, saveSettings, toast, useApp } from "../store";
 import { api, signOutTarget } from "../lib/api";
@@ -246,12 +247,18 @@ function General({ s }: { s: Settings }) {
   const t = useT();
   const save = useContext(SettingsSave);
   const { locale, setLocale } = useLocale();
+  const shortcutsMode = useKeyboardShortcutsMode();
   const knownTimezones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
   const tzs = [...new Set([s.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone, "UTC", ...knownTimezones])].filter(Boolean);
   const languageOptions = LOCALE_LIST.map((item): [string, string] => [
     item.code,
     item.nativeName === item.englishName ? item.nativeName : `${item.nativeName} (${item.englishName})`,
   ]);
+  const shortcutOptions: readonly (readonly [KeyboardShortcutsMode, string])[] = [
+    ["auto", t("settings.general.keyboardShortcutsAuto")],
+    ["always", t("settings.general.keyboardShortcutsAlways")],
+    ["off", t("settings.general.keyboardShortcutsOff")],
+  ];
   const changeLocale = (next: string) => {
     setLocale(next);
     void save({ locale: next }).catch(() => { /* Local preference is already persisted in localStorage. */ });
@@ -264,6 +271,9 @@ function General({ s }: { s: Settings }) {
         </Row>
         <Row title={t("settings.timezone.title")} desc={t("settings.timezone.desc")}>
           <Select label={t("settings.timezone.title")} value={s.timezone || ""} onChange={(v) => save({ timezone: v })} options={[["", t("settings.timezone.computerDefault")], ...tzs.map((z): [string, string] => [z, z])]} />
+        </Row>
+        <Row title={t("settings.general.keyboardShortcuts")} desc={t("settings.general.keyboardShortcutsDesc")}>
+          <Select label={t("settings.general.keyboardShortcuts")} value={shortcutsMode} onChange={setKeyboardShortcutsMode} options={shortcutOptions} />
         </Row>
       </Group>
       <UsageStatsPane title={t("settings.general.privacyTitle")} />
