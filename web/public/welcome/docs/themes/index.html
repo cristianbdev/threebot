@@ -5,14 +5,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Themes &amp; Customizability — Threebot Docs</title>
-<meta name="description" content="Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, add chat wallpapers, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme." />
+<meta name="description" content="Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme." />
 <meta name="theme-color" content="#0b0a12" />
 <meta name="color-scheme" content="dark" />
 <link rel="canonical" href="https://threebot.dev/docs/themes/" />
 <link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
 <link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
 <meta property="og:title" content="Themes &amp; Customizability — Threebot Docs" />
-<meta property="og:description" content="Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, add chat wallpapers, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme." />
+<meta property="og:description" content="Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme." />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://threebot.dev/docs/themes/" />
 <meta property="og:image" content="https://threebot.dev/welcome/img/og.png" />
@@ -147,7 +147,6 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="#sanitized-custom-css-up-to-100-kb">Sanitized Custom CSS (up to 100 KB)</a>
     <a class="sub" href="#what-you-can-customize">What You Can Customize</a>
     <a class="sub" href="#security-sanitization-guardrails">Security &amp; Sanitization Guardrails</a>
-    <a href="#chat-wallpapers">Chat Wallpapers</a>
     <a href="#typography-density">Typography &amp; Density</a>
     <a href="#per-bot-accent-tinting">Per-Bot Accent Tinting</a>
     <div class="toc-sep"></div>
@@ -171,7 +170,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
   <article id="top">
     <div class="eyebrow">Customization · Threebot Docs</div>
     <h1>Themes &amp; Customizability</h1>
-    <p class="lede">Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, add chat wallpapers, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme.</p>
+    <p class="lede">Make Threebot feel like your own workspace: install themes from Open VSX, import any VS Code Theme JSON, write up to 100 KB of sanitized custom CSS, tune typography and density, tint chats per Bot, or sync with T3 Code&#39;s theme.</p>
     <div class="meta-links">
       <a class="btn soft" href="/docs/">All docs</a>
       <a class="btn soft" href="https://github.com/swk-tools/threebot/blob/main/docs/themes.md" rel="noopener">View Markdown</a>
@@ -179,33 +178,30 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     </div>
 
     <div class="guide-body">
-<p>Open <strong>Settings → Appearance</strong> on desktop or mobile to configure all visual options. Changes apply live with zero page reload.</p>
+<p>Open <strong>Settings → Appearance</strong> on desktop or mobile to configure all visual options. The pane is a short list of grouped rows — <strong>Theme</strong>, <strong>Accent</strong>, <strong>This device</strong>, <strong>Typography</strong>, and <strong>Advanced</strong> — and changes apply live with zero page reload.</p>
 <h2 id="built-in-modes-match-t3-code-theme">Built-In Modes &amp; Match T3 Code Theme</h2>
-<ul><li><strong>Light, Dark, and System:</strong> Follow your OS appearance automatically or pin Light/Dark mode.</li><li><strong>Match T3 Code theme:</strong> Turn on <strong>Match T3 Code</strong> in <strong>Settings → Appearance</strong> to mirror the color palette you already use in T3 Code, keeping side-by-side Bot chats and T3 threads visually seamless.</li></ul>
+<ul><li><strong>Theme:</strong> One <strong>System / Light / Dark</strong> control. System follows your OS appearance automatically.</li><li><strong>Color theme:</strong> One picker lists the built-in palettes and every theme you&#39;ve installed from Open VSX or imported from VS Code.</li><li><strong>Match T3 Code theme:</strong> Turn on <strong>Match T3 Code theme</strong> to mirror the theme, appearance, and fonts you already use in T3 Code, keeping side-by-side Bot chats and T3 threads visually seamless.</li></ul>
 <h2 id="open-vsx-theme-browser">Open VSX Theme Browser</h2>
-<p>Browse and install community color themes straight from the <strong>Open VSX Registry</strong> inside <strong>Settings → Appearance → Theme Store</strong>:</p>
-<ol><li>Search by theme name or style (dark, light, high-contrast, pastel, retro, monochrome).</li><li>Preview how surfaces, chat bubbles, sidebar, borders, and syntax code blocks look before applying.</li><li>Click <strong>Install</strong> to save the theme locally into Threebot&#39;s settings.</li></ol>
+<p>Browse and install community color themes straight from the <strong>Open VSX Registry</strong>: in <strong>Settings → Appearance</strong>, click <strong>Browse or import themes…</strong> and stay on the <strong>Open VSX</strong> tab.</p>
+<ol><li>Search by theme name or style (dark, light, high-contrast, pastel, retro, monochrome).</li><li>Each result shows its background and accent swatch and whether it&#39;s light or dark.</li><li>Click <strong>Install</strong> to save the theme locally and apply it. It then appears in the <strong>Color theme</strong> picker and on the <strong>Installed</strong> tab, where you can remove it.</li></ol>
 <p>Installed Open VSX themes are cached locally so Threebot remains <strong>100% offline-capable</strong> and never depends on Open VSX at startup.</p>
 <h2 id="vs-code-theme-json-import">VS Code Theme JSON Import</h2>
 <p>Already love a custom VS Code or Cursor theme? Import it directly:</p>
-<ol><li>In <strong>Settings → Appearance</strong>, open <strong>Import VS Code Theme JSON</strong>.</li><li>Drop a <code>.json</code> or <code>.jsonc</code> VS Code color theme file (or paste its JSON).</li><li>Threebot maps standard VS Code theme keys (<code>editor.background</code>, <code>sideBar.background</code>, <code>panel.background</code>, <code>editor.foreground</code>, <code>focusBorder</code>, <code>button.background</code>, <code>badge.background</code>, and <code>tokenColors</code>) onto Threebot&#39;s CSS design tokens and code-block highlighting.</li><li>Preview live and save, or switch back to the default theme in one click.</li></ol>
+<ol><li>In <strong>Settings → Appearance</strong>, click <strong>Browse or import themes…</strong> and open the <strong>VS Code file</strong> tab.</li><li>Drop a <code>.json</code> or <code>.jsonc</code> VS Code color theme file, choose one, or paste its JSON and click <strong>Import</strong>.</li><li>Threebot maps standard VS Code theme keys (<code>editor.background</code>, <code>sideBar.background</code>, <code>panel.background</code>, <code>editor.foreground</code>, <code>focusBorder</code>, <code>button.background</code>, <code>badge.background</code>, and <code>tokenColors</code>) onto Threebot&#39;s CSS design tokens and code-block highlighting.</li><li>The theme applies right away; switch back to any built-in palette from the <strong>Color theme</strong> picker.</li></ol>
 <h2 id="sanitized-custom-css-up-to-100-kb">Sanitized Custom CSS (up to 100 KB)</h2>
-<p>For deep visual customization, <strong>Settings → Appearance → Custom CSS</strong> accepts up to <strong>100 KB</strong> of custom CSS rules.</p>
+<p>For deep visual customization, <strong>Settings → Appearance → Advanced → Custom CSS</strong> opens an editor that accepts up to <strong>100 KB</strong> of custom CSS rules, applied as you type.</p>
 <h3 id="what-you-can-customize">What You Can Customize</h3>
 <ul><li>Override Threebot CSS variables (<code>--bg</code>, <code>--surface</code>, <code>--fg</code>, <code>--muted</code>, <code>--accent</code>, bubble radii, spacing).</li><li>Style message bubbles, code blocks, sidebar width/contrast, or compact tool rows.</li><li>Add <code>@media</code> rules to customize desktop and phone layouts independently.</li></ul>
 <h3 id="security-sanitization-guardrails">Security &amp; Sanitization Guardrails</h3>
 <p>Before applying custom CSS to the document, Threebot sanitizes it to prevent CSS-based exfiltration or script injection:</p>
 <ul><li>Blocks untrusted remote <code>@import</code> rules and <code>url(...)</code> data exfiltration tricks.</li><li>Strips <code>javascript:</code>, <code>vbscript:</code>, legacy IE <code>expression()</code>, <code>-moz-binding</code>, and HTML tag breakout sequences (<code>&lt;/style&gt;</code>).</li><li>Enforces the <strong>100 KB</strong> size cap cleanly.</li></ul>
-<p>If a custom rule ever makes controls hard to read, open <strong>Settings → Appearance → Custom CSS</strong> to toggle it off or click <strong>Reset custom CSS</strong> (or clear the custom CSS field in <code>~/.threebot/bots/.botapp/settings.json</code>).</p>
-<h2 id="chat-wallpapers">Chat Wallpapers</h2>
-<p>Give your chat canvas personality while keeping text effortless to read:</p>
-<ul><li>Choose a built-in subtle pattern/gradient or upload a local wallpaper image.</li><li>Tune <strong>opacity</strong> and <strong>blur</strong> sliders independently so bubbles and markdown tables maintain high contrast in both light and dark modes.</li><li>Wallpapers are stored locally with your Threebot instance — nothing is uploaded to external servers.</li></ul>
+<p>If a custom rule ever makes controls hard to read, open <strong>Settings → Appearance → Advanced → Custom CSS</strong> and click <strong>Clear</strong>.</p>
 <h2 id="typography-density">Typography &amp; Density</h2>
-<p>Fine-tune reading comfort for your screen:</p>
-<ul><li><strong>Font family:</strong> Default <strong>Rubik</strong>, native <strong>System UI</strong>, or a <strong>Monospace</strong> reading option.</li><li><strong>Text size:</strong> Scale chat typography up or down for crisp desktop scanning or comfortable mobile reading.</li><li><strong>Layout density:</strong> Switch between <strong>Compact</strong> (dense message cadence for power users), <strong>Comfortable</strong> (balanced default), and <strong>Spacious</strong> (extra breathing room for long-form reading and touch targets).</li></ul>
+<p>Fine-tune reading comfort for your screen with compact rows in <strong>Settings → Appearance → Typography</strong>:</p>
+<ul><li><strong>Interface font</strong> and size for navigation, labels, and chat text.</li><li><strong>Chat text size</strong> for messages from you and your Bots.</li><li><strong>Code font</strong> and size for inline code, code blocks, and terminal output.</li><li><strong>Composer font</strong> for the message box.</li><li><strong>Compact layout</strong> for tighter rows and message spacing. <strong>Reset</strong> returns to the default fonts and sizes.</li></ul>
 <h2 id="per-bot-accent-tinting">Per-Bot Accent Tinting</h2>
 <p>Every Bot has its own color (<code>color</code> in <code>.bot/bot.json</code> — one of the named palette colors or any <code>#rrggbb</code> hex value).</p>
-<ul><li>Enable <strong>Per-Bot accent tinting</strong> in <strong>Settings → Appearance</strong> to subtly tint the active chat header, send button, focus rings, and accent highlights with that Bot&#39;s color.</li><li>Makes switching between Bots (for example, Engineering, Finance, and Home) immediately obvious at a glance without sacrificing theme contrast.</li></ul>
+<ul><li>Choose <strong>Accent → Bot color</strong> to use the active Bot&#39;s color for buttons and highlights, or <strong>Black</strong> for a neutral accent.</li><li>Turn on <strong>Tint with Bot color</strong> to also wash the chat header in that Bot&#39;s color.</li><li>Makes switching between Bots (for example, Engineering, Finance, and Home) immediately obvious at a glance without sacrificing theme contrast.</li></ul>
     </div>
   </article>
 </main>

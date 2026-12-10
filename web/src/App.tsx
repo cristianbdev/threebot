@@ -24,7 +24,7 @@ import { useEdgeNavigation } from "./components/useEdgeNavigation";
 import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
 import { DEFAULT_PALETTE } from "./lib/themes";
-import { loadThemePreferences, THEME_PREFERENCES_STORAGE_KEY, watchThemePreferences } from "./lib/themeEngine";
+import { resolveThemePreferences, watchThemePreferences } from "./lib/themeEngine";
 import { readStoredLocale, useLocale } from "./i18n";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import type { ReleaseSummary } from "./components/ReleaseNotes";
@@ -67,18 +67,7 @@ function useTheme() {
   }, []);
   useEffect(() => {
     return watchThemePreferences(
-      () => {
-        const stored = loadThemePreferences();
-        let hasCustom = false;
-        try {
-          hasCustom = typeof localStorage !== "undefined" && localStorage.getItem(THEME_PREFERENCES_STORAGE_KEY) !== null;
-        } catch {
-          hasCustom = false;
-        }
-        return hasCustom
-          ? stored
-          : { ...stored, appearance: theme, activeThemeId: palette };
-      },
+      () => resolveThemePreferences({ theme, palette }),
       { activeBotColor },
     );
   }, [theme, palette, activeBotColor, prefsRev]);

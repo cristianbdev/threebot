@@ -230,6 +230,15 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     assert.equal(saveThemePrefs.json.locale, "es");
     assert.equal(saveThemePrefs.json.budgets.default.monthlyMaxUsd, 25);
 
+    // Older clients may still send the retired wallpaper field: accepted, then dropped.
+    const legacyWallpaper = await api("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify({ themePreferences: { wallpaper: { kind: "tint", value: "#6366f1", opacity: 0.2, blur: 0 } } }),
+    });
+    assert.equal(legacyWallpaper.status, 200);
+    assert.equal("wallpaper" in legacyWallpaper.json.themePreferences, false);
+    assert.equal(legacyWallpaper.json.themePreferences.activeThemeId, "midnight");
+
     const badThemePrefs = await api("/api/settings", {
       method: "PUT",
       body: JSON.stringify({ themePreferences: { themeSource: "invalid-source" } }),

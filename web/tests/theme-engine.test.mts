@@ -99,8 +99,11 @@ const {
   applyThemePreferences,
   syncFromT3Preferences,
   CUSTOM_THEME_STYLE_ID,
-  WALLPAPER_LAYER_ID,
   ThemeCustomizer,
+  normalizeThemePreferences,
+  loadThemePreferences,
+  resolveThemePreferences,
+  THEME_PREFERENCES_STORAGE_KEY,
 } = mod;
 
 after(async () => {
@@ -327,7 +330,7 @@ test("Custom CSS sanitizer blocks @import, external url(), javascript:, expressi
   assert.ok(doubleCodes.has("external-url"));
 });
 
-test("applyThemePreferences applies typography, density, per-Bot accent tint, wallpaper, imported vars, and custom CSS cleanly", () => {
+test("applyThemePreferences applies typography, density, per-Bot accent tint, imported vars, and custom CSS cleanly", () => {
   const tokyo = parseVsCodeTheme(CURATED_OPENVSX_THEMES[0].offlineTheme!, {
     id: CURATED_OPENVSX_THEMES[0].id,
     name: "Tokyo Night",
@@ -350,12 +353,6 @@ test("applyThemePreferences applies typography, density, per-Bot accent tint, wa
       codeFamily: '"JetBrains Mono", monospace',
       composerFamily: '"Inter", sans-serif',
     },
-    wallpaper: {
-      kind: "tint",
-      value: "#6366f1",
-      opacity: 0.25,
-      blur: 6,
-    },
     customCss: ".chat-view .bubble { border-radius: 14px; } @import url('https://evil.test/x.css');",
   };
 
@@ -376,17 +373,13 @@ test("applyThemePreferences applies typography, density, per-Bot accent tint, wa
   assert.equal(rootEl.style.getPropertyValue("--font-mono"), '"JetBrains Mono", monospace');
   assert.equal(rootEl.style.getPropertyValue("--font-composer"), '"Inter", sans-serif');
   assert.ok(rootEl.style.getPropertyValue("--bot-accent-tint").startsWith("#"), "bot tint resolved to hex");
-  assert.equal(rootEl.dataset.wallpaperKind, "tint");
-  assert.equal(rootEl.style.getPropertyValue("--wallpaper-opacity"), "0.25");
-  assert.equal(rootEl.style.getPropertyValue("--wallpaper-blur"), "6px");
-  assert.ok(document.getElementById(WALLPAPER_LAYER_ID), "wallpaper layer mounted");
 
   const customStyle = document.getElementById(CUSTOM_THEME_STYLE_ID);
   assert.ok(customStyle, "custom style tag mounted");
   assert.ok(customStyle.textContent?.includes("border-radius: 14px"));
   assert.ok(!customStyle.textContent?.includes("@import"));
 
-  // Re-applying with built-in palette clears stale custom CSS vars, bot tint, and wallpaper without duplicating style tags.
+  // Re-applying with built-in palette clears stale custom CSS vars and bot tint without duplicating style tags.
   const styleRefBefore = customStyle;
   applyThemePreferences(
     {
@@ -396,7 +389,6 @@ test("applyThemePreferences applies typography, density, per-Bot accent tint, wa
       appearance: "light",
       density: "comfortable",
       perBotAccentTint: false,
-      wallpaper: { kind: "none", value: "", opacity: 0, blur: 0 },
       customCss: "",
     },
     { activeBotColor: "teal", systemDark: false },
@@ -408,7 +400,6 @@ test("applyThemePreferences applies typography, density, per-Bot accent tint, wa
   assert.equal(rootEl.style.getPropertyValue("--bg-app"), "");
   assert.equal(rootEl.style.getPropertyValue("--bot-accent-tint"), "");
   assert.equal(rootEl.dataset.botAccentTint, undefined);
-  assert.equal(document.getElementById(WALLPAPER_LAYER_ID), null);
   assert.equal(document.getElementById(CUSTOM_THEME_STYLE_ID), styleRefBefore, "reuses existing <style> node for zero flicker");
   assert.equal(document.querySelectorAll(`#${CUSTOM_THEME_STYLE_ID}`).length, 1);
 });
@@ -464,76 +455,171 @@ test("Open VSX client catalog works completely offline with curated themes", asy
   assert.ok(installed.themes[0].tokenColors.length > 0);
 });
 
-test("ThemeCustomizer UI handles Match T3, Open VSX install, JSONC import, typography, density, bot tint, and sanitized CSS live", async () => {
+test("saved preferences with the retired wallpaper field still load, apply, and never paint a wallpaper", () => {
+  const legacy = {
+    ...DEFAULT_THEME_PREFERENCES,
+    activeThemeId: "grove",
+    appearance: "light",
+    wallpaper: { kind: "gradient", value: "linear-gradient(135deg, #0ea5e9 0%, #10b981 100%)", opacity: 0.4, blur: 2 },
+  };
+  localStorage.setItem(THEME_PREFERENCES_STORAGE_KEY, JSON.stringify(legacy));
+  const loaded = loadThemePreferences();
+  assert.equal(loaded.activeThemeId, "grove");
+  assert.equal(loaded.appearance, "light");
+  assert.equal("wallpaper" in loaded, false);
+  assert.equal("wallpaper" in normalizeThemePreferences(legacy), false);
+
+  applyThemePreferences(loaded, { systemDark: false });
+  const rootEl = document.documentElement;
+  assert.equal(rootEl.dataset.palette, "grove");
+  assert.equal(rootEl.dataset.wallpaperKind, undefined);
+  assert.equal(rootEl.style.getPropertyValue("--wallpaper-value"), "");
+  assert.equal(document.getElementById("threebot-wallpaper-layer"), null);
+  assert.ok(!document.getElementById("threebot-theme-runtime")?.textContent?.includes("wallpaper"));
+});
+
+test("resolveThemePreferences seeds from the account theme and palette until this device saves its own", () => {
+  const seeded = resolveThemePreferences({ theme: "light", palette: "ember" });
+  assert.equal(seeded.appearance, "light");
+  assert.equal(seeded.activeThemeId, "ember");
+  localStorage.setItem(THEME_PREFERENCES_STORAGE_KEY, JSON.stringify({ ...DEFAULT_THEME_PREFERENCES, appearance: "dark", activeThemeId: "iris" }));
+  const stored = resolveThemePreferences({ theme: "light", palette: "ember" });
+  assert.equal(stored.appearance, "dark");
+  assert.equal(stored.activeThemeId, "iris");
+});
+
+test("ThemeCustomizer is one calm pane: a single theme and color-theme control, library and CSS tucked into dialogs", async () => {
   let latestPrefs = null as typeof DEFAULT_THEME_PREFERENCES | null;
   const offlineFetch: typeof fetch = async () => {
     throw new Error("offline");
   };
-
   await act(async () => {
     root.render(
       h(ThemeCustomizer, {
         t3Settings: { defaultTheme: "grove", defaultAppearance: "light", fontSize: 15 },
         activeBotColor: "teal",
         fetchImpl: offlineFetch,
+        onAccentChange: () => {},
+        accent: "bot",
         onChange: (next: typeof DEFAULT_THEME_PREFERENCES) => {
           latestPrefs = next;
         },
       }),
     );
   });
+  const pane = document.querySelector('[data-testid="theme-customizer"]')!;
+  const text = pane.textContent ?? "";
 
-  // 1. Toggle Match T3 Code theme
-  const t3Switch = document.querySelector<HTMLButtonElement>('[aria-label="Match T3 Code theme"]');
-  assert.ok(t3Switch);
+  // Exactly one mode picker and one color-theme picker; no inline catalogs, JSON or CSS editors, no wallpaper.
+  assert.equal(pane.querySelectorAll('[role="radiogroup"][aria-label="Theme"]').length, 1);
+  assert.equal(pane.querySelectorAll('select[aria-label="Color theme"]').length, 1);
+  assert.equal(pane.querySelectorAll('[role="radiogroup"][aria-label="Accent"]').length, 1);
+  assert.equal(pane.querySelectorAll("textarea").length, 0);
+  assert.equal(pane.querySelectorAll('input[type="range"]').length, 0);
+  assert.equal(pane.querySelector('[data-testid="openvsx-theme-list"]'), null);
+  assert.doesNotMatch(text, /wallpaper/i);
+  assert.equal(document.querySelectorAll("[data-bot-modal]").length, 0);
+
+  // Theme mode is one segmented control.
+  const dark = [...pane.querySelectorAll<HTMLButtonElement>('[aria-label="Theme"] [role="radio"]')].find((b) => b.textContent?.trim() === "Dark")!;
+  await act(async () => dark.click());
+  assert.equal(latestPrefs?.appearance, "dark");
+  assert.equal(dark.getAttribute("aria-checked"), "true");
+  // Arrow keys move between modes.
+  await act(async () => dark.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+  assert.equal(latestPrefs?.appearance, "light");
+
+  // Built-in palette from the unified color-theme select.
+  const colorSelect = pane.querySelector<HTMLSelectElement>('select[aria-label="Color theme"]')!;
+  assert.deepEqual([...colorSelect.querySelectorAll("optgroup")].map((g) => g.label), ["Built-in"]);
+  await act(async () => {
+    colorSelect.value = "palette:ocean";
+    colorSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.equal(latestPrefs?.themeSource, "builtin");
+  assert.equal(latestPrefs?.activeThemeId, "ocean");
+  assert.equal(document.documentElement.dataset.palette, "ocean");
+
+  // Match T3 Code theme.
+  const t3Switch = pane.querySelector<HTMLButtonElement>('[aria-label="Match T3 Code theme"]')!;
   await act(async () => t3Switch.click());
   assert.equal(latestPrefs?.matchT3Theme, true);
   assert.equal(latestPrefs?.activeThemeId, "grove");
   assert.equal(document.documentElement.dataset.palette, "grove");
 
-  // 2. 1-click install curated Open VSX theme (Tokyo Night)
-  const installTokyo = document.querySelector<HTMLButtonElement>('[aria-label="Install Tokyo Night"]');
-  assert.ok(installTokyo);
+  // Browse or import themes… opens the library dialog; install Tokyo Night from Open VSX (offline catalog).
+  const browse = [...pane.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Browse or import themes…")!;
+  assert.ok(browse);
+  await act(async () => browse.click());
+  const library = document.querySelector<HTMLElement>("[data-bot-modal]")!;
+  assert.ok(library, "library dialog opens");
+  assert.equal(library.getAttribute("role"), "dialog");
+  assert.deepEqual([...library.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent), ["Open VSX", "VS Code file", "Installed (0)"]);
+  const installTokyo = library.querySelector<HTMLButtonElement>('[aria-label="Install Tokyo Night"]')!;
   await act(async () => installTokyo.click());
   assert.equal(latestPrefs?.themeSource, "openvsx");
   assert.equal(latestPrefs?.activeThemeId, "openvsx:enkia.tokyo-night/tokyo-night");
   assert.equal(document.documentElement.style.getPropertyValue("--bg-app"), "#1a1b26");
 
-  // 3. Paste & import a VS Code JSONC theme
-  const jsonArea = document.querySelector<HTMLTextAreaElement>('[aria-label="Paste VS Code theme JSON"]')!;
-  await setInputValue(
-    jsonArea,
-    `{ /* test */ "name": "Solar Mint", "type": "dark", "colors": { "editor.background": "#0f172a", "editor.foreground": "#e2e8f0", }, }`,
-  );
-  const importBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Import VS Code JSON");
-  assert.ok(importBtn);
+  // Import a VS Code JSONC theme from the file tab.
+  const fileTab = [...library.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "VS Code file")!;
+  await act(async () => fileTab.click());
+  assert.equal(fileTab.getAttribute("aria-selected"), "true");
+  const jsonArea = library.querySelector<HTMLTextAreaElement>('[aria-label="Or paste the theme’s JSON"]')!;
+  await setInputValue(jsonArea, `{ /* test */ "name": "Solar Mint", "type": "dark", "colors": { "editor.background": "#0f172a", "editor.foreground": "#e2e8f0", }, }`);
+  const importBtn = [...library.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Import")!;
   await act(async () => importBtn.click());
   assert.equal(latestPrefs?.themeSource, "vscode");
   assert.equal(document.documentElement.style.getPropertyValue("--bg-app"), "#0f172a");
+  assert.match(library.textContent ?? "", /Imported Solar Mint\./);
 
-  // 4. Typography slider, Compact density, and Per-Bot accent tint
-  const uiSlider = document.querySelector<HTMLInputElement>('[aria-label="UI font size"]')!;
-  await setInputValue(uiSlider, "18");
+  // Installed tab lists both and can remove one.
+  const installedTab = [...library.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.startsWith("Installed"))!;
+  assert.equal(installedTab.textContent, "Installed (2)");
+  await act(async () => installedTab.click());
+  const removeTokyo = library.querySelector<HTMLButtonElement>('[aria-label="Remove Tokyo Night"]')!;
+  await act(async () => removeTokyo.click());
+  assert.equal(latestPrefs?.importedThemes.length, 1);
+  await act(async () => library.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+  assert.equal(document.querySelectorAll("[data-bot-modal]").length, 0);
+
+  // Installed themes join the same color-theme select.
+  assert.deepEqual([...colorSelect.querySelectorAll("optgroup")].map((g) => g.label), ["Built-in", "Installed"]);
+  assert.equal(colorSelect.value, `theme:${latestPrefs?.activeThemeId}`);
+
+  // Typography: compact selects, density switch, and per-Bot tint.
+  const uiSize = pane.querySelector<HTMLSelectElement>('select[aria-label="Interface text size"]')!;
+  await act(async () => {
+    uiSize.value = "18";
+    uiSize.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
   assert.equal(document.documentElement.style.getPropertyValue("--ui-font-size"), "18px");
-
-  const compactBtn = [...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.trim() === "Compact") as HTMLButtonElement;
-  assert.ok(compactBtn);
-  await act(async () => compactBtn.click());
+  assert.ok([...pane.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Reset"), "reset appears once typography changes");
+  await act(async () => pane.querySelector<HTMLButtonElement>('[aria-label="Compact layout"]')!.click());
   assert.equal(document.documentElement.dataset.density, "compact");
-
-  const botTintSwitch = document.querySelector<HTMLButtonElement>('[aria-label="Per-Bot accent tint"]')!;
-  await act(async () => botTintSwitch.click());
+  await act(async () => pane.querySelector<HTMLButtonElement>('[aria-label="Tint with Bot color"]')!.click());
   assert.equal(document.documentElement.dataset.botAccentTint, "true");
 
-  // 5. Custom CSS editor live byte counter & warning feedback
-  const cssArea = document.querySelector<HTMLTextAreaElement>('[aria-label="Custom CSS"]')!;
+  // Advanced → Custom CSS lives in its own dialog with live sanitizing and the 100 KB counter.
+  assert.match(text, /Off\. Sanitized style overrides, up to 100 KB\./);
+  const editCss = [...pane.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit CSS…")!;
+  await act(async () => editCss.click());
+  const cssArea = document.querySelector<HTMLTextAreaElement>('[data-bot-modal] [aria-label="Custom CSS"]')!;
+  assert.ok(cssArea);
   await setInputValue(cssArea, `@import "https://evil.example/x.css"; .bubble { letter-spacing: 0.2px; }`);
   const warningsBox = document.querySelector('[data-testid="custom-css-warnings"]');
   assert.ok(warningsBox, "shows sanitizer warning banner");
   assert.match(warningsBox.textContent ?? "", /@import/);
-  const byteCounter = document.querySelector('[data-testid="custom-css-byte-counter"]');
-  assert.ok(byteCounter && byteCounter.textContent?.includes("100.0 KB"));
+  assert.ok(document.querySelector('[data-testid="custom-css-byte-counter"]')?.textContent?.includes("100.0 KB"));
   const appliedCss = document.getElementById(CUSTOM_THEME_STYLE_ID)?.textContent ?? "";
   assert.ok(appliedCss.includes("letter-spacing: 0.2px"));
   assert.ok(!appliedCss.includes("@import"));
+  // Over 100 KB is rejected: the last accepted CSS stays saved.
+  await setInputValue(cssArea, "a{}".repeat(CUSTOM_CSS_MAX_BYTES));
+  assert.match(document.querySelector('[data-testid="custom-css-warnings"]')?.textContent ?? "", /limited to 100 KB/);
+  assert.ok(latestPrefs?.customCss.includes("letter-spacing: 0.2px"));
+  const done = [...document.querySelectorAll<HTMLButtonElement>("[data-bot-modal] button")].find((b) => b.textContent?.trim() === "Done")!;
+  await act(async () => done.click());
+  assert.equal(document.querySelectorAll("[data-bot-modal]").length, 0);
+  assert.match(pane.textContent ?? "", /On · /);
 });

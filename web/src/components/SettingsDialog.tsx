@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { DEFAULT_PALETTE, PALETTES, paletteLabel } from "../lib/themes";
 import clsx from "clsx";
-import { Activity, Bell, Blocks, Bot as BotIcon, Sun, Moon, ChevronRight, Download, FlaskConical, FolderGit2, Globe, Monitor, Network, Pencil, Plug, Settings as Gear, Shield, Trash2, Upload, Vault, Palette } from "lucide-react";
+import { Activity, Bell, Blocks, Bot as BotIcon, ChevronRight, Download, FlaskConical, FolderGit2, Globe, Monitor, Network, Pencil, Plug, Settings as Gear, Shield, Trash2, Upload, Vault, Palette } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { UsagePanel } from "./UsagePanel";
 import { useUsagePeak } from "./useUsagePeak";
@@ -23,7 +22,8 @@ import { SpeechTuningPanel } from "./SpeechTuningPanel";
 import { HostResourcesBadge } from "./HostResourcesBadge";
 import { GithubFeedbackSettings } from "./FeedbackCard";
 import { setSquareCorners, squareCorners } from "../lib/corners";
-import { loadThemePreferences, saveThemePreferences } from "../lib/themeEngine";
+import { activeThemeLabel, resolveThemePreferences } from "../lib/themeEngine";
+import { BUILTIN_PALETTE_IDS, type ThemePreferences } from "../../../shared/theme-preferences.mts";
 import { LOCALE_LIST, useLocale, useT, type MessageKey } from "../i18n";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../lib/fullscreen";
 import { fastDrawingModel } from "../lib/avatarDrawing";
@@ -178,12 +178,20 @@ function SettingsHome({ s, onApps, onSkills, onPane: pane }: { s: Settings; onAp
       </Row>
       <T3DictationRow />
     </Group>
-    <Group><SettingsHomeLink title={t("settings.pane.appearance")} detail={`${s.theme === "system" ? "System" : s.theme === "dark" ? t("settings.appearance.themeDark") : t("settings.appearance.themeLight")} · ${paletteLabel(s.palette)}`} onClick={() => pane("appearance")} /></Group>
+    <Group><SettingsHomeLink title={t("settings.pane.appearance")} detail={appearanceSummary(s, t)} onClick={() => pane("appearance")} /></Group>
     <Group><SettingsHomeLink title={t("settings.pane.notifications")} description={t("settings.notifications.desc")} onClick={() => pane("notifications")} /></Group>
     <Group><SettingsHomeLink title={t("settings.pane.access")} description={t("settings.remoteAccess.desc")} onClick={() => pane("access")} /></Group>
     <Group><SettingsHomeLink title={t("nav.skills")} onClick={onSkills} /><SettingsHomeLink title={t("settings.pane.updates")} detail={update ? t("settings.updates.availableDetail", { version: update.version }) : undefined} onClick={() => pane("updates")} /><SettingsHomeLink title={t("settings.pane.labs")} description={t("settings.labs.desc")} onClick={() => pane("beta")} /><SettingsHomeLink title={t("settings.pane.usageStats")} description={t("settings.usageStats.desc")} onClick={() => pane("usage-stats")} /></Group>
     <Group><SettingsHomeLink title={signingOut ? t("common.signingOut") : "Sign Out"} disabled={signingOut} onClick={() => void signOut()} /></Group>
   </div>;
+}
+
+const isBuiltinPalette = (id: string): id is Settings["palette"] => (BUILTIN_PALETTE_IDS as readonly string[]).includes(id);
+
+function appearanceSummary(s: Settings, t: ReturnType<typeof useT>) {
+  const prefs = resolveThemePreferences({ theme: s.theme, palette: s.palette });
+  const mode = prefs.appearance === "system" ? t("settings.appearance.themeSystem") : prefs.appearance === "dark" ? t("settings.appearance.themeDark") : t("settings.appearance.themeLight");
+  return `${mode} · ${activeThemeLabel(prefs)}`;
 }
 
 function SettingsHomeLink({ title, description, detail, onClick, disabled = false }: { title: string; description?: string; detail?: string; disabled?: boolean; onClick: () => void }) {
@@ -353,34 +361,23 @@ function TimeZoneSettings({ s }: { s: Settings }) {
 }
 
 function Appearance({ s }: { s: Settings }) {
-  const t = useT();
   const save = useContext(SettingsSave);
   const activeBotColor = useApp((state) =>
     state.selected ? (state.bots[state.selected]?.color ?? state.historicalBots[state.selected]?.color ?? null) : null,
   );
-  const themes = [["system", t("settings.appearance.themeSystem"), <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" /></svg>], ["light", t("settings.appearance.themeLight"), <Sun size={28} />], ["dark", t("settings.appearance.themeDark"), <Moon size={28} fill="currentColor" />]] satisfies [Settings["theme"], string, React.ReactNode][];
-  const accents = [["black", t("settings.appearance.accentBlack")], ["bot", t("settings.appearance.accentBot")]] satisfies [Settings["accent"], string][];
-  const palette = s.palette ?? DEFAULT_PALETTE;
-  const pickTheme = (theme: Settings["theme"]) => {
-    saveThemePreferences({ ...loadThemePreferences(), appearance: theme });
+  // One source of truth for the pane: this device's theme preferences, seeded from the account theme and palette.
+  const [initial] = useState(() => resolveThemePreferences({ theme: s.theme, palette: s.palette }));
+  const onChange = (next: ThemePreferences, previous: ThemePreferences) => {
     window.dispatchEvent(new Event("threebot:theme-prefs-changed"));
-    return save({ theme });
+    // Mirror mode and built-in palette to the account so other devices and the overview stay in step.
+    const patch: Partial<Settings> = {};
+    if (next.appearance !== previous.appearance) patch.theme = next.appearance;
+    if (next.activeThemeId !== previous.activeThemeId && isBuiltinPalette(next.activeThemeId)) patch.palette = next.activeThemeId;
+    if (Object.keys(patch).length > 0) void save(patch);
   };
-  const pickPalette = (nextPalette: Settings["palette"]) => {
-    saveThemePreferences({ ...loadThemePreferences(), themeSource: "builtin", activeThemeId: nextPalette });
-    window.dispatchEvent(new Event("threebot:theme-prefs-changed"));
-    return save({ palette: nextPalette });
-  };
-  return <><div className="appearance-panel"><div className="appearance-themes" role="radiogroup" aria-label={t("settings.appearance.themeAria")}>{themes.map(([theme, label, icon]) => <button key={theme} role="radio" aria-checked={s.theme === theme} onClick={() => void pickTheme(theme)}><span className="appearance-tile">{icon}</span><span>{label}</span></button>)}</div>
-    <div className="appearance-palettes" role="radiogroup" aria-label={t("settings.appearance.colorsAria")}>{PALETTES.map((item) => { const dark = document.documentElement.classList.contains("dark"); const [bg, accent] = (dark ? item.dark : item.light) ?? item.dark; return <button key={item.id} role="radio" aria-checked={palette === item.id} onClick={() => void pickPalette(item.id)}><span className="appearance-tile appearance-swatch" style={{ background: bg }}><span style={{ background: accent }} />{!item.light && <small>{t("settings.appearance.darkOnly")}</small>}</span><span>{item.label}</span></button>; })}</div>
-    <div className="appearance-accents" role="radiogroup" aria-label={t("settings.appearance.accentAria")}>{accents.map(([accent, label]) => <button key={accent} role="radio" aria-checked={s.accent === accent} onClick={() => save({ accent })}><span className="appearance-tile"><span className={accent === "bot" ? "appearance-spectrum" : "appearance-black"} /></span><span>{label}</span></button>)}</div></div>
-    <DeviceGroup />
-    <div className="mt-6 border-t border-line pt-6">
-      <ThemeCustomizer
-        activeBotColor={activeBotColor}
-        onChange={() => window.dispatchEvent(new Event("threebot:theme-prefs-changed"))}
-      />
-    </div></>;
+  return <div className="appearance-pane pt-4">
+    <ThemeCustomizer defaultPreferences={initial} activeBotColor={activeBotColor} onChange={onChange} accent={s.accent} onAccentChange={(accent) => void save({ accent })} deviceSettings={<DeviceGroup />} />
+  </div>;
 }
 
 function DeviceGroup() {
