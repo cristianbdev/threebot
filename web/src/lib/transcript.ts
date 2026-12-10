@@ -69,6 +69,8 @@ type Ctx = {
   threadTitle?: (threadId: string) => string | undefined;
   /** The T3 thread shown (no machine prefix): a card from another thread (a fork's inherited one) is answered there. */
   threadId?: string;
+  /** Whether to include grouped tool/command call rows in the built timeline (defaults to true for direct callers). */
+  includeToolCalls?: boolean;
 };
 
 const SENDER_PREFIX = /^From ([^:\n]{1,60}):\s*/;
@@ -187,6 +189,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   }
 
   function addToolCall(item: TurnItem) {
+    if (ctx.includeToolCalls === false) return;
     const summary = toToolCallSummary(item, ctx.bot.workspaceRoot);
     if (!summary) return;
     const prev = out[out.length - 1];
@@ -333,7 +336,25 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         if (workflow) out.push({ kind: "workflow", id: i.id, workflow });
         break;
       }
-      case "todo_list":
+      case "todo_list": {
+        // Keep only the latest snapshot for a given checklist (by planId, or within the same run),
+        // placed at its latest position so continuing the same checklist in a new turn stays visible.
+        const planKey = typeof i.planId === "string" && i.planId ? i.planId : null;
+        const previousIndex = out.findLastIndex(
+          (entry) =>
+            entry.kind === "plan" &&
+            entry.item.type === "todo_list" &&
+            ((planKey && entry.item.planId === planKey) ||
+              (!planKey && i.runId && entry.item.runId === i.runId)),
+        );
+        if (previousIndex >= 0) {
+          const [previous] = out.splice(previousIndex, 1);
+          out.push({ kind: "plan", id: previous.id, item: i });
+        } else {
+          out.push({ kind: "plan", id: i.id, item: i });
+        }
+        break;
+      }
       case "proposed_plan":
         out.push({ kind: "plan", id: i.id, item: i });
         break;
@@ -472,7 +493,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     }
   }
   // A run that showed a page inline doesn't also need a card for the copy it saved to the Library.
-  const entries = out.filter((e) => !(e.kind === "file" && e.path.endsWith(".html") && !!e.item.runId && pageRuns.has(e.item.runId)));
+  // Also drop earlier-turn todo_list checklists once a newer user message started a subsequent turn.
+  const lastUserIndex = out.findLastIndex((e) => e.kind === "user");
+  const entries = out.filter((e, index) => {
+    if (e.kind === "file" && e.path.endsWith(".html") && !!e.item.runId && pageRuns.has(e.item.runId)) return false;
+    if (e.kind === "plan" && e.item.type === "todo_list" && lastUserIndex >= 0 && index < lastUserIndex) return false;
+    return true;
+  });
   // Keep T3's ordinal order and merge the separately recorded events by instant.
   const events: Extract<Entry, { kind: "voice-call" | "routine-report" }>[] = [
     ...(ctx.voiceCalls ?? []).map((call) => ({ kind: "voice-call" as const, id: `voice-${call.at}`, ...call })),

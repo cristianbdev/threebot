@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Upload,
   WifiOff,
   Wrench,
   Zap,
@@ -45,6 +46,7 @@ import {
 } from "../lib/catalog";
 import type { Bot } from "../lib/types";
 import { createBot, defaultModel, toast, useApp } from "../store";
+import { useT } from "../i18n";
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -67,6 +69,8 @@ export type TemplateStoreProps = {
   onInstallConnector?: (connector: CatalogConnector, input: McpServerInput) => Promise<void> | void;
   /** Custom 1-click skill install hook. */
   onInstallSkill?: (skillSlug: string, template: CatalogTemplate) => Promise<void> | void;
+  /** Optional callback for importing a local `.threebot.json` template bundle directly into New Bot. */
+  onImportJson?: (file: File) => Promise<void> | void;
   /** Optional callback after a Bot is created. */
   onClose?: () => void;
 };
@@ -80,8 +84,10 @@ export function TemplateStore({
   onCreateBot,
   onInstallConnector,
   onInstallSkill,
+  onImportJson,
   onClose,
 }: TemplateStoreProps) {
+  const t = useT();
   const [catalog, setCatalog] = useState<CatalogResponse>(() => initialCatalog ?? offlineCatalogResponse());
   const [loading, setLoading] = useState(!initialCatalog);
   const [refreshing, setRefreshing] = useState(false);
@@ -222,6 +228,23 @@ export function TemplateStore({
             >
               <WifiOff size={12} aria-hidden="true" /> Offline snapshot
             </span>
+          )}
+          {onImportJson && (
+            <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-pill-soft px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-hover">
+              <Upload size={13} aria-hidden="true" />
+              {t("bots.create.importJsonTemplate")}
+              <input
+                type="file"
+                aria-label={t("bots.create.importJsonTemplate")}
+                accept=".json,.threebot.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void onImportJson(file);
+                }}
+              />
+            </label>
           )}
           <Pill variant="soft" disabled={refreshing} onClick={() => void load(true)} aria-label="Refresh templates">
             <RefreshCw size={13} className={refreshing ? "animate-spin" : undefined} aria-hidden="true" />

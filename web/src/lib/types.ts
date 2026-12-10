@@ -107,6 +107,8 @@ export type Settings = {
   starReminderDismissed?: boolean;
   /** Settings → Beta: Bot-suggested GitHub issues for Threebot ("ask" | "background" | "off"). */
   githubFeedback?: GithubFeedbackMode;
+  /** Settings → Appearance: show grouped tool/command activity rows in Bot chats (default false). */
+  showToolActivity?: boolean;
 };
 
 export type ProviderOptionSelection = { id: string; value: string | boolean };

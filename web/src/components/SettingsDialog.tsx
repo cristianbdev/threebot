@@ -361,6 +361,7 @@ function TimeZoneSettings({ s }: { s: Settings }) {
 }
 
 function Appearance({ s }: { s: Settings }) {
+  const t = useT();
   const save = useContext(SettingsSave);
   const activeBotColor = useApp((state) =>
     state.selected ? (state.bots[state.selected]?.color ?? state.historicalBots[state.selected]?.color ?? null) : null,
@@ -376,7 +377,21 @@ function Appearance({ s }: { s: Settings }) {
     if (Object.keys(patch).length > 0) void save(patch);
   };
   return <div className="appearance-pane pt-4">
-    <ThemeCustomizer defaultPreferences={initial} activeBotColor={activeBotColor} onChange={onChange} accent={s.accent} onAccentChange={(accent) => void save({ accent })} deviceSettings={<DeviceGroup />} />
+    <ThemeCustomizer
+      defaultPreferences={initial}
+      activeBotColor={activeBotColor}
+      onChange={onChange}
+      accent={s.accent}
+      onAccentChange={(accent) => void save({ accent })}
+      deviceSettings={<>
+        <Group title={t("settings.appearance.chat")}>
+          <Row title={t("settings.appearance.showToolActivity")} desc={t("settings.appearance.showToolActivityDesc")}>
+            <Switch checked={s.showToolActivity === true} onChange={(showToolActivity) => save({ showToolActivity })} label={t("settings.appearance.showToolActivity")} />
+          </Row>
+        </Group>
+        <DeviceGroup />
+      </>}
+    />
   </div>;
 }
 

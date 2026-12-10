@@ -10,7 +10,7 @@ import { sharedObjects } from "../lib/objectAvatars";
 import type { Bot, Machine } from "../lib/types";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { composeBotInstructions, BOT_INSTRUCTIONS_MAX } from "../lib/botInstructions";
-import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTemplates";
+import { parseBotBundle } from "../lib/botTemplates";
 import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
 import { useT } from "../i18n";
@@ -61,17 +61,8 @@ export function NewBotDialog() {
   const newSection = sectionChoice === "new";
   const canCreate = name.trim() && (!newSection || sectionName.trim()) && !busy && !tooLong;
 
-  const applyTemplate = (tpl: BotTemplate) => {
-    setName(tpl.name);
-    setLabel(tpl.label);
-    setDoes(tpl.does);
-    setDoesNot(tpl.doesNot);
-    setStyle(tpl.style);
-    setAvatar({ shape: tpl.shape, color: tpl.color, avatarImage: null, avatarDefinition: null });
-  };
-
-  const importBundle = async (file: File | undefined) => {
-    if (!file) return;
+  const importBundle = async (file: File | undefined): Promise<boolean> => {
+    if (!file) return false;
     try {
       const bundle = parseBotBundle(await file.text());
       setName(bundle.name);
@@ -81,8 +72,10 @@ export function NewBotDialog() {
       setStyle(bundle.style ?? "");
       setAvatar({ shape: bundle.shape, color: bundle.color, avatarImage: null, avatarDefinition: null });
       toast(`Imported ${bundle.name}`);
+      return true;
     } catch (error) {
       toast(error instanceof Error ? error.message : "Couldn't import Bot file");
+      return false;
     }
   };
 
@@ -177,11 +170,6 @@ export function NewBotDialog() {
               className="h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
             />}
             <div className="new-bot-templates flex w-full flex-wrap items-center gap-1.5" aria-label={t("bots.create.startFromRole")} role="group">
-              {BOT_TEMPLATES.map((tpl) => (
-                <button key={tpl.id} type="button" onClick={() => applyTemplate(tpl)} disabled={busy} className="rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">
-                  {tpl.name}
-                </button>
-              ))}
               <label className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">
                 {t("bots.create.importJsonTemplate")}
                 <input type="file" aria-label="Import a JSON template" accept=".json,.threebot.json" className="hidden" onChange={(e) => { void importBundle(e.target.files?.[0]); e.target.value = ""; }} />
@@ -214,7 +202,15 @@ export function NewBotDialog() {
       {browsingTemplates && (
         <Modal onClose={() => setBrowsingTemplates(false)} title="Browse Templates" className="template-store-modal h-[min(760px,90vh)] w-[min(920px,95vw)]">
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-            <TemplateStore onClose={() => { setBrowsingTemplates(false); close(); }} />
+            <TemplateStore
+              onImportJson={async (file) => {
+                if (await importBundle(file)) {
+                  setBrowsingTemplates(false);
+                  setMore(true);
+                }
+              }}
+              onClose={() => { setBrowsingTemplates(false); close(); }}
+            />
           </div>
         </Modal>
       )}

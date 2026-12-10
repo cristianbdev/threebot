@@ -75,31 +75,58 @@ test("Project Coordinator keeps state, delegates to threads, and verifies before
   assert.match(coordinator.style, /brief/i);
 });
 
-test("New Bot offers Project Coordinator under More options and fills every field from it", async () => {
+test("New Bot uses unified Browse Templates picker + Import JSON template without duplicate 5 hardcoded starter pills", async () => {
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL | Request) => String(url) === "/api/bots" ? Response.json({ bots: [] }) : Response.json({})) as typeof fetch;
   const root = createRoot(document.body);
   try {
     await act(async () => root.render(h(NewBotDialog)));
+    assert.ok(button("Browse Templates"), "unified Browse Templates trigger is shown");
     const toggle = document.querySelector<HTMLButtonElement>(".new-bot-more-toggle");
-    assert.equal(document.querySelectorAll(".new-bot-templates").length, 0, "starters stay behind More options");
-    assert.equal(button("Project Coordinator"), undefined);
+    assert.equal(document.querySelectorAll(".new-bot-templates").length, 0, "import row stays behind More options");
     await click(toggle);
     assert.equal(toggle?.getAttribute("aria-expanded"), "true");
-    const starter = button("Project Coordinator");
-    assert.ok(starter, "the starter is offered once More options is open");
 
-    await click(starter);
+    // None of the 5 hardcoded starter pills are duplicated in New Bot.
+    for (const template of BOT_TEMPLATES) {
+      assert.equal(button(template.name), undefined, `hardcoded ${template.name} pill should not be duplicated in New Bot`);
+    }
+
+    // Import JSON template… inside More options still parses .threebot.json bundles and fills every field.
+    const picker = labeled<HTMLInputElement>("Import a JSON template");
+    assert.ok(picker, "Import JSON template input exists under More options");
+    const bundle = {
+      format: "threebot-bot-v1",
+      name: coordinator.name,
+      label: coordinator.label,
+      shape: coordinator.shape,
+      color: coordinator.color,
+      does: coordinator.does,
+      doesNot: coordinator.doesNot,
+      style: coordinator.style,
+    };
+    const file = new window.File([JSON.stringify(bundle)], "coordinator.threebot.json", { type: "application/json" });
+    await act(async () => {
+      Object.defineProperty(picker, "files", { value: [file], configurable: true });
+      picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     assert.equal(labeled<HTMLInputElement>("Name your Bot")?.value, coordinator.name);
     assert.equal(labeled<HTMLInputElement>("What is it for?")?.value, coordinator.label);
     const [does, doesNot] = [...document.querySelectorAll<HTMLTextAreaElement>(".new-bot-sheet textarea")];
     assert.deepEqual([does.value, doesNot.value], [coordinator.does, coordinator.doesNot]);
     assert.equal(document.querySelector<HTMLInputElement>('.new-bot-sheet input[placeholder="Spanish, direct, technical."]')?.value, coordinator.style);
-    // The draft avatar moves to the template's own look.
     assert.equal(document.querySelector(`.new-bot-sheet .avatar-shapes button[data-shape="${coordinator.shape}"]`)?.getAttribute("aria-pressed"), "true");
     const pressedColor = document.querySelector('.new-bot-sheet .avatar-colors button[aria-pressed="true"]');
     assert.equal(pressedColor?.getAttribute("aria-label"), coordinator.color);
-    assert.equal(button("Create")?.disabled, false, "a filled-in Bot can be created");
+    assert.equal(button("Create")?.disabled, false, "an imported Bot can be created");
+
+    // Opening Browse Templates opens the unified TemplateStore with Import JSON template… integrated.
+    await click(button("Browse Templates"));
+    const templateModal = document.querySelector(".template-store-modal");
+    assert.ok(templateModal, "TemplateStore modal opens");
+    assert.ok(templateModal.querySelector(".template-store"), "unified TemplateStore renders");
+    assert.ok(templateModal.querySelector('input[type="file"][accept=".json,.threebot.json"]'), "Import JSON template is integrated in TemplateStore");
   } finally {
     globalThis.fetch = previousFetch;
     await act(async () => root.unmount());

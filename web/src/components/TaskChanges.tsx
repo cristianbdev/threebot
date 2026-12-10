@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
-import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import clsx from "clsx";
 import { prDone, prStatus, readPR, type PRTone, type WorkPR, type WorkState } from "../lib/runtimeApi";
 
@@ -13,20 +13,9 @@ const CHECKS: Record<string, string> = { passing: "bg-success", failing: "bg-dan
 
 type Seen = { loaded: boolean; doneAt: number; doneAtMessages: number };
 
-export const TaskChanges = memo(function TaskChanges({ state }: { state: WorkState }) {
-  if (!state.pullRequests.length) return null;
-  return <div className="my-2 flex flex-wrap gap-2 empty:hidden">
-    {state.pullRequests.map(pr => <PRChip key={`${pr.host}:${pr.repository}:${pr.number}`} pr={pr} projectId={state.projectId} messages={state.messages.length} />)}
-  </div>;
-});
-
-/** Display only: a PR finished before this thread loaded shows nothing; one that finishes while
- * open flips to Merged/Closed and leaves at the next user message or after an hour. */
-function PRChip({ pr, projectId, messages }: { pr: WorkPR; projectId: string; messages: number }) {
+function useLivePR(pr: WorkPR, projectId: string) {
   const [fetched, setFetched] = useState<{ base: WorkPR; value: WorkPR } | null>(null);
   const [checked, setChecked] = useState(!projectId);
-  const [, expire] = useState(0);
-  const seen = useRef<Seen | null>(null);
   const last = useRef(0);
   const current = useRef(pr);
   current.current = pr;
@@ -50,6 +39,67 @@ function PRChip({ pr, projectId, messages }: { pr: WorkPR; projectId: string; me
     window.addEventListener("focus", refresh);
     return () => { alive = false; window.removeEventListener("focus", refresh); };
   }, [projectId, pr.host, pr.repository, pr.number]);
+
+  return { live, done, checked };
+}
+
+export const TaskChanges = memo(function TaskChanges({ state }: { state: WorkState }) {
+  if (!state.pullRequests.length) return null;
+  return <div className="my-2 flex flex-wrap gap-2 empty:hidden">
+    {state.pullRequests.map(pr => <PRChip key={`${pr.host}:${pr.repository}:${pr.number}`} pr={pr} projectId={state.projectId} messages={state.messages.length} />)}
+  </div>;
+});
+
+/** Linked PR rows for the Details panel: instant one-click access without cluttering the chat footer. */
+export const LinkedPRList = memo(function LinkedPRList({ state }: { state: WorkState }) {
+  const ordered = useMemo(
+    () => [...state.pullRequests].sort((a, b) => Number(prDone(a)) - Number(prDone(b)) || b.number - a.number),
+    [state.pullRequests],
+  );
+  if (!ordered.length) return null;
+  return (
+    <div className="details-pull-requests overflow-hidden rounded-2xl bg-card">
+      {ordered.map((pr) => (
+        <DetailsPRRow key={`${pr.host}:${pr.repository}:${pr.number}`} pr={pr} projectId={state.projectId} />
+      ))}
+    </div>
+  );
+});
+
+function DetailsPRRow({ pr, projectId }: { pr: WorkPR; projectId: string }) {
+  const { live, done } = useLivePR(pr, projectId);
+  const status = prStatus(live), Icon = ICONS[status.tone];
+  return (
+    <a
+      href={live.url}
+      target="_blank"
+      rel="noreferrer"
+      title={live.title || `PR #${live.number}`}
+      data-pr-state={status.tone}
+      className={clsx(
+        "flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-2.5 text-left transition-colors last:border-0 hover:bg-hover",
+        done ? "text-faint" : "text-fg",
+      )}
+    >
+      <Icon size={15} className={clsx("shrink-0", TONES[status.tone])} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-[13px] font-medium">
+          <span className="truncate">{status.label}</span>
+          {status.checks && <span className={clsx("size-1.5 shrink-0 rounded-full", CHECKS[status.checks])} aria-hidden="true" />}
+        </span>
+        {live.title && <span className="block truncate text-[12px] text-muted">{live.title}</span>}
+      </span>
+      <ExternalLink size={13} className="shrink-0 text-muted" aria-hidden="true" />
+    </a>
+  );
+}
+
+/** Display only: a PR finished before this thread loaded shows nothing; one that finishes while
+ * open flips to Merged/Closed and leaves at the next user message or after an hour. */
+function PRChip({ pr, projectId, messages }: { pr: WorkPR; projectId: string; messages: number }) {
+  const { live, done, checked } = useLivePR(pr, projectId);
+  const [, expire] = useState(0);
+  const seen = useRef<Seen | null>(null);
 
   if (checked && !seen.current) seen.current = { loaded: done, doneAt: 0, doneAtMessages: 0 };
   const s = seen.current;

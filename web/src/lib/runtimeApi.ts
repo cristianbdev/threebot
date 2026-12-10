@@ -46,6 +46,9 @@ export type WorkPlan = {
   status: string;
   detailInTurnItem?: boolean;
   runId?: string;
+  updatedAt?: string;
+  /** Internal monotonic turn version when this plan was last updated on the live stream. */
+  turnVersion?: number;
 } & (
   | { kind: "todo_list"; steps: PlanStep[]; explanation: string }
   | { kind: "proposed_plan"; markdown: string }
@@ -100,6 +103,7 @@ export type WorkState = {
   rollbackFailure: string | null;
   background: boolean;
   children: { id: string; status: string }[];
+  planTurnVersion: number;
 };
 export const emptyWorkState = (): WorkState => ({
   loaded: false,
@@ -116,7 +120,39 @@ export const emptyWorkState = (): WorkState => ({
   rollbackFailure: null,
   background: false,
   children: [],
+  planTurnVersion: 0,
 });
+const DONE_PLAN_STEP_STATUSES = new Set(["completed", "done"]);
+const FINISHED_PLAN_STEP_STATUSES = new Set(["completed", "done", "skipped", "cancelled", "canceled"]);
+const TERMINAL_PLAN_STATUSES = new Set(["completed", "done", "cancelled", "canceled"]);
+
+export function isPlanStepDone(status: string): boolean {
+  return DONE_PLAN_STEP_STATUSES.has(status.toLowerCase());
+}
+
+export function isPlanStepFinished(status: string): boolean {
+  return FINISHED_PLAN_STEP_STATUSES.has(status.toLowerCase());
+}
+
+export function isPlanComplete(plan: WorkPlan): boolean {
+  if (plan.kind !== "todo_list") return false;
+  if (plan.steps.length === 0) return TERMINAL_PLAN_STATUSES.has(plan.status.toLowerCase());
+  return plan.steps.every((step) => isPlanStepFinished(step.status));
+}
+
+export function latestPlanSnapshot(
+  itemPlan: WorkPlan | null,
+  artifactPlan: WorkPlan | undefined,
+): WorkPlan | null {
+  if (!artifactPlan) return itemPlan;
+  if (!itemPlan) return artifactPlan;
+  if (artifactPlan.updatedAt && itemPlan.updatedAt) {
+    if (artifactPlan.updatedAt > itemPlan.updatedAt) return artifactPlan;
+    if (itemPlan.updatedAt > artifactPlan.updatedAt) return itemPlan;
+  }
+  return !artifactPlan.detailInTurnItem ? artifactPlan : itemPlan;
+}
+
 export function decodePlan(value: unknown): WorkPlan | null {
   const r = record(value),
     id = text(r.planId) || text(r.id),
@@ -127,6 +163,7 @@ export function decodePlan(value: unknown): WorkPlan | null {
     status: text(r.status) || "unknown",
     detailInTurnItem: r.detailInTurnItem === true,
     ...(text(r.runId) ? { runId: text(r.runId) } : {}),
+    ...(text(r.updatedAt) ? { updatedAt: text(r.updatedAt) } : {}),
   };
   if (kind === "proposed_plan" && typeof r.markdown === "string")
     return { ...base, kind, markdown: r.markdown };
@@ -273,16 +310,32 @@ export function decodeWorkProjection(value: unknown): WorkState {
     thread = record(p.thread);
   if (typeof thread.id !== "string" || !Array.isArray(p.runs))
     throw new Error("Conversation work unavailable");
-  const itemPlans = rows(p.turnItems).flatMap((item) => {
+  const sortedTurnItems = [...rows(p.turnItems)].sort((a, b) => {
+    const ar = record(a),
+      br = record(b);
+    return (
+      (number(ar.ordinal) ?? 0) - (number(br.ordinal) ?? 0) ||
+      text(ar.startedAt).localeCompare(text(br.startedAt))
+    );
+  });
+  const itemPlans = sortedTurnItems.flatMap((item) => {
     const plan = decodePlan(item);
     return plan ? [plan] : [];
   });
-  const plans = decoded(p.plans, decodePlan).map((plan) =>
-    record(rows(p.plans).find((value) => record(value).id === plan.id))
-      .detailInTurnItem === true
-      ? (itemPlans.find((item) => item.id === plan.id) ?? plan)
-      : plan,
-  );
+  const rawPlans = rows(p.plans);
+  const plans = decoded(p.plans, decodePlan).map((plan) => {
+    const raw = record(
+      rawPlans.find(
+        (value) => (text(record(value).planId) || text(record(value).id)) === plan.id,
+      ),
+    );
+    const latestItem = itemPlans.findLast((item) => item.id === plan.id);
+    if (!latestItem) return plan;
+    if (raw.detailInTurnItem === true) return latestItem;
+    if (latestItem.updatedAt && (!plan.updatedAt || latestItem.updatedAt > plan.updatedAt))
+      return latestItem;
+    return plan;
+  });
   const children = decoded(p.subagents, decodeChild),
     goals = decoded(p.providerThreads, decodeGoalSource);
   return {
@@ -305,6 +358,7 @@ export function decodeWorkProjection(value: unknown): WorkState {
       children.some((child) => childActive(child.status)) ||
       goals.some((source) => source.background),
     children,
+    planTurnVersion: 0,
   };
 }
 const childActive = (status: string) =>
@@ -323,6 +377,30 @@ function replace<T extends { id: string }>(values: T[], next: T | null): T[] {
     ? values.map((value) => (value.id === next.id ? next : value))
     : [...values, next];
 }
+function upsertLatest<T extends { id: string }>(values: T[], next: T | null): T[] {
+  if (!next) return values;
+  const current = values.find((value) => value.id === next.id);
+  if (
+    current &&
+    values[values.length - 1] === current &&
+    JSON.stringify(current) === JSON.stringify(next)
+  )
+    return values;
+  return [...values.filter((value) => value.id !== next.id), next];
+}
+function latestNonQueuedRun<T extends { id: string; status: string; ordinal: number }>(
+  runs: readonly T[],
+): T | undefined {
+  let latest: T | undefined;
+  for (const run of runs) {
+    if (run.status === "queued") continue;
+    if (!latest || run.ordinal >= latest.ordinal) latest = run;
+  }
+  return latest;
+}
+function isHumanWorkMessage(message: WorkMessage): boolean {
+  return !message.scheduledTaskId && !message.senderThreadId && message.createdBy !== "agent";
+}
 /** Unrelated text/tool deltas keep the identical snapshot and do not render cards. */
 export function reduceWorkEvent(state: WorkState, value: unknown): WorkState {
   const event = record(value),
@@ -330,18 +408,64 @@ export function reduceWorkEvent(state: WorkState, value: unknown): WorkState {
   let patch: Partial<WorkState> = {};
   switch (event.type) {
     case "run.created":
-    case "run.updated":
-      patch = { runs: replace(state.runs, decodeRun(p)) };
+    case "run.updated": {
+      const runs = replace(state.runs, decodeRun(p));
+      const prevLatest = latestNonQueuedRun(state.runs);
+      const nextLatest = latestNonQueuedRun(runs);
+      const advancedTurn = Boolean(
+        nextLatest &&
+          nextLatest.id !== prevLatest?.id &&
+          (!prevLatest || nextLatest.ordinal >= prevLatest.ordinal),
+      );
+      patch = {
+        runs,
+        ...(advancedTurn ? { planTurnVersion: state.planTurnVersion + 1 } : {}),
+      };
       break;
+    }
     case "message.updated": {
       // Only queued prompts belong to these cards; assistant streaming is ignored.
       if (p.role !== "user") return state;
-      patch = { messages: replace(state.messages, decodeMessage(p)) };
+      const decodedMessage = decodeMessage(p);
+      const isNewHuman = Boolean(
+        decodedMessage &&
+          !state.messages.some((m) => m.id === decodedMessage.id) &&
+          isHumanWorkMessage(decodedMessage),
+      );
+      patch = {
+        messages: replace(state.messages, decodedMessage),
+        ...(isNewHuman && !activeWork(state)
+          ? { planTurnVersion: state.planTurnVersion + 1 }
+          : {}),
+      };
       break;
     }
-    case "plan.updated":
-      patch = { plans: replace(state.plans, decodePlan(p)) };
+    case "plan.updated": {
+      const decodedPlan = decodePlan(p);
+      const active = activeWork(state);
+      const stamped = decodedPlan
+        ? {
+            ...decodedPlan,
+            ...(!decodedPlan.runId && active ? { runId: active.id } : {}),
+            turnVersion: state.planTurnVersion,
+          }
+        : null;
+      patch = { plans: upsertLatest(state.plans, stamped) };
       break;
+    }
+    case "turn-item.updated": {
+      if (p.type !== "todo_list" && p.type !== "proposed_plan") return state;
+      const decodedPlan = decodePlan(p);
+      if (!decodedPlan) return state;
+      const active = activeWork(state);
+      const stamped = {
+        ...decodedPlan,
+        ...(!decodedPlan.runId && active ? { runId: active.id } : {}),
+        turnVersion: state.planTurnVersion,
+      };
+      patch = { plans: upsertLatest(state.plans, stamped) };
+      break;
+    }
     case "checkpoint.captured":
       patch = { checkpoints: replace(state.checkpoints, decodeCheckpoint(p)) };
       break;
@@ -447,6 +571,67 @@ export const activeWork = (state: WorkState) =>
   state.runs.findLast((run) =>
     ["preparing", "starting", "running", "waiting"].includes(run.status),
   );
+export function activeFooterTodoPlan(
+  state: WorkState,
+  threadItems?: Record<
+    string,
+    {
+      id: string;
+      type: string;
+      planId?: string;
+      runId?: string | null;
+      ordinal: number;
+      startedAt?: string | null;
+      updatedAt?: string;
+      createdBy?: string;
+      scheduledTaskId?: string;
+      senderThreadId?: string;
+      idleCompaction?: unknown;
+    }
+  >,
+  threadRuns?: Record<string, { id: string; status: string; ordinal: number }>,
+): WorkPlan | null {
+  const latest = state.plans.findLast((plan) => plan.kind === "todo_list");
+  if (!latest || isPlanComplete(latest)) return null;
+  if ((latest.turnVersion ?? 0) < state.planTurnVersion) return null;
+  const allRuns: Array<{ id: string; status: string; ordinal: number }> = [
+    ...state.runs,
+    ...(threadRuns ? Object.values(threadRuns) : []),
+  ];
+  const latestRun = latestNonQueuedRun(allRuns);
+  if (latest.runId && latestRun && latest.runId !== latestRun.id) return null;
+  if (threadItems) {
+    const items = Object.values(threadItems);
+    const latestUser = items
+      .filter(
+        (item) =>
+          item.type === "user_message" &&
+          !item.scheduledTaskId &&
+          !item.senderThreadId &&
+          item.createdBy !== "agent" &&
+          typeof item.idleCompaction !== "string",
+      )
+      .sort((a, b) => b.ordinal - a.ordinal)[0];
+    if (latestUser) {
+      if (latest.runId && latestUser.runId && latestUser.runId !== latest.runId) return null;
+      const latestMatchingItem = items
+        .filter(
+          (item) =>
+            item.type === "todo_list" &&
+            (item.planId === latest.id || item.id === latest.id),
+        )
+        .sort((a, b) => b.ordinal - a.ordinal)[0];
+      const userAt = latestUser.startedAt ?? latestUser.updatedAt ?? "";
+      if (latestMatchingItem && latestUser.ordinal > latestMatchingItem.ordinal) {
+        if (!latest.updatedAt || !userAt || latest.updatedAt <= userAt) return null;
+      }
+      if (!latest.runId && !latestMatchingItem && latest.updatedAt && userAt && latest.updatedAt < userAt) {
+        return null;
+      }
+    }
+  }
+  return latest;
+}
 export function checkpointReverted(
   state: WorkState,
   checkpoint: Checkpoint,
