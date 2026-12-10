@@ -28,7 +28,7 @@ export function MessageRevertDialog({ threadId, snippet, target, onClose, onReve
   const [error, setError] = useState("");
   const hintId = useId();
   const live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     if (files.state !== "loading") return;
     let current = true;

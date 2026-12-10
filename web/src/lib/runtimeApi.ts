@@ -756,12 +756,17 @@ export function useRuntimeWork(threadId: string) {
 }
 const NO_CHECKPOINTS: Checkpoint[] = [];
 const noSubscription = () => () => {};
-/** The thread's checkpoints; changes only when one is captured or the snapshot reloads. Null reads nothing. */
-export function useRuntimeCheckpoints(threadId: string | null): Checkpoint[] {
+function useWorkValue<T>(threadId: string | null, pick: (state: WorkState) => T, empty: T): T {
   const source = useMemo(() => (threadId ? runtimeWork(threadId) : null), [threadId]);
-  const get = useCallback(() => source?.getSnapshot().checkpoints ?? NO_CHECKPOINTS, [source]);
+  const get = useCallback(() => (source ? pick(source.getSnapshot()) : empty), [source, pick, empty]);
   return useSyncExternalStore(source?.subscribe ?? noSubscription, get, get);
 }
+const pickCheckpoints = (state: WorkState) => state.checkpoints;
+const pickInstance = (state: WorkState) => state.instance;
+/** The thread's checkpoints; changes only when one is captured or the snapshot reloads. Null reads nothing. */
+export const useRuntimeCheckpoints = (threadId: string | null): Checkpoint[] => useWorkValue(threadId, pickCheckpoints, NO_CHECKPOINTS);
+/** The provider instance the conversation runs on, from T3's thread model selection. Null reads nothing. */
+export const useRuntimeInstance = (threadId: string | null): string => useWorkValue(threadId, pickInstance, "");
 export function useRuntimePlan(threadId: string, planId: string) {
   const source = useMemo(() => runtimeWork(threadId), [threadId]);
   const getPlan = useCallback(

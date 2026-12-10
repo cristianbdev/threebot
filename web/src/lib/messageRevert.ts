@@ -28,11 +28,13 @@ export type RevertGuard = {
   waiting: boolean;
   /** A thread on another machine: its checkpoints aren't read here. */
   remote: boolean;
+  /** The conversation's provider says it can't roll back (Antigravity, Cursor, Grok in T3 Code). */
+  unsupported: boolean;
 };
 
 /** Whether this conversation can be reverted at all right now. */
 export function canRevertConversation(guard: RevertGuard): boolean {
-  return !guard.working && !guard.offline && !guard.readOnly && !guard.waiting && !guard.remote;
+  return !guard.working && !guard.offline && !guard.readOnly && !guard.waiting && !guard.remote && !guard.unsupported;
 }
 
 /**

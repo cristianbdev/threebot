@@ -60,7 +60,7 @@ import type { Bot, Provider, Run, ThreadShell, TurnItem } from "../lib/types";
 import { splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
 import { replyLabel, replyText, type ReplyQuote } from "../lib/reply";
-import { activeFooterTodoPlan, useRuntimeCheckpoints, useRuntimeWork } from "../lib/runtimeApi";
+import { activeFooterTodoPlan, useRuntimeCheckpoints, useRuntimeInstance, useRuntimeWork } from "../lib/runtimeApi";
 import { canRevertConversation, revertTarget, withoutRolledBack, type RevertTarget } from "../lib/messageRevert";
 import { MessageRevertDialog } from "./MessageRevertDialog";
 import { QueuedWork } from "./QueuedWork";
@@ -217,8 +217,8 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
 
   const items = useMemo(() => {
     // Turns a revert rolled back stay in T3's history but are no longer part of the conversation.
-    const loaded = withoutRolledBack(Object.values(data?.items ?? {}), data?.runs);
-    return supplementSubagents(loaded, Object.values(data?.subagents ?? {}), threadId ?? "", loadedRunFloor(loaded, data?.runs ?? {}, data?.hasMoreHistory === true));
+    const loaded = Object.values(data?.items ?? {});
+    return withoutRolledBack(supplementSubagents(loaded, Object.values(data?.subagents ?? {}), threadId ?? "", loadedRunFloor(loaded, data?.runs ?? {}, data?.hasMoreHistory === true)), data?.runs);
   }, [data?.items, data?.subagents, data?.runs, data?.hasMoreHistory, threadId]);
   const providers = useApp((s) => s.providers);
   const sideChat = useApp((s) => s.sideChat);
@@ -274,7 +274,9 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   // Revert to before one of your messages, T3 Code style: only on a live, idle, local conversation.
   const remote = !!threadId && !!threadTarget(threadId).environmentId;
   const checkpoints = useRuntimeCheckpoints(threadId && !remote ? threadId : null);
-  const revertOpen = !!threadId && canRevertConversation({ working, offline, readOnly: archived || data?.stale === true || data?.loaded !== true, waiting: !!shell?.pendingRuntimeRequest, remote });
+  const conversationInstance = useRuntimeInstance(threadId && !remote ? threadId : null);
+  const unsupported = useApp((s) => s.allProviders.find((p) => p.instanceId === conversationInstance)?.supportsConversationRollback === false);
+  const revertOpen = !!threadId && canRevertConversation({ working, offline, readOnly: archived || data?.stale === true || data?.loaded !== true, waiting: !!shell?.pendingRuntimeRequest, remote, unsupported });
   const revertTargets = useMemo(() => {
     const targets = new Map<string, RevertTarget>();
     if (!revertOpen || !checkpoints.length) return targets;

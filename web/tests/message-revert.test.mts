@@ -149,7 +149,7 @@ test("turns without a ready checkpoint, or from an older T3 without run ordinals
 });
 
 test("guardrails: running, waiting, offline, read-only or remote conversations can't revert", () => {
-  const idle = { working: false, offline: false, readOnly: false, waiting: false, remote: false };
+  const idle = { working: false, offline: false, readOnly: false, waiting: false, remote: false, unsupported: false };
   assert.equal(canRevertConversation(idle), true);
   for (const key of Object.keys(idle)) assert.equal(canRevertConversation({ ...idle, [key]: true }), false, key);
 });
@@ -221,6 +221,15 @@ test("no revert while the Bot is running, waiting, offline, on a saved copy, arc
   await act(async () => { useApp.setState({ bots: { [bot.slug as string]: { ...bot, mainThreadId: "a-newer-thread" } } }); });
   await settle();
   assert.equal(revertButton("Second qestion"), null, "archived Bot");
+});
+
+test("no revert on a provider that says it can't roll a conversation back", async () => {
+  useApp.setState({ allProviders: [{ instanceId: "codex", driver: "antigravity", displayName: "Antigravity", enabled: true, status: "ready", models: [], supportsConversationRollback: false }] });
+  try {
+    await renderChat();
+    assert.ok(messageRow("Second qestion"));
+    assert.equal(revertButton("Second qestion"), null);
+  } finally { useApp.setState({ allProviders: [] }); }
 });
 
 test("a thread on another machine offers no revert", async () => {
@@ -322,3 +331,4 @@ test("phones reach Revert from the message actions menu", async () => {
   await click(messageRow("Also check tests")?.querySelector<HTMLButtonElement>(".chat-message-action-trigger"));
   assert.equal([...document.querySelectorAll('[role="menu"] button[role="menuitem"]')].some((node) => node.textContent === "Revert to here"), false);
 });
+
