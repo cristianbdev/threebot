@@ -189,6 +189,9 @@ export function FirstRunWizard({
   }, [connected, readyProviders]);
   const hasConnectedAccount = readyCount > 0;
   readyCountRef.current = readyCount;
+  // T3 can answer before its providers arrive. Until the user touches the account step, a ready
+  // account showing up later still skips it.
+  const accountUntouched = useRef(true);
 
   const template = templateById(templateId);
   // Step 1 stays in this run's numbering once it was shown, even after T3 answers.
@@ -226,6 +229,13 @@ export function FirstRunWizard({
     if (answer) t3Connected();
     else setError("T3 Code still isn't answering. Start it, then check again.");
   };
+
+  const arrivedReady = readyProviders.length > 0;
+  useEffect(() => {
+    if (step !== "account" || !accountUntouched.current || !arrivedReady) return;
+    setAccountReady(true);
+    setStep(nextStep("account", { t3Ready: ready, accountReady: true }));
+  }, [step, arrivedReady]);
 
   // Step 1 asks the gateway whether it can install and start T3 Code itself (only on this machine).
   useEffect(() => {
@@ -426,8 +436,9 @@ export function FirstRunWizard({
       </>
     );
   } else if (step === "account") {
+    const touched = () => { accountUntouched.current = false; };
     body = (
-      <>
+      <div className="contents" onPointerDownCapture={touched} onKeyDownCapture={touched}>
         <p className="text-[14.5px] leading-relaxed text-muted">
           {readyCount > 0
             ? `${readyCount} AI ${readyCount === 1 ? "account is" : "accounts are"} already ready in T3 Code. Continue now or connect another.`
@@ -436,7 +447,7 @@ export function FirstRunWizard({
         <ProviderAccountList
           variant="grouped"
           connectedIds={connectedIds}
-          onConnected={(provider) => setConnected((list) => (list.includes(provider) ? list : [...list, provider]))}
+          onConnected={(provider) => { touched(); setConnected((list) => (list.includes(provider) ? list : [...list, provider])); }}
         />
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <p className="flex items-center gap-1.5 text-[12.5px] text-muted">
@@ -453,7 +464,7 @@ export function FirstRunWizard({
             </button>
           )}
         </div>
-      </>
+      </div>
     );
     footer = (
       <div className="flex flex-wrap items-center justify-between gap-3">

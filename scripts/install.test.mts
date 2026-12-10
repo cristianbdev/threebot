@@ -121,9 +121,9 @@ after(() => {
 
 type Run = { code: number | null; out: string; home: string; bin: string; userHome: string };
 let runs = 0;
-/** Runs an installer the way the one-liner does (the script on stdin for sh), in a fresh home. */
-function install({ env = {}, args = [], path: pathDirs = [] }: { env?: Record<string, string>; args?: string[]; path?: string[] } = {}): Promise<Run> {
-  const userHome = path.join(work, `home-${++runs}`);
+/** Runs an installer the way the one-liner does (the script on stdin for sh), in a fresh home or again in <again>'s. */
+function install({ env = {}, args = [], path: pathDirs = [], again }: { env?: Record<string, string>; args?: string[]; path?: string[]; again?: Run } = {}): Promise<Run> {
+  const userHome = again?.userHome ?? path.join(work, `home-${++runs}`);
   const home = path.join(userHome, ".threebot");
   const bin = path.join(userHome, ".local", "bin");
   mkdirSync(userHome, { recursive: true });
@@ -172,15 +172,9 @@ test("an old Node gets a private, checksummed Node; threebot lands on PATH; `up`
     assert.equal(rc.split(run.bin).length - 1, 1, "one PATH line");
     // Again: the private Node is reused, the PATH line isn't repeated.
     requests.length = 0;
-    const child = spawnSync("sh", ["-s", "--", "--no-up"], {
-      input: readFileSync(path.join(root, "install.sh")),
-      env: { HOME: run.userHome, THREEBOT_HOME: run.home, THREEBOT_INSTALL_BIN_DIR: run.bin, SHELL: "/bin/bash",
-        PATH: [oldNodeDir(), "/usr/local/bin", "/usr/bin", "/bin"].join(":"), THREEBOT_VERSION: VERSION,
-        THREEBOT_RELEASE_BASE_URL: "http://127.0.0.1:1/unused", THREEBOT_NODE_VERSION: NODE_VERSION, THREEBOT_NODE_BASE_URL: "http://127.0.0.1:1/unused" },
-      encoding: "utf8",
-    });
-    // The release download fails (nothing serves port 1), but only after the Node step passed offline.
-    assert.match(child.stderr, /download failed: http:\/\/127\.0\.0\.1:1\/unused\/v9\.9\.9/);
+    const again = await install({ again: run, path: [oldNodeDir()], env: quiet, args: ["--no-up"] });
+    assert.equal(again.code, 0, again.out);
+    assert.equal(nodeRequests().length, 0, "no second Node download");
     assert.equal(readFileSync(rcFile(run), "utf8"), rc, "the startup file is unchanged");
   }
 });

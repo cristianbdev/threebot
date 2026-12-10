@@ -244,6 +244,25 @@ test("with T3 and an AI account already ready, setup is one step: the Bot, with 
   await act(async () => root.unmount());
 });
 
+test("a ready AI account that arrives after T3 answers still skips the account step, until the user acts on it", async () => {
+  const root = await mount({ checkT3: async () => true, onFinish: () => {} });
+  assert.equal(step(), "account", "no providers yet");
+  await act(async () => { useApp.setState({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, status: "ready", models: [] }] }); await flush(); });
+  assert.equal(step(), "bot", "T3's providers arrived with one ready");
+  assert.match(text(), /Step 1 of 1/);
+  assert.match(document.querySelector("[data-accounts-ready]")!.textContent!, /1 AI account ready/);
+  await act(async () => root.unmount());
+
+  // Someone already picking an account isn't moved on under their cursor.
+  document.body.innerHTML = "";
+  useApp.setState({ providers: [] });
+  const second = await mount({ checkT3: async () => true, onFinish: () => {} });
+  await act(async () => { document.querySelector('[data-provider="claudeAgent"]')!.dispatchEvent(new window.Event("pointerdown", { bubbles: true })); await flush(); });
+  await act(async () => { useApp.setState({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, status: "ready", models: [] }] }); await flush(); });
+  assert.equal(step(), "account");
+  await act(async () => second.unmount());
+});
+
 test("step 1 installs and starts T3 Code in one click, shows its progress, and moves on once T3 answers", async () => {
   const task = (state: string, step: string | null, extra: Record<string, unknown> = {}) => ({ state, step, message: null, error: null, warning: null, ...extra });
   const status = (t: ReturnType<typeof task>) => ({ needsT3: true, remoteOnly: false, localAllowed: true, t3Url: "http://127.0.0.1:3773", t3Installed: false, t3Reachable: false, t3Version: null, platform: "darwin", task: t });
