@@ -89,6 +89,25 @@ export function isNewerVersion(
   return cmp !== null && cmp > 0;
 }
 
+/**
+ * What to do with What's New when the app starts on `runningVersion`:
+ * - a brand-new install (nothing saved yet) saves the running version silently and shows nothing, so the
+ *   first launch lands in the user's Bot rather than a changelog (`showOnFirstRun: false`);
+ * - a later launch on a newer version than the one saved returns "show" (the caller saves it once shown);
+ * - anything else, including a development build (0.0.0), returns "none".
+ */
+export function whatsNewOnLaunch(
+  runningVersion: string | null | undefined,
+  storage: StorageLike | null | undefined = defaultStorage(),
+  key = WHATS_NEW_STORAGE_KEY,
+): "seeded" | "show" | "none" {
+  const running = normalizeVersion(runningVersion);
+  if (!running || running === "0.0.0") return "none";
+  const seen = readLastSeenVersion(storage, key);
+  if (!seen) return writeLastSeenVersion(running, storage, key) ? "seeded" : "none";
+  return isNewerVersion(running, seen, { showOnFirstRun: false }) ? "show" : "none";
+}
+
 // ---------- WhatsNewModal ----------
 
 export type WhatsNewModalProps = {
@@ -144,8 +163,8 @@ export type WhatsNewDialogProps = {
 };
 
 /**
- * The changelog modal, opened only on request. There is no floating badge: it covered the composer's
- * Send button on phones and appeared on fresh installs.
+ * The changelog modal: opened on request, and once on the first launch after an upgrade (never on a fresh
+ * install; see whatsNewOnLaunch). There is no floating badge: it covered the composer's Send button on phones.
  */
 export function WhatsNewDialog({ release, fallbackSummary, open, onOpenChange }: WhatsNewDialogProps) {
   if (!release || !open) return null;

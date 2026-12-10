@@ -51,6 +51,7 @@ const {
   normalizeVersion,
   readLastSeenVersion,
   writeLastSeenVersion,
+  whatsNewOnLaunch,
 } = mod;
 
 after(async () => {
@@ -121,6 +122,30 @@ test("semver comparison and localStorage version helpers handle upgrades, equal 
   assert.equal(readLastSeenVersion(), null);
   assert.equal(writeLastSeenVersion("v0.1.40"), true);
   assert.equal(readLastSeenVersion(), "0.1.40");
+});
+
+test("a brand-new install seeds the running version silently; the next upgrade shows What's New once", () => {
+  // First launch ever: nothing saved yet, so nothing shows and the running version is remembered.
+  assert.equal(localStorage.getItem(WHATS_NEW_STORAGE_KEY), null);
+  assert.equal(isNewerVersion("0.1.44", null, { showOnFirstRun: false }), false, "showOnFirstRun: false");
+  assert.equal(whatsNewOnLaunch("v0.1.44"), "seeded");
+  assert.equal(localStorage.getItem(WHATS_NEW_STORAGE_KEY), "0.1.44");
+  // Relaunching the same version stays quiet.
+  assert.equal(whatsNewOnLaunch("0.1.44"), "none");
+  // Upgrading shows it; the host saves the new version once shown, so the launch after is quiet again.
+  assert.equal(whatsNewOnLaunch("0.1.45"), "show");
+  assert.equal(localStorage.getItem(WHATS_NEW_STORAGE_KEY), "0.1.44", "not saved until shown");
+  writeLastSeenVersion("0.1.45");
+  assert.equal(whatsNewOnLaunch("0.1.45"), "none");
+  // A downgrade, a development build, or no version at all shows nothing and saves nothing.
+  assert.equal(whatsNewOnLaunch("0.1.40"), "none");
+  localStorage.clear();
+  assert.equal(whatsNewOnLaunch("0.0.0"), "none");
+  assert.equal(whatsNewOnLaunch(null), "none");
+  assert.equal(localStorage.getItem(WHATS_NEW_STORAGE_KEY), null);
+  // Storage that refuses writes never shows it either.
+  const refusing = { getItem: () => null, setItem: () => { throw new Error("quota"); } };
+  assert.equal(whatsNewOnLaunch("0.1.44", refusing), "none");
 });
 
 test("WhatsNewDialog has no floating badge and opens the changelog only on request", async () => {

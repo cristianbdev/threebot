@@ -80,7 +80,12 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 
-async function mount(state: Record<string, unknown>, props: Record<string, unknown> = {}) {
+/** Enough real use for the star card (three finished turns), as the app's recorder would have saved it. */
+const VALUED = JSON.stringify({ turns: 3, routine: false, last: {} });
+
+/** These tests are about which card shows; the star card's value gate has its own tests (star-reminder). */
+async function mount(state: Record<string, unknown>, props: Record<string, unknown> = {}, { value = true }: { value?: boolean } = {}) {
+  if (value) localStorage.setItem("bot.valueSignals", VALUED);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => {
     useApp.setState({ settings: { sections: [], beta: { projects: false } }, bots: { alpha: bot }, threads: {}, previews: {}, ...state });
@@ -96,7 +101,7 @@ async function mount(state: Record<string, unknown>, props: Record<string, unkno
 }
 
 test("an unanswered install sees the stats card once a Bot has answered, and never the star card with it", async () => {
-  const view = await mount({});
+  const view = await mount({}, {}, { value: false });
   try {
     assert.equal(view.stats(), null, "no reply yet");
     assert.equal(view.star(), null);
@@ -121,6 +126,14 @@ test("inline Preview payload toggle shows sanitized JSON directly in the sidebar
     assert.match(pre!.textContent ?? "", /"installType": "runtime"/);
     await act(async () => { toggle.click(); await flush(); });
     assert.equal(view.stats()!.querySelector("pre"), null, "toggle hides preview cleanly");
+  } finally { await view.unmount(); }
+});
+
+test("an install valued by a routine before any reply still gets the stats question first", async () => {
+  const view = await mount({});
+  try {
+    assert.ok(view.stats(), "stats first");
+    assert.equal(view.star(), null, "one quiet card at a time");
   } finally { await view.unmount(); }
 });
 
@@ -161,6 +174,18 @@ test("installs that answered in the first-run wizard, or block stats, never see 
   localStorage.setItem(STATS_ASKED_KEY, "1");
   const local = await mount(answered);
   try { assert.equal(local.stats(), null); } finally { await local.unmount(); }
+});
+
+test("after the stats answer, the star card still waits for real value", async () => {
+  telemetry = { asked: true, blockedBy: null, enabled: false };
+  const view = await mount(answered, {}, { value: false });
+  try {
+    assert.equal(view.stats(), null);
+    assert.equal(view.star(), null, "a first reply isn't enough for the star card");
+    await act(async () => { localStorage.setItem("bot.valueSignals", VALUED); window.dispatchEvent(new Event("threebot:value-signals")); await flush(); });
+    assert.ok(view.star(), "shown at three finished turns");
+    assert.equal(view.stats(), null, "never two cards at once");
+  } finally { await view.unmount(); }
 });
 
 test("nothing shows while the first-run wizard is open", async () => {

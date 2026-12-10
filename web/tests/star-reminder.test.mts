@@ -8,8 +8,8 @@ import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
-// The one-time "Star Threebot on GitHub" card: hidden until a Bot has answered, and gone for good once
-// Star or × is clicked.
+// The one-time "Star Threebot on GitHub" card: hidden until Threebot has proven useful (three finished Bot
+// turns, or a routine of the user's own), and gone for good once Star or × is clicked.
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
   constructor() { super(); channels.push(this); }
@@ -45,6 +45,7 @@ const bundle = await buildOnce({
       export { createRoot } from "react-dom/client";
       export { StarReminder } from ${JSON.stringify(join(src, "components/StarReminder.tsx"))};
       export { hasCompletedReply, starReminderDue, STAR_URL, STAR_DISMISSED_KEY } from ${JSON.stringify(join(src, "lib/starReminder.ts"))};
+      export { completedReplies, hasOwnRoutine, recordValueSignals, starValueReached, STAR_MIN_TURNS, VALUE_SIGNALS_KEY } from ${JSON.stringify(join(src, "lib/valueSignals.ts"))};
       export { useApp } from ${JSON.stringify(join(src, "store.ts"))};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:star-reminder", write: false },
@@ -52,7 +53,7 @@ const bundle = await buildOnce({
 const directory = await mkdtemp(join(tmpdir(), "star-reminder-test-"));
 const file = join(directory, "star-reminder.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, StarReminder, hasCompletedReply, starReminderDue, STAR_URL, STAR_DISMISSED_KEY, useApp } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, StarReminder, hasCompletedReply, starReminderDue, STAR_URL, STAR_DISMISSED_KEY, completedReplies, hasOwnRoutine, recordValueSignals, starValueReached, STAR_MIN_TURNS, VALUE_SIGNALS_KEY, useApp } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -75,8 +76,12 @@ beforeEach(() => {
   puts.length = 0;
 });
 
-/** Mount the card on a fresh root with this state; returns the root and the card (or null). */
-async function mount(state: Record<string, unknown>) {
+/** Enough real use for the card (three finished turns), as the app's recorder would have saved it. */
+const valued = () => localStorage.setItem(VALUE_SIGNALS_KEY, JSON.stringify({ turns: STAR_MIN_TURNS, routine: false, last: {} }));
+
+/** Mount the card on a fresh root with this state; returns the root and the card (or null). Valued unless told not to be. */
+async function mount(state: Record<string, unknown>, { value = true }: { value?: boolean } = {}) {
+  if (value) valued();
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => {
     useApp.setState({ settings: settings(), bots: { alpha: bot }, threads: {}, previews: {}, ...state });
@@ -106,16 +111,45 @@ test("due only with loaded settings, real usage and no dismissal", () => {
   assert.equal(starReminderDue(settings(), true, true), false);
 });
 
-test("hidden on a cold or empty load, shown once a Bot has answered", async () => {
-  const { root, card } = await mount({ settings: null });
+test("finished turns are counted once each, however often the app repaints", () => {
+  const at = (n: number) => `2026-12-06T10:0${n}:00Z`;
+  assert.deepEqual(completedReplies({ alpha: bot }, { "t-alpha": finished }, reply), { "t-alpha": "2026-12-06T10:00:00Z" });
+  assert.deepEqual(completedReplies({ alpha: bot }, { "t-alpha": running }, reply), {}, "still running");
+  recordValueSignals({ "t-alpha": at(1) }, false);
+  recordValueSignals({ "t-alpha": at(1) }, false);
+  assert.equal(starValueReached(), false, "one turn, seen twice");
+  recordValueSignals({ "t-alpha": at(2) }, false);
+  assert.equal(starValueReached(), false, "two turns");
+  recordValueSignals({ "t-alpha": at(3) }, false);
+  assert.equal(starValueReached(), true, "three turns");
+  localStorage.clear();
+  recordValueSignals({}, true);
+  assert.equal(starValueReached(), true, "a routine of the user's own is enough on its own");
+  recordValueSignals({}, false);
+  assert.equal(starValueReached(), true, "and stays counted after the routine is removed");
+});
+
+test("the automatic memory tidy-up isn't a routine of the user's own", () => {
+  const bots = { alpha: { ...bot, projectId: "p-alpha", memoryTidyRoutineId: "tidy-1" } };
+  const task = (over: Record<string, unknown>) => ({ id: "r-1", title: "Morning briefing", projectId: "p-alpha", ...over });
+  assert.equal(hasOwnRoutine(bots, []), false);
+  assert.equal(hasOwnRoutine(bots, [task({ id: "tidy-1", title: "Renamed tidy" })]), false, "linked tidy routine");
+  assert.equal(hasOwnRoutine(bots, [task({ id: "tidy-2", title: "Tidy memory" })]), false, "tidy routine made before the link");
+  assert.equal(hasOwnRoutine(bots, [task({ projectId: "someone-else" })]), false, "not one of the user's Bots");
+  assert.equal(hasOwnRoutine(bots, [task({})]), true);
+});
+
+test("hidden on a cold boot and through the first two turns, shown at the third or with a routine", async () => {
+  const { root, card } = await mount({ settings: null }, { value: false });
   try {
     assert.equal(card(), null, "before settings load");
-    await act(async () => useApp.setState({ settings: settings() }));
-    assert.equal(card(), null, "no conversation yet");
-    await act(async () => useApp.setState({ threads: { "t-alpha": running }, previews: asked }));
-    assert.equal(card(), null, "first turn still running");
-    await act(async () => useApp.setState(answered));
-    assert.ok(card(), "shown after a completed reply");
+    await act(async () => useApp.setState({ settings: settings(), ...answered }));
+    assert.equal(card(), null, "a first reply isn't enough");
+    await act(async () => recordValueSignals({ "t-alpha": "2026-12-06T10:00:00Z" }, false));
+    await act(async () => recordValueSignals({ "t-alpha": "2026-12-06T10:05:00Z" }, false));
+    assert.equal(card(), null, "two turns");
+    await act(async () => recordValueSignals({ "t-alpha": "2026-12-06T10:10:00Z" }, false));
+    assert.ok(card(), "shown after the third finished turn");
     assert.match(card()!.textContent ?? "", /Enjoying Threebot\?/);
     assert.ok(card()!.querySelector('a[aria-label="Star Threebot on GitHub"]'));
     // The next turn starting doesn't make it flicker away.
@@ -123,6 +157,15 @@ test("hidden on a cold or empty load, shown once a Bot has answered", async () =
     assert.ok(card(), "stays while the next turn runs");
   } finally {
     await act(async () => root.unmount());
+  }
+  localStorage.clear();
+  const routine = await mount({ settings: settings() }, { value: false });
+  try {
+    assert.equal(routine.card(), null, "no value yet");
+    await act(async () => recordValueSignals({}, true));
+    assert.ok(routine.card(), "a routine of the user's own is enough");
+  } finally {
+    await act(async () => routine.root.unmount());
   }
 });
 
