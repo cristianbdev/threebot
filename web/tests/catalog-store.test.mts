@@ -195,6 +195,27 @@ test("TemplateStore filters categories, previews v2 detail sheet with zero-token
     assert.ok(prLink, "pre-filled GitHub PR link rendered");
     assert.match(prLink.href, /^https:\/\/github\.com\/swk-tools\/threebot-catalog\/new\/main\?/);
     assert.equal(new URL(prLink.href).searchParams.get("filename"), "templates/audit-helper.json");
+
+    // …and a second way to share: copy the JSON and land on threebot.dev's Submit form, paste box open.
+    const siteLink = shareModal.querySelector<HTMLAnchorElement>("a[data-catalog-site-submit]");
+    assert.ok(siteLink, "Submit to threebot.dev/catalog link rendered");
+    assert.equal(siteLink.href, "https://threebot.dev/catalog/?submit=template#submit");
+    assert.match(siteLink.textContent ?? "", /Submit to threebot\.dev\/catalog/);
+    // A refused clipboard never sends someone to the catalog empty-handed: no new tab, and a manual-copy hint.
+    const opened: string[] = [];
+    const previousOpen = window.open;
+    const previousClipboard = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
+    Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } });
+    window.open = ((url: string) => { opened.push(String(url)); return null; }) as typeof window.open;
+    try {
+      await click(siteLink);
+      assert.deepEqual(opened, [], "no tab opens when the JSON could not be copied");
+      assert.match(shareModal.querySelector('[role="alert"]')?.textContent ?? "", /Couldn't copy automatically/);
+    } finally {
+      window.open = previousOpen;
+      if (previousClipboard) Object.defineProperty(window.navigator, "clipboard", previousClipboard);
+      else delete (window.navigator as { clipboard?: unknown }).clipboard;
+    }
   } finally {
     globalThis.fetch = previousFetch;
     await act(async () => root.unmount());

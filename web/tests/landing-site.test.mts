@@ -23,7 +23,9 @@ const PAGES: Record<string, string> = {
   'https://threebot.dev/catalog/': 'catalog/index.html',
   'https://threebot.dev/vs/grok-bot/': 'vs/grok-bot/index.html',
   'https://threebot.dev/vs/openclaw/': 'vs/openclaw/index.html',
+  'https://threebot.dev/vs/kinbot/': 'vs/kinbot/index.html',
 };
+const VS_PAGES = ['vs/grok-bot/index.html', 'vs/openclaw/index.html', 'vs/kinbot/index.html'];
 const RELEASES = 'https://github.com/swk-tools/threebot/releases/latest';
 const SOURCE = 'https://github.com/swk-tools/threebot';
 
@@ -74,7 +76,7 @@ test('the landing page describes the app and answers the common questions', () =
 });
 
 test('the comparison pages carry an app and an FAQ, and are linked from the landing page and docs', () => {
-  for (const page of ['vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+  for (const page of VS_PAGES) {
     const found = types(read(page));
     assert.ok(found.includes('SoftwareApplication') && found.includes('FAQPage'), `${page} has ${found}`);
   }
@@ -82,8 +84,54 @@ test('the comparison pages carry an app and an FAQ, and are linked from the land
     has(read(page), /href="(https:\/\/threebot\.dev)?\/catalog\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/grok-bot\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/openclaw\/"/, page);
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/kinbot\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/roadmap\/"/, page);
   }
+  // The landing page's #compare section links every comparison page from its .vs-links bar.
+  const vsLinks = read('index.html').match(/<p class="vs-links[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? '';
+  for (const slug of ['grok-bot', 'openclaw', 'kinbot']) has(vsLinks, new RegExp(`href="https://threebot\\.dev/vs/${slug}/"`), `.vs-links ${slug}`);
+  // Each comparison page links the other two, in its footer and its closing "See also".
+  for (const page of VS_PAGES) {
+    const html = read(page);
+    const footer = html.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? '';
+    const see = html.match(/<p class="see">([\s\S]*?)<\/p>/)?.[1] ?? '';
+    for (const slug of ['grok-bot', 'openclaw', 'kinbot']) {
+      if (page === `vs/${slug}/index.html`) continue;
+      has(footer, new RegExp(`href="/vs/${slug}/"`), `${page} footer links /vs/${slug}/`);
+      has(see, new RegExp(`href="/vs/${slug}/"`), `${page} see-also links /vs/${slug}/`);
+    }
+  }
+});
+
+test('the comparison tables describe Threebot v0.1.43 and stay honest', () => {
+  for (const page of ['index.html', ...VS_PAGES]) {
+    const table = read(page).match(/<div class="compare[^"]*">([\s\S]*?)<\/table>/)?.[1] ?? '';
+    // The column names the release it describes; the deploy keeps that label on the latest release.
+    has(table, /<th scope="col" class="us">[\s\S]*?Threebot <small class="ver">v\d+\.\d+\.\d+<\/small>/, `${page} labels the Threebot column with a version`);
+    has(table, /Windows <code>\.exe<\/code>[\s\S]*?1&ndash;3 step first run/, `${page} install & first run`);
+    has(table, /Settings &rarr; Apps/, `${page} unified Settings → Apps`);
+    has(table, /18 brand-logo connectors/, `${page} brand-logo catalog`);
+    lacks(table, /wallpaper|\/compact/i, `${page} drops cut features`);
+  }
+  for (const page of VS_PAGES) {
+    const html = read(page);
+    has(html, /"softwareVersion": "0\.1\.43"/, page);
+    has(html, /<code>\.bot\/skills\/<\/code>/, `${page} cross-harness skills`);
+    has(html, /8 (?:built-in )?languages/, `${page} languages`);
+    has(html, /HTML and Mermaid/, `${page} visualizations`);
+    // The installers run `threebot up` themselves now.
+    lacks(html, /install\.sh \| sh &amp;&amp; threebot up|install\.ps1 \| iex; threebot up/, `${page} one-command install`);
+    lacks(html, /trash|terrible|worse than/i, `${page} stays neutral`);
+  }
+  const kinbot = read('vs/kinbot/index.html');
+  has(kinbot, /Kinbot importer/, 'the KinBot page names the built-in importer');
+  has(kinbot, /Import from existing agents/, 'and where to find it');
+  has(kinbot, /AGPL-3\.0/, 'KinBot license');
+  has(kinbot, /Telegram, Discord, Slack, WhatsApp, Signal and Matrix/, 'KinBot channels');
+  has(kinbot, /archived[\s\S]{0,120}Hivekeep/, 'notes that KinBot continues as Hivekeep');
+  has(kinbot, /\$0 markup/, '$0 markup');
+  has(kinbot, /Claude, Codex, Gemini, Cursor, Grok, Pi or local models through Ollama/, 'runs on T3 Code providers');
+  has(kinbot, /<link rel="stylesheet" href="\/vs\/vs\.css" \/>/, 'shares the comparison pages\' design system');
 });
 
 test('the landing page ships an interactive Model Picker with latest Claude, Codex, Gemini and Meta models', () => {
@@ -115,7 +163,7 @@ test('the roadmap page shows upcoming Soon™ work and dated shipped releases wi
 });
 
 test('every call to action offers Download and the GitHub source', () => {
-  for (const file of ['index.html', 'vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+  for (const file of ['index.html', ...VS_PAGES]) {
     const ctas = [...read(file).matchAll(/<div class="cta[^"]*">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
     assert.ok(ctas.length >= 2, `${file} has a hero and a closing call to action`);
     for (const cta of ctas) {
@@ -228,7 +276,7 @@ test('the catalog page browses connectors and templates and submits through GitH
 // Pages whose nav must surface Catalog, Roadmap and Docs on phones, with the CSS that styles their nav.
 const NAV_PAGES: Record<string, string> = {
   'index.html': 'index.html', 'roadmap/index.html': 'roadmap/index.html', 'catalog/index.html': 'catalog/index.html',
-  'vs/grok-bot/index.html': 'vs/vs.css', 'vs/openclaw/index.html': 'vs/vs.css',
+  'vs/grok-bot/index.html': 'vs/vs.css', 'vs/openclaw/index.html': 'vs/vs.css', 'vs/kinbot/index.html': 'vs/vs.css',
   'docs/index.html': 'docs/index.html', 'docs/catalog-templates/index.html': 'docs/catalog-templates/index.html',
 };
 test('every page links Catalog, Roadmap and Docs in its nav and keeps them on phones (no hidden nav at 760px)', () => {
@@ -245,7 +293,7 @@ test('every page links Catalog, Roadmap and Docs in its nav and keeps them on ph
     has(phone, /\.nav \.links \{ order: 9; flex: 1 0 100%;[^}]*overflow-x: auto;/, `${cssFile} puts the links on their own scrollable row`);
   }
   // Footers name the catalog too.
-  for (const page of ['index.html', 'roadmap/index.html', 'catalog/index.html', 'docs/index.html', 'vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+  for (const page of ['index.html', 'roadmap/index.html', 'catalog/index.html', 'docs/index.html', ...VS_PAGES]) {
     const footer = read(page).match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? '';
     has(footer, /href="(https:\/\/threebot\.dev)?\/catalog\/"/, `${page} footer links the catalog`);
   }
@@ -253,11 +301,43 @@ test('every page links Catalog, Roadmap and Docs in its nav and keeps them on ph
   has(read('docs/catalog-templates/index.html'), /href="https:\/\/threebot\.dev\/catalog\/"/, 'the catalog guide links the directory');
 });
 
-test('llms.txt and llms-full.txt document the catalog directory and its source repo', () => {
+test('llms.txt and llms-full.txt document the catalog directory, its source repo and every comparison page', () => {
   for (const file of ['llms.txt', 'llms-full.txt']) {
     has(read(file), /https:\/\/threebot\.dev\/catalog\//, file);
     has(read(file), /swk-tools\/threebot-catalog/, file);
+    for (const slug of ['grok-bot', 'openclaw', 'kinbot']) has(read(file), new RegExp(`https://threebot\\.dev/vs/${slug}/`), `${file} ${slug}`);
   }
+  has(read('llms-full.txt'), /### Threebot vs KinBot[\s\S]*?\| License \| MIT \| Open source \(AGPL-3\.0\) \|/, 'llms-full.txt KinBot table');
+  has(read('llms-full.txt'), /\*\*Is Threebot a KinBot alternative\?\*\*/, 'llms-full.txt KinBot FAQ');
+});
+
+test('catalog cards deep-link and copy a shareable link, and ?submit= lands in the Submit form with a paste box', () => {
+  const html = read('catalog/index.html');
+  // Deep links: ?tab=<tab>&item=<id> (and #template-<id> / #connector-<id>) open, highlight and scroll to one card.
+  has(html, /const SITE = "https:\/\/threebot\.dev\/catalog\/"/, 'shared links point at the public directory');
+  has(html, /params\.get\("item"\)/, 'item query parameter');
+  has(html, /#\(template\|connector\)-/, 'card hash deep links');
+  has(html, /if \(state\.item\) p\.set\("item", state\.item\)/, 'the item stays in the URL until you browse away');
+  has(html, /const focusItem = \(\) => \{[\s\S]*?card\.classList\.add\("linked"\)[\s\S]*?more\.open = true[\s\S]*?scrollIntoView/, 'opens, highlights and scrolls to the linked card');
+  has(html, /\.card\.linked \{/, 'linked card style');
+  // A Copy link button on every connector and template card.
+  has(html, /const itemLink = \(tab, id\) => `\$\{SITE\}\?` \+ new URLSearchParams\(\{ tab, item: id \}\)/, 'item link builder');
+  has(html, /linkBtn\("connectors", c\.id, c\.name\)/, 'connector cards copy a link');
+  has(html, /linkBtn\("templates", t\.id, t\.name\)/, 'template cards copy a link');
+  has(html, /"Copy link"/, 'Copy link label');
+  has(html, /<symbol id="i-link"/, 'link icon');
+  // ?submit=template|connector or #submit opens the form; from the app, the paste box opens with the JSON ready.
+  has(html, /const ask = params\.get\("submit"\)/, 'submit query parameter');
+  has(html, /ask === "template" \|\| ask === "connector"/, 'submit kind preset');
+  has(html, /<details class="importer" data-importer>[\s\S]*?Paste JSON to fill the form[\s\S]*?data-import-text[\s\S]*?data-import-fill[\s\S]*?data-import-paste/, 'paste/import box in the Submit form');
+  has(html, /j\.schemaVersion === "threebot-template-v2"\) fillTemplate\(j\)[\s\S]*?j\.schemaVersion === "threebot-connector-v1"\) fillConnector\(j\)/, 'imports both schemas');
+  has(html, /!i\.closest\("\[data-importer\]"\)/, 'the secret guard scans the filled fields, not the raw paste box');
+  // Routine gates survive an import (and can be written by hand), validated like the catalog does.
+  has(html, /name: "r-gate"[\s\S]*?name: "r-gate-timeout"/, 'routine gate fields');
+  has(html, /prefill\.gateScript[\s\S]*?prefill\.gateTimeoutSeconds/, 'import keeps routine gates');
+  has(html, /if \(gate\) r\.gateScript = gate;[\s\S]*?gate script needs 3–600 characters[\s\S]*?gate timeout must be 1–60 whole seconds/, 'gates are serialized and validated');
+  has(html, /Settings → Apps → Browse/, 'connector cards point at Settings → Apps');
+  lacks(html, /Settings → MCP servers → Browse Catalog|Settings &rarr; MCP servers/, 'no pre-#295 settings path');
 });
 
 test('the deploy workflow publishes the pages, the llms files and both installers', () => {
@@ -274,6 +354,7 @@ test('the deploy workflow publishes the pages, the llms files and both installer
     'cp web/src/landing/sw-reset.js _site/sw.js',
   ]) assert.ok(workflow.includes(line), line);
   assert.match(workflow, /_site\/vs\/\*\/index\.html/, 'the release version is written into the comparison pages too');
+  assert.match(workflow, /<small class=\\"ver\\">v\$version<\/small>[^\n]*_site\/vs\/\*\/index\.html/, 'the comparison tables carry the latest release label');
   assert.match(workflow, /_site\/roadmap\/index\.html/, 'the release version and stars are written into the roadmap page too');
   assert.match(workflow, /data-star-count/, 'the live star count is written into the landing page on deploy');
   assert.match(workflow, /sed -i "s\|\\"softwareVersion\\"[^\n]*_site\/catalog\/index\.html _site\/welcome\/catalog\/index\.html/, 'the release version is written into the catalog page');

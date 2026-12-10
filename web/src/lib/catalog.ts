@@ -15,6 +15,7 @@ import type { McpServerInput, McpValueInput } from "./mcp";
 export {
   buildCatalogPrUrl,
   CATALOG_REPO,
+  CATALOG_SITE_SUBMIT_TEMPLATE_URL,
   CATALOG_TEMPLATE_SCHEMA_VERSION,
   composeTemplateInstructions,
   connectorIconUrl,

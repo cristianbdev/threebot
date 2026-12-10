@@ -50,7 +50,7 @@
       "operatingSystem": "macOS, Linux, Windows, iOS (PWA), Android (PWA)",
       "url": "https://threebot.dev/",
       "downloadUrl": "https://github.com/swk-tools/threebot/releases/latest",
-      "softwareVersion": "0.1.41",
+      "softwareVersion": "0.1.43",
       "codeRepository": "https://github.com/swk-tools/threebot",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
@@ -84,7 +84,7 @@
         {
           "@type": "Question",
           "name": "How do I install Threebot?",
-          "acceptedAnswer": { "@type": "Answer", "text": "On macOS or Linux run: curl -fsSL https://threebot.dev/install.sh | sh && threebot up. On Windows run irm https://threebot.dev/install.ps1 | iex in PowerShell, or download Threebot-Setup.exe from https://github.com/swk-tools/threebot/releases/latest. Threebot needs T3 Code 0.1.6+ with a provider signed in." }
+          "acceptedAnswer": { "@type": "Answer", "text": "On macOS or Linux run: curl -fsSL https://threebot.dev/install.sh | sh. On Windows run irm https://threebot.dev/install.ps1 | iex in PowerShell, or download Threebot-Setup.exe from https://github.com/swk-tools/threebot/releases/latest. The installer sets up Node and T3 Code if they are missing, then opens a 1–3 step first run." }
         }
       ]
     }
@@ -111,6 +111,7 @@
       <a href="/docs/">Docs</a>
       <a href="/vs/grok-bot/">vs Grok Bot</a>
       <a href="/vs/openclaw/" aria-current="page">vs OpenClaw</a>
+      <a href="/vs/kinbot/">vs KinBot</a>
     </div>
     <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener" aria-label="Threebot on GitHub"><svg aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
   </div>
@@ -133,16 +134,18 @@
     <p class="lead">Same goal, a personal agent you trust with real work, built two different ways. OpenClaw is a complete assistant platform of its own. Threebot is a small app on top of T3 Code.</p>
     <div class="compare">
       <table>
-        <thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/mark.webp" width="22" height="22" alt="" />Threebot</span></th><th scope="col">OpenClaw</th></tr></thead>
+        <thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/mark.webp" width="22" height="22" alt="" />Threebot <small class="ver">v0.1.43</small></span></th><th scope="col">OpenClaw</th></tr></thead>
         <tbody>
           <tr><th scope="row">Agent runtime</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>None of its own. Every Bot is a real, long-lived T3 Code thread you can open and take over in T3 Code</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Its own gateway and agent runtime</span></td></tr>
-          <tr><th scope="row">Hosting</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Self-hosted next to T3 Code on macOS, Linux or Windows</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Self-hosted</span></td></tr>
-          <tr><th scope="row">Models</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Anything T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Gemini via Antigravity, Pi, Hermes and other ACP agents, Ollama</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>The model providers you configure in OpenClaw</span></td></tr>
-          <tr><th scope="row">Pricing</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Free. $0 markup on the subscriptions you already signed into in T3 Code</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Free; you pay your model providers</span></td></tr>
-          <tr><th scope="row">Work it can do</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Starts T3 threads, worktrees and subagents, with T3's browser, MCP servers and skills</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>OpenClaw's own tools, skills and sessions</span></td></tr>
+          <tr><th scope="row">Install</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>One command, or a Windows <code>.exe</code>. Node and T3 Code are set up for you, then a 1&ndash;3 step first run</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Its own installer and onboarding</span></td></tr>
+          <tr><th scope="row">Models &amp; pricing</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Anything T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Gemini via Antigravity, Pi, Hermes and other ACP agents, Ollama. Free, $0 markup on the subscriptions you already signed into</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>The model providers you configure in OpenClaw. Free; you pay your providers</span></td></tr>
+          <tr><th scope="row">Work it can do</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Starts T3 threads, worktrees and subagents, with T3's browser, MCP servers, and skills in <code>.bot/skills/</code> synced to Claude, Codex, Antigravity and Pi</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>OpenClaw's own tools, skills and sessions</span></td></tr>
+          <tr><th scope="row">Apps &amp; catalog</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>One Settings &rarr; Apps for hosted and MCP apps, and a public catalog of 18 brand-logo connectors and Bot templates, open to submissions</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Its own skills and plugins</span></td></tr>
           <tr><th scope="row">Memory</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Per-Bot <code>MEMORY.md</code> plus shared memory, plain files you edit, searchable with <code>memory_search</code></span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Files in its own workspace</span></td></tr>
           <tr><th scope="row">Logins</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Encrypted Vault: Bots fill website logins through T3 secure requests without seeing the password</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Its own credentials setup</span></td></tr>
-          <tr><th scope="row">Where you talk</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Its own installable phone and desktop app (PWA) with push, approvals and a Needs You inbox</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Chat apps such as WhatsApp, Telegram, Slack and Discord, plus its control UI</span></td></tr>
+          <tr><th scope="row">Where you talk</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Its own installable phone and desktop app (PWA) with push, approvals, a Needs You inbox, Rooms and 8 languages</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Chat apps such as WhatsApp, Telegram, Slack and Discord, plus its control UI</span></td></tr>
+          <tr><th scope="row">Visuals &amp; look</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Live interactive HTML and Mermaid visualizations in chat, plus a Usage Dashboard across your providers; a theme engine with Open VSX themes</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Whatever each chat app renders, plus its control UI</span></td></tr>
+          <tr><th scope="row">Moving over</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Built-in OpenClaw importer: <code>SOUL.md</code>, memory and skills come over as a Bot, previewed first</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Your workspace stays plain files</span></td></tr>
           <tr><th scope="row">Multi-machine</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Any machine linked in T3 Code, with T3 thread groups</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-dot"/></svg>Devices paired to its gateway</span></td></tr>
           <tr><th scope="row">License</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg>MIT open source</span></td><td class="them" data-them="OpenClaw"><span><svg aria-hidden="true"><use href="#i-check"/></svg>Open source (MIT)</span></td></tr>
         </tbody>
@@ -163,10 +166,10 @@
 
   <section id="install" aria-labelledby="install-title">
     <h2 id="install-title">Install in one line</h2>
-    <p class="lead">Threebot runs next to <a href="https://t3.codes/" rel="noopener">T3 Code</a> (0.1.6 or later) with a provider signed in. It needs Node 22.18+; the Windows installer brings its own.</p>
+    <p class="lead">The installer sets up Node and <a href="https://t3.codes/" rel="noopener">T3 Code</a> (0.1.6 or later) if they're missing, starts Threebot in the background and opens a 1&ndash;3 step first run in your browser to sign in to a provider.</p>
     <div class="install">
-      <div class="cmd"><small>macOS and Linux</small><div class="line"><span class="ps" aria-hidden="true">$</span><code>curl -fsSL https://threebot.dev/install.sh | sh &amp;&amp; threebot up</code><button type="button" class="copy" data-copy hidden>Copy</button></div></div>
-      <div class="cmd"><small>Windows (PowerShell), or get <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a></small><div class="line"><span class="ps" aria-hidden="true">PS&gt;</span><code>irm https://threebot.dev/install.ps1 | iex; threebot up</code><button type="button" class="copy" data-copy hidden>Copy</button></div></div>
+      <div class="cmd"><small>macOS and Linux</small><div class="line"><span class="ps" aria-hidden="true">$</span><code>curl -fsSL https://threebot.dev/install.sh | sh</code><button type="button" class="copy" data-copy hidden>Copy</button></div></div>
+      <div class="cmd"><small>Windows (PowerShell), or get <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Threebot-Setup.exe</a></small><div class="line"><span class="ps" aria-hidden="true">PS&gt;</span><code>irm https://threebot.dev/install.ps1 | iex</code><button type="button" class="copy" data-copy hidden>Copy</button></div></div>
     </div>
     <p class="note">Then open <code>http://127.0.0.1:3780</code> and create a Bot. It opens as a new thread in T3 Code wearing the same face. Full steps in the <a href="/docs/#install">docs</a>.</p>
   </section>
@@ -178,7 +181,7 @@
       <details><summary><h3>Is Threebot an OpenClaw alternative?</h3></summary><p>Yes, if you use T3 Code. Threebot is a free, MIT-licensed OpenClaw alternative that turns long-lived T3 Code threads into personal Bots with a face, Markdown memory, routines, an encrypted vault, connected apps and an installable phone app.</p></details>
       <details><summary><h3>Which models does Threebot support compared to OpenClaw?</h3></summary><p>Threebot runs on every provider and harness T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Gemini via Antigravity, Pi, Hermes and other ACP agents, and local models through Ollama, using the subscriptions you already signed into, with $0 markup.</p></details>
       <details><summary><h3>Should I choose Threebot or OpenClaw?</h3></summary><p>Choose Threebot if you already work in T3 Code and want your personal agents to be the same threads you can open, inspect and take over there, with your existing subscriptions. Choose OpenClaw if you want an assistant that lives in chat apps like WhatsApp or Telegram and you don't use T3 Code.</p></details>
-      <details><summary><h3>How do I install Threebot?</h3></summary><p>Use the one-line installer above, or download <code>Threebot-Setup.exe</code> from <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">GitHub Releases</a> on Windows. Threebot needs T3 Code 0.1.6+ with a provider signed in.</p></details>
+      <details><summary><h3>How do I install Threebot?</h3></summary><p>Use the one-line installer above, or download <code>Threebot-Setup.exe</code> from <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">GitHub Releases</a> on Windows. The installer sets up Node and T3 Code if they're missing, then opens a 1&ndash;3 step first run.</p></details>
     </div>
   </section>
 
@@ -189,13 +192,13 @@
       <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
       <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View source on GitHub</a>
     </div>
-    <p class="see">See also <a href="/vs/grok-bot/">Threebot vs Grok Bot</a><a href="/roadmap/">Roadmap</a><a href="/docs/">Docs</a><a href="/llms-full.txt">llms-full.txt</a></p>
+    <p class="see">See also <a href="/vs/grok-bot/">Threebot vs Grok Bot</a><a href="/vs/kinbot/">Threebot vs KinBot</a><a href="/catalog/">Catalog</a><a href="/roadmap/">Roadmap</a><a href="/docs/">Docs</a><a href="/llms-full.txt">llms-full.txt</a></p>
   </div>
 </main>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a>, and isn't affiliated with its team or with OpenClaw.</span>
-  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/kinbot/">vs KinBot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 
 <script>

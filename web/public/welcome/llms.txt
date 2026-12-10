@@ -25,7 +25,8 @@ Threebot does not sell AI subscriptions or host your data. Everything runs on yo
 - **Markdown memory + `memory_search`:** Per-Bot `MEMORY.md` plus shared memory, editable in the Memory tab with snapshot budget warnings and read-only `memory_search`.
 - **Routines:** Natural-language schedules, quiet `(pass)` runs, Fallback Model Chains (up to 6 models / 3 provider families), Zero-Token Gate Scripts (`T3_GATE_STATE_FILE`), progress notes, and inline editing.
 - **Themes & customizability:** Open VSX theme browser, VS Code Theme JSON import, up to 100 KB sanitized custom CSS, typography/density, per-Bot accent tinting, and Match T3 Code theme.
-- **MCP Store, T3 Labs MCP Gateway & Bot Templates:** Official Verified HTTP OAuth and reviewed Community stdio servers from `swk-tools/threebot-catalog`, `threebot-template-v2` sharing, and importers for MCP configs, sessions, OpenClaw, and Kinbot.
+- **Settings → Apps, public catalog & Bot Templates:** One Settings → Apps screen (Connected and Browse) for hosted and MCP apps; Official Verified HTTP OAuth and reviewed Community stdio servers from `swk-tools/threebot-catalog`, browsable at https://threebot.dev/catalog/ with 18 brand logos, shareable card links and community submissions; `threebot-template-v2` sharing (Share as Template → Submit to threebot.dev/catalog); and importers for MCP configs, sessions, OpenClaw, and Kinbot.
+- **Skills sync across harnesses:** Each Bot keeps skills in a canonical `.bot/skills/` folder projected into Claude, Codex, Antigravity, and Pi.
 - **Mobile PWA (iOS & Android):** Installable Home Screen PWA / Chrome WebAPK with Web Push deep links, camera/photo/file attachments, PWA Share Target, and phone MCP OAuth PKCE flow.
 - **Remote access & security hardening:** One-click Tailscale (`*.ts.net`, `TAILSCALE_SOCKET`, `svc:threebot`), Cloudflare Tunnel, Cloudflare Access with Google sign-in, scoped revocable Bot MCP tokens, optional OS-user/Docker sandboxing, and Stable/Nightly dual-channel updates with automatic rollback.
 - **Multi-machine, Rooms, Needs You & Vault:** Multi-Bot Rooms, unified Needs You attention inbox, `Cmd+K` command palette, AES-256-GCM encrypted Vault, and connected apps via [Executor](https://executor.sh).
@@ -52,6 +53,7 @@ Threebot listens on `http://127.0.0.1:3780` by default.
 
 - [Threebot vs Grok Bot](https://threebot.dev/vs/grok-bot/): Self-hosted, open-source Grok Bot alternative. Your machine instead of xAI's cloud, your own subscriptions (including Grok via Grok Build) instead of one vendor's models, MIT instead of closed source.
 - [Threebot vs OpenClaw](https://threebot.dev/vs/openclaw/): Both are open-source and self-hosted. OpenClaw runs its own gateway and agent runtime; Threebot has none of its own, so every Bot is a real T3 Code thread with T3's providers, subagents, browser and linked machines.
+- [Threebot vs KinBot](https://threebot.dev/vs/kinbot/): Both are open-source and self-hosted. KinBot runs its own runtime of persistent Kins that reach you through chat apps; every Threebot Bot is a real T3 Code thread on the subscriptions you already have, with $0 markup and a built-in Kinbot importer.
 
 ## Documentation & guides
 

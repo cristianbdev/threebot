@@ -2,7 +2,7 @@
 // Categorized template browser, live avatar/accent preview cards, rich detail sheet
 // (instructions, 3 starter prompts, routine blueprints with zero-token gate scripts,
 // 1-click connector & skill install hooks), and "Share as Template" exporter + GitHub PR link.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import clsx from "clsx";
 import {
   Check,
@@ -29,6 +29,7 @@ import { botColor } from "../lib/character";
 import { mcpApi, type McpServerInput } from "../lib/mcp";
 import {
   CATALOG_REPO,
+  CATALOG_SITE_SUBMIT_TEMPLATE_URL,
   connectorToMcpInput,
   exportCatalogTemplate,
   fetchCatalog,
@@ -807,6 +808,7 @@ export function ShareTemplateModal({
         },
       });
       setResult(exported);
+      setManualCopy(false);
     } catch (err) {
       setError(errorText(err, "Couldn't generate template export"));
     } finally {
@@ -825,15 +827,44 @@ export function ShareTemplateModal({
     URL.revokeObjectURL(url);
   };
 
-  const copyJson = async () => {
-    if (!result) return;
+  // True only when the JSON really reached the clipboard (no API, or a refused write, is a failure).
+  const copyJson = async (): Promise<boolean> => {
+    if (!result) return false;
+    let ok = false;
     try {
-      await navigator.clipboard?.writeText(result.json);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(result.json);
+        ok = true;
+      }
     } catch {
-      // Clipboard unavailable in headless environments
+      // Clipboard unavailable (headless, insecure origin, or permission refused)
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+    return ok;
+  };
+  const exportPre = useRef<HTMLPreElement>(null);
+  const [manualCopy, setManualCopy] = useState(false);
+
+  // Copies the scrubbed JSON first (while this window still has focus), then opens threebot.dev's Submit form,
+  // which is waiting with a paste box: two clicks from a Bot to a public catalog submission.
+  const submitToSite = async (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!result) return;
+    event.preventDefault();
+    // If the clipboard refused, select the JSON for a manual copy; the next click opens the form without retrying.
+    if (!manualCopy && !(await copyJson())) {
+      setManualCopy(true);
+      const pre = exportPre.current;
+      if (pre) window.getSelection()?.selectAllChildren(pre);
+      setError("Couldn't copy automatically. The JSON above is selected: copy it (Ctrl+C or ⌘C), then click Submit to threebot.dev/catalog again.");
+      return;
+    }
+    setError("");
+    const opened = window.open(CATALOG_SITE_SUBMIT_TEMPLATE_URL, "_blank");
+    if (opened) opened.opener = null;
+    else setError("JSON copied. Your browser blocked the new tab: open threebot.dev/catalog/#submit and paste it there.");
   };
 
   return (
@@ -841,7 +872,8 @@ export function ShareTemplateModal({
       <div className="dialog-body flex flex-col gap-3.5 p-4 sm:p-5">
         <p className="text-[12.5px] leading-5 text-muted">
           Export a portable <code className="font-mono">.threebot.json</code> (v2) template with secrets automatically
-          scrubbed, then open a pre-filled pull request to <code className="font-mono">{CATALOG_REPO}</code>.
+          scrubbed, then submit it on <span className="text-fg">threebot.dev/catalog</span> or open a pre-filled pull
+          request to <code className="font-mono">{CATALOG_REPO}</code>.
         </p>
 
         {botList.length > 0 && (
@@ -1035,6 +1067,7 @@ export function ShareTemplateModal({
               )}
             </div>
             <pre
+              ref={exportPre}
               data-export-json
               className="max-h-48 overflow-auto rounded-xl border border-line bg-elevated p-2.5 font-mono text-[11.5px] text-fg"
             >
@@ -1049,11 +1082,22 @@ export function ShareTemplateModal({
                 {copied ? "Copied" : "Copy JSON"}
               </Pill>
               <a
+                href={CATALOG_SITE_SUBMIT_TEMPLATE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-catalog-site-submit
+                title="Copies the JSON, then opens the catalog's Submit form to paste it"
+                onClick={(event) => void submitToSite(event)}
+                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-pill-soft px-3.5 text-[12.5px] font-medium text-fg transition-colors hover:bg-hover"
+              >
+                Submit to threebot.dev/catalog <ExternalLink size={12} aria-hidden="true" />
+              </a>
+              <a
                 href={result.prUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-catalog-pr-link
-                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-pill px-3.5 text-[12.5px] font-medium text-pill-fg hover:opacity-90"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pill px-3.5 text-[12.5px] font-medium text-pill-fg hover:opacity-90"
               >
                 Open GitHub PR <ExternalLink size={12} aria-hidden="true" />
               </a>
