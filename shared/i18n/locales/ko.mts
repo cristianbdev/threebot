@@ -938,6 +938,8 @@ export const catalog: MessageCatalog = {
   "apps.addCustom": "사용자 지정 MCP 추가…",
   "apps.more": "더보기",
   "apps.importFromAgents": "에이전트에서 가져오기",
+  "apps.importHermesHint": "기본 Hermes 에이전트와 ~/.hermes/profiles의 모든 프로필을 Bot으로 가져와요: SOUL.md, 메모리(MEMORY.md, USER.md), 스킬. .env, auth.json 등 비밀 정보는 읽지 않아요. 필요한 것은 보관함에 추가하세요.",
+  "apps.importSkipSecret": "비밀 정보가 있을 수 있어 읽지 않음(보관함 사용)",
   "apps.copyFromMachine": "다른 기기에서 복사",
   "apps.syncToMachines": "다른 기기 {count}대에 동기화",
   "apps.empty": "아직 앱이 없습니다. 둘러보기에서 Bot의 첫 앱을 추가하세요.",

@@ -938,6 +938,8 @@ export const en = {
   "apps.addCustom": "Add custom MCP…",
   "apps.more": "More",
   "apps.importFromAgents": "Import from agents",
+  "apps.importHermesHint": "Brings over your default Hermes agent and every profile in ~/.hermes/profiles as Bots: SOUL.md, memories (MEMORY.md, USER.md) and skills. .env, auth.json and other secrets are never read; add the ones you need to the Vault.",
+  "apps.importSkipSecret": "may hold secrets, never read (use the Vault)",
   "apps.copyFromMachine": "Copy from another machine",
   "apps.syncToMachines": "Sync to other machines ({count})",
   "apps.empty": "No apps yet. Browse to give your Bots their first one.",
