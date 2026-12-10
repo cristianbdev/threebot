@@ -30,7 +30,7 @@ import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type
 import "../mobile-chat.css";
 import { useT } from "../i18n";
 
-export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots }: { bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
+export function ChatComposer({ bot, threadId, citeTo, restoreTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots }: { bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; restoreTo?: { current: ((text: string) => boolean) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
   const t = useT();
   const draft = chatDraft(bot, threadId);
   const { text, attachments: atts, sending, failed, replyTo, fresh } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
@@ -190,6 +190,19 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
     };
     return () => { citeTo.current = null; };
   }, [citeTo, focus, setText]);
+  useEffect(() => {
+    if (!restoreTo) return;
+    // A reverted message comes back for one-click edit and resend, never over a draft.
+    restoreTo.current = (restored) => {
+      const el = ta.current;
+      if (!el || !restored || el.value.trim() || draft.getSnapshot().attachments.length) return false;
+      setText(restored);
+      // Phones keep the keyboard down until the user taps, as everywhere else in the composer.
+      if (!mobile) requestAnimationFrame(() => { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); });
+      return true;
+    };
+    return () => { restoreTo.current = null; };
+  }, [restoreTo, draft, mobile, setText]);
   useEffect(() => {
     if (!replying || !ta.current) return;
     // Choosing Reply is the explicit request for the keyboard.
