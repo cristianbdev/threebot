@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { landingPath } from '../../server/exposure.mts';
+import { assertSafeSvgContent } from '../../scripts/catalog-svg.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -19,6 +20,7 @@ const PAGES: Record<string, string> = {
   'https://threebot.dev/': 'index.html',
   'https://threebot.dev/docs/': 'docs/index.html',
   'https://threebot.dev/roadmap/': 'roadmap/index.html',
+  'https://threebot.dev/catalog/': 'catalog/index.html',
   'https://threebot.dev/vs/grok-bot/': 'vs/grok-bot/index.html',
   'https://threebot.dev/vs/openclaw/': 'vs/openclaw/index.html',
 };
@@ -77,6 +79,7 @@ test('the comparison pages carry an app and an FAQ, and are linked from the land
     assert.ok(found.includes('SoftwareApplication') && found.includes('FAQPage'), `${page} has ${found}`);
   }
   for (const page of ['index.html', 'docs/index.html']) {
+    has(read(page), /href="(https:\/\/threebot\.dev)?\/catalog\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/grok-bot\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/vs\/openclaw\/"/, page);
     has(read(page), /href="(https:\/\/threebot\.dev)?\/roadmap\/"/, page);
@@ -156,12 +159,114 @@ test('the sitemap and robots.txt list every page', () => {
   assert.match(robots, /llms-full\.txt/);
 });
 
+const catalog = () => JSON.parse(read('catalog/index.json'));
+
+test('the catalog directory ships a valid bundled threebot-catalog-v1 index with a safe brand icon per connector', () => {
+  const index = catalog();
+  assert.equal(index.schemaVersion, 'threebot-catalog-v1');
+  assert.equal(index.catalogRepo, 'swk-tools/threebot-catalog');
+  assert.ok(index.connectors.length >= 18 && index.templates.length >= 14, 'all connectors and templates are bundled');
+  assert.equal(index.counts.connectors, index.connectors.length);
+  assert.equal(index.counts.templates, index.templates.length);
+  for (const c of index.connectors) {
+    assert.equal(c.schemaVersion, 'threebot-connector-v1', c.id);
+    assert.ok(index.categories.connectors.includes(c.category), `${c.id} category`);
+    assert.match(c.iconUrl, new RegExp(`^https://raw\\.githubusercontent\\.com/swk-tools/threebot-catalog/main/v1/icons/${c.id}\\.svg$`));
+    const svg = read(`catalog/icons/${c.id}.svg`);
+    has(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `icons/${c.id}.svg`);
+    assert.doesNotThrow(() => assertSafeSvgContent(svg, `icons/${c.id}.svg`));
+  }
+  // The deploy publishes a fetched icon only if this allowlist accepts it; these slip past a simple blocklist.
+  for (const bad of [
+    '<svg viewBox="0 0 1 1" onload ="alert(1)"></svg>',
+    "<svg viewBox='0 0 1 1'><use href='//evil.example/x.svg#a'/></svg>",
+    '<svg viewBox="0 0 1 1"><image href="#a"/></svg>',
+  ]) assert.throws(() => assertSafeSvgContent(bad), bad);
+  for (const t of index.templates) {
+    assert.equal(t.schemaVersion, 'threebot-template-v2', t.id);
+    assert.ok(index.categories.templates.includes(t.category), `${t.id} category`);
+    assert.equal(t.starterPrompts.length, 3, t.id);
+    for (const id of t.recommendedConnectors) assert.ok(index.connectors.some((c) => c.id === id), `${t.id} recommends a catalog connector ${id}`);
+  }
+});
+
+test('the catalog page browses connectors and templates and submits through GitHub with a schema and secret guard', () => {
+  const html = read('catalog/index.html');
+  // Data: relative ./index.json so it works at /catalog/ and /welcome/catalog/, and nothing from a CDN.
+  has(html, /new URL\("index\.json", location\.href\)/, 'loads ./index.json');
+  lacks(html, /<script[^>]+src=|<link[^>]+stylesheet[^>]+https?:/, 'no external runtime dependencies');
+  has(html, /`icons\/\$\{c\.id\}\.svg`/, 'renders bundled brand icons');
+  has(html, /referrerpolicy: "no-referrer"/, 'icons load without a referrer');
+  // Browse: tabs with counts, search, category and trust filters, shareable URLs.
+  has(html, /role="tab"[^>]*data-tab="connectors"[\s\S]*?MCP Connectors[\s\S]*?data-count="connectors">18</, 'connectors tab');
+  has(html, /role="tab"[^>]*data-tab="templates"[\s\S]*?Bot Templates[\s\S]*?data-count="templates">14</, 'templates tab');
+  has(html, /type="search"[^>]*data-search/, 'search input');
+  has(html, /data-trust-value="official"[\s\S]*?Official Verified[\s\S]*?data-trust-value="community"[\s\S]*?Reviewed Community/, 'trust filter');
+  has(html, /params\.get\("tab"\)[\s\S]*params\.get\("q"\)/, 'tab and q query parameters');
+  has(html, /Copy config[\s\S]*Copy JSON[\s\S]*Download \.json/, 'copy and download actions');
+  has(html, /T3 Code, Claude, Codex, Cursor, Antigravity, OpenCode & ACP/, 'harness compatibility');
+  // Submit: both schemas, PR and issue links, URL length fallback, and the secret/PII guard.
+  has(html, /href="#submit" data-open-submit[^>]*>[\s\S]*?Submit to Catalog/, 'Submit to Catalog button');
+  has(html, /threebot-connector-v1[\s\S]*threebot-template-v2/, 'both schema versions');
+  has(html, /\$\{REPO\}\/new\/main\?filename=/, 'PR link via github.com/.../new/main?filename=');
+  has(html, /\$\{REPO\}\/issues\/new\?` \+ new URLSearchParams/, 'issue link');
+  for (const field of ['template: "submit-connector.yml"', 'url_or_command:', 'docs_url:', 'icon_url:', 'template: "submit-template.yml"', 'summary: j.tagline']) {
+    assert.ok(html.includes(field), `issue form prefill ${field}`);
+  }
+  has(html, /const REPO = "https:\/\/github\.com\/swk-tools\/threebot-catalog"/, 'catalog repo');
+  has(html, /const PR_LIMIT = 6500/, 'long JSON goes through the clipboard');
+  has(html, /prefilled\.length > PR_LIMIT/, 'the limit is measured on the encoded link, not the raw JSON');
+  lacks(html, /window\.open\([^)]*noopener/, 'window.open keeps its return value, so a successful open does not also navigate this tab');
+  for (const pattern of ['PRIVATE KEY', 'sk-', 'gh[pousr]_', 'github_pat_', 'xox', 'AKIA', 'AIza', 'Bearer', 'Email address', 'Phone number']) {
+    assert.ok(html.includes(pattern), `secret guard covers ${pattern}`);
+  }
+  has(html, /const privateHost = /, 'blocks private and loopback hosts');
+  has(html, /stdioCommands: \["npx", "uvx", "node", "python", "python3", "deno", "bunx", "docker"\]/, 'stdio command allowlist');
+  has(html, /id="c-icon"[^>]*type="url"/, 'optional connector icon URL');
+});
+
+// Pages whose nav must surface Catalog, Roadmap and Docs on phones, with the CSS that styles their nav.
+const NAV_PAGES: Record<string, string> = {
+  'index.html': 'index.html', 'roadmap/index.html': 'roadmap/index.html', 'catalog/index.html': 'catalog/index.html',
+  'vs/grok-bot/index.html': 'vs/vs.css', 'vs/openclaw/index.html': 'vs/vs.css',
+  'docs/index.html': 'docs/index.html', 'docs/catalog-templates/index.html': 'docs/catalog-templates/index.html',
+};
+test('every page links Catalog, Roadmap and Docs in its nav and keeps them on phones (no hidden nav at 760px)', () => {
+  for (const [page, cssFile] of Object.entries(NAV_PAGES)) {
+    const nav = read(page).match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    const links = nav.match(/<div class="links">([\s\S]*?)<\/div>/)?.[1] ?? '';
+    for (const [label, path] of [['Catalog', 'catalog'], ['Roadmap', 'roadmap'], ['Docs', 'docs']]) {
+      has(links, new RegExp(`<a href="(https://threebot\\.dev)?/${path}/"(?![^>]*class="opt")[^>]*>${label}</a>`), `${page} nav ${label} (not optional)`);
+    }
+    const css = read(cssFile);
+    const phone = css.slice(css.indexOf('@media (max-width: 760px)'));
+    assert.ok(css.includes('@media (max-width: 760px)'), `${cssFile} has a phone layout`);
+    lacks(phone.slice(0, phone.indexOf('\n}')), /\.nav \.links \{ display: none; \}|\.nav a:not\(\.brand\):not\(\.btn\) \{ display: none; \}/, `${cssFile} keeps nav links on phones`);
+    has(phone, /\.nav \.links \{ order: 9; flex: 1 0 100%;[^}]*overflow-x: auto;/, `${cssFile} puts the links on their own scrollable row`);
+  }
+  // Footers name the catalog too.
+  for (const page of ['index.html', 'roadmap/index.html', 'catalog/index.html', 'docs/index.html', 'vs/grok-bot/index.html', 'vs/openclaw/index.html']) {
+    const footer = read(page).match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? '';
+    has(footer, /href="(https:\/\/threebot\.dev)?\/catalog\/"/, `${page} footer links the catalog`);
+  }
+  has(read('index.html'), /class="catalog-link" href="https:\/\/threebot\.dev\/catalog\/"/, 'landing page body links the catalog');
+  has(read('docs/catalog-templates/index.html'), /href="https:\/\/threebot\.dev\/catalog\/"/, 'the catalog guide links the directory');
+});
+
+test('llms.txt and llms-full.txt document the catalog directory and its source repo', () => {
+  for (const file of ['llms.txt', 'llms-full.txt']) {
+    has(read(file), /https:\/\/threebot\.dev\/catalog\//, file);
+    has(read(file), /swk-tools\/threebot-catalog/, file);
+  }
+});
+
 test('the deploy workflow publishes the pages, the llms files and both installers', () => {
   const workflow = readFileSync(repo + '.github/workflows/landing.yml', 'utf8');
   for (const line of [
     'cp -R web/public/welcome/vs _site/vs',
     'cp -R web/public/welcome/docs _site/docs',
     'cp -R web/public/welcome/roadmap _site/roadmap',
+    'cp -R web/public/welcome/catalog _site/catalog',
     'cp web/public/welcome/llms.txt _site/llms.txt',
     'cp web/public/welcome/llms-full.txt _site/llms-full.txt',
     'cp install.sh _site/install.sh',
@@ -171,6 +276,18 @@ test('the deploy workflow publishes the pages, the llms files and both installer
   assert.match(workflow, /_site\/vs\/\*\/index\.html/, 'the release version is written into the comparison pages too');
   assert.match(workflow, /_site\/roadmap\/index\.html/, 'the release version and stars are written into the roadmap page too');
   assert.match(workflow, /data-star-count/, 'the live star count is written into the landing page on deploy');
+  assert.match(workflow, /sed -i "s\|\\"softwareVersion\\"[^\n]*_site\/catalog\/index\.html _site\/welcome\/catalog\/index\.html/, 'the release version is written into the catalog page');
+  assert.match(workflow, /data-star-count>\$label[^\n]*_site\/catalog\/index\.html _site\/welcome\/catalog\/index\.html/, 'the star count is written into the catalog page');
   assert.ok(existsSync(repo + 'install.ps1') && existsSync(repo + 'install.sh'));
+  // The live catalog: refreshed on catalog_updated dispatches and daily, validated before it replaces the snapshot.
+  assert.match(workflow, /repository_dispatch:\s*\n\s*types: \[catalog_updated\]/, 'catalog_updated dispatch trigger');
+  assert.match(workflow, /schedule:\s*\n\s*- cron: "[^"]+"/, 'daily cron trigger');
+  assert.ok(workflow.includes('https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/index.json'), 'fetches the live catalog');
+  assert.match(workflow, /j\.schemaVersion === "threebot-catalog-v1"[\s\S]*j\.connectors\.length > 0[\s\S]*j\.templates\.length > 0/, 'validates the live catalog before using it');
+  assert.ok(workflow.includes('cp "$live" _site/catalog/index.json') && workflow.includes('cp "$live" _site/welcome/catalog/index.json'), 'writes both catalog copies');
+  assert.match(workflow, /keeping the bundled snapshot/, 'falls back to the bundled snapshot');
+  assert.ok(workflow.includes('v1/icons/$id.svg'), 'syncs connector icons');
+  assert.ok(workflow.includes('node scripts/catalog-svg.mts "$icon"'), 'fetched icons pass the catalog SVG allowlist');
+  assert.ok(workflow.indexOf('Write in the live catalog') < workflow.indexOf('upload-pages-artifact'), 'the catalog is written before upload');
   for (const file of ['llms.txt', 'llms-full.txt']) assert.match(read(file), /threebot\.dev\/install\.sh/);
 });

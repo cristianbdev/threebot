@@ -4,7 +4,9 @@ Extend your Bots safely with curated MCP servers from `swk-tools/threebot-catalo
 
 ## 1. Curated MCP Store (`swk-tools/threebot-catalog`)
 
-Open **Settings → MCP servers → Browse Store** to install MCP servers from the open-source **`swk-tools/threebot-catalog`** registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.
+Browse every connector and template on the web at **[threebot.dev/catalog](https://threebot.dev/catalog/)**: copy an MCP config, download a template's JSON, or use **[Submit to Catalog](https://threebot.dev/catalog/#submit)** to open a pull request or issue on `swk-tools/threebot-catalog`.
+
+In the app, open **Settings → MCP servers → Browse Catalog** to install MCP servers from the open-source **`swk-tools/threebot-catalog`** registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.
 
 ### Two Trust Tiers
 

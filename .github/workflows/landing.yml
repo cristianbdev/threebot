@@ -6,6 +6,12 @@ on:
     branches: [main]
     paths: ["web/public/welcome/**", "web/src/landing/**", "install.sh", "install.ps1", ".github/workflows/landing.yml"]
   workflow_dispatch:
+  # swk-tools/threebot-catalog sends catalog_updated when entries merge, and a daily run catches anything missed,
+  # so new connectors and templates go live on threebot.dev/catalog/ without a change here.
+  repository_dispatch:
+    types: [catalog_updated]
+  schedule:
+    - cron: "17 6 * * *"
   # Redeploy after each release so the page's fallback release version is the new one.
   workflow_run:
     workflows: [Release]
@@ -43,6 +49,8 @@ jobs:
           cp web/public/welcome/llms-full.txt _site/llms-full.txt
           cp -R web/public/welcome/docs _site/docs
           cp -R web/public/welcome/roadmap _site/roadmap
+          # The catalog directory: /catalog/ (and /welcome/catalog/), with its bundled index.json and icons.
+          cp -R web/public/welcome/catalog _site/catalog
           # The comparison pages: /vs/grok-bot/ and /vs/openclaw/.
           cp -R web/public/welcome/vs _site/vs
           cp web/public/welcome/robots.txt _site/robots.txt
@@ -55,6 +63,36 @@ jobs:
           cp web/src/landing/sw-reset.js _site/sw.js
           printf 'threebot.dev\n' > _site/CNAME
           touch _site/.nojekyll
+      # The catalog page reads ./index.json; this swaps the bundled snapshot for the live catalog when it is valid,
+      # and pulls each connector's brand icon. Any failure keeps the bundled copy, so the deploy never breaks on it.
+      - name: Write in the live catalog
+        run: |
+          live="$RUNNER_TEMP/catalog-index.json"
+          if curl -fsSL --retry 3 --max-time 30 https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/index.json -o "$live" \
+            && node -e '
+              const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              const ok = j && j.schemaVersion === "threebot-catalog-v1"
+                && Array.isArray(j.connectors) && j.connectors.length > 0
+                && Array.isArray(j.templates) && j.templates.length > 0
+                && j.connectors.every((c) => c && /^[a-z][a-z0-9_-]{0,47}$/.test(c.id))
+                && j.templates.every((t) => t && /^[a-z][a-z0-9-]{1,62}$/.test(t.id));
+              if (!ok) process.exit(1);
+              console.log("Live catalog: " + j.connectors.length + " connectors, " + j.templates.length + " templates");
+            ' "$live"; then
+            cp "$live" _site/catalog/index.json
+            cp "$live" _site/welcome/catalog/index.json
+          else
+            echo "Live catalog unavailable or invalid; keeping the bundled snapshot."
+          fi
+          # Only icons an entry references (v1/icons/<id>.svg), and only if they pass the catalog's own SVG allowlist.
+          for id in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync("_site/catalog/index.json", "utf8")).connectors) if (c.icon === "v1/icons/" + c.id + ".svg") console.log(c.id)'); do
+            icon="$RUNNER_TEMP/icon-$id.svg"
+            if curl -fsSL --max-time 15 "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/$id.svg" -o "$icon" \
+              && node scripts/catalog-svg.mts "$icon"; then
+              cp "$icon" "_site/catalog/icons/$id.svg"
+              cp "$icon" "_site/welcome/catalog/icons/$id.svg"
+            fi
+          done
       # The page reads the latest release live; this writes it in too, for when GitHub can't be reached.
       - name: Write in the latest release
         env:
@@ -63,7 +101,7 @@ jobs:
           version="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//')" || true
           if printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             sed -i "s|<b data-release-name>Threebot [^<]*</b>|<b data-release-name>Threebot $version</b>|" _site/index.html _site/welcome/index.html
-            sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/index.html _site/welcome/index.html _site/docs/index.html _site/welcome/docs/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
+            sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/index.html _site/welcome/index.html _site/docs/index.html _site/welcome/docs/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html _site/catalog/index.html _site/welcome/catalog/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
             grep -c "Threebot $version</b>" _site/index.html
           else
             echo "No latest release found; keeping the version in the page."
@@ -72,7 +110,7 @@ jobs:
           if printf '%s' "$stars" | grep -Eq '^[1-9][0-9]*$'; then
             label="$(node -e 'const n = Number(process.argv[1]); process.stdout.write(n >= 1000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n));' "$stars" 2>/dev/null)" || true
             if printf '%s' "$label" | grep -Eq '^[0-9]+(\.[0-9]+)?[KMBT]?$'; then
-              sed -i "s|<span data-star-count>[^<]*</span>|<span data-star-count>$label</span>|g" _site/index.html _site/welcome/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html
+              sed -i "s|<span data-star-count>[^<]*</span>|<span data-star-count>$label</span>|g" _site/index.html _site/welcome/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html _site/catalog/index.html _site/welcome/catalog/index.html
             fi
           else
             echo "No star count found; keeping the fallback in the page."

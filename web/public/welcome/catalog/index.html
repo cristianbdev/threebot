@@ -1,0 +1,1341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Threebot Catalog — MCP Connectors &amp; Bot Templates</title>
+<meta name="description" content="Browse Threebot's curated catalog of MCP connectors and Bot templates: official remote OAuth servers, reviewed community stdio servers, and ready-made Bots with routines. Copy configs, download templates, or submit your own on GitHub." />
+<meta name="theme-color" content="#0b0a12" />
+<meta name="color-scheme" content="dark" />
+<link rel="canonical" href="https://threebot.dev/catalog/" />
+<link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
+<link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
+<link rel="alternate" type="application/json" title="Threebot catalog index" href="https://threebot.dev/catalog/index.json" />
+<meta property="og:title" content="Threebot Catalog — MCP Connectors &amp; Bot Templates" />
+<meta property="og:description" content="Curated MCP connectors and ready-made Bot templates for Threebot. Copy a config, download a template, or submit your own through GitHub." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://threebot.dev/catalog/" />
+<meta property="og:image" content="https://threebot.dev/welcome/img/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href="/welcome/img/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/welcome/img/apple-touch-icon.png" />
+<link rel="preload" href="/welcome/fonts/rubik.woff2" as="font" type="font/woff2" crossorigin />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      "@id": "https://threebot.dev/catalog/",
+      "url": "https://threebot.dev/catalog/",
+      "name": "Threebot Catalog — MCP Connectors & Bot Templates",
+      "description": "Curated, browseable directory of MCP connectors and Bot templates for Threebot, maintained in the open at github.com/swk-tools/threebot-catalog.",
+      "inLanguage": "en",
+      "isPartOf": { "@type": "WebSite", "name": "Threebot", "url": "https://threebot.dev/" },
+      "about": { "@id": "https://threebot.dev/#app" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Threebot", "item": "https://threebot.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Catalog", "item": "https://threebot.dev/catalog/" }
+        ]
+      }
+    },
+    {
+      "@type": "Dataset",
+      "name": "Threebot curated catalog (threebot-catalog-v1)",
+      "description": "MCP connector definitions (threebot-connector-v1) and Bot templates (threebot-template-v2) used by Threebot's Catalog and Templates store.",
+      "url": "https://threebot.dev/catalog/",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "sameAs": "https://github.com/swk-tools/threebot-catalog",
+      "distribution": { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://threebot.dev/catalog/index.json" }
+    },
+    {
+      "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+      "@id": "https://threebot.dev/#app",
+      "name": "Threebot",
+      "applicationCategory": "ProductivityApplication",
+      "applicationSubCategory": "Personal AI agents",
+      "operatingSystem": "macOS, Linux, Windows, iOS (PWA), Android (PWA)",
+      "url": "https://threebot.dev/",
+      "downloadUrl": "https://github.com/swk-tools/threebot/releases/latest",
+      "softwareVersion": "0.1.41",
+      "codeRepository": "https://github.com/swk-tools/threebot",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "sameAs": ["https://github.com/swk-tools/threebot", "https://github.com/swk-tools/threebot-catalog"],
+      "description": "Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for."
+    }
+  ]
+}
+</script>
+<script>document.documentElement.classList.add("js");</script>
+<style>
+@font-face { font-family: "Rubik"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("/welcome/fonts/rubik.woff2") format("woff2"); }
+:root {
+  --bg: #0b0a12; --bg-2: #0e0d17; --card: #110f1b; --raise: #17152a; --elev: #1e1b33;
+  --fg: #f4f2fb; --muted: #f4f2fbb8; --faint: #f4f2fb8a; --ghost: #f4f2fb52;
+  --line: #ffffff12; --line-2: #ffffff21; --line-3: #ffffff33;
+  --violet: #A97EFE; --done: #00C972; --gold: #F5B942; --bad: #ff6b81;
+  --ease: cubic-bezier(.2, .7, .2, 1); --spring: cubic-bezier(.34, 1.4, .5, 1);
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --wrap: 1180px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { overflow-x: clip; scroll-behavior: smooth; scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 17px/1.58 "Rubik", -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-x: clip; }
+body::after { content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: .045; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+body.modal-open { overflow: hidden; }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, h4, p, ul, ol, pre { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+img { display: block; max-width: 100%; height: auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; border-radius: 8px; }
+::selection { background: #a97efe55; }
+.wrap { width: min(var(--wrap), 100% - 32px); margin-inline: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 14px; }
+.skip:focus { top: 12px; }
+
+/* Nav (shared with /roadmap/) */
+.nav { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; align-items: center; gap: 4px; height: 64px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; font-size: 18px; font-weight: 500; letter-spacing: -.015em; }
+.brand img { width: 28px; height: 28px; }
+.nav .links { display: flex; gap: 2px; margin-right: 10px; }
+.nav .links a { padding: 7px 12px; border-radius: 999px; font-size: 14px; color: var(--muted); white-space: nowrap; transition: color .15s, background .15s; }
+.nav .links a:hover, .nav .links a[aria-current="page"] { color: var(--fg); background: #ffffff0d; }
+.nav .dl { margin-left: 4px; }
+
+/* Buttons & live GitHub star badge */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding-inline: 20px; border: 0; border-radius: 999px; background: var(--fg); color: #0b0a12; font-size: 15px; font-weight: 500; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: transform .25s var(--spring), background .2s, box-shadow .2s, opacity .2s; }
+.btn:hover { transform: translateY(-1px); box-shadow: 0 8px 30px -8px #ffffff40; }
+.btn:active { transform: scale(.97); }
+.btn.ghost { background: #ffffff0d; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-2); }
+.btn.ghost:hover { background: #ffffff17; box-shadow: inset 0 0 0 1px var(--line-3); }
+.btn.violet { background: var(--violet); color: #0b0a12; }
+.btn.violet:hover { box-shadow: 0 10px 34px -10px #a97efecc; }
+.btn.sm { height: 36px; padding-inline: 14px; font-size: 14px; gap: 7px; }
+.btn.xs { height: 32px; padding-inline: 12px; font-size: 13px; gap: 6px; }
+.btn svg { width: 17px; height: 17px; flex: none; }
+.btn.sm svg, .btn.xs svg { width: 15px; height: 15px; }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: .38; cursor: not-allowed; transform: none; box-shadow: none; }
+.stars { display: inline-flex; align-items: center; gap: 5px; margin-left: 3px; padding-left: 11px; box-shadow: inset 1px 0 0 #ffffff2e; color: #f4f3fbdb; font-variant-numeric: tabular-nums; }
+.stars[hidden] { display: none; }
+.btn .stars svg { width: 13px; height: 13px; fill: currentColor; }
+.cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 28px; }
+
+/* Hero */
+.hero { position: relative; padding: clamp(40px, 6vw, 76px) 0 clamp(22px, 3vw, 34px); isolation: isolate; }
+.hero::before { content: ""; position: absolute; inset: -64px 0 auto; height: 620px; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(46% 56% at 50% 0%, #7867f030, transparent 70%),
+    radial-gradient(1px 1px at 14% 22%, #fffa, transparent), radial-gradient(1px 1px at 84% 14%, #fff9, transparent),
+    radial-gradient(1.5px 1.5px at 72% 36%, #fff8, transparent), radial-gradient(1px 1px at 27% 41%, #fff6, transparent),
+    radial-gradient(1px 1px at 91% 47%, #fff5, transparent), radial-gradient(1px 1px at 58% 8%, #fff7, transparent); }
+.crumbs { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--faint); }
+.crumbs a:hover { color: var(--fg); }
+.eyebrow { display: inline-flex; align-items: center; gap: 10px; margin-top: 20px; font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+.eyebrow::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 12px var(--violet); }
+h1 { margin-top: 16px; font-size: clamp(38px, 5.6vw, 66px); line-height: 1.02; font-weight: 500; letter-spacing: -.04em; text-wrap: balance; }
+h1 .dim { color: var(--ghost); }
+.sheen { background: linear-gradient(180deg, #fff 30%, #c9c4dc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { max-width: 700px; margin-top: 18px; font-size: clamp(17px, 1.6vw, 19.5px); line-height: 1.58; color: var(--muted); text-wrap: pretty; }
+.lede b { color: var(--fg); font-weight: 500; }
+.lede code, .note code, .card code { font: 400 .86em/1.4 var(--mono); padding: 2px 6px; border-radius: 6px; background: var(--raise); color: var(--fg); }
+
+.summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-top: 28px; padding: 12px 12px 12px 20px; border-radius: 20px; background: #ffffff06; box-shadow: inset 0 0 0 1px var(--line); }
+.counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 15px; color: var(--muted); }
+.counts b { color: var(--fg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.counts .sep { color: var(--ghost); }
+.counts .live { display: inline-flex; align-items: center; gap: 7px; font: 500 11.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.counts .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--done); box-shadow: 0 0 10px var(--done); }
+.summary-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Toolbar: tabs, search, filters */
+.toolbar { position: relative; margin-top: 18px; }
+.tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
+.tab { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 15px; font-weight: 500; cursor: pointer; transition: background .18s, color .18s; white-space: nowrap; }
+.tab:hover { color: var(--fg); background: #ffffff0c; }
+.tab[aria-selected="true"] { background: var(--fg); color: #0b0a12; }
+.tab svg { width: 16px; height: 16px; flex: none; }
+.count { display: inline-grid; place-items: center; min-width: 24px; height: 20px; padding: 0 7px; border-radius: 999px; background: #ffffff14; font: 500 11.5px/1 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+.tab[aria-selected="true"] .count, .pill[aria-pressed="true"] .count { background: #0b0a121f; color: #0b0a12b8; }
+.toolrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.search { position: relative; flex: 1 1 320px; max-width: 440px; }
+.search svg { position: absolute; left: 15px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.search input { width: 100%; height: 46px; padding: 0 44px 0 42px; border: 0; border-radius: 999px; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 15px; outline: none; transition: box-shadow .18s, background .18s; }
+.search input::placeholder { color: var(--faint); }
+.search input:focus { background: #ffffff10; box-shadow: inset 0 0 0 1px var(--violet), 0 0 0 4px #a97efe22; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search .kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); padding: 3px 7px; border-radius: 6px; background: #ffffff10; font: 500 11px/1 var(--mono); color: var(--faint); pointer-events: none; }
+.search .clear { position: absolute; right: 8px; top: 50%; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #ffffff14; color: var(--muted); transform: translateY(-50%); cursor: pointer; }
+.search .clear svg { position: static; transform: none; width: 13px; height: 13px; color: inherit; }
+.search .clear[hidden], .search .kbd[hidden] { display: none; }
+.filters { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.pillrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pillrow .label { margin-right: 4px; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ghost); }
+.pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background .16s, color .16s, box-shadow .16s; white-space: nowrap; }
+.pill:hover { background: #ffffff0c; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pill[aria-pressed="true"] { background: var(--fg); color: #0b0a12; box-shadow: none; }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.pill .dot.ok { background: var(--done); }
+.pill .dot.rev { background: var(--gold); }
+.pillrow[hidden] { display: none; }
+.result-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 22px; font-size: 13.5px; color: var(--faint); }
+.result-line b { color: var(--muted); font-weight: 500; }
+.result-line button { padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13.5px; }
+.result-line button[hidden] { display: none; }
+
+/* Grid & cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; margin-top: 14px; }
+.card { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px; border-radius: 22px; background: linear-gradient(180deg, #14121f, var(--card) 62%); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 #ffffff0d; transition: box-shadow .22s, transform .22s var(--ease); }
+.card:hover { box-shadow: inset 0 0 0 1px var(--line-2), inset 0 1px 0 #ffffff14; }
+.card:target, .card.flash { box-shadow: inset 0 0 0 1px #a97efe99, 0 0 0 4px #a97efe22; }
+.card-top { display: flex; align-items: flex-start; gap: 14px; }
+.card-title { min-width: 0; flex: 1; }
+.card h3 { font-size: 18px; line-height: 1.28; font-weight: 500; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.card .sub { margin-top: 3px; font-size: 13.5px; color: var(--faint); overflow-wrap: anywhere; }
+.card .desc { font-size: 15px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; font: 500 11.5px/1 var(--mono); white-space: nowrap; background: #ffffff0b; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tag svg { width: 11px; height: 11px; flex: none; }
+.tag.ok { background: #00c9721a; color: #7beab6; box-shadow: inset 0 0 0 1px #00c97240; }
+.tag.rev { background: #f5b9421a; color: #ffd984; box-shadow: inset 0 0 0 1px #f5b94244; }
+.tag.http { background: #4c8dff18; color: #a9c6ff; box-shadow: inset 0 0 0 1px #4c8dff40; }
+.tag.stdio { background: #ff8a3d18; color: #ffbf94; box-shadow: inset 0 0 0 1px #ff8a3d40; }
+.tag.cat { background: #a97efe16; color: #d5c0ff; box-shadow: inset 0 0 0 1px #a97efe3a; }
+.keywords { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 400 12px/1.4 var(--mono); color: var(--ghost); }
+.compat { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 14px; background: #ffffff05; box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; line-height: 1.5; color: var(--faint); }
+.compat svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--done); }
+.compat b { color: var(--muted); font-weight: 500; }
+.warnbox { display: flex; gap: 8px; padding: 10px 12px; border-radius: 14px; background: #f5b94210; box-shadow: inset 0 0 0 1px #f5b94233; font-size: 12.5px; line-height: 1.5; color: #f3dcae; }
+.warnbox svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--gold); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 2px; }
+.card-actions .spacer { flex: 1; }
+.linkish { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 999px; font-size: 13px; color: var(--muted); transition: color .15s, background .15s; }
+.linkish:hover { color: var(--fg); background: #ffffff0c; }
+.linkish svg { width: 12px; height: 12px; }
+details.more { border-radius: 14px; background: #0000002e; box-shadow: inset 0 0 0 1px var(--line); }
+details.more > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); cursor: pointer; list-style: none; border-radius: 14px; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::after { content: ""; width: 8px; height: 8px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .2s; flex: none; }
+details.more[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+details.more > summary:hover { color: var(--fg); }
+details.more .inner { padding: 0 12px 12px; display: grid; gap: 10px; font-size: 13.5px; color: var(--muted); }
+details.more .inner h4 { font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ghost); }
+details.more .inner ul { display: grid; gap: 6px; }
+details.more .inner li { position: relative; padding-left: 14px; line-height: 1.5; }
+details.more .inner li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--violet); }
+pre.code { margin: 0; max-height: 280px; overflow: auto; padding: 12px 14px; border-radius: 12px; background: #07060c; box-shadow: inset 0 0 0 1px var(--line); font: 400 12px/1.55 var(--mono); color: #e6e1f7; white-space: pre; tab-size: 2; }
+.guide { font-size: 12.5px; color: var(--faint); line-height: 1.5; }
+.guide b { color: var(--muted); font-weight: 500; }
+
+/* Brand marks & monograms */
+.mark { position: relative; display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 14px; overflow: hidden; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); font: 600 17px/1 "Rubik", system-ui, sans-serif; letter-spacing: -.02em; color: #fff; }
+.mark img { width: 100%; height: 100%; object-fit: cover; }
+.mark.has-icon { background: radial-gradient(120% 120% at 30% 0%, #23203a, #131120); box-shadow: inset 0 0 0 1px var(--line-2), inset 0 1px 0 #ffffff12; }
+.mark.has-icon img { width: 58%; height: 58%; object-fit: contain; }
+.chip .mini.has-icon img { width: 72%; height: 72%; }
+.mark.mono { background: radial-gradient(120% 120% at 20% 0%, color-mix(in srgb, var(--c) 92%, #fff 8%), color-mix(in srgb, var(--c) 70%, #000 30%)); box-shadow: inset 0 0 0 1px #ffffff26, inset 0 1px 0 #ffffff40; text-shadow: 0 1px 2px #0005; }
+
+/* Bot avatars */
+.avatar { --c: #a97efe; position: relative; display: grid; place-items: center; width: 56px; height: 56px; flex: none; }
+.avatar .body { position: absolute; inset: 0; background: var(--c); border-radius: 50%; }
+.avatar.object .body { border-radius: 18px; background: radial-gradient(110% 110% at 25% 10%, color-mix(in srgb, var(--c) 80%, #fff 20%), color-mix(in srgb, var(--c) 75%, #000 25%)); }
+.avatar.m-glass .body { background: radial-gradient(70% 55% at 32% 22%, #ffffffb0, transparent 60%), radial-gradient(120% 120% at 30% 10%, color-mix(in srgb, var(--c) 70%, #fff 30%), color-mix(in srgb, var(--c) 72%, #000 28%)); box-shadow: inset 0 0 0 1.5px #ffffff55, inset 0 -6px 14px #00000040, 0 10px 24px -10px var(--c); }
+.avatar.m-fluffy .body { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c) 70%, transparent)); background: radial-gradient(100% 100% at 30% 20%, color-mix(in srgb, var(--c) 60%, #fff 40%), var(--c) 70%); }
+.avatar.m-flat .body { box-shadow: inset 0 0 0 1px #ffffff22; }
+.avatar .glyph { position: relative; z-index: 1; font: 26px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; filter: drop-shadow(0 2px 3px #0006); }
+.avatar .eyes { position: relative; z-index: 1; display: flex; gap: 7px; margin-top: 2px; }
+.avatar .eyes i { width: 6px; height: 9px; border-radius: 3px; background: #0b0a12; box-shadow: 0 0 0 1px #ffffff18; }
+.avatar.ball .body { border-radius: 50%; }
+.avatar.ball[data-shape="squircle"] .body, .avatar.ball[data-shape="t3"] .body { border-radius: 30%; }
+.avatar.ball[data-shape="tablet"] .body { inset: 6px 2px; border-radius: 14px; }
+.avatar.ball[data-shape="capsule"] .body { inset: 8px 0; border-radius: 999px; }
+.avatar.ball[data-shape="pebble"] .body { border-radius: 58% 42% 52% 48% / 46% 56% 44% 54%; inset: 4px 2px; }
+.avatar.ball[data-shape="blob"] .body { border-radius: 63% 37% 54% 46% / 55% 48% 52% 45%; }
+.avatar.ball[data-shape="dome"] .body { border-radius: 50% 50% 14px 14px / 70% 70% 14px 14px; }
+.avatar.ball[data-shape="drop"] .body { border-radius: 50% 0 50% 50%; transform: rotate(-45deg) scale(.88); }
+.avatar.ball[data-shape="hex"] .body { border-radius: 0; clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%); }
+.avatar.ball[data-shape="gem"] .body { border-radius: 0; clip-path: polygon(20% 8%, 80% 8%, 100% 36%, 50% 98%, 0 36%); }
+.avatar.ball[data-shape="wedge"] .body { border-radius: 0; clip-path: polygon(50% 4%, 100% 92%, 0 92%); }
+.avatar.ball[data-shape="star"] .body { border-radius: 0; clip-path: polygon(50% 2%, 63% 35%, 98% 37%, 70% 59%, 80% 94%, 50% 74%, 20% 94%, 30% 59%, 2% 37%, 37% 35%); }
+.avatar.ball[data-shape="spark"] .body { border-radius: 0; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+.avatar.ball[data-shape="heart"] .body { border-radius: 0; clip-path: path("M28 52 C 6 38 0 26 4 16 C 8 6 22 4 28 14 C 34 4 48 6 52 16 C 56 26 50 38 28 52 Z"); }
+.avatar.ball[data-shape="cloud"] .body, .avatar.ball[data-shape="flower"] .body, .avatar.ball[data-shape="clover"] .body { border-radius: 42% 58% 46% 54% / 52% 44% 56% 48%; }
+.avatar.ball[data-shape="hex"] .eyes, .avatar.ball[data-shape="gem"] .eyes { margin-top: -2px; }
+.avatar.ball[data-shape="wedge"] .eyes { margin-top: 18px; }
+.avatar.ball[data-shape="spark"] .eyes, .avatar.ball[data-shape="star"] .eyes { gap: 4px; }
+.avatar.ball[data-shape="spark"] .eyes i, .avatar.ball[data-shape="star"] .eyes i { width: 4px; height: 6px; }
+.avatar.petdex .body { border-radius: 46% 46% 40% 40%; }
+.avatar.lg { width: 72px; height: 72px; }
+.avatar.lg .glyph { font-size: 34px; }
+.avatar.lg.object .body { border-radius: 22px; }
+
+.routine { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #a97efe0b; box-shadow: inset 0 0 0 1px #a97efe24; font-size: 13px; line-height: 1.45; }
+.routine svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--violet); }
+.routine b { display: block; color: var(--fg); font-weight: 500; }
+.routine span { color: var(--faint); }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.chips .k { margin-right: 2px; font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ghost); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border: 0; border-radius: 999px; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--muted); font-size: 12.5px; cursor: pointer; transition: background .15s, color .15s; }
+.chip:hover { background: #ffffff16; color: var(--fg); }
+.chip.plain { padding-left: 10px; cursor: default; font-family: var(--mono); font-size: 11.5px; }
+.chip.plain:hover { background: #ffffff0a; color: var(--muted); }
+.chip .mini { width: 18px; height: 18px; border-radius: 5px; font-size: 9.5px; }
+.chip .mini img { width: 100%; height: 100%; object-fit: cover; }
+
+.empty { grid-column: 1 / -1; padding: 48px 20px; border-radius: 22px; text-align: center; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); background: #ffffff04; }
+.empty b { display: block; margin-bottom: 6px; color: var(--fg); font-size: 18px; font-weight: 500; }
+.empty .btn { margin-top: 16px; }
+.loading .card { min-height: 260px; background: linear-gradient(90deg, #14121f 0%, #1a1729 50%, #14121f 100%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.load-note { margin-top: 12px; font-size: 13px; color: var(--faint); }
+.load-note[hidden] { display: none; }
+
+/* How-to strip */
+.howto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: clamp(48px, 6vw, 72px); }
+.howto h2 { grid-column: 1 / -1; font-size: clamp(24px, 2.8vw, 32px); font-weight: 500; letter-spacing: -.03em; }
+.howto .step { padding: 18px 20px; border-radius: 20px; background: #ffffff05; box-shadow: inset 0 0 0 1px var(--line); font-size: 14.5px; line-height: 1.55; color: var(--muted); }
+.howto .step b { display: block; margin-bottom: 6px; color: var(--fg); font-weight: 500; font-size: 16px; }
+.howto .num { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-bottom: 12px; border-radius: 50%; background: #a97efe22; color: #d5c0ff; font: 500 12px/1 var(--mono); }
+.howto a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
+
+/* Closing CTA & footer */
+.end { margin-top: clamp(52px, 7vw, 88px); padding: clamp(40px, 6vw, 68px) clamp(20px, 4vw, 56px); border-radius: 28px; text-align: center; background: radial-gradient(50% 60% at 50% 0%, #7867f024, transparent 70%), linear-gradient(180deg, #14121f, var(--card)); box-shadow: inset 0 0 0 1px var(--line); }
+.end img { width: 68px; height: 68px; margin: 0 auto 20px; }
+.end h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.06; font-weight: 500; letter-spacing: -.03em; }
+.end p.sub { max-width: 540px; margin: 12px auto 0; font-size: 16px; color: var(--muted); }
+.see { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin-top: 22px; font-size: 14px; color: var(--faint); }
+.see a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.see a:hover { color: var(--fg); }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 28px; padding: 36px 0 44px; font-size: 13px; line-height: 1.6; color: var(--faint); }
+footer a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+footer a:hover { color: var(--fg); }
+footer span { max-width: 620px; }
+
+/* Toast */
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 90; max-width: min(520px, calc(100% - 32px)); padding: 12px 18px; border-radius: 16px; background: var(--fg); color: #0b0a12; font-size: 14px; font-weight: 500; box-shadow: 0 18px 50px -12px #000c; transform: translate(-50%, 30px); opacity: 0; pointer-events: none; transition: opacity .2s, transform .3s var(--spring); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Submit modal */
+dialog.modal { width: min(1120px, calc(100% - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 26px; background: #100e1a; color: var(--fg); box-shadow: 0 0 0 1px var(--line-2), 0 40px 120px -20px #000; overflow: hidden; }
+dialog.modal::backdrop { background: #05040acc; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+dialog.modal[open] { display: flex; flex-direction: column; animation: pop .28s var(--spring); }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+.m-head { display: flex; align-items: center; gap: 14px; padding: 18px 20px 16px 24px; border-bottom: 1px solid var(--line); }
+.m-head h2 { font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+.m-head p { font-size: 13px; color: var(--faint); }
+.m-head .x { margin-left: auto; display: grid; place-items: center; width: 38px; height: 38px; flex: none; padding: 0; border: 0; border-radius: 50%; background: #ffffff0d; color: var(--muted); cursor: pointer; }
+.m-head .x:hover { background: #ffffff1a; color: var(--fg); }
+.m-head .x svg { width: 16px; height: 16px; }
+.m-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
+.m-form { min-height: 0; overflow: auto; padding: 20px 24px 28px; }
+.m-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 20px 22px 22px; border-left: 1px solid var(--line); background: #0c0b14; }
+.kind { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
+.kind button { height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.kind button[aria-pressed="true"] { background: var(--fg); color: #0b0a12; }
+.kind button small { font: 400 11px/1 var(--mono); opacity: .7; margin-left: 6px; }
+fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+fieldset[hidden] { display: none; }
+legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ghost); }
+.fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.fgrid .full { grid-column: 1 / -1; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.field[hidden] { display: none; }
+.field > label, .field > .lbl { display: flex; align-items: baseline; gap: 4px; font-size: 13.5px; font-weight: 500; color: var(--fg); }
+.field > label small, .field > .lbl small { order: 1; margin-left: auto; padding-left: 8px; font-weight: 400; font-size: 12px; color: var(--faint); text-align: right; }
+.req::after { content: "*"; color: var(--violet); }
+.field input, .field select, .field textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 0; border-radius: 12px; background: #ffffff09; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 14px; outline: none; transition: box-shadow .16s, background .16s; }
+.field select { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, #f4f2fb99 50%), linear-gradient(135deg, #f4f2fb99 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.field select option { background: #17152a; color: var(--fg); }
+.field textarea { min-height: 76px; resize: vertical; line-height: 1.5; }
+.field textarea.mono, .field input.mono { font: 400 12.5px/1.5 var(--mono); }
+.field input:focus, .field select:focus, .field textarea:focus { background: #ffffff0e; box-shadow: inset 0 0 0 1px var(--violet), 0 0 0 3px #a97efe22; }
+.field.bad input, .field.bad select, .field.bad textarea { box-shadow: inset 0 0 0 1px #ff6b81aa; }
+.field.leak input, .field.leak textarea { box-shadow: inset 0 0 0 1px var(--gold), 0 0 0 3px #f5b94222; }
+.field .hint { font-size: 12px; line-height: 1.45; color: var(--faint); }
+.field .hint code { font: 400 11.5px/1.4 var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--raise); color: var(--muted); }
+.field .err { font-size: 12px; line-height: 1.4; color: #ff9aab; }
+.field .err:empty { display: none; }
+.radios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.radio { position: relative; display: grid; gap: 3px; padding: 12px 14px 12px 40px; border-radius: 14px; background: #ffffff06; box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; font-size: 13.5px; }
+.radio input { position: absolute; left: 14px; top: 15px; width: 16px; height: 16px; margin: 0; accent-color: var(--violet); }
+.radio b { font-weight: 500; }
+.radio span { font-size: 12px; color: var(--faint); line-height: 1.4; }
+.radio:has(input:checked) { background: #a97efe12; box-shadow: inset 0 0 0 1px #a97efe88; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.checks label { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 8px; border-radius: 999px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.checks input { width: 14px; height: 14px; margin: 0; accent-color: var(--violet); }
+.checks label:has(input:checked) { background: #a97efe1c; color: var(--fg); box-shadow: inset 0 0 0 1px #a97efe77; }
+.avatar-row { display: flex; align-items: center; gap: 16px; }
+.avatar-row .fgrid { flex: 1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.routines-list { display: grid; gap: 10px; }
+.rblock { position: relative; padding: 14px; border-radius: 16px; background: #ffffff05; box-shadow: inset 0 0 0 1px var(--line); }
+.rblock .rm { position: absolute; right: 10px; top: 10px; padding: 4px 9px; border: 0; border-radius: 999px; background: #ffffff0d; color: var(--muted); font-size: 12px; cursor: pointer; }
+.rblock .rm:hover { background: #ff6b8126; color: #ffc2cc; }
+.add-routine { margin-top: 10px; }
+.status { display: grid; gap: 8px; }
+.status-pill { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; }
+.status-pill svg { width: 15px; height: 15px; flex: none; }
+.status-pill.ok { background: #00c97214; color: #a6f0cb; box-shadow: inset 0 0 0 1px #00c97240; }
+.status-pill.todo { background: #ffffff07; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
+.status-pill.leak { align-items: flex-start; background: #f5b94214; color: #f8e0b0; box-shadow: inset 0 0 0 1px #f5b94266; }
+.issues { display: grid; gap: 4px; max-height: 150px; overflow: auto; font-size: 12.5px; }
+.issues button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: #ffb3c0; text-align: left; cursor: pointer; line-height: 1.4; }
+.issues button:hover { background: #ff6b8114; }
+.issues button b { color: var(--fg); font-weight: 500; }
+.leaks { display: grid; gap: 4px; margin-top: 4px; }
+.leaks li { font-size: 12.5px; }
+.leaks code { font: 400 11.5px/1.4 var(--mono); padding: 1px 5px; border-radius: 5px; background: #00000040; }
+.preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-head h3 { font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ghost); }
+.preview-head code { font: 400 12px/1 var(--mono); color: var(--muted); }
+.m-side pre.code { flex: 1; min-height: 200px; max-height: none; }
+.submit-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.submit-row .btn { width: 100%; }
+.m-note { font-size: 12px; line-height: 1.5; color: var(--faint); }
+.m-note a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.notice { padding: 10px 12px; border-radius: 12px; background: #4c8dff14; box-shadow: inset 0 0 0 1px #4c8dff40; color: #c6d9ff; font-size: 12.5px; line-height: 1.5; }
+.notice[hidden] { display: none; }
+
+@media (max-width: 1020px) {
+  .nav .links a.opt { display: none; }
+  .m-body { display: block; overflow: auto; }
+  .m-form, .m-side { overflow: visible; min-height: auto; }
+  .m-side { border-left: 0; border-top: 1px solid var(--line); }
+  .m-side pre.code { max-height: 360px; }
+}
+@media (max-width: 860px) {
+  .howto { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  html { scroll-padding-top: 116px; }
+  body { font-size: 16px; }
+  /* Phones: the section links move to their own scrollable row under the bar, one tap away. */
+  .nav .wrap { flex-wrap: wrap; height: auto; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a { flex: none; padding: 6px 12px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
+  .nav .btn.sm { padding-inline: 12px; }
+  .nav .hide-sm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .nav .stars { margin-left: 0; padding-left: 0; box-shadow: none; }
+  .summary { padding: 14px; }
+  .summary-actions { width: 100%; }
+  .summary-actions .btn { flex: 1 1 auto; }
+  .toolrow { flex-direction: column; align-items: stretch; }
+  .tabs { display: flex; }
+  .tab { flex: 1; justify-content: center; padding: 0 10px; font-size: 14px; }
+  .search { max-width: none; flex-basis: auto; }
+  .search .kbd { display: none; }
+  .pillrow { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .pillrow::-webkit-scrollbar { display: none; }
+  .card { padding: 18px 16px; }
+  dialog.modal { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  .m-head { padding: 14px 16px; }
+  .m-head p { display: none; }
+  .m-form { padding: 16px 16px 22px; }
+  .m-side { padding: 16px; }
+  .fgrid, .radios { grid-template-columns: minmax(0, 1fr); }
+  .avatar-row { align-items: flex-start; }
+  .avatar-row .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .submit-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .end { padding-inline: 14px; }
+  .end .cta { gap: 8px; }
+  .end .cta .btn { padding-inline: 14px; gap: 6px; font-size: 14px; }
+  .end .cta .btn .stars { margin-left: 2px; padding-left: 8px; }
+  .tab .label-long { display: none; }
+}
+@media (min-width: 421px) {
+  .tab .label-short { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .btn, .pill, .tab, .card, .toast { transition: none; }
+  dialog.modal[open] { animation: none; }
+  .loading .card { animation: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m3.5 8.5 3 3 6-7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M8 1.8 2.8 3.8v4c0 3.1 2.2 5.4 5.2 6.4 3-1 5.2-3.3 5.2-6.4v-4z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m5.8 8 1.6 1.6 2.9-3.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="m10.6 10.6 3.4 3.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 7.5 8.5"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M5.5 1.8v3M10.5 1.8v3M3.8 4.8h8.4v2.4a4.2 4.2 0 0 1-8.4 0zM8 11.4v2.8"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 16 16"><rect x="2.5" y="4.5" width="11" height="8.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 2v2.5M6 8.4v1M10 8.4v1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 4.8V8l2.2 1.4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M8 2 1.5 13.5h13z"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 6.5v3.2M8 11.6v.1"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="4" cy="12.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M4 5.2v5.6M12 10.8V6.5a2 2 0 0 0-2-2H7.5m1.6-1.6L7.5 4.5l1.6 1.6"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
+</svg>
+<nav class="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/welcome/img/mark.webp" width="28" height="28" alt="" />Threebot</a>
+    <div class="links">
+      <a href="/#how">Product</a>
+      <a href="/catalog/" aria-current="page">Catalog</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/docs/">Docs</a>
+      <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
+    </div>
+    <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span class="hide-sm">GitHub</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>100</span><span class="sr"> stars on GitHub</span></span></a>
+    <a class="btn sm dl" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
+  </div>
+</nav>
+
+<main id="main" class="wrap">
+  <header class="hero">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Threebot</a><span aria-hidden="true">/</span><span aria-current="page">Catalog</span></nav>
+    <span class="eyebrow">Threebot Catalog</span>
+    <h1><span class="sheen">Connectors and Bots, ready to install.</span> <span class="dim">Curated in the open.</span></h1>
+    <p class="lede">Every <b>MCP connector</b> and <b>Bot template</b> in Threebot's Catalog and Templates store, in one place. Official remote servers sign in with OAuth; community servers run locally only after you review the exact command. Copy a config, download a template, or submit your own &mdash; it all lands as a pull request on <a href="https://github.com/swk-tools/threebot-catalog" rel="noopener"><code>swk-tools/threebot-catalog</code></a>.</p>
+    <div class="summary">
+      <p class="counts" aria-live="polite"><span class="live">Live</span><span><b data-count="connectors">18</b> MCP Connectors</span><span class="sep" aria-hidden="true">&middot;</span><span><b data-count="templates">14</b> Bot Templates</span><span class="sep" aria-hidden="true">&middot;</span><span><b data-count="official">11</b> Official Verified</span></p>
+      <div class="summary-actions">
+        <a class="btn sm ghost" href="https://github.com/swk-tools/threebot-catalog" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>swk-tools/threebot-catalog</a>
+        <a class="btn sm violet" href="#submit" data-open-submit><svg aria-hidden="true"><use href="#i-plus"/></svg>Submit to Catalog</a>
+      </div>
+    </div>
+  </header>
+
+  <section aria-label="Catalog directory">
+    <div class="toolbar">
+      <div class="toolrow">
+        <div class="tabs" role="tablist" aria-label="Catalog sections">
+          <button type="button" class="tab" role="tab" id="tab-connectors" aria-selected="true" aria-controls="catalog-grid" data-tab="connectors"><svg aria-hidden="true"><use href="#i-plug"/></svg><span class="label-long">MCP Connectors</span><span class="label-short">Connectors</span><span class="count" data-count="connectors">18</span></button>
+          <button type="button" class="tab" role="tab" id="tab-templates" aria-selected="false" aria-controls="catalog-grid" data-tab="templates" tabindex="-1"><svg aria-hidden="true"><use href="#i-bot"/></svg><span class="label-long">Bot Templates</span><span class="label-short">Templates</span><span class="count" data-count="templates">14</span></button>
+        </div>
+        <label class="search">
+          <span class="sr">Search the catalog</span>
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" placeholder="Search name, tag, vendor, category…" autocomplete="off" spellcheck="false" data-search />
+          <span class="kbd" aria-hidden="true" data-kbd>/</span>
+          <button type="button" class="clear" aria-label="Clear search" data-clear hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        </label>
+      </div>
+      <div class="filters">
+        <div class="pillrow" role="group" aria-label="Filter by category" data-cats><span class="label">Category</span></div>
+        <div class="pillrow" role="group" aria-label="Filter by trust tier" data-trust>
+          <span class="label">Trust</span>
+          <button type="button" class="pill" data-trust-value="all" aria-pressed="true">All</button>
+          <button type="button" class="pill" data-trust-value="official" aria-pressed="false"><span class="dot ok" aria-hidden="true"></span>Official Verified<span class="count" data-count="official">11</span></button>
+          <button type="button" class="pill" data-trust-value="community" aria-pressed="false"><span class="dot rev" aria-hidden="true"></span>Reviewed Community<span class="count" data-count="community">7</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="result-line"><span data-result role="status" aria-live="polite">Loading the catalog…</span><button type="button" data-reset hidden>Clear filters</button></div>
+    <div class="grid loading" id="catalog-grid" role="tabpanel" aria-labelledby="tab-connectors" data-grid>
+      <div class="card" aria-hidden="true"></div><div class="card" aria-hidden="true"></div><div class="card" aria-hidden="true"></div>
+    </div>
+    <p class="load-note" data-load-note hidden></p>
+    <noscript><p class="load-note">This directory needs JavaScript to render. Browse the same entries on GitHub in <a href="https://github.com/swk-tools/threebot-catalog/tree/main/connectors" rel="noopener">connectors/</a> and <a href="https://github.com/swk-tools/threebot-catalog/tree/main/templates" rel="noopener">templates/</a>, or read <a href="index.json">index.json</a>.</p></noscript>
+  </section>
+
+  <section class="howto" aria-labelledby="howto-title">
+    <h2 id="howto-title">Install from here or from the app</h2>
+    <div class="step"><span class="num">1</span><b>In Threebot</b>Open <b>Settings &rarr; MCP servers &rarr; Browse Catalog</b> and pick a connector. Official servers connect through OAuth; community stdio servers open a security review of the exact command, args and env before anything runs.</div>
+    <div class="step"><span class="num">2</span><b>Any MCP client</b>Copy a connector's config and paste it into T3 Code, Claude, Codex, Cursor, Antigravity, OpenCode or any ACP harness that speaks MCP. Remote servers need no local install.</div>
+    <div class="step"><span class="num">3</span><b>Bot templates</b>In Threebot, choose <b>Browse Templates</b> in the sidebar &mdash; every template here appears there, ready to create a Bot. Download a template's <code>.json</code> to keep, fork or share it. See the <a href="/docs/catalog-templates/">Catalog &amp; Templates guide</a>.</div>
+  </section>
+
+  <div class="end">
+    <img src="/welcome/img/mark.webp" width="68" height="68" alt="" />
+    <h2>Built something Bots should use?</h2>
+    <p class="sub">Submit an MCP connector or a Bot template. The form below validates it against the catalog schema and checks for leaked secrets, then opens a pull request or issue on GitHub.</p>
+    <div class="cta">
+      <a class="btn" href="#submit" data-open-submit><svg aria-hidden="true"><use href="#i-plus"/></svg>Submit to Catalog</a>
+      <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>100</span><span class="sr"> stars</span></span></a>
+    </div>
+    <p class="see">See also <a href="/">Home</a><a href="/roadmap/">Roadmap</a><a href="/docs/">Docs</a><a href="/docs/mcp/">MCP guide</a><a href="/docs/catalog-templates/">Catalog &amp; Templates guide</a><a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a></p>
+  </div>
+</main>
+
+<footer class="wrap">
+  <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. Catalog entries live in <a href="https://github.com/swk-tools/threebot-catalog" rel="noopener">swk-tools/threebot-catalog</a>; vendor names and marks belong to their owners.</span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+</footer>
+
+<dialog class="modal" id="submit-dialog" aria-labelledby="submit-title" data-dialog>
+  <div class="m-head">
+    <div>
+      <h2 id="submit-title">Submit to the Threebot Catalog</h2>
+      <p>Validated against the catalog schema in your browser. Nothing is sent anywhere until you open GitHub.</p>
+    </div>
+    <button type="button" class="x" aria-label="Close" data-close><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="m-body">
+    <form class="m-form" novalidate data-form autocomplete="off">
+      <div class="kind" role="group" aria-label="What are you submitting?">
+        <button type="button" aria-pressed="true" data-kind="connector">MCP Connector<small>v1</small></button>
+        <button type="button" aria-pressed="false" data-kind="template">Bot Template<small>v2</small></button>
+      </div>
+
+      <!-- Connector (threebot-connector-v1) -->
+      <fieldset data-kind-fields="connector">
+        <legend>Connector basics</legend>
+        <div class="fgrid">
+          <div class="field"><label class="req" for="c-id">ID <small data-path="c">connectors/&lt;id&gt;.json</small></label><input id="c-id" class="mono" name="c-id" placeholder="acme-tickets" maxlength="48" /><span class="err" data-err="c-id"></span></div>
+          <div class="field"><label class="req" for="c-name">Name</label><input id="c-name" name="c-name" placeholder="Acme Tickets" maxlength="80" /><span class="err" data-err="c-name"></span></div>
+          <div class="field"><label class="req" for="c-vendor">Vendor</label><input id="c-vendor" name="c-vendor" placeholder="Acme Inc." maxlength="80" /><span class="err" data-err="c-vendor"></span></div>
+          <div class="field"><label class="req" for="c-category">Category</label><select id="c-category" name="c-category" data-options="connectorCategories"></select><span class="err" data-err="c-category"></span></div>
+          <div class="field full"><label class="req" for="c-description">Description <small data-len="c-description">0 / 300</small></label><textarea id="c-description" name="c-description" maxlength="300" placeholder="What can a Bot do with it? One or two sentences."></textarea><span class="err" data-err="c-description"></span></div>
+          <div class="field"><label class="req" for="c-homepage">Homepage</label><input id="c-homepage" name="c-homepage" type="url" inputmode="url" placeholder="https://acme.com" /><span class="err" data-err="c-homepage"></span></div>
+          <div class="field"><label class="req" for="c-docs">Docs URL</label><input id="c-docs" name="c-docs" type="url" inputmode="url" placeholder="https://docs.acme.com/mcp" /><span class="err" data-err="c-docs"></span></div>
+          <div class="field"><label class="req" for="c-tags">Tags <small>comma-separated, 1–10</small></label><input id="c-tags" class="mono" name="c-tags" placeholder="tickets, support, crm" /><span class="err" data-err="c-tags"></span></div>
+          <div class="field"><label for="c-icon">Icon URL (HTTPS) <small>optional, square SVG</small></label><input id="c-icon" class="mono" name="c-icon" type="url" inputmode="url" placeholder="https://acme.com/mcp-icon.svg" /><span class="err" data-err="c-icon"></span></div>
+        </div>
+      </fieldset>
+      <fieldset data-kind-fields="connector">
+        <legend>Trust tier &amp; transport</legend>
+        <div class="radios" role="radiogroup" aria-label="Trust tier">
+          <label class="radio"><input type="radio" name="c-tier" value="official-http-oauth" checked /><b>Official remote (HTTP)</b><span>Vendor-hosted HTTPS MCP endpoint with OAuth or a token. Shown as Official Verified.</span></label>
+          <label class="radio"><input type="radio" name="c-tier" value="community-stdio" /><b>Community local (stdio)</b><span>Spawns a local process (npx, uvx…). Always reviewed by the user before it runs.</span></label>
+        </div>
+        <div class="fgrid" style="margin-top:12px" data-tier-fields="official-http-oauth">
+          <div class="field full"><label class="req" for="c-url">Server URL</label><input id="c-url" class="mono" name="c-url" type="url" inputmode="url" placeholder="https://mcp.acme.com/mcp" /><span class="hint">Public <code>https://</code> only &mdash; no <code>http://</code>, localhost, private IPs or credentials in the URL.</span><span class="err" data-err="c-url"></span></div>
+          <div class="field"><label class="req" for="c-auth">Auth</label><select id="c-auth" name="c-auth"><option value="oauth">OAuth</option><option value="bearer">Bearer token (user supplies)</option><option value="none">None</option></select><span class="err" data-err="c-auth"></span></div>
+          <div class="field"><label for="c-auth-note">Auth note <small>optional</small></label><input id="c-auth-note" name="c-auth-note" maxlength="240" placeholder="Sign in with your Acme workspace." /><span class="err" data-err="c-auth-note"></span></div>
+        </div>
+        <div class="fgrid" style="margin-top:12px" data-tier-fields="community-stdio" hidden>
+          <div class="field"><label class="req" for="c-command">Command</label><select id="c-command" name="c-command" data-options="stdioCommands"></select><span class="err" data-err="c-command"></span></div>
+          <div class="field"><label class="req" for="c-args">Args <small>one per line</small></label><textarea id="c-args" class="mono" name="c-args" placeholder="-y&#10;@acme/mcp-server"></textarea><span class="err" data-err="c-args"></span></div>
+          <div class="field full"><label for="c-env">Env vars <small>one per line: NAME | description | required | secret</small></label><textarea id="c-env" class="mono" name="c-env" placeholder="ACME_API_KEY | Acme API key from Settings → API | required | secret"></textarea><span class="hint">Declare names only. Never paste a real value &mdash; users fill these in Threebot's vault.</span><span class="err" data-err="c-env"></span></div>
+          <div class="field full"><label class="req" for="c-security">Security notes <small data-len="c-security">0 / 500</small></label><textarea id="c-security" name="c-security" maxlength="500" placeholder="What the process can read or write, and what to narrow before running it."></textarea><span class="err" data-err="c-security"></span></div>
+        </div>
+      </fieldset>
+
+      <!-- Template (threebot-template-v2) -->
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Template basics</legend>
+        <div class="fgrid">
+          <div class="field"><label class="req" for="t-id">ID <small data-path="t">templates/&lt;id&gt;.json</small></label><input id="t-id" class="mono" name="t-id" placeholder="weekly-metrics-digest" maxlength="63" /><span class="err" data-err="t-id"></span></div>
+          <div class="field"><label class="req" for="t-name">Name</label><input id="t-name" name="t-name" placeholder="Weekly Metrics Digest" maxlength="80" /><span class="err" data-err="t-name"></span></div>
+          <div class="field full"><label class="req" for="t-tagline">Tagline <small data-len="t-tagline">0 / 140</small></label><input id="t-tagline" name="t-tagline" maxlength="140" placeholder="Turns Monday's dashboards into a three-line team update" /><span class="err" data-err="t-tagline"></span></div>
+          <div class="field"><label class="req" for="t-category">Category</label><select id="t-category" name="t-category" data-options="templateCategories"></select><span class="err" data-err="t-category"></span></div>
+          <div class="field"><label for="t-tags">Tags <small>optional, comma-separated</small></label><input id="t-tags" class="mono" name="t-tags" placeholder="metrics, weekly" /><span class="err" data-err="t-tags"></span></div>
+        </div>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Avatar</legend>
+        <div class="avatar-row">
+          <span class="avatar lg" data-avatar-preview aria-hidden="true"></span>
+          <div class="fgrid">
+            <div class="field"><label class="req" for="t-kind">Kind</label><select id="t-kind" name="t-kind"><option value="object">Object</option><option value="ball">Ball</option><option value="petdex">Petdex</option></select></div>
+            <div class="field"><label class="req" for="t-preset">Preset</label><input id="t-preset" class="mono" name="t-preset" list="preset-list" value="rocket" /><datalist id="preset-list"></datalist><span class="err" data-err="t-preset"></span></div>
+            <div class="field"><label class="req" for="t-color">Color</label><select id="t-color" name="t-color" data-options="colors"></select></div>
+            <div class="field"><label for="t-material">Material</label><select id="t-material" name="t-material"><option value="flat">Flat</option><option value="glass">Glass</option><option value="fluffy">Fluffy</option><option value="">None</option></select></div>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Instructions</legend>
+        <div class="fgrid">
+          <div class="field full"><label class="req" for="t-does">Does</label><textarea id="t-does" name="t-does" maxlength="6000" placeholder="What the Bot does, step by step."></textarea><span class="err" data-err="t-does"></span></div>
+          <div class="field full"><label class="req" for="t-doesnot">Does not</label><textarea id="t-doesnot" name="t-doesnot" maxlength="4000" placeholder="Hard limits: what it must never do without approval."></textarea><span class="err" data-err="t-doesnot"></span></div>
+          <div class="field full"><label class="req" for="t-style">Style</label><input id="t-style" name="t-style" maxlength="1000" placeholder="Concise, cites sources, bullet points." /><span class="err" data-err="t-style"></span></div>
+        </div>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Exactly three starter prompts</legend>
+        <div class="fgrid">
+          <div class="field full"><label class="req sr" for="t-p1">Starter prompt 1</label><input id="t-p1" name="t-p1" maxlength="280" placeholder="Starter prompt 1" /><span class="err" data-err="t-p1"></span></div>
+          <div class="field full"><label class="req sr" for="t-p2">Starter prompt 2</label><input id="t-p2" name="t-p2" maxlength="280" placeholder="Starter prompt 2" /><span class="err" data-err="t-p2"></span></div>
+          <div class="field full"><label class="req sr" for="t-p3">Starter prompt 3</label><input id="t-p3" name="t-p3" maxlength="280" placeholder="Starter prompt 3" /><span class="err" data-err="t-p3"></span></div>
+        </div>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Routines <span style="text-transform:none;letter-spacing:0">(optional, up to 6)</span></legend>
+        <div class="routines-list" data-routines></div>
+        <button type="button" class="btn xs ghost add-routine" data-add-routine><svg aria-hidden="true"><use href="#i-plus"/></svg>Add routine</button>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Recommended connectors &amp; skills</legend>
+        <div class="field"><span class="lbl">Connectors <small>from the catalog, up to 12</small></span><div class="checks" data-connector-checks></div><span class="err" data-err="t-connectors"></span></div>
+        <div class="field" style="margin-top:12px"><label for="t-skills">Skills <small>optional, comma-separated slugs</small></label><input id="t-skills" class="mono" name="t-skills" placeholder="weekly-report, charts" /><span class="err" data-err="t-skills"></span></div>
+      </fieldset>
+      <fieldset data-kind-fields="template" hidden>
+        <legend>Author</legend>
+        <div class="fgrid">
+          <div class="field"><label class="req" for="t-author">Name</label><input id="t-author" name="t-author" maxlength="80" placeholder="Your name or team" /><span class="err" data-err="t-author"></span></div>
+          <div class="field"><label for="t-handle">GitHub handle <small>optional</small></label><input id="t-handle" class="mono" name="t-handle" maxlength="40" placeholder="@octocat" /><span class="err" data-err="t-handle"></span></div>
+          <div class="field full"><label for="t-author-url">URL <small>optional</small></label><input id="t-author-url" name="t-author-url" type="url" inputmode="url" placeholder="https://github.com/octocat" /><span class="err" data-err="t-author-url"></span></div>
+        </div>
+      </fieldset>
+    </form>
+
+    <aside class="m-side" aria-label="Preview and submit">
+      <div class="status" data-status aria-live="polite"></div>
+      <div class="preview-head"><h3>JSON preview</h3><code data-target-path>connectors/&lt;id&gt;.json</code></div>
+      <pre class="code" data-preview tabindex="0" aria-label="JSON preview"></pre>
+      <button type="button" class="btn sm ghost" data-copy-json><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy JSON</button>
+      <div class="submit-row">
+        <button type="button" class="btn sm" data-submit-pr disabled><svg aria-hidden="true"><use href="#i-pr"/></svg>Submit via GitHub PR</button>
+        <button type="button" class="btn sm ghost" data-submit-issue disabled><svg aria-hidden="true"><use href="#i-issue"/></svg>Submit via GitHub Issue</button>
+      </div>
+      <p class="notice" data-notice hidden></p>
+      <p class="m-note">The PR button opens GitHub's editor with your file pre-filled; GitHub forks the repo for you if needed. The Issue button fills the catalog's submission form for people who'd rather not use git &mdash; a maintainer turns it into a PR. Catalog CI re-validates every entry and maintainers rebuild <code>v1/index.json</code> on merge. <a href="https://github.com/swk-tools/threebot-catalog#readme" rel="noopener">Contribution guide</a>.</p>
+    </aside>
+  </div>
+</dialog>
+
+<div class="toast" role="status" aria-live="polite" data-toast></div>
+
+<script>
+(() => {
+  "use strict";
+  const REPO = "https://github.com/swk-tools/threebot-catalog";
+  const HARNESSES = "T3 Code, Claude, Codex, Cursor, Antigravity, OpenCode & ACP";
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const el = (tag, attrs = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : String(v));
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return node;
+  };
+  const svg = (id) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#" + id); s.append(u); return s; };
+  const safeHttps = (u) => { try { const p = new URL(u); return p.protocol === "https:" ? p.href : null; } catch { return null; } };
+
+  // Live GitHub star count (the deploy workflow also writes the fallback count into the HTML).
+  const stars = (n) => {
+    const text = n >= 1000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n);
+    for (const node of $$("[data-star-count]")) node.textContent = text;
+    for (const node of $$("[data-stars]")) node.hidden = n < 1;
+  };
+  fetch("https://api.github.com/repos/swk-tools/threebot").then(async (r) => {
+    if (!r.ok) return;
+    const n = (await r.json()).stargazers_count;
+    if (Number.isInteger(n) && n >= 0) stars(n);
+  }).catch(() => {});
+
+  // Toast & clipboard
+  const toastEl = $("[data-toast]");
+  let toastTimer = 0;
+  const toast = (msg) => { toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600); };
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; } catch {
+      const ta = el("textarea", { style: "position:fixed;opacity:0;top:0;left:0" }); ta.value = text; document.body.append(ta); ta.select();
+      let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); return ok;
+    }
+  };
+
+  /* ---------- Catalog vocab (mirrors swk-tools/threebot-catalog scripts/build-index.mjs) ---------- */
+  const VOCAB = {
+    connectorCategories: ["Development", "Knowledge", "Finance", "Design", "Infrastructure", "Data", "Local & Files", "Browser & Automation", "Communication"],
+    templateCategories: ["Engineering", "Ops", "Research", "Inbox/Comms", "Personal", "Finance", "Content"],
+    stdioCommands: ["npx", "uvx", "node", "python", "python3", "deno", "bunx", "docker"],
+    objectPresets: ["barbell", "book", "brain", "bull", "bunny", "camera", "cat", "chat", "cloud", "controller", "ghost", "lightbulb", "magnifier", "mug", "paint-brush", "palette", "rocket", "shield", "sprout", "star", "watering-can", "witch-hat"],
+    ballShapes: ["ball", "blob", "pebble", "squircle", "tablet", "capsule", "hex", "gem", "wedge", "drop", "cloud", "flower", "clover", "star", "spark", "heart", "dome", "t3"],
+    colors: ["violet", "purple", "blue", "cyan", "teal", "green", "yellow", "amber", "orange", "red", "pink", "magenta", "brown", "gray", "white", "black"],
+  };
+  const COLOR_HEX = { black: "#3a3748", white: "#ecebf3", brown: "#a0714f", red: "#ff5d6c", orange: "#ff8a3d", amber: "#f5b942", yellow: "#ffd84d", green: "#2fd38a", teal: "#22c3b5", cyan: "#3fd5f2", blue: "#4c8dff", purple: "#b07cff", violet: "#8f72ff", pink: "#ff7ac6", magenta: "#e14bd8", gray: "#9a98a8" };
+  const GLYPH = { barbell: "🏋️", book: "📘", brain: "🧠", bull: "🐂", bunny: "🐰", camera: "📷", cat: "🐱", chat: "💬", cloud: "☁️", controller: "🎮", ghost: "👻", lightbulb: "💡", magnifier: "🔍", mug: "☕", "paint-brush": "🖌️", palette: "🎨", rocket: "🚀", shield: "🛡️", sprout: "🌱", star: "⭐", "watering-can": "🪴", "witch-hat": "🧙" };
+  const PETDEX = { boba: "🧋", cat: "🐱", dog: "🐶", fox: "🦊", frog: "🐸", owl: "🦉", panda: "🐼", penguin: "🐧", bunny: "🐰", dragon: "🐲" };
+  // Brand icons: the copy deployed next to this page (icons/<id>.svg, synced from the catalog on deploy), then the
+  // catalog's own iconUrl, then a clean monogram in the vendor's color.
+  const BRAND = { atlassian: ["#1868DB", "A"], cloudflare: ["#F38020", "CF"], figma: ["#A259FF", "F"], sentry: ["#6C5FC7", "S"], supabase: ["#3ECF8E", "S"], tuyo: ["#A97EFE", "T"], vercel: ["#2b2b33", "▲"], filesystem: ["#5d6b82", "FS"], "google-drive": ["#1FA463", "GD"], memory: ["#c2649a", "M"], playwright: ["#2EAD33", "PW"], "postgres-readonly": ["#336791", "PG"], sqlite: ["#0F80CC", "SQ"] };
+  const hueFor = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 55% 48%)`; };
+  const monogram = (name) => name.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const mark = (c, cls = "mark") => {
+    const [color, letters] = BRAND[c.id] || [hueFor(c.id), monogram(c.name)];
+    const toMonogram = (node) => { node.className = cls + " mono"; node.style.setProperty("--c", color); node.textContent = letters; return node; };
+    const sources = [/^[a-z][a-z0-9_-]{0,47}$/.test(c.id) ? `icons/${c.id}.svg` : null, safeHttps(c.iconUrl)].filter(Boolean);
+    const node = el("span", { class: cls + " has-icon", "aria-hidden": "true", title: c.vendor });
+    if (!sources.length) return toMonogram(node);
+    let i = 0;
+    const img = el("img", { src: sources[0], alt: "", width: 48, height: 48, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => { if (++i < sources.length) img.src = sources[i]; else toMonogram(node); });
+    node.append(img);
+    return node;
+  };
+  const avatar = (av, size = "") => {
+    const kind = ["object", "ball", "petdex"].includes(av?.kind) ? av.kind : "ball";
+    const color = COLOR_HEX[av?.color] || (/^#[0-9a-f]{6}$/i.test(av?.color || "") ? av.color : COLOR_HEX.violet);
+    const material = ["flat", "fluffy", "glass"].includes(av?.material) ? av.material : "flat";
+    const node = el("span", { class: `avatar ${kind} m-${material} ${size}`.trim(), style: `--c:${color}`, "data-shape": kind === "ball" ? av?.preset : null, "aria-hidden": "true" }, el("span", { class: "body" }));
+    if (kind === "object") node.append(el("span", { class: "glyph", text: GLYPH[av?.preset] || "✨" }));
+    else if (kind === "petdex") node.append(el("span", { class: "glyph", text: PETDEX[av?.preset] || "🐾" }));
+    else node.append(el("span", { class: "eyes" }, el("i"), el("i")));
+    return node;
+  };
+
+  /* ---------- State, URL sync ---------- */
+  const params = new URLSearchParams(location.search);
+  const hashTab = location.hash.replace("#", "");
+  const state = {
+    tab: ["templates", "connectors"].includes(params.get("tab")) ? params.get("tab") : hashTab === "templates" ? "templates" : "connectors",
+    q: (params.get("q") || "").slice(0, 120),
+    cat: params.get("category") || "all",
+    trust: ["official", "community"].includes(params.get("trust")) ? params.get("trust") : "all",
+  };
+  let data = null;
+  const syncUrl = () => {
+    const p = new URLSearchParams();
+    if (state.tab !== "connectors") p.set("tab", state.tab);
+    if (state.q) p.set("q", state.q);
+    if (state.cat !== "all") p.set("category", state.cat);
+    if (state.tab === "connectors" && state.trust !== "all") p.set("trust", state.trust);
+    const qs = p.toString();
+    const hash = location.hash === "#submit" ? "#submit" : "";
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + hash);
+  };
+
+  const grid = $("[data-grid]");
+  const searchInput = $("[data-search]");
+  const resultEl = $("[data-result]");
+  const resetBtn = $("[data-reset]");
+  const catRow = $("[data-cats]");
+  const trustRow = $("[data-trust]");
+  const tabs = $$("[data-tab]");
+  searchInput.value = state.q;
+
+  const fold = (s) => String(s ?? "").toLowerCase();
+  const haystack = (item, kind) => fold(kind === "connectors"
+    ? [item.id, item.name, item.description, item.category, item.vendor, item.transport, item.trustTier, item.url, item.command, ...(item.args || []), ...(item.tags || []), ...(item.env || []).map((e) => e.name)].join(" ")
+    : [item.id, item.name, item.tagline, item.category, item.instructions?.does, item.instructions?.style, ...(item.tags || []), ...(item.recommendedConnectors || []), ...(item.recommendedSkills || []), ...(item.routines || []).map((r) => r.title + " " + r.schedule), ...(item.starterPrompts || []), item.author?.name].join(" "));
+  const matches = (item, kind) => {
+    if (state.cat !== "all" && item.category !== state.cat) return false;
+    if (kind === "connectors" && state.trust !== "all" && (state.trust === "official") !== (item.trustTier === "official-http-oauth")) return false;
+    const terms = fold(state.q).split(/\s+/).filter(Boolean);
+    if (!terms.length) return true;
+    const hay = haystack(item, kind);
+    return terms.every((t) => hay.includes(t));
+  };
+
+  /* ---------- Config snippets ---------- */
+  const connectorConfig = (c) => {
+    let server;
+    if (c.transport === "http") {
+      server = { type: "http", url: c.url };
+      if (c.headers?.length) server.headers = Object.fromEntries(c.headers.map((h) => [h.name, h.placeholder || `<${h.name}>`]));
+    } else {
+      server = { command: c.command, args: c.args || [] };
+      if (c.env?.length) server.env = Object.fromEntries(c.env.map((e) => [e.name, e.placeholder || `<${e.name}>`]));
+    }
+    return JSON.stringify({ mcpServers: { [c.id]: server } }, null, 2);
+  };
+  const download = (filename, text) => {
+    const url = URL.createObjectURL(new Blob([text + "\n"], { type: "application/json" }));
+    const a = el("a", { href: url, download: filename }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  const copyBtn = (label, getText, done) => el("button", { type: "button", class: "btn xs ghost", onclick: async () => { toast((await copy(getText())) ? done : "Couldn't copy — select the text instead"); } }, svg("i-copy"), label);
+
+  /* ---------- Cards ---------- */
+  const connectorCard = (c) => {
+    const official = c.trustTier === "official-http-oauth";
+    const docs = safeHttps(c.docsUrl);
+    const config = connectorConfig(c);
+    const details = el("details", { class: "more" },
+      el("summary", {}, official ? "Config & install" : "Config, command & install"),
+      el("div", { class: "inner" },
+        el("pre", { class: "code", tabindex: "0", text: config }),
+        official && c.auth ? el("p", { class: "guide" }, el("b", { text: "Auth: " }), (c.auth.type === "oauth" ? "OAuth" : c.auth.type === "bearer" ? "Bearer token" : "None") + (c.auth.note ? " — " + c.auth.note : "")) : null,
+        !official && c.env?.length ? el("div", {}, el("h4", { text: "Environment" }), el("ul", {}, c.env.map((e) => el("li", {}, el("code", { text: e.name }), ` ${e.description}${e.required ? " (required" + (e.secret ? ", secret)" : ")") : e.secret ? " (secret)" : ""}`)))) : null,
+        el("p", { class: "guide" }, el("b", { text: "In Threebot: " }), `Settings → MCP servers → Browse Catalog → ${c.name} → ${official ? "Connect" : "Review & Install"}.`)));
+    return el("article", { class: "card", id: "connector-" + c.id, "data-id": c.id },
+      el("div", { class: "card-top" }, mark(c),
+        el("div", { class: "card-title" }, el("h3", { text: c.name }), el("p", { class: "sub", text: c.vendor }))),
+      el("div", { class: "badges" },
+        official ? el("span", { class: "tag ok", title: "Vendor-hosted HTTPS endpoint with OAuth; no local code runs" }, svg("i-shield"), "Official Verified")
+          : el("span", { class: "tag rev", title: "Community stdio server; Threebot shows the exact command for review before it runs" }, svg("i-eye"), "Reviewed Community"),
+        el("span", { class: "tag " + (c.transport === "http" ? "http" : "stdio"), text: c.transport === "http" ? "HTTP" : "stdio" }),
+        el("span", { class: "tag cat", text: c.category })),
+      el("p", { class: "desc", text: c.description }),
+      c.tags?.length ? el("p", { class: "keywords" }, c.tags.map((t) => el("span", { text: "#" + t }))) : null,
+      official ? el("p", { class: "compat" }, svg("i-check"), el("span", {}, el("b", { text: "Remote HTTPS + OAuth." }), ` Works across ${HARNESSES} — nothing to install.`))
+        : el("p", { class: "warnbox" }, svg("i-warn"), el("span", { text: c.securityNotes || "Runs a local process. Review the command before adding it." })),
+      !official ? el("p", { class: "compat" }, svg("i-check"), el("span", {}, el("b", { text: "Local stdio." }), ` Works in any MCP client that can spawn processes: ${HARNESSES}.`)) : null,
+      details,
+      el("div", { class: "card-actions" },
+        copyBtn("Copy config", () => config, `Copied ${c.name} MCP config`),
+        el("span", { class: "spacer" }),
+        docs ? el("a", { class: "linkish", href: docs, rel: "noopener", target: "_blank" }, "Docs", svg("i-ext")) : null));
+  };
+
+  const connectorName = (id) => data?.connectors.find((c) => c.id === id);
+  const templateCard = (t) => {
+    const json = JSON.stringify(t, null, 2);
+    const author = t.author?.url && safeHttps(t.author.url) ? el("a", { href: safeHttps(t.author.url), rel: "noopener", class: "linkish" }, t.author.name) : el("span", { class: "linkish", text: t.author?.name || "" });
+    return el("article", { class: "card", id: "template-" + t.id, "data-id": t.id },
+      el("div", { class: "card-top" }, avatar(t.avatar),
+        el("div", { class: "card-title" }, el("h3", { text: t.name }), el("p", { class: "sub" }, t.avatar ? `${t.avatar.kind} · ${t.avatar.preset} · ${t.avatar.color}${t.avatar.material ? " · " + t.avatar.material : ""}` : ""))),
+      el("div", { class: "badges" }, el("span", { class: "tag cat", text: t.category }), t.routines?.length ? el("span", { class: "tag", text: `${t.routines.length} routine${t.routines.length > 1 ? "s" : ""}` }) : null),
+      el("p", { class: "desc", text: t.tagline }),
+      (t.routines || []).map((r) => el("div", { class: "routine" }, svg("i-clock"), el("div", {}, el("b", { text: r.title }), el("span", { text: r.schedule + (r.gateScript ? " · zero-token gate" : "") })))),
+      t.recommendedConnectors?.length ? el("div", { class: "chips" }, el("span", { class: "k", text: "Connectors" }),
+        t.recommendedConnectors.map((id) => { const c = connectorName(id); return el("button", { type: "button", class: "chip", title: `Show the ${c?.name || id} connector`, onclick: () => showConnector(id) }, c ? mark(c, "mark mini") : el("span", { class: "mark mini mono", style: `--c:${hueFor(id)}`, text: id[0].toUpperCase() }), c?.name || id); })) : null,
+      t.recommendedSkills?.length ? el("div", { class: "chips" }, el("span", { class: "k", text: "Skills" }), t.recommendedSkills.map((s) => el("span", { class: "chip plain", text: s }))) : null,
+      el("details", { class: "more" }, el("summary", {}, "Instructions & starter prompts"),
+        el("div", { class: "inner" },
+          el("div", {}, el("h4", { text: "Does" }), el("p", { text: t.instructions?.does })),
+          el("div", {}, el("h4", { text: "Does not" }), el("p", { text: t.instructions?.doesNot })),
+          el("div", {}, el("h4", { text: "Style" }), el("p", { text: t.instructions?.style })),
+          el("div", {}, el("h4", { text: "Starter prompts" }), el("ul", {}, (t.starterPrompts || []).map((p) => el("li", { text: p })))))),
+      el("p", { class: "guide" }, el("b", { text: "In Threebot: " }), `Sidebar → Browse Templates → ${t.name}.`),
+      el("div", { class: "card-actions" },
+        copyBtn("Copy JSON", () => json, `Copied ${t.name} template JSON`),
+        el("button", { type: "button", class: "btn xs ghost", onclick: () => { download(`${t.id}.json`, json); toast(`Downloaded ${t.id}.json`); } }, svg("i-dl"), "Download .json"),
+        el("span", { class: "spacer" }),
+        t.author?.name ? author : null));
+  };
+
+  const showConnector = (id) => {
+    state.tab = "connectors"; state.q = id; state.cat = "all"; state.trust = "all"; searchInput.value = id;
+    render(); syncUrl();
+    const card = document.getElementById("connector-" + id);
+    if (card) { card.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600); }
+  };
+
+  /* ---------- Render ---------- */
+  const setCounts = () => {
+    const official = data.connectors.filter((c) => c.trustTier === "official-http-oauth").length;
+    const values = { connectors: data.connectors.length, templates: data.templates.length, official, community: data.connectors.length - official };
+    for (const node of $$("[data-count]")) if (node.dataset.count in values) node.textContent = String(values[node.dataset.count]);
+  };
+  const renderCats = (items) => {
+    const order = (state.tab === "connectors" ? data.categories?.connectors : data.categories?.templates) || [];
+    const counts = new Map();
+    for (const it of items) counts.set(it.category, (counts.get(it.category) || 0) + 1);
+    const cats = [...order.filter((c) => counts.has(c)), ...[...counts.keys()].filter((c) => !order.includes(c))];
+    if (state.cat !== "all" && !counts.has(state.cat)) state.cat = "all";
+    $$(".pill", catRow).forEach((p) => p.remove());
+    const mk = (value, label, n) => el("button", { type: "button", class: "pill", "data-cat": value, "aria-pressed": String(state.cat === value) }, label, el("span", { class: "count", text: String(n) }));
+    catRow.append(mk("all", "All", items.length), ...cats.map((c) => mk(c, c, counts.get(c))));
+  };
+  const render = () => {
+    if (!data) return;
+    const kind = state.tab;
+    const items = data[kind];
+    tabs.forEach((t) => { const on = t.dataset.tab === kind; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; });
+    grid.setAttribute("aria-labelledby", "tab-" + kind);
+    trustRow.hidden = kind !== "connectors";
+    $$("[data-trust-value]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.trustValue === state.trust)));
+    renderCats(items);
+    const shown = items.filter((it) => matches(it, kind));
+    grid.classList.remove("loading");
+    grid.replaceChildren(...(shown.length ? shown.map(kind === "connectors" ? connectorCard : templateCard)
+      : [el("div", { class: "empty" }, el("b", { text: "Nothing matches yet." }), `No ${kind === "connectors" ? "connectors" : "templates"} match those filters. Try another word, or add it yourself.`, el("br"),
+          el("button", { type: "button", class: "btn sm ghost", onclick: resetFilters }, "Clear filters"), " ", el("a", { class: "btn sm violet", href: "#submit", "data-open-submit": true }, "Submit to Catalog"))]));
+    const noun = kind === "connectors" ? "MCP connector" : "Bot template";
+    resultEl.textContent = shown.length === items.length ? `Showing all ${items.length} ${noun}s` : `Showing ${shown.length} of ${items.length} ${noun}s`;
+    resetBtn.hidden = !(state.q || state.cat !== "all" || (kind === "connectors" && state.trust !== "all"));
+    $("[data-clear]").hidden = !state.q;
+    $("[data-kbd]").hidden = !!state.q;
+  };
+  const resetFilters = () => { state.q = ""; state.cat = "all"; state.trust = "all"; searchInput.value = ""; render(); syncUrl(); };
+
+  tabs.forEach((t) => t.addEventListener("click", () => { if (state.tab === t.dataset.tab) return; state.tab = t.dataset.tab; state.cat = "all"; render(); syncUrl(); }));
+  $(".tabs").addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const next = state.tab === "connectors" ? "templates" : "connectors";
+    const target = e.key === "Home" ? "connectors" : e.key === "End" ? "templates" : next;
+    state.tab = target; state.cat = "all"; render(); syncUrl(); $(`[data-tab="${target}"]`).focus();
+  });
+  let qTimer = 0;
+  searchInput.addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = searchInput.value.trim().slice(0, 120); render(); syncUrl(); }, 90); });
+  $("[data-clear]").addEventListener("click", () => { searchInput.value = ""; state.q = ""; render(); syncUrl(); searchInput.focus(); });
+  resetBtn.addEventListener("click", resetFilters);
+  catRow.addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (!b) return; state.cat = b.dataset.cat; render(); syncUrl(); });
+  trustRow.addEventListener("click", (e) => { const b = e.target.closest("[data-trust-value]"); if (!b) return; state.trust = b.dataset.trustValue; render(); syncUrl(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !dialog.open) { e.preventDefault(); searchInput.focus(); }
+  });
+
+  /* ---------- Load index.json (relative, so it works at /catalog/ and /welcome/catalog/) ---------- */
+  const isCatalog = (j) => j && j.schemaVersion === "threebot-catalog-v1" && Array.isArray(j.connectors) && Array.isArray(j.templates) && j.connectors.length > 0 && j.templates.length > 0;
+  fetch(new URL("index.json", location.href), { cache: "no-cache" }).then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).then((j) => {
+    if (!isCatalog(j)) throw new Error("not a threebot-catalog-v1 index");
+    data = j; setCounts(); render(); populateForm();
+    if (location.hash === "#submit") openSubmit();
+  }).catch((err) => {
+    grid.classList.remove("loading");
+    grid.replaceChildren(el("div", { class: "empty" }, el("b", { text: "The catalog couldn't load." }), "Browse the entries directly on GitHub instead.", el("br"), el("a", { class: "btn sm ghost", href: REPO, rel: "noopener" }, svg("i-gh"), "swk-tools/threebot-catalog")));
+    resultEl.textContent = "Catalog unavailable";
+    const note = $("[data-load-note]"); note.hidden = false; note.textContent = "Details: " + err.message;
+    populateForm();
+    if (location.hash === "#submit") openSubmit();
+  });
+
+  /* =====================================================================
+     Submit to Catalog: GitHub-native, zero-server. Validates against
+     schemas/connector.schema.json and schemas/template.schema.json.
+     ===================================================================== */
+  const dialog = $("[data-dialog]");
+  const form = $("[data-form]");
+  let kind = "connector";
+  const touched = new Set();
+  let showAll = false;
+
+  const fillSelect = (sel, values, labels) => { sel.replaceChildren(...values.map((v) => el("option", { value: v, text: labels?.[v] || v }))); };
+  const populateForm = () => {
+    for (const sel of $$("select[data-options]", form)) if (!sel.options.length) fillSelect(sel, VOCAB[sel.dataset.options]);
+    $("#t-color").value = "violet";
+    const checks = $("[data-connector-checks]");
+    const conns = data?.connectors || [];
+    checks.replaceChildren(...(conns.length ? conns.map((c) => el("label", {}, el("input", { type: "checkbox", value: c.id, name: "t-connectors" }), c.name))
+      : [el("span", { class: "hint", text: "Catalog unavailable — connectors can be added on GitHub." })]));
+    updatePresetList();
+    update();
+  };
+
+  const ID_C = /^[a-z][a-z0-9_-]{0,47}$/, ID_T = /^[a-z][a-z0-9-]{1,62}$/, TAG = /^[a-z0-9][a-z0-9-]{0,31}$/, SKILL = /^[a-z0-9][a-z0-9-]{0,62}$/, VAR = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+  const SAFE_CMD = /^[A-Za-z0-9._-]+$/, SHELL_META = /[;&|`$<>\\\r\n\0]/;
+
+  // Mirrors isPrivateOrMetadataHost in the catalog's validator.
+  const privateHost = (hostname) => {
+    const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host) return true;
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "metadata" || host === "metadata.google.internal") return true;
+    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (v4) {
+      const [a, b] = v4.slice(1).map(Number);
+      if (v4.slice(1).some((n) => Number(n) > 255)) return true;
+      return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+    }
+    if (host.includes(":")) {
+      if (host === "::" || host === "::1") return true;
+      if (host.startsWith("::ffff:")) {
+        const mapped = host.slice(7);
+        if (privateHost(mapped)) return true;
+        const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+        if (hex) { const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16); if (privateHost(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`)) return true; }
+      }
+      return /^(?:fc|fd|fe[89ab])[0-9a-f]{0,2}:/i.test(host);
+    }
+    return !host.includes(".");
+  };
+  const urlProblem = (value) => {
+    if (!value) return "Required.";
+    if (value.length > 2048 || /[\s\x00-\x1f]/.test(value)) return "Remove spaces or control characters.";
+    let u; try { u = new URL(value); } catch { return "Not a valid URL."; }
+    if (u.protocol !== "https:") return `Only https:// URLs are allowed (got ${u.protocol}//).`;
+    if (u.username || u.password) return "Don't put credentials in the URL.";
+    if (privateHost(u.hostname)) return `"${u.hostname}" is localhost, private or internal — use a public HTTPS host.`;
+    return "";
+  };
+
+  // Secret & PII guard: scans every string in the submission before it can leave the page.
+  const LEAKS = [
+    ["Private key", /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/],
+    ["OpenAI / Anthropic-style API key (sk-…)", /\bsk-(?:ant-|proj-|live-)?[A-Za-z0-9_-]{16,}/],
+    ["Stripe secret key", /\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}/],
+    ["GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)", /\bgh[pousr]_[A-Za-z0-9]{20,}/],
+    ["GitHub fine-grained token (github_pat_)", /\bgithub_pat_[A-Za-z0-9_]{20,}/],
+    ["Slack token (xox…)", /\bxox[abeposr]-[A-Za-z0-9-]{10,}/],
+    ["AWS access key (AKIA…)", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
+    ["Google API key (AIza…)", /\bAIza[0-9A-Za-z_-]{30,}/],
+    ["Bearer token", /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/i],
+    ["JSON Web Token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
+    ["Email address", /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/],
+    ["Phone number", /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\b\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}\b|\+\d{9,15}\b/],
+  ];
+  const mask = (s) => s.length <= 8 ? s[0] + "…" : s.slice(0, 6) + "…" + s.slice(-2);
+  const scanLeaks = (fields) => {
+    const found = [];
+    for (const [id, label, value] of fields) {
+      if (!value) continue;
+      for (const [what, re] of LEAKS) { const m = re.exec(value); if (m) { found.push({ id, label, what, sample: mask(m[0]) }); break; } }
+    }
+    return found;
+  };
+
+  const val = (id) => (document.getElementById(id)?.value ?? "").trim();
+  const list = (id) => val(id).split(",").map((s) => s.trim()).filter(Boolean);
+  const lines = (id) => (document.getElementById(id)?.value ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const LABELS = {
+    "c-id": "ID", "c-name": "Name", "c-vendor": "Vendor", "c-category": "Category", "c-description": "Description", "c-homepage": "Homepage", "c-docs": "Docs URL", "c-tags": "Tags", "c-icon": "Icon URL", "c-url": "Server URL", "c-auth": "Auth", "c-auth-note": "Auth note", "c-command": "Command", "c-args": "Args", "c-env": "Env vars", "c-security": "Security notes",
+    "t-id": "ID", "t-name": "Name", "t-tagline": "Tagline", "t-category": "Category", "t-tags": "Tags", "t-preset": "Avatar preset", "t-does": "Does", "t-doesnot": "Does not", "t-style": "Style", "t-p1": "Starter prompt 1", "t-p2": "Starter prompt 2", "t-p3": "Starter prompt 3", "t-connectors": "Connectors", "t-skills": "Skills", "t-author": "Author name", "t-handle": "GitHub handle", "t-author-url": "Author URL",
+  };
+  const lenCheck = (errs, id, v, min, max, what = "") => { if (!v) errs[id] = "Required."; else if (v.length < min) errs[id] = `At least ${min} characters${what}.`; else if (v.length > max) errs[id] = `At most ${max} characters.`; };
+  const tagsCheck = (errs, id, tags, { min = 0, max = 10, re = TAG } = {}) => {
+    if (tags.length < min) errs[id] = min === 1 ? "Add at least one tag." : `Add at least ${min}.`;
+    else if (tags.length > max) errs[id] = `At most ${max}.`;
+    else if (new Set(tags).size !== tags.length) errs[id] = "Remove duplicates.";
+    else { const bad = tags.find((t) => !re.test(t)); if (bad) errs[id] = `"${bad}" must be lowercase letters, digits and dashes.`; }
+  };
+
+  const buildConnector = () => {
+    const errs = {};
+    const tier = form.querySelector('input[name="c-tier"]:checked')?.value || "official-http-oauth";
+    const official = tier === "official-http-oauth";
+    const id = val("c-id"), tags = list("c-tags").map((t) => t.toLowerCase());
+    if (!id) errs["c-id"] = "Required."; else if (!ID_C.test(id)) errs["c-id"] = "Start with a lowercase letter; then lowercase letters, digits, - or _ (max 48)."; else if (data?.connectors.some((c) => c.id === id)) errs["c-id"] = `"${id}" is already in the catalog — pick another id, or edit connectors/${id}.json on GitHub.`; else if (id === "t3-code" || id === "t3-code-direct") errs["c-id"] = "That name is reserved.";
+    lenCheck(errs, "c-name", val("c-name"), 1, 80);
+    lenCheck(errs, "c-vendor", val("c-vendor"), 1, 80);
+    lenCheck(errs, "c-description", val("c-description"), 10, 300);
+    if (!VOCAB.connectorCategories.includes(val("c-category"))) errs["c-category"] = "Pick a category.";
+    for (const f of ["c-homepage", "c-docs"]) { const p = urlProblem(val(f)); if (p) errs[f] = p; }
+    tagsCheck(errs, "c-tags", tags, { min: 1 });
+    const out = { schemaVersion: "threebot-connector-v1", id, name: val("c-name"), description: val("c-description"), category: val("c-category"), trustTier: tier, transport: official ? "http" : "stdio", requiresReview: !official, vendor: val("c-vendor"), homepage: val("c-homepage"), docsUrl: val("c-docs"), tags };
+    if (val("c-icon")) { const p = urlProblem(val("c-icon")); if (p) errs["c-icon"] = p; else if (!/\.(?:svg|png|webp)(?:[?#].*)?$/i.test(new URL(val("c-icon")).pathname + "")) errs["c-icon"] = "Link an .svg, .png or .webp image."; out.iconUrl = val("c-icon"); }
+    if (official) {
+      const p = urlProblem(val("c-url")); if (p) errs["c-url"] = p;
+      out.url = val("c-url");
+      out.auth = { type: val("c-auth") || "oauth" };
+      if (val("c-auth-note")) { out.auth.note = val("c-auth-note"); if (out.auth.note.length > 240) errs["c-auth-note"] = "At most 240 characters."; }
+    } else {
+      const cmd = val("c-command");
+      if (!SAFE_CMD.test(cmd) || !VOCAB.stdioCommands.includes(cmd)) errs["c-command"] = `Use one of: ${VOCAB.stdioCommands.join(", ")}.`;
+      const args = lines("c-args");
+      if (!args.length) errs["c-args"] = "Add at least one argument (e.g. the package name).";
+      else if (args.length > 32) errs["c-args"] = "At most 32 args.";
+      else { const bad = args.find((a) => a.length > 256 || SHELL_META.test(a)); if (bad) errs["c-args"] = `Unsafe arg "${bad.slice(0, 40)}": no shell metacharacters (; & | \` $ < > \\).`; else if (args.some((a) => /^(?:-c|\/c|-command)$/i.test(a)) && /^(?:docker)$/.test(cmd) === false) errs["c-args"] = "Shell wrappers (-c, /c, -Command) aren't allowed."; }
+      const env = [];
+      for (const [i, line] of lines("c-env").entries()) {
+        const [name = "", description = "", ...flags] = line.split("|").map((s) => s.trim());
+        const fl = flags.map((f) => f.toLowerCase());
+        if (!VAR.test(name)) { errs["c-env"] = `Line ${i + 1}: "${name}" isn't a valid env var name.`; break; }
+        if (description.length < 4 || description.length > 240) { errs["c-env"] = `Line ${i + 1}: describe ${name} in 4–240 characters.`; break; }
+        if (/=/.test(name) || fl.some((f) => !["required", "optional", "secret", "public", ""].includes(f))) { errs["c-env"] = `Line ${i + 1}: use NAME | description | required | secret — never a value.`; break; }
+        if (env.some((e) => e.name === name)) { errs["c-env"] = `Line ${i + 1}: ${name} is already listed.`; break; }
+        env.push({ name, description, required: fl.includes("required"), secret: fl.includes("secret") });
+      }
+      if (env.length > 24) errs["c-env"] = "At most 24 env vars.";
+      lenCheck(errs, "c-security", val("c-security"), 10, 500);
+      Object.assign(out, { command: cmd, args, env, securityNotes: val("c-security") });
+    }
+    return { json: out, errs, id, dir: "connectors" };
+  };
+
+  const routineBlocks = () => $$("[data-routine]", form);
+  const buildTemplate = () => {
+    const errs = {};
+    const id = val("t-id");
+    if (!id) errs["t-id"] = "Required."; else if (!ID_T.test(id)) errs["t-id"] = "2–63 chars: start with a lowercase letter; then lowercase letters, digits and dashes."; else if (data?.templates.some((t) => t.id === id)) errs["t-id"] = `"${id}" is already in the catalog — pick another id, or edit templates/${id}.json on GitHub.`;
+    lenCheck(errs, "t-name", val("t-name"), 2, 80);
+    lenCheck(errs, "t-tagline", val("t-tagline"), 6, 140);
+    if (!VOCAB.templateCategories.includes(val("t-category"))) errs["t-category"] = "Pick a category.";
+    const kindV = val("t-kind"), preset = val("t-preset");
+    const presetOk = kindV === "object" ? VOCAB.objectPresets.includes(preset) : kindV === "ball" ? VOCAB.ballShapes.includes(preset) : /^[a-z0-9][a-z0-9-]{0,47}$/.test(preset);
+    if (!presetOk) errs["t-preset"] = kindV === "petdex" ? "Lowercase letters, digits and dashes." : `Pick one of the ${kindV} presets.`;
+    const avatarObj = { kind: kindV, preset, color: val("t-color") };
+    if (val("t-material")) avatarObj.material = val("t-material");
+    lenCheck(errs, "t-does", val("t-does"), 10, 6000);
+    lenCheck(errs, "t-doesnot", val("t-doesnot"), 10, 4000);
+    lenCheck(errs, "t-style", val("t-style"), 4, 1000);
+    if (val("t-does").length + val("t-doesnot").length + val("t-style").length + 120 > 12000) errs["t-does"] = "Instructions together must stay under 12,000 characters.";
+    const prompts = ["t-p1", "t-p2", "t-p3"].map(val);
+    prompts.forEach((p, i) => lenCheck(errs, `t-p${i + 1}`, p, 8, 280));
+    const routines = [];
+    routineBlocks().forEach((block, i) => {
+      const get = (n) => (block.querySelector(`[name="${n}"]`)?.value ?? "").trim();
+      const r = { title: get("r-title"), schedule: get("r-schedule"), prompt: get("r-prompt") };
+      const rid = block.querySelector('[name="r-title"]').id;
+      if (r.title.length < 3 || r.title.length > 80) errs[rid] = `Routine ${i + 1}: title needs 3–80 characters.`;
+      else if (r.schedule.length < 3 || r.schedule.length > 100) errs[rid] = `Routine ${i + 1}: schedule needs 3–100 characters (e.g. "Every weekday at 9am").`;
+      else if (r.prompt.length < 10 || r.prompt.length > 2000) errs[rid] = `Routine ${i + 1}: prompt needs 10–2000 characters.`;
+      routines.push(r);
+    });
+    const connectors = $$('input[name="t-connectors"]:checked', form).map((i) => i.value);
+    if (connectors.length > 12) errs["t-connectors"] = "At most 12 connectors.";
+    const skills = list("t-skills").map((s) => s.toLowerCase());
+    tagsCheck(errs, "t-skills", skills, { max: 12, re: SKILL });
+    const tags = list("t-tags").map((s) => s.toLowerCase());
+    tagsCheck(errs, "t-tags", tags);
+    lenCheck(errs, "t-author", val("t-author"), 1, 80);
+    const author = { name: val("t-author") };
+    if (val("t-handle")) { author.handle = val("t-handle"); if (!/^@?[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(author.handle)) errs["t-handle"] = "A GitHub handle like @octocat."; }
+    if (val("t-author-url")) { author.url = val("t-author-url"); const p = urlProblem(author.url); if (p) errs["t-author-url"] = p; }
+    const out = { schemaVersion: "threebot-template-v2", id, name: val("t-name"), tagline: val("t-tagline"), category: val("t-category"), avatar: avatarObj, instructions: { does: val("t-does"), doesNot: val("t-doesnot"), style: val("t-style") }, starterPrompts: prompts };
+    if (routines.length) out.routines = routines;
+    Object.assign(out, { recommendedConnectors: connectors, recommendedSkills: skills, author });
+    if (tags.length) out.tags = tags;
+    return { json: out, errs, id, dir: "templates" };
+  };
+
+  const scanFields = () => $$("input:not([type=radio]):not([type=checkbox]), textarea", form).filter((i) => !i.closest("[hidden]")).map((i) => [i.id, LABELS[i.id] || i.getAttribute("aria-label") || i.placeholder || i.name, i.value]);
+
+  let current = null;
+  const statusEl = $("[data-status]");
+  const preview = $("[data-preview]");
+  const prBtn = $("[data-submit-pr]");
+  const issueBtn = $("[data-submit-issue]");
+  const notice = $("[data-notice]");
+  const update = () => {
+    current = kind === "connector" ? buildConnector() : buildTemplate();
+    const leaks = scanLeaks(scanFields());
+    current.leaks = leaks;
+    current.text = JSON.stringify(current.json, null, 2);
+    preview.textContent = current.text;
+    $("[data-target-path]").textContent = `${current.dir}/${current.id && (kind === "connector" ? ID_C : ID_T).test(current.id) ? current.id : "<id>"}.json`;
+    // Field-level messages: shown once a field has been touched (or after a submit attempt).
+    for (const errNode of $$("[data-err]", form)) {
+      const id = errNode.dataset.err;
+      const msg = current.errs[id] || "";
+      errNode.textContent = touched.has(id) || showAll ? msg : "";
+      errNode.closest(".field")?.classList.toggle("bad", !!msg && (touched.has(id) || showAll));
+    }
+    for (const r of routineBlocks()) {
+      const tid = r.querySelector('[name="r-title"]').id;
+      const e = r.querySelector("[data-rerr]"); const msg = current.errs[tid] || "";
+      e.textContent = touched.has(tid) || showAll ? msg : "";
+    }
+    $$(".field.leak", form).forEach((f) => f.classList.remove("leak"));
+    for (const l of leaks) document.getElementById(l.id)?.closest(".field")?.classList.add("leak");
+    for (const counter of $$("[data-len]", form)) { const src = document.getElementById(counter.dataset.len); counter.textContent = `${src.value.trim().length} / ${src.maxLength}`; }
+    // Status panel
+    const errEntries = Object.entries(current.errs);
+    const kids = [];
+    if (leaks.length) {
+      kids.push(el("div", { class: "status-pill leak", role: "alert" }, svg("i-warn"), el("div", {},
+        el("b", { text: "Possible secret or personal data — submission blocked." }), " Remove it (catalog entries are public forever, even after a revert):",
+        el("ul", { class: "leaks" }, leaks.map((l) => el("li", {}, el("button", { type: "button", style: "all:unset;cursor:pointer;text-decoration:underline", onclick: () => document.getElementById(l.id)?.focus() }, l.label), ` — ${l.what} `, el("code", { text: l.sample })))))));
+    }
+    if (errEntries.length) {
+      kids.push(el("div", { class: "status-pill todo" }, svg("i-issue"), `${errEntries.length} thing${errEntries.length > 1 ? "s" : ""} to fix before submitting`));
+      kids.push(el("div", { class: "issues" }, errEntries.map(([id, msg]) => el("button", { type: "button", onclick: () => { touched.add(id); update(); document.getElementById(id)?.focus(); } }, el("b", { text: (LABELS[id] || "Routine") + ": " }), msg))));
+    } else if (!leaks.length) {
+      kids.push(el("div", { class: "status-pill ok" }, svg("i-check"), `Valid ${kind === "connector" ? "threebot-connector-v1" : "threebot-template-v2"} — no secrets found. Ready to submit.`));
+    }
+    statusEl.replaceChildren(...kids);
+    const ready = !errEntries.length && !leaks.length;
+    prBtn.disabled = !ready; issueBtn.disabled = !ready;
+    prBtn.title = issueBtn.title = ready ? "" : leaks.length ? "Remove the possible secret first" : "Fix the highlighted fields first";
+  };
+
+  const setKind = (k) => {
+    kind = k;
+    $$("[data-kind]", form).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === k)));
+    $$("[data-kind-fields]", form).forEach((f) => { f.hidden = f.dataset.kindFields !== k; });
+    notice.hidden = true; showAll = false;
+    update();
+  };
+  const setTier = () => {
+    const tier = form.querySelector('input[name="c-tier"]:checked')?.value;
+    $$("[data-tier-fields]", form).forEach((f) => { f.hidden = f.dataset.tierFields !== tier; });
+  };
+  const updatePresetList = () => {
+    const k = val("t-kind") || "object";
+    const opts = k === "object" ? VOCAB.objectPresets : k === "ball" ? VOCAB.ballShapes : Object.keys(PETDEX);
+    $("#preset-list").replaceChildren(...opts.map((o) => el("option", { value: o })));
+    const preset = $("#t-preset");
+    if (k !== "petdex" && !opts.includes(preset.value)) preset.value = opts[k === "object" ? 16 : 0];
+  };
+  const updateAvatar = () => {
+    const next = avatar({ kind: val("t-kind"), preset: val("t-preset"), color: val("t-color"), material: val("t-material") }, "lg");
+    next.setAttribute("data-avatar-preview", "");
+    $("[data-avatar-preview]").replaceWith(next);
+  };
+
+  let rCount = 0;
+  const addRoutine = () => {
+    if (routineBlocks().length >= 6) return;
+    const n = ++rCount;
+    const block = el("div", { class: "rblock", "data-routine": true },
+      el("button", { type: "button", class: "rm", onclick: () => { block.remove(); update(); } }, "Remove"),
+      el("div", { class: "fgrid" },
+        el("div", { class: "field" }, el("label", { class: "req", for: `r-title-${n}`, text: "Title" }), el("input", { id: `r-title-${n}`, name: "r-title", maxlength: 80, placeholder: "Monday metrics digest" })),
+        el("div", { class: "field" }, el("label", { class: "req", for: `r-schedule-${n}`, text: "Schedule" }), el("input", { id: `r-schedule-${n}`, name: "r-schedule", maxlength: 100, placeholder: "Every Monday at 9am" })),
+        el("div", { class: "field full" }, el("label", { class: "req", for: `r-prompt-${n}`, text: "Prompt" }), el("textarea", { id: `r-prompt-${n}`, name: "r-prompt", maxlength: 2000, placeholder: "What the Bot should do each time it runs." })),
+        el("span", { class: "err full", "data-rerr": true, style: "font-size:12px;color:#ff9aab" })));
+    LABELS[`r-title-${n}`] = `Routine ${n} title`; LABELS[`r-schedule-${n}`] = `Routine ${n} schedule`; LABELS[`r-prompt-${n}`] = `Routine ${n} prompt`;
+    $("[data-routines]").append(block);
+    $("[data-add-routine]").hidden = routineBlocks().length >= 6;
+    block.querySelector("input").focus();
+    update();
+  };
+
+  form.addEventListener("input", (e) => { if (e.target.id) touched.add(e.target.id); if (e.target.name === "r-title" || e.target.name === "r-schedule" || e.target.name === "r-prompt") touched.add(e.target.closest("[data-routine]").querySelector('[name="r-title"]').id); if (e.target.name === "t-connectors") touched.add("t-connectors"); if (["t-kind", "t-preset", "t-color", "t-material"].includes(e.target.id)) { if (e.target.id === "t-kind") updatePresetList(); updateAvatar(); } update(); });
+  form.addEventListener("change", (e) => { if (e.target.name === "c-tier") { setTier(); update(); } else if (["t-kind", "t-color", "t-material"].includes(e.target.id)) { if (e.target.id === "t-kind") updatePresetList(); updateAvatar(); update(); } });
+  form.addEventListener("focusout", (e) => { if (e.target.id && (e.target.value ?? "") !== "") { touched.add(e.target.id); update(); } });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  $$("[data-kind]", form).forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
+  $("[data-add-routine]").addEventListener("click", addRoutine);
+
+  $("[data-copy-json]").addEventListener("click", async () => { update(); toast((await copy(current.text)) ? `Copied ${current.dir}/${current.id || "<id>"}.json` : "Couldn't copy — select the preview instead"); });
+
+  // GitHub drops very long links, so past this many characters of URL the JSON goes through the clipboard.
+  const PR_LIMIT = 6500;
+  // "noopener" makes window.open return null even when the tab opened, so cut the opener by hand instead.
+  const openGitHub = (url) => { const w = window.open(url, "_blank"); if (w) w.opener = null; else location.assign(url); };
+  prBtn.addEventListener("click", async () => {
+    update();
+    if (prBtn.disabled) return;
+    const filename = `${current.dir}/${current.id}.json`;
+    const base = `${REPO}/new/main?filename=${encodeURIComponent(filename)}`;
+    const body = current.text + "\n";
+    const prefilled = `${base}&value=${encodeURIComponent(body)}`;
+    if (prefilled.length > PR_LIMIT) {
+      const ok = await copy(body);
+      notice.hidden = false;
+      notice.textContent = ok ? `Your JSON is too long for a GitHub link, so it's on your clipboard. Paste it into the editor that just opened, then click "Propose new file".` : `Your JSON is too long for a GitHub link. Use "Copy JSON", then paste it into the editor that opened.`;
+      openGitHub(base);
+    } else {
+      notice.hidden = false;
+      notice.textContent = `Opened GitHub with ${filename} pre-filled. Click "Commit changes…" → "Propose changes", then open the pull request.`;
+      openGitHub(prefilled);
+    }
+  });
+  issueBtn.addEventListener("click", async () => {
+    update();
+    if (issueBtn.disabled) return;
+    const j = current.json;
+    const isC = kind === "connector";
+    // Field ids of the catalog's issue forms (.github/ISSUE_TEMPLATE/submit-connector.yml / submit-template.yml).
+    const fields = isC
+      ? { template: "submit-connector.yml", title: `[Connector] ${j.name} (${j.id})`, id: j.id, name: j.name, category: j.category, transport: j.transport,
+          url_or_command: j.transport === "http" ? j.url : [j.command, ...j.args].join(" "), homepage: j.homepage, docs_url: j.docsUrl, icon_url: j.iconUrl || "", description: j.description }
+      : { template: "submit-template.yml", title: `[Template] ${j.name} (${j.id})`, id: j.id, name: j.name, category: j.category, summary: j.tagline };
+    const link = (extra) => `${REPO}/issues/new?` + new URLSearchParams({ ...fields, ...extra }).toString();
+    const title = fields.title;
+    let url = link({ json: current.text });
+    if (url.length > 7600) {
+      const ok = await copy(current.text);
+      url = link({});
+      notice.hidden = false;
+      notice.textContent = ok ? "The JSON is too long for a link, so it's on your clipboard — paste it into the issue's JSON field." : "The JSON is too long for a link. Use Copy JSON and paste it into the issue's JSON field.";
+    } else {
+      notice.hidden = false;
+      notice.textContent = `Opened a pre-filled GitHub issue: "${title}". Review it and click "Create".`;
+    }
+    openGitHub(url);
+  });
+
+  // Validation runs only on user input; the summary shows everything still missing.
+  const openSubmit = (preset) => {
+    if (!form.querySelector("select option")) populateForm();
+    if (preset === "template" || preset === "connector") setKind(preset);
+    if (!dialog.open) { dialog.showModal(); document.body.classList.add("modal-open"); }
+    if (location.hash !== "#submit") history.replaceState(null, "", location.pathname + location.search + "#submit");
+    update();
+    setTimeout(() => form.querySelector(`[data-kind-fields="${kind}"] input`)?.focus(), 30);
+  };
+  const closeSubmit = () => { if (dialog.open) dialog.close(); };
+  dialog.addEventListener("close", () => { document.body.classList.remove("modal-open"); if (location.hash === "#submit") history.replaceState(null, "", location.pathname + location.search); });
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) closeSubmit(); });
+  $("[data-close]").addEventListener("click", closeSubmit);
+  document.addEventListener("click", (e) => { const a = e.target.closest("[data-open-submit]"); if (!a) return; e.preventDefault(); openSubmit(state.tab === "templates" ? "template" : undefined); });
+  addEventListener("hashchange", () => { if (location.hash === "#submit") openSubmit(); });
+  setTier();
+  updateAvatar();
+  window.__catalog = { openSubmit, setKind, state, render: () => render() };
+})();
+</script>
+</body>
+</html>

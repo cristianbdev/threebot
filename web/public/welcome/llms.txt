@@ -57,6 +57,7 @@ Threebot listens on `http://127.0.0.1:3780` by default.
 
 - [Full text for LLMs](https://threebot.dev/llms-full.txt): Everything on this site and every canonical guide from `docs/` in one Markdown file
 - [Landing page](https://threebot.dev/): Product overview, live demos, launch film and FAQ
+- [Catalog](https://threebot.dev/catalog/): Browseable directory of every curated MCP connector (Official Verified remote HTTP + OAuth, Reviewed Community stdio) and Bot template (`threebot-template-v2`) from [swk-tools/threebot-catalog](https://github.com/swk-tools/threebot-catalog), with copyable configs, downloadable templates, and a GitHub-native Submit to Catalog form (PR or issue). Machine-readable index: https://threebot.dev/catalog/index.json (`threebot-catalog-v1`)
 - [Roadmap](https://threebot.dev/roadmap/): Upcoming features (Soon™) and chronological release history
 - [Documentation hub](https://threebot.dev/docs/): Overview, install steps, comparisons, FAQ, and all guides
 - [README](https://github.com/swk-tools/threebot/blob/main/README.md): Project overview, screenshots, and quick start

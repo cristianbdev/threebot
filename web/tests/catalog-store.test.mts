@@ -117,6 +117,17 @@ test("CatalogStore falls back offline, connects official OAuth connectors, and g
     assert.ok(document.querySelector('[data-connector-id="tuyo"] [data-badge="official-http-oauth"]'));
     assert.ok(document.querySelector('[data-connector-id="postgres-readonly"] [data-badge="community-stdio"]'));
 
+    // Brand logos: every card shows its catalog icon (no referrer, lazy), and a broken one falls back to the glyph.
+    const githubLogo = document.querySelector<HTMLImageElement>('[data-connector-id="github"] [data-connector-logo="image"] img');
+    assert.ok(githubLogo, "github card renders its brand icon");
+    assert.equal(githubLogo.getAttribute("src"), "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/github.svg");
+    assert.equal(githubLogo.getAttribute("referrerpolicy"), "no-referrer");
+    assert.equal(githubLogo.getAttribute("loading"), "lazy");
+    assert.equal(document.querySelectorAll('[data-connector-logo="image"]').length, document.querySelectorAll("[data-connector-id]").length);
+    await act(async () => { githubLogo.dispatchEvent(new window.Event("error")); });
+    assert.ok(document.querySelector('[data-connector-id="github"] [data-connector-logo="fallback"] [data-mcp-icon="url"]'), "broken icon falls back to the globe glyph");
+    assert.ok(document.querySelector('[data-connector-id="slack"] [data-connector-logo="image"]'), "other logos are unaffected");
+
     // 1. Official HTTP OAuth connector installs cleanly on click
     const tuyoBtn = document.querySelector<HTMLButtonElement>('[aria-label="Connect Tuyo"]');
     await click(tuyoBtn);

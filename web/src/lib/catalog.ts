@@ -17,6 +17,7 @@ export {
   CATALOG_REPO,
   CATALOG_TEMPLATE_SCHEMA_VERSION,
   composeTemplateInstructions,
+  connectorIconUrl,
   CONNECTOR_CATEGORIES,
   exportBotAsTemplate,
   getBundledCatalogFallback,

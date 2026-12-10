@@ -7,6 +7,9 @@ import fallbackCatalogRaw from "./catalog-fallback.json" with { type: "json" };
 
 export const CATALOG_REPO = "swk-tools/threebot-catalog" as const;
 export const CATALOG_DEFAULT_URL = "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/index.json" as const;
+/** Where a connector's repo-relative `icon` (`v1/icons/<id>.svg`) is served from when it has no `iconUrl`. */
+export const CATALOG_RAW_BASE = "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/" as const;
+const CONNECTOR_ICON_PATH_RE = /^v1\/icons\/[a-z0-9][a-z0-9_-]{0,47}\.svg$/;
 export const CATALOG_INDEX_SCHEMA_VERSION = "threebot-catalog-v1" as const;
 export const CATALOG_CONNECTOR_SCHEMA_VERSION = "threebot-connector-v1" as const;
 export const CATALOG_TEMPLATE_SCHEMA_VERSION = "threebot-template-v2" as const;
@@ -90,6 +93,10 @@ type CatalogConnectorBase = {
   homepage: string;
   docsUrl: string;
   tags: string[];
+  /** Repo-relative brand icon in swk-tools/threebot-catalog, e.g. `v1/icons/github.svg`. */
+  icon?: string;
+  /** Absolute HTTPS URL of the brand icon. */
+  iconUrl?: string;
 };
 
 export type CatalogHttpConnector = CatalogConnectorBase & {
@@ -381,6 +388,10 @@ export function parseCatalogConnector(raw: unknown): CatalogConnector {
   const homepage = assertSafeCatalogHttpsUrl(raw.homepage, `${ctx}.homepage`);
   const docsUrl = assertSafeCatalogHttpsUrl(raw.docsUrl, `${ctx}.docsUrl`);
   const tags = parseTags(raw.tags, `${ctx}.tags`, 1);
+  // Icons are display-only: a malformed or unsafe one is dropped (the card falls back to its glyph) rather than
+  // rejecting the connector, so one bad icon can never take the whole remote catalog offline.
+  const icon = typeof raw.icon === "string" && CONNECTOR_ICON_PATH_RE.test(raw.icon) ? raw.icon : undefined;
+  const iconUrl = isSafeCatalogHttpsUrl(raw.iconUrl) ? raw.iconUrl : undefined;
 
   const base: CatalogConnectorBase = {
     schemaVersion: CATALOG_CONNECTOR_SCHEMA_VERSION,
@@ -392,6 +403,8 @@ export function parseCatalogConnector(raw: unknown): CatalogConnector {
     homepage,
     docsUrl,
     tags,
+    ...(icon ? { icon } : {}),
+    ...(iconUrl ? { iconUrl } : {}),
   };
 
   if (raw.trustTier === "official-http-oauth") {
@@ -688,6 +701,13 @@ export function parseCatalogIndex(raw: unknown): CatalogIndex {
     connectors,
     templates,
   };
+}
+
+/** The HTTPS URL to show a connector's brand icon from: its `iconUrl`, else its repo `icon` on the catalog's raw host. */
+export function connectorIconUrl(connector: Pick<CatalogConnector, "icon" | "iconUrl">): string | undefined {
+  if (connector.iconUrl && isSafeCatalogHttpsUrl(connector.iconUrl)) return connector.iconUrl;
+  if (connector.icon && CONNECTOR_ICON_PATH_RE.test(connector.icon)) return CATALOG_RAW_BASE + connector.icon;
+  return undefined;
 }
 
 export function safeParseCatalogIndex(raw: unknown): { ok: true; value: CatalogIndex } | { ok: false; error: string } {
