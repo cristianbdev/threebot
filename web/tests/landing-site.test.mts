@@ -323,7 +323,7 @@ test('llms.txt and llms-full.txt document the catalog directory, its source repo
     has(read(file), /https:\/\/threebot\.dev\/hermes\//, `${file} links the Hermes page`);
     has(read(file), /https:\/\/threebot\.dev\/docs\/migrate-from-hermes\//, `${file} links the Hermes agent guide`);
   }
-  has(read('llms.txt'), /## Migration\n\n- \[Move from Hermes to Threebot\]/, 'llms.txt Migration section');
+  has(read('llms.txt'), /## Migration\r?\n\r?\n- \[Move from Hermes to Threebot\]/, 'llms.txt Migration section');
   has(read('llms-full.txt'), /### Moving from Hermes Agent[\s\S]*?never read/, 'llms-full.txt Hermes section');
   has(read('llms-full.txt'), /\*\*Can I move from Hermes Agent to Threebot\?\*\*/, 'llms-full.txt Hermes FAQ');
   has(read('llms-full.txt'), /# Migrate from Hermes Agent[\s\S]*?request_secret/, 'llms-full.txt carries the whole agent guide');
