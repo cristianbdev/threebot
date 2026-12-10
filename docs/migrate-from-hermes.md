@@ -43,7 +43,7 @@ Use this when Threebot runs on the same machine (and user account) as Hermes.
 4. Untick anything you don't want and press **Import**. Each Bot opens as its own T3 Code thread.
 5. Do steps 6–9 of Path B for routines, MCP servers, secrets and checks. The importer does not touch those.
 
-Limits: up to 50 Bots, 400 files and 4 MB per import, 256 KB per file. The folder must be inside the home folder of the user running Threebot. Run the import again for the rest if you hit a limit; it never overwrites a Bot, it makes new ones.
+Limits: up to 50 Bots, 400 files and 4 MB per preview, 256 KB per file. The folder must be inside the home folder of the user running Threebot. The limits count everything the preview reads, so if the **Skipped** list says "over the import limit", import the remaining profiles one folder at a time (`~/.hermes/profiles/<name>`). Importing never overwrites a Bot; it makes new ones.
 
 ## Path B: agent-driven migration (local, NAS or Docker)
 
@@ -167,5 +167,5 @@ request_secret so it goes to the Vault, never in chat.
 
 - **"Import only from folders in your home folder."** The importer reads only under the home folder of the user running Threebot. Copy the Hermes home there first (Path B, step 2).
 - **A profile is missing from the preview.** It had no `SOUL.md`, memory or skills, or it is a link (links are never followed). Check the **Skipped** list.
-- **"over the import limit".** Import the Bots in two passes: untick some, import, then run the import again with the others.
+- **"over the import limit".** Unticking Bots doesn't help, because the limit counts everything the preview reads. Import what fits (untick the incomplete ones), then point the importer at each remaining profile folder, `~/.hermes/profiles/<name>`, and import it on its own.
 - **The importer isn't in the menu.** It is hidden when you use Threebot from another machine; run it on the machine where `~/.hermes` lives.

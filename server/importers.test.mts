@@ -120,6 +120,7 @@ async function hermesHome(home: string) {
   await put(path.join(root, "MEMORY.md"), "Deploys go out on Tuesdays.\n§\nThe NAS is truenas.\n");
   await put(path.join(root, "USER.md"), "Old preferences: imperial units.");
   await put(path.join(root, "memory", "2026-12-01.md"), "Daily note.");
+  await put(path.join(root, "memory", "USER.md"), "Old preferences: imperial units.");
   // Skills: category folders (what Hermes ships), a direct skill, a loose file and a name used in two categories.
   await put(path.join(root, "skills", "devops", "DESCRIPTION.md"), "DevOps skills.");
   await put(path.join(root, "skills", "devops", "sdlc-review", "SKILL.md"), "---\nname: sdlc-review\n---\nReview the SDLC.");

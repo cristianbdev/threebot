@@ -294,21 +294,19 @@ export async function previewHermes(rawRoot: string, allowedRoots: readonly stri
     const identity = await fs.text(at("IDENTITY.md"));
     const persona = await fs.text(at("PERSONA.md"));
     const memory: ImportedFile[] = [];
-    const seen = new Map<string, string>();
+    const texts = new Map<string, Set<string>>();
+    const names = new Set<string>();
     const addMemory = (file: ImportedFile, from: string) => {
-      const key = file.name.toLowerCase();
-      const previous = seen.get(key);
-      if (previous !== undefined) {
-        // The same file kept in two places (Hermes moved MEMORY.md / USER.md into memories/): once is enough,
-        // and a different copy is kept beside it instead of overwriting it.
-        if (previous.trim() === file.text.trim()) return;
-        const renamed = file.name.replace(/(\.[^.]+)?$/, (ext) => `-${from}${ext}`);
-        seen.set(renamed.toLowerCase(), file.text);
-        memory.push({ name: renamed, text: file.text });
-        return;
-      }
-      seen.set(key, file.text);
-      memory.push(file);
+      // The same file kept in two places (Hermes moved MEMORY.md / USER.md into memories/): each text once,
+      // and a different copy is kept beside it under a free name instead of overwriting it.
+      const seen = texts.get(file.name.toLowerCase()) ?? new Set<string>();
+      texts.set(file.name.toLowerCase(), seen);
+      if (seen.has(file.text.trim())) return;
+      seen.add(file.text.trim());
+      let name = file.name;
+      for (let n = 1; names.has(name.toLowerCase()); n++) name = file.name.replace(/(\.[^.]+)?$/, (ext) => `-${from}${n > 1 ? `-${n}` : ""}${ext}`);
+      names.add(name.toLowerCase());
+      memory.push({ name, text: file.text });
     };
     for (const file of await fs.markdownIn(at("memories"))) addMemory(file, "memories");
     for (const name of ["MEMORY.md", "USER.md"]) {

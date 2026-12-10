@@ -1069,6 +1069,12 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       assert.match(scoutUser.json.text, /Prefers metric units\./);
       const scoutSkills = await req(`/api/bots/${scoutSlug}/skills`);
       assert.ok(scoutSkills.json.skills.some((s: { name: string }) => s.name === "arxiv"));
+      // Imported skills are canonical and projected into every harness folder, Claude's included.
+      const scoutBot = await req(`/api/bots/${scoutSlug}`);
+      const scoutRoot = scoutBot.json.workspaceRoot ?? path.join(localBotsRoot, scoutSlug);
+      for (const folder of [".bot/skills", ".claude/skills", ".agents/skills"]) {
+        assert.match(await fs.readFile(path.join(scoutRoot, folder, "arxiv", "SKILL.md"), "utf8"), /Search arXiv\./, folder);
+      }
 
       // 9. Wave 4I Usage Dashboard using t3Ext.usageLimits() + server.getUsageSummary
       const dash = await req("/api/usage/dashboard?lab=all&days=7");
