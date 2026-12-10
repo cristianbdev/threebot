@@ -2,7 +2,7 @@
 // Categorized template browser, live avatar/accent preview cards, rich detail sheet
 // (instructions, 3 starter prompts, routine blueprints with zero-token gate scripts,
 // 1-click connector & skill install hooks), and "Share as Template" exporter + GitHub PR link.
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import clsx from "clsx";
 import {
   Check,
@@ -808,6 +808,7 @@ export function ShareTemplateModal({
         },
       });
       setResult(exported);
+      setManualCopy(false);
     } catch (err) {
       setError(errorText(err, "Couldn't generate template export"));
     } finally {
@@ -826,23 +827,41 @@ export function ShareTemplateModal({
     URL.revokeObjectURL(url);
   };
 
-  const copyJson = async () => {
-    if (!result) return;
+  // True only when the JSON really reached the clipboard (no API, or a refused write, is a failure).
+  const copyJson = async (): Promise<boolean> => {
+    if (!result) return false;
+    let ok = false;
     try {
-      await navigator.clipboard?.writeText(result.json);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(result.json);
+        ok = true;
+      }
     } catch {
-      // Clipboard unavailable in headless environments
+      // Clipboard unavailable (headless, insecure origin, or permission refused)
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+    return ok;
   };
+  const exportPre = useRef<HTMLPreElement>(null);
+  const [manualCopy, setManualCopy] = useState(false);
 
   // Copies the scrubbed JSON first (while this window still has focus), then opens threebot.dev's Submit form,
   // which is waiting with a paste box: two clicks from a Bot to a public catalog submission.
   const submitToSite = async (event: MouseEvent<HTMLAnchorElement>) => {
     if (!result) return;
     event.preventDefault();
-    await copyJson();
+    // If the clipboard refused, select the JSON for a manual copy; the next click opens the form without retrying.
+    if (!manualCopy && !(await copyJson())) {
+      setManualCopy(true);
+      const pre = exportPre.current;
+      if (pre) window.getSelection()?.selectAllChildren(pre);
+      setError("Couldn't copy automatically. The JSON above is selected: copy it (Ctrl+C or ⌘C), then click Submit to threebot.dev/catalog again.");
+      return;
+    }
+    setError("");
     const opened = window.open(CATALOG_SITE_SUBMIT_TEMPLATE_URL, "_blank");
     if (opened) opened.opener = null;
     else setError("JSON copied. Your browser blocked the new tab: open threebot.dev/catalog/#submit and paste it there.");
@@ -1048,6 +1067,7 @@ export function ShareTemplateModal({
               )}
             </div>
             <pre
+              ref={exportPre}
               data-export-json
               className="max-h-48 overflow-auto rounded-xl border border-line bg-elevated p-2.5 font-mono text-[11.5px] text-fg"
             >

@@ -1205,9 +1205,15 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
       const get = (n) => (block.querySelector(`[name="${n}"]`)?.value ?? "").trim();
       const r = { title: get("r-title"), schedule: get("r-schedule"), prompt: get("r-prompt") };
       const rid = block.querySelector('[name="r-title"]').id;
+      // Optional zero-token gate (mirrors the catalog validator): a shell check that must pass before the routine runs.
+      const gate = get("r-gate"), timeout = get("r-gate-timeout");
+      if (gate) r.gateScript = gate;
+      if (timeout) r.gateTimeoutSeconds = Number(timeout);
       if (r.title.length < 3 || r.title.length > 80) errs[rid] = `Routine ${i + 1}: title needs 3–80 characters.`;
       else if (r.schedule.length < 3 || r.schedule.length > 100) errs[rid] = `Routine ${i + 1}: schedule needs 3–100 characters (e.g. "Every weekday at 9am").`;
       else if (r.prompt.length < 10 || r.prompt.length > 2000) errs[rid] = `Routine ${i + 1}: prompt needs 10–2000 characters.`;
+      else if (gate && (gate.length < 3 || gate.length > 600 || gate.includes("\0"))) errs[rid] = `Routine ${i + 1}: gate script needs 3–600 characters.`;
+      else if (timeout && (!Number.isInteger(r.gateTimeoutSeconds) || r.gateTimeoutSeconds < 1 || r.gateTimeoutSeconds > 60)) errs[rid] = `Routine ${i + 1}: gate timeout must be 1–60 whole seconds.`;
       routines.push(r);
     });
     const connectors = $$('input[name="t-connectors"]:checked', form).map((i) => i.value);
@@ -1311,16 +1317,22 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
         el("div", { class: "field" }, el("label", { class: "req", for: `r-title-${n}`, text: "Title" }), el("input", { id: `r-title-${n}`, name: "r-title", maxlength: 80, placeholder: "Monday metrics digest" })),
         el("div", { class: "field" }, el("label", { class: "req", for: `r-schedule-${n}`, text: "Schedule" }), el("input", { id: `r-schedule-${n}`, name: "r-schedule", maxlength: 100, placeholder: "Every Monday at 9am" })),
         el("div", { class: "field full" }, el("label", { class: "req", for: `r-prompt-${n}`, text: "Prompt" }), el("textarea", { id: `r-prompt-${n}`, name: "r-prompt", maxlength: 2000, placeholder: "What the Bot should do each time it runs." })),
+        el("div", { class: "field" }, el("label", { for: `r-gate-${n}` }, "Gate script", el("small", { text: "optional, zero-token" })), el("input", { id: `r-gate-${n}`, name: "r-gate", class: "mono", maxlength: 600, placeholder: "gh pr list --json number -q 'length > 0' | grep -q true" })),
+        el("div", { class: "field" }, el("label", { for: `r-gate-timeout-${n}` }, "Gate timeout", el("small", { text: "seconds, 1–60" })), el("input", { id: `r-gate-timeout-${n}`, name: "r-gate-timeout", type: "number", inputmode: "numeric", min: 1, max: 60, step: 1, placeholder: "10" })),
         el("span", { class: "err full", "data-rerr": true, style: "font-size:12px;color:#ff9aab" })));
-    LABELS[`r-title-${n}`] = `Routine ${n} title`; LABELS[`r-schedule-${n}`] = `Routine ${n} schedule`; LABELS[`r-prompt-${n}`] = `Routine ${n} prompt`;
+    LABELS[`r-title-${n}`] = `Routine ${n} title`; LABELS[`r-schedule-${n}`] = `Routine ${n} schedule`; LABELS[`r-prompt-${n}`] = `Routine ${n} prompt`; LABELS[`r-gate-${n}`] = `Routine ${n} gate script`; LABELS[`r-gate-timeout-${n}`] = `Routine ${n} gate timeout`;
     $("[data-routines]").append(block);
     $("[data-add-routine]").hidden = routineBlocks().length >= 6;
-    if (prefill) for (const key of ["title", "schedule", "prompt"]) block.querySelector(`[name="r-${key}"]`).value = typeof prefill[key] === "string" ? prefill[key] : "";
+    if (prefill) {
+      for (const key of ["title", "schedule", "prompt"]) block.querySelector(`[name="r-${key}"]`).value = typeof prefill[key] === "string" ? prefill[key] : "";
+      block.querySelector('[name="r-gate"]').value = typeof prefill.gateScript === "string" ? prefill.gateScript : "";
+      block.querySelector('[name="r-gate-timeout"]').value = typeof prefill.gateTimeoutSeconds === "number" ? String(prefill.gateTimeoutSeconds) : "";
+    }
     else block.querySelector("input").focus();
     update();
   };
 
-  form.addEventListener("input", (e) => { if (e.target.id) touched.add(e.target.id); if (e.target.name === "r-title" || e.target.name === "r-schedule" || e.target.name === "r-prompt") touched.add(e.target.closest("[data-routine]").querySelector('[name="r-title"]').id); if (e.target.name === "t-connectors") touched.add("t-connectors"); if (["t-kind", "t-preset", "t-color", "t-material"].includes(e.target.id)) { if (e.target.id === "t-kind") updatePresetList(); updateAvatar(); } update(); });
+  form.addEventListener("input", (e) => { if (e.target.id) touched.add(e.target.id); if (["r-title", "r-schedule", "r-prompt", "r-gate", "r-gate-timeout"].includes(e.target.name)) touched.add(e.target.closest("[data-routine]").querySelector('[name="r-title"]').id); if (e.target.name === "t-connectors") touched.add("t-connectors"); if (["t-kind", "t-preset", "t-color", "t-material"].includes(e.target.id)) { if (e.target.id === "t-kind") updatePresetList(); updateAvatar(); } update(); });
   form.addEventListener("change", (e) => { if (e.target.name === "c-tier") { setTier(); update(); } else if (["t-kind", "t-color", "t-material"].includes(e.target.id)) { if (e.target.id === "t-kind") updatePresetList(); updateAvatar(); update(); } });
   form.addEventListener("focusout", (e) => { if (e.target.id && (e.target.value ?? "") !== "") { touched.add(e.target.id); update(); } });
   form.addEventListener("submit", (e) => e.preventDefault());

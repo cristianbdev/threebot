@@ -332,6 +332,10 @@ test('catalog cards deep-link and copy a shareable link, and ?submit= lands in t
   has(html, /<details class="importer" data-importer>[\s\S]*?Paste JSON to fill the form[\s\S]*?data-import-text[\s\S]*?data-import-fill[\s\S]*?data-import-paste/, 'paste/import box in the Submit form');
   has(html, /j\.schemaVersion === "threebot-template-v2"\) fillTemplate\(j\)[\s\S]*?j\.schemaVersion === "threebot-connector-v1"\) fillConnector\(j\)/, 'imports both schemas');
   has(html, /!i\.closest\("\[data-importer\]"\)/, 'the secret guard scans the filled fields, not the raw paste box');
+  // Routine gates survive an import (and can be written by hand), validated like the catalog does.
+  has(html, /name: "r-gate"[\s\S]*?name: "r-gate-timeout"/, 'routine gate fields');
+  has(html, /prefill\.gateScript[\s\S]*?prefill\.gateTimeoutSeconds/, 'import keeps routine gates');
+  has(html, /if \(gate\) r\.gateScript = gate;[\s\S]*?gate script needs 3–600 characters[\s\S]*?gate timeout must be 1–60 whole seconds/, 'gates are serialized and validated');
   has(html, /Settings → Apps → Browse/, 'connector cards point at Settings → Apps');
   lacks(html, /Settings → MCP servers → Browse Catalog|Settings &rarr; MCP servers/, 'no pre-#295 settings path');
 });
