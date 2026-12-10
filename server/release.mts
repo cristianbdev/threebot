@@ -1,11 +1,11 @@
 // Installed Threebot lives in $THREEBOT_HOME/runtime, laid out like T3 Code's: one folder per
 // version, a `current` link the service runs, and the version before it kept for a rollback.
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { promises as fs } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,7 +38,7 @@ export function parseReleaseChannel(value: unknown): ReleaseChannel {
   throw new Error(`Unknown release channel: ${String(value)}. Expected "stable" or "nightly".`);
 }
 type HeaderRecord = Headers | Record<string, string | undefined> | undefined;
-type Reply<Body> = ({ ok: true; status: number; headers?: HeaderRecord } & Body) | { ok: false; status: number; headers?: HeaderRecord };
+type Reply<Body> = ({ ok: true; status: number; headers?: HeaderRecord; url?: string } & Body) | { ok: false; status: number; headers?: HeaderRecord; url?: string };
 /** The parts of `fetch` this file uses, so a mirror or a test can stand in for it. */
 export type FetchJson = (url: string, init?: RequestInit) => Promise<Reply<{ json(): Promise<unknown> }>>;
 export type FetchBytes = (url: string, init?: RequestInit) => Promise<Reply<{ arrayBuffer(): Promise<ArrayBuffer> }>>;
@@ -59,10 +59,14 @@ export interface Release {
   prerelease: boolean;
   archive: string;
   sums: string;
+  windowsInstaller?: string | null;
+  windowsSums?: string | null;
   notes: string;
   url: string;
   publishedAt: string | null;
 }
+
+export type InstallKind = "runtime" | "windows-installer" | "source";
 
 export const packageRoot = path.resolve(here, "..");
 export function currentVersion(root: string = packageRoot): string {
@@ -86,6 +90,50 @@ export function installedRuntime(root: string = packageRoot, home: string = home
   // Compare real paths: Node resolves the running file's links (/tmp is /private/tmp on macOS).
   const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
   return path.dirname(real(root)) === real(runtimePaths(home).versions);
+}
+
+/**
+ * True when this copy runs from the Windows installer / portable launcher layout
+ * (`<installDir>/Threebot.exe` beside `<installDir>/app` with a stamped `VERSION` file),
+ * or when launched by `Threebot.exe` (`THREEBOT_WINDOWS_LAUNCHER=1`).
+ * Never matches non-Windows hosts, managed runtime installs, or git source checkouts.
+ */
+export function isWindowsInstallerInstall({
+  root = packageRoot,
+  home = homeDir(),
+  env = process.env,
+  platform = process.platform,
+}: {
+  root?: string;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+} = {}): boolean {
+  if (platform !== "win32") return false;
+  if (installedRuntime(root, home)) return false;
+  const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+  const resolvedRoot = real(root);
+  if (existsSync(path.join(resolvedRoot, ".git"))) return false;
+  if (env.THREEBOT_WINDOWS_LAUNCHER === "0") return false;
+  if (env.THREEBOT_WINDOWS_LAUNCHER === "1") return true;
+  const parent = path.dirname(resolvedRoot);
+  return (
+    path.basename(resolvedRoot).toLowerCase() === "app" &&
+    existsSync(path.join(parent, "Threebot.exe")) &&
+    existsSync(path.join(resolvedRoot, "VERSION"))
+  );
+}
+
+/** Classify how this Threebot copy was installed so the updater and UI pick the right flow. */
+export function detectInstallKind(options: {
+  root?: string;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+} = {}): InstallKind {
+  if (installedRuntime(options.root, options.home)) return "runtime";
+  if (isWindowsInstallerInstall(options)) return "windows-installer";
+  return "source";
 }
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -144,6 +192,104 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export const assetName = (version: string) => `threebot-${version}.tar.gz`;
+export const windowsInstallerAssetName = (version: string) => `Threebot-Setup-${version}.exe`;
+export const WINDOWS_SUMS_ASSET = "SHA256SUMS-windows";
+/**
+ * Inno Setup flags matching `windows/installer.iss`:
+ * - `/SILENT /SP- /SUPPRESSMSGBOXES` runs unattended with a small progress bar and triggers `WizardSilent`
+ *   so `[Run]` relaunches `Threebot.exe --background` after the upgrade.
+ * - `/NORESTART` prevents unexpected OS reboots.
+ * - `/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS` cleanly closes any open Threebot desktop window holding files.
+ */
+export const WINDOWS_INSTALLER_FLAGS = [
+  "/SILENT",
+  "/SP-",
+  "/SUPPRESSMSGBOXES",
+  "/NORESTART",
+  "/CLOSEAPPLICATIONS",
+  "/RESTARTAPPLICATIONS",
+] as const;
+
+const TRUSTED_WINDOWS_REDIRECT_HOSTS = new Set([
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+]);
+const SAFE_WINDOWS_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const MAX_WINDOWS_REDIRECTS = 5;
+const MAX_WINDOWS_SUMS_BYTES = 256 * 1024;
+const MAX_WINDOWS_INSTALLER_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Strictly validate a Windows release asset URL before fetching or redirecting to it.
+ * - Initial asset URLs (`allowRedirectTarget: false`) MUST be canonical HTTPS `github.com` URLs
+ *   matching `/${repo}/releases/download/v${version}/${filename}`.
+ * - Redirect hops (`allowRedirectTarget: true`) may additionally target GitHub's release asset CDNs
+ *   (`objects.githubusercontent.com` or `release-assets.githubusercontent.com`) over HTTPS port 443.
+ */
+export function validateWindowsReleaseUrl(
+  rawUrl: string,
+  {
+    version,
+    filename,
+    allowRedirectTarget = false,
+    repo = REPO,
+  }: {
+    version?: string;
+    filename?: string;
+    allowRedirectTarget?: boolean;
+    repo?: string;
+  } = {},
+): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid Windows release URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error(`Refusing non-HTTPS Windows release URL (${parsed.protocol})`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Refusing Windows release URL with embedded credentials");
+  }
+  if (parsed.port && parsed.port !== "443") {
+    throw new Error(`Refusing Windows release URL with non-standard port: ${parsed.port}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!allowRedirectTarget) {
+    if (host !== "github.com") {
+      throw new Error(`Refusing untrusted Windows release host: ${host}`);
+    }
+  } else if (!TRUSTED_WINDOWS_REDIRECT_HOSTS.has(host)) {
+    throw new Error(`Refusing untrusted Windows release host: ${host}`);
+  }
+  const segments = parsed.pathname.split("/");
+  if (segments.some((seg) => seg === ".." || seg === ".")) {
+    throw new Error("Refusing Windows release URL with path traversal segments");
+  }
+  if (/%2e|%2f|%5c|\\/i.test(parsed.pathname)) {
+    throw new Error("Refusing Windows release URL with encoded path separators");
+  }
+  if (host === "github.com") {
+    const normalizedRepo = repo.toLowerCase();
+    if (!allowRedirectTarget) {
+      if (!version || !filename) {
+        throw new Error("Missing version or filename for canonical GitHub release URL check");
+      }
+      const expectedPath = `/${normalizedRepo}/releases/download/v${version}/${filename}`;
+      if (parsed.pathname.toLowerCase() !== expectedPath.toLowerCase()) {
+        throw new Error(`Refusing unexpected GitHub release path: ${parsed.pathname}`);
+      }
+    } else {
+      const prefix = `/${normalizedRepo}/releases/download/`;
+      if (!parsed.pathname.toLowerCase().startsWith(prefix)) {
+        throw new Error(`Refusing unexpected GitHub redirect path: ${parsed.pathname}`);
+      }
+    }
+  }
+  return parsed;
+}
 
 function getHeader(headers: HeaderRecord, name: string): string | null {
   if (!headers) return null;
@@ -203,6 +349,8 @@ function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = 
     const asset = (name: string) => base ? `${base}/${name}` : item.assets?.find((a) => a.name === name)?.browser_download_url;
     const archive = asset(assetName(v)), sums = asset("SHA256SUMS");
     if (!archive || !sums) return null;
+    const windowsInstaller = asset(windowsInstallerAssetName(v)) ?? null;
+    const windowsSums = asset(WINDOWS_SUMS_ASSET) ?? null;
     const prerelease = Boolean(item.prerelease || isPrereleaseVersion(v));
     return {
       version: v,
@@ -210,6 +358,8 @@ function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = 
       prerelease,
       archive,
       sums,
+      windowsInstaller,
+      windowsSums,
       notes: item.body ?? "",
       url: releaseUrl(item),
       publishedAt: item.published_at ?? null,
@@ -246,6 +396,209 @@ async function download(url: string, fetchImpl: FetchBytes): Promise<Buffer> {
   const res = await fetchImpl(url, { headers: { "user-agent": "threebot-updater" }, redirect: "follow" });
   if (!res.ok) throw new Error(`Download failed: ${url} (HTTP ${res.status})`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+async function downloadWindowsAsset(
+  rawUrl: string,
+  {
+    version,
+    filename,
+    maxBytes,
+    timeoutMs,
+    fetchImpl,
+  }: {
+    version: string;
+    filename: string;
+    maxBytes: number;
+    timeoutMs: number;
+    fetchImpl: FetchBytes;
+  },
+): Promise<Buffer> {
+  let currentUrl = validateWindowsReleaseUrl(rawUrl, { version, filename }).toString();
+  const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
+  for (let hop = 0; hop <= MAX_WINDOWS_REDIRECTS; hop++) {
+    const res = await fetchImpl(currentUrl, {
+      headers: { "user-agent": "threebot-updater" },
+      redirect: "manual",
+      ...(signal ? { signal } : {}),
+    });
+    if (REDIRECT_STATUSES.has(res.status)) {
+      if (hop === MAX_WINDOWS_REDIRECTS) {
+        throw new Error(`Too many redirects while downloading ${filename}`);
+      }
+      const location = getHeader(res.headers, "location");
+      if (!location) {
+        throw new Error(`Redirect response (${res.status}) missing Location header for ${filename}`);
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      currentUrl = validateWindowsReleaseUrl(nextUrl, { allowRedirectTarget: true }).toString();
+      continue;
+    }
+    if (typeof res.url === "string" && res.url) {
+      validateWindowsReleaseUrl(res.url, { allowRedirectTarget: true });
+    }
+    if (!res.ok) {
+      throw new Error(`Download failed for ${filename} (HTTP ${res.status})`);
+    }
+    const contentLength = Number(getHeader(res.headers, "content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new Error(`Downloaded file ${filename} exceeds maximum allowed size (${maxBytes} bytes)`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength === 0) {
+      throw new Error(`Downloaded file ${filename} is empty`);
+    }
+    if (buf.byteLength > maxBytes) {
+      throw new Error(`Downloaded file ${filename} exceeds maximum allowed size (${maxBytes} bytes)`);
+    }
+    return buf;
+  }
+  throw new Error(`Too many redirects while downloading ${filename}`);
+}
+
+function sha256File(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
+// Spawn the verified installer through a short-lived Node trampoline that exits immediately after
+// `"spawn"`. Because `windows/installer.iss` runs `taskkill /F /T` on the gateway's PID during
+// `PrepareToInstall`, launching the installer directly as a child of the gateway would put it in
+// the gateway's process tree and kill the installer mid-upgrade. An already-exited trampoline breaks
+// that parent-PID chain cleanly with zero shell interpolation.
+const DETACHED_INSTALLER_TRAMPOLINE =
+  'const { spawn } = require("node:child_process");' +
+  'const [exe, ...args] = process.argv.slice(1);' +
+  'const child = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });' +
+  'child.once("spawn", () => { child.unref(); process.exit(0); });' +
+  'child.once("error", (err) => { process.stderr.write(String(err && err.message || err)); process.exit(1); });';
+
+function launchDetachedInstallerViaTrampoline(installerPath: string, args: readonly string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tramp = spawn(
+      process.execPath,
+      ["-e", DETACHED_INSTALLER_TRAMPOLINE, "--", installerPath, ...args],
+      { stdio: ["ignore", "ignore", "pipe"], windowsHide: true },
+    );
+    let stderr = "";
+    tramp.stderr?.on("data", (chunk) => { stderr += chunk; });
+    tramp.once("error", reject);
+    tramp.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Failed to launch Windows installer (${code}): ${stderr.trim() || "unknown error"}`));
+    });
+  });
+}
+
+export interface WindowsInstallerUpdateResult {
+  version: string;
+  installerPath: string;
+  sha256: string;
+  args: readonly string[];
+}
+
+/**
+ * Download `Threebot-Setup-<version>.exe` and `SHA256SUMS-windows` from trusted HTTPS GitHub
+ * release URLs into a private temp directory, strictly verify the SHA-256 digest of the downloaded
+ * `.exe`, and launch the verified Inno Setup installer detached. Fails closed and deletes the temp
+ * directory on any URL, redirect, checksum, or spawn error.
+ */
+export async function downloadAndLaunchWindowsInstaller(
+  release: Pick<Release, "version" | "windowsInstaller" | "windowsSums">,
+  {
+    fetchImpl = fetch,
+    spawnImpl,
+    log = () => {},
+    tmpRoot = tmpdir(),
+    timeoutMs = 5 * 60 * 1000,
+  }: {
+    fetchImpl?: FetchBytes;
+    spawnImpl?: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+    log?: (line: string) => void;
+    tmpRoot?: string;
+    timeoutMs?: number;
+  } = {},
+): Promise<WindowsInstallerUpdateResult> {
+  if (!SAFE_WINDOWS_VERSION.test(release.version)) {
+    throw new Error(`Invalid release version for Windows installer: ${release.version}`);
+  }
+  const exeName = windowsInstallerAssetName(release.version);
+  if (!release.windowsInstaller || !release.windowsSums) {
+    throw new Error(`Release v${release.version} is missing verified Windows installer assets (${exeName} and ${WINDOWS_SUMS_ASSET}).`);
+  }
+  // Validate both URLs before touching the filesystem or making any network request.
+  const installerUrl = validateWindowsReleaseUrl(release.windowsInstaller, {
+    version: release.version,
+    filename: exeName,
+  }).toString();
+  const sumsUrl = validateWindowsReleaseUrl(release.windowsSums, {
+    version: release.version,
+    filename: WINDOWS_SUMS_ASSET,
+  }).toString();
+
+  const tempDir = await fs.mkdtemp(path.join(tmpRoot, "threebot-win-update-"));
+  let launched = false;
+  try {
+    log(`Downloading Threebot ${release.version} Windows installer`);
+    const [sumsBuf, exeBuf] = await Promise.all([
+      downloadWindowsAsset(sumsUrl, {
+        version: release.version,
+        filename: WINDOWS_SUMS_ASSET,
+        maxBytes: MAX_WINDOWS_SUMS_BYTES,
+        timeoutMs: Math.min(timeoutMs, 30_000),
+        fetchImpl,
+      }),
+      downloadWindowsAsset(installerUrl, {
+        version: release.version,
+        filename: exeName,
+        maxBytes: MAX_WINDOWS_INSTALLER_BYTES,
+        timeoutMs,
+        fetchImpl,
+      }),
+    ]);
+
+    const sumsPath = path.join(tempDir, WINDOWS_SUMS_ASSET);
+    const exePath = path.join(tempDir, exeName);
+    await fs.writeFile(sumsPath, sumsBuf, { flag: "wx", mode: 0o600 });
+    await fs.writeFile(exePath, exeBuf, { flag: "wx", mode: 0o600 });
+
+    const expected = expectedSum(await fs.readFile(sumsPath, "utf8"), exeName);
+    if (!expected) {
+      throw new Error(`${WINDOWS_SUMS_ASSET} has no entry for ${exeName}`);
+    }
+    const actual = await sha256File(exePath);
+    const expectedBytes = Buffer.from(expected, "hex");
+    const actualBytes = Buffer.from(actual, "hex");
+    if (expectedBytes.length !== actualBytes.length || !timingSafeEqual(actualBytes, expectedBytes)) {
+      throw new Error(`Checksum mismatch for ${exeName}: expected ${expected}, got ${actual}`);
+    }
+    log(`Checksum OK (${actual.slice(0, 12)}…)`);
+    await fs.rm(sumsPath, { force: true }).catch(() => {});
+
+    const args = [...WINDOWS_INSTALLER_FLAGS];
+    log(`Launching verified Windows installer ${exeName}`);
+    if (spawnImpl) {
+      const child = spawnImpl(exePath, args, { detached: true, stdio: "ignore", windowsHide: false });
+      child?.unref?.();
+    } else {
+      await launchDetachedInstallerViaTrampoline(exePath, args);
+    }
+    launched = true;
+    return { version: release.version, installerPath: exePath, sha256: actual, args };
+  } finally {
+    if (!launched) {
+      await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
 }
 
 /** What run() rejects with when the command fails: its exit code and output come along. */
@@ -424,10 +777,41 @@ export const channelFor = (version: string): ReleaseChannel =>
  * (up to `maxBackoffMs`) before trying again. A nightly install follows nightly releases by default.
  */
 /** A release as the app shows it. `notes` is the raw release body, which the app parses as untrusted text. */
-export interface ReleaseInfo { version: string; url: string; notes: string; publishedAt: string | null }
+export interface ReleaseInfo {
+  version: string;
+  url: string;
+  notes: string;
+  publishedAt: string | null;
+  windowsInstallerUrl?: string;
+}
 // Enough for the full changelog of a big release; the app shows at most 100 of its changes.
 const MAX_NOTES = 60_000;
-const releaseInfo = (r: { version: string; url: string; notes: string; publishedAt: string | null }): ReleaseInfo => ({ version: r.version, url: r.url, notes: r.notes.slice(0, MAX_NOTES), publishedAt: r.publishedAt });
+const releaseInfo = (r: {
+  version: string;
+  url: string;
+  notes: string;
+  publishedAt: string | null;
+  windowsInstaller?: string | null;
+  windowsSums?: string | null;
+}): ReleaseInfo => {
+  let windowsInstallerUrl: string | undefined;
+  if (r.windowsInstaller && r.windowsSums) {
+    try {
+      validateWindowsReleaseUrl(r.windowsInstaller, { version: r.version, filename: windowsInstallerAssetName(r.version) });
+      validateWindowsReleaseUrl(r.windowsSums, { version: r.version, filename: WINDOWS_SUMS_ASSET });
+      windowsInstallerUrl = r.windowsInstaller;
+    } catch {
+      // Never surface unvalidated or untrusted installer URLs to the UI.
+    }
+  }
+  return {
+    version: r.version,
+    url: r.url,
+    notes: r.notes.slice(0, MAX_NOTES),
+    publishedAt: r.publishedAt,
+    ...(windowsInstallerUrl ? { windowsInstallerUrl } : {}),
+  };
+};
 export interface UpdateStatus {
   channel: ReleaseChannel;
   latest: ReleaseInfo | null;

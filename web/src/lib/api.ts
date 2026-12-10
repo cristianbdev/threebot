@@ -31,11 +31,13 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+/** How this Threebot instance was installed. */
+export type InstallKind = "runtime" | "windows-installer" | "source";
 /** What the last automatic update did, until the app has shown it once. */
 export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited"; version: string; from: string; url: string; at: string };
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
-export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
-export type SystemInfo = { version: string; platform?: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
+export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null; windowsInstallerUrl?: string };
+export type SystemInfo = { version: string; platform?: string; installed: boolean; service: boolean; installKind?: InstallKind; canUpdate?: boolean; canAutoUpdate?: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
   auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null };
 /** The shared failover URL: a Tailscale Service (`svc:threebot`) this machine can host next to its own link. */
 export type TailscaleServiceState = { enabled: boolean; name: string; url: string | null; serving: boolean; approved: boolean; tagged: boolean; supported: boolean };
@@ -182,7 +184,7 @@ export const api = {
   system: (check = false) => req<SystemInfo>(`/api/system${check ? "?check=1" : ""}`),
   setAutoUpdate: (auto: boolean) => req<Pick<SystemInfo, "auto" | "waiting" | "notice">>("/api/system/auto-update", { method: "PUT", body: JSON.stringify({ auto }) }),
   dismissUpdateNotice: (at: string) => req<unknown>(`/api/system/update-notice?at=${encodeURIComponent(at)}`, { method: "DELETE" }),
-  startUpdate: () => req<{ started: boolean; version: string }>("/api/system/update", { method: "POST", body: "{}" }),
+  startUpdate: () => req<{ started: boolean; version: string; method?: "runtime" | "windows-installer"; message?: string }>("/api/system/update", { method: "POST", body: "{}" }),
   health: () => req<{ ok: boolean; version: string }>("/api/health"),
   access: () => req<AccessState>("/api/access"),
   setPassword: (password: string | null) => req<AccessState>("/api/access/password", { method: "PUT", body: JSON.stringify({ password }) }),

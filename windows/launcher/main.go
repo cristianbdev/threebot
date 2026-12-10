@@ -429,6 +429,7 @@ func psQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", 
 func cleanGatewayEnv() []string {
 	managed := map[string]bool{
 		"PORT": true, "HOST": true, "T3_URL": true, "T3_TOKEN_FILE": true, "THREEBOT_HOME": true,
+		"THREEBOT_WINDOWS_LAUNCHER": true,
 	}
 	var out []string
 	for _, entry := range os.Environ() {
@@ -458,7 +459,7 @@ func startGateway(appDir, nodeExe, home string) error {
 	}
 	cmd := exec.Command(nodeExe, filepath.Join(appDir, "server", "cli.mjs"), "serve")
 	cmd.Dir = appDir
-	cmd.Env = append(cleanGatewayEnv(), "THREEBOT_HOME="+home, "THREEBOT_SERVICE=1")
+	cmd.Env = append(cleanGatewayEnv(), "THREEBOT_HOME="+home, "THREEBOT_SERVICE=1", "THREEBOT_WINDOWS_LAUNCHER=1")
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008} // DETACHED_PROCESS
 	if err := cmd.Start(); err != nil {
