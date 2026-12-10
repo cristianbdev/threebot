@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -44,6 +44,7 @@ const {
   act,
   createRoot,
   WhatsNewDialog,
+  WhatsNewModal,
   WHATS_NEW_STORAGE_KEY,
   compareAppVersions,
   isNewerVersion,
@@ -225,4 +226,53 @@ test("WhatsNewDialog stays hidden when running version matches or is older than 
   } finally {
     await rollback.unmount();
   }
+});
+
+test("WhatsNewModal uses constrained desktop width, scrollable body, and auto-opens changelog when highlights are missing", async () => {
+  const curated = await render(
+    h(WhatsNewModal, {
+      release: RELEASE_020,
+      onClose: () => {},
+    }),
+  );
+  try {
+    const dialog = document.body.querySelector("[role='dialog']");
+    assert.ok(dialog);
+    assert.ok(dialog.classList.contains("whats-new-modal"));
+    assert.ok(dialog.classList.contains("max-w-[560px]"));
+    assert.ok(dialog.classList.contains("w-[min(560px,calc(100vw-32px))]"));
+    assert.ok(dialog.classList.contains("overflow-y-hidden"));
+    const body = dialog.querySelector("[data-whats-new-modal]");
+    assert.ok(body?.classList.contains("dialog-body"), "body uses scrollable dialog-body container");
+    const details = dialog.querySelector("details.release-changelog");
+    assert.ok(details);
+    assert.equal(details.hasAttribute("open"), false, "changelog starts collapsed when curated highlights exist");
+  } finally {
+    await curated.unmount();
+  }
+
+  const githubOnly = {
+    version: "0.1.40",
+    url: "https://github.com/swk-tools/threebot/releases/tag/v0.1.40",
+    publishedAt: "2026-12-01T12:00:00Z",
+    notes: "## What's Changed\n* Fix sidebar focus by @RokaSwK in https://github.com/swk-tools/threebot/pull/200\n",
+  };
+  const fallback = await render(
+    h(WhatsNewModal, {
+      release: githubOnly,
+      onClose: () => {},
+    }),
+  );
+  try {
+    const details = document.body.querySelector("details.release-changelog");
+    assert.ok(details);
+    assert.equal(details.hasAttribute("open"), true, "changelog auto-opens when highlights are absent");
+    assert.match(details.textContent ?? "", /Fix sidebar focus/);
+  } finally {
+    await fallback.unmount();
+  }
+
+  // Ensure mobile-settings.css keeps its default modal max-width inside @layer components so Tailwind max-w-* utilities win.
+  const css = await readFile(new URL("../src/mobile-settings.css", import.meta.url), "utf8");
+  assert.match(css, /@layer components\s*\{\s*\.bot-modal-backdrop > \[data-bot-modal\]\s*\{\s*max-width:/);
 });

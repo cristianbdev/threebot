@@ -1085,7 +1085,9 @@ test("the Settings overview leads to Models, where the avatar drawing model is c
 });
 
 test("computed dialog/grid constraints fit phone and landscape widths", async () => {
-  const style = document.createElement("style"); style.textContent = await readFile(new URL("../src/mobile-settings.css", import.meta.url), "utf8") + await readFile(new URL("../src/components/avatar-editor.css", import.meta.url), "utf8"); document.head.append(style);
+  // happy-dom skips CSS @layer blocks; unwrap @layer components when injecting raw CSS here.
+  const mobileSettingsCss = (await readFile(new URL("../src/mobile-settings.css", import.meta.url), "utf8")).replace(/@layer\s+components\s*\{([\s\S]*?)\n\}/g, "$1");
+  const style = document.createElement("style"); style.textContent = mobileSettingsCss + await readFile(new URL("../src/components/avatar-editor.css", import.meta.url), "utf8"); document.head.append(style);
   try {
     await render(h(Modal, { title: "Avatar", onClose: () => {} }, h(AvatarPicker, { shape: "sphere", color: "teal", onChange: () => {} })));
     for (const [width, height, safeLeft, safeRight] of [[320, 568, 0, 0], [360, 640, 0, 0], [390, 844, 0, 0], [412, 915, 0, 0], [844, 390, 44, 44]]) {

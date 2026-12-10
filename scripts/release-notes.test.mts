@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildReleaseNotes, countContributors, formatFooter, formatHeader, main, readChanges, readHighlights } from "./release-notes.mts";
+import { buildReleaseNotes, countContributors, findPreviousStableTag, formatFooter, formatHeader, generatedNotes, main, readChanges, readHighlights, readHighlightsFile } from "./release-notes.mts";
 
 const pr = (n: number) => `https://github.com/swk-tools/threebot/pull/${n}`;
 const GENERATED = `## What's Changed
@@ -111,4 +111,71 @@ test("the command asks gh for the notes and the authors, then writes the body", 
     assert.match(body, /^\*\*v0\.1\.7\*\* · 6 changes from 2 contributors\n/);
     assert.match(body, /### Plus 5 more changes\./);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("required highlights validation rejects missing, empty, or malformed files and accepts checked-in v0.1.41 highlights", async () => {
+  assert.throws(() => readHighlights("# Only a heading\n\nNo bullets here.\n", { required: true }), /1 to 7/);
+  assert.throws(() => readHighlights("", { required: true }), /1 to 7/);
+  assert.equal(readHighlights("- **Clean modal.** Fixed ultrawide horizontal stretch.", { required: true }).length, 1);
+
+  const dir = await mkdtemp(path.join(tmpdir(), "release-notes-req-"));
+  try {
+    const missing = path.join(dir, "missing.md");
+    assert.throws(() => readHighlightsFile(missing, { required: true }), /Missing release highlights file/);
+    assert.throws(() => main(["--check-highlights", missing]), /Missing release highlights file/);
+
+    const empty = path.join(dir, "empty.md");
+    await writeFile(empty, "# Release\n\nNo bullets yet.\n");
+    assert.throws(() => main(["--check-highlights", empty]), /1 to 7/);
+    assert.throws(() => main(["v0.1.40", "v0.1.41", "--highlights", empty, "--require-highlights"], () => ""), /1 to 7/);
+    assert.throws(() => main(["v0.1.40", "v0.1.41", "--require-highlights"], () => ""), /requires --highlights/);
+
+    const valid = path.join(dir, "v0.1.42.md");
+    await writeFile(valid, "- **Highlights enforced.** Stable releases now require curated notes. (#301)\n");
+    const checkMsg = main(["--check-highlights", valid]);
+    assert.match(checkMsg, /Validated 1 release highlight/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // Checked-in v0.1.41 highlights file stays valid under the same validator.
+  const v0141 = readHighlightsFile(path.resolve("release-notes/v0.1.41.md"), { required: true });
+  assert.equal(v0141.length, 7);
+});
+
+test("findPreviousStableTag and --auto-previous pick the highest older stable release and handle first release", async () => {
+  const releasesPayload = JSON.stringify([[
+    { tag_name: "v0.1.42-nightly.20261210.1", draft: false, prerelease: true },
+    { tag_name: "v0.1.42", draft: false, prerelease: false },
+    { tag_name: "v0.1.43", draft: false, prerelease: false },
+    { tag_name: "v0.1.41", draft: true, prerelease: false },
+    { tag_name: "v0.1.40", draft: false, prerelease: false },
+    { tag_name: "v0.1.9", draft: false, prerelease: false },
+  ]]);
+  assert.equal(findPreviousStableTag({ repo: "swk-tools/threebot", tag: "v0.1.42", run: () => releasesPayload }), "v0.1.40");
+  assert.equal(findPreviousStableTag({ repo: "swk-tools/threebot", tag: "v0.1.9", run: () => releasesPayload }), null);
+
+  const noPrevCalls: string[][] = [];
+  generatedNotes({ repo: "swk-tools/threebot", tag: "v0.1.0", previousTag: null, run: (args) => { noPrevCalls.push(args); return GENERATED; } });
+  assert.ok(!noPrevCalls[0].some((a) => a.startsWith("previous_tag_name=")), "omits previous_tag_name when null");
+
+  const dir = await mkdtemp(path.join(tmpdir(), "release-notes-auto-"));
+  try {
+    const highlightsPath = path.join(dir, "v0.1.42.md");
+    const outPath = path.join(dir, "notes.md");
+    await writeFile(highlightsPath, "- **Modal fix.** Constrained What's New width on ultrawide displays. (#4)\n");
+    const calls: string[][] = [];
+    const run = (args: string[]) => {
+      calls.push(args);
+      if (args.includes("--slurp")) return releasesPayload;
+      if (args[1] === "graphql") return JSON.stringify({ data: { repository: {} } });
+      return GENERATED + "\n";
+    };
+    main(["v0.1.42", "--auto-previous", "--highlights", highlightsPath, "--require-highlights", "--out", outPath], run);
+    assert.ok(calls[1].includes("previous_tag_name=v0.1.40"));
+    const body = await readFile(outPath, "utf8");
+    assert.match(body, /^\*\*v0\.1\.42\*\* · 6 changes from 3 contributors\n\n- \*\*Modal fix\.\*\*/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

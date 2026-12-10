@@ -1,7 +1,7 @@
 // What's new in a release, the way T3 Code's update popover shows it: the header line, the highlights,
 // "Plus N more…", the full changelog with each change's author, the contributors and a link to GitHub.
 // Everything comes from parseReleaseNotes as plain text and is rendered as text.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { avatarUrl, parseReleaseNotes, profileUrl, type ReleaseNotes } from "../lib/releaseNotes";
@@ -22,7 +22,7 @@ export function GitHubAvatar({ login, size = 20, className }: { login: string; s
 
 function Contributors({ logins, total }: { logins: string[]; total: number }) {
   if (!logins.length) return null;
-  return <div className="release-contributors mt-3 flex flex-wrap items-center gap-1.5" aria-label="Contributors">
+  return <div className="release-contributors mt-3.5 flex flex-wrap items-center gap-1.5" aria-label="Contributors">
     {logins.map((login) => <a key={login} href={profileUrl(login)} {...external} title={`@${login}`} aria-label={`@${login} on GitHub`} className="rounded-full outline-offset-2 transition-opacity hover:opacity-80">
       <GitHubAvatar login={login} size={24} />
     </a>)}
@@ -30,15 +30,21 @@ function Contributors({ logins, total }: { logins: string[]; total: number }) {
   </div>;
 }
 
-function Changelog({ notes, url }: { notes: ReleaseNotes; url: string }) {
+function Changelog({ notes, url, defaultOpen = false }: { notes: ReleaseNotes; url: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { setOpen(defaultOpen); }, [defaultOpen]);
   if (!notes.changes.length) return null;
   const hidden = notes.totalChanges - notes.changes.length;
-  return <details className="release-changelog group mt-3 border-t border-line pt-2">
+  return <details
+    open={open}
+    onToggle={(e) => setOpen(e.currentTarget.open)}
+    className="release-changelog group mt-3.5 border-t border-line pt-2.5"
+  >
     <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-[12.5px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
       <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
       Full changelog <span className="font-normal">· {notes.totalChanges}</span>
     </summary>
-    <ul className="mt-1 space-y-2 pb-1">
+    <ul className="mt-1.5 space-y-2 pb-1">
       {notes.changes.map((change, i) => <li key={i} className="flex min-w-0 items-start gap-2 text-[12.5px] leading-[18px]">
         {change.author ? <GitHubAvatar login={change.author} size={18} className="mt-px" /> : <span className="size-[18px] shrink-0" />}
         <span className="min-w-0 flex-1 break-words">
@@ -57,21 +63,22 @@ function Changelog({ notes, url }: { notes: ReleaseNotes; url: string }) {
  */
 export function ReleaseNotesView({ release, title, className }: { release: ReleaseSummary; title?: string; className?: string }) {
   const notes = useMemo(() => parseReleaseNotes(release.notes), [release.notes]);
-  return <section className={clsx("release-notes min-w-0 text-[13px]", className)} aria-label={`Release notes for v${release.version}`}>
+  const openChangelogByDefault = notes.highlights.length === 0 && notes.changes.length > 0;
+  return <section className={clsx("release-notes min-w-0 text-[13.5px]", className)} aria-label={`Release notes for v${release.version}`}>
     {title && <div className="mb-1 text-[12.5px] text-muted">{title}</div>}
     <p className="release-header flex flex-wrap items-baseline gap-x-1.5 text-[13.5px]">
       <span className="font-semibold">v{release.version}</span>
       {notes.stats && <span className="text-muted">· {notes.stats}</span>}
       {release.publishedAt && <span className="text-[12px] text-muted">· {timeAgo(release.publishedAt)}</span>}
     </p>
-    {notes.highlights.length > 0 && <ul className="release-highlights mt-2.5 space-y-1.5">
-      {notes.highlights.map((h, i) => <li key={i} className="relative pl-3.5 leading-[19px] before:absolute before:left-0 before:top-[8px] before:size-1 before:rounded-full before:bg-muted">
-        {h.label && <span className="font-semibold">{h.label} </span>}<span className={h.label ? "text-fg/85" : undefined}>{h.text}</span>
+    {notes.highlights.length > 0 && <ul className="release-highlights mt-3 space-y-2.5">
+      {notes.highlights.map((h, i) => <li key={i} className="relative pl-4 text-[13.5px] leading-[20.5px] before:absolute before:left-0 before:top-[8px] before:size-1.5 before:rounded-full before:bg-fg/45">
+        {h.label && <span className="font-semibold text-fg">{h.label} </span>}<span className={h.label ? "text-fg/85" : undefined}>{h.text}</span>
       </li>)}
     </ul>}
-    {notes.footer && <p className="release-footer mt-2.5 text-[12.5px] text-muted">{notes.footer}</p>}
+    {notes.footer && <p className="release-footer mt-3 text-[12.5px] text-muted">{notes.footer}</p>}
     <Contributors logins={notes.contributors} total={notes.totalContributors} />
-    <Changelog notes={notes} url={release.url} />
-    <a href={release.url} {...external} className="release-github mt-3 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline">View on GitHub<ExternalLink size={12} aria-hidden="true" /></a>
+    <Changelog notes={notes} url={release.url} defaultOpen={openChangelogByDefault} />
+    <a href={release.url} {...external} className="release-github mt-3.5 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline">View on GitHub<ExternalLink size={12} aria-hidden="true" /></a>
   </section>;
 }
