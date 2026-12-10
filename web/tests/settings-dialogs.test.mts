@@ -220,6 +220,29 @@ test("General saves theme, accent, timezone and trimmed name through real PUTs",
   assert.equal(requests.filter((r) => r.method === "PUT").length, 4);
 });
 
+test("Appearance is one calm pane: a single mode and color-theme picker, no wallpaper, palette mirrored to the account", async () => {
+  try {
+    localStorage.removeItem("threebot.themePreferences.v1");
+    useApp.setState({ settingsPane: "appearance", settings: { ...settings, theme: "light", palette: "ember" } }); await render();
+    const dialog = document.querySelector(".settings-modal");
+    assert.equal(dialog.querySelectorAll('[role="radiogroup"][aria-label="Theme"]').length, 1, "one mode picker");
+    assert.equal(dialog.querySelectorAll('select[aria-label="Color theme"]').length, 1, "one color-theme picker");
+    assert.equal(dialog.querySelectorAll("textarea").length, 0, "no inline JSON or CSS editors");
+    assert.doesNotMatch(dialog.textContent, /wallpaper/i);
+    // Seeded from the account until this device saves its own preferences.
+    assert.equal(labeled("Theme").querySelector('[aria-checked="true"]').textContent, "Light");
+    assert.equal(labeled<HTMLSelectElement>("Color theme").value, "palette:ember");
+    assert.deepEqual([...dialog.querySelectorAll(".settings-group > div:first-child:not(.settings-card)")].map((el) => el.textContent), ["This device", "Typography", "Advanced"]);
+    await select("Color theme", "palette:ocean");
+    assert.equal(settings.palette, "ocean");
+    assert.equal(JSON.parse(localStorage.getItem("threebot.themePreferences.v1")).activeThemeId, "ocean");
+    await click(button("Browse or import themes…"));
+    assert.equal(document.querySelectorAll("[data-bot-modal]").length, 2, "the library opens over Settings");
+    await key(document.activeElement, "Escape");
+    assert.equal(document.querySelectorAll("[data-bot-modal]").length, 1, "Escape closes only the library");
+  } finally { localStorage.removeItem("threebot.themePreferences.v1"); }
+});
+
 test("Square corners is a per-device switch that zeroes every radius", async () => {
   // happy-dom doesn't cascade this rule, so the Playwright run checks computed radii; here the rule must exist and match.
   const css = (await readBundledCss(new URL("../src/index.css", import.meta.url))).match(/\[data-corners="square"\] \*,[^}]+\}/)?.[0];

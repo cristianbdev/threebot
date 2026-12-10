@@ -134,7 +134,7 @@ test("docs registry lists, searches, and reads canonical v0.2 docs offline", asy
   const gateSearch = await registry.search("T3_GATE_STATE_FILE Fallback Model Chains");
   assert.equal(gateSearch[0]?.slug, "routines");
 
-  const themeSearch = await registry.search("Open VSX custom CSS wallpapers");
+  const themeSearch = await registry.search("Open VSX custom CSS typography");
   assert.equal(themeSearch[0]?.slug, "themes");
 
   const catalogSearch = await registry.search("threebot-template-v2 threebot-catalog OpenClaw");

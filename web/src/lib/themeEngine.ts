@@ -1,13 +1,12 @@
 // Runtime Theme Engine & T3 Code Preference Sync.
 // Applies built-in palettes, imported VS Code / Open VSX themes, typography, density,
-// per-Bot accent surface tinting, wallpaper overlays, and sanitized custom CSS live with zero flicker.
+// per-Bot accent surface tinting, and sanitized custom CSS live with zero flicker.
 import { colorHex, isAvatarColor } from "../../../shared/avatar-color.mts";
 import {
   BUILTIN_PALETTE_IDS,
   DEFAULT_THEME_PREFERENCES,
   normalizeThemePreferences,
   normalizeTypography,
-  normalizeWallpaper,
   sanitizeFontFamily,
   TYPOGRAPHY_BOUNDS,
   type BuiltinPaletteId,
@@ -22,7 +21,6 @@ import { parseVsCodeTheme, toShikiThemeRegistration, type ShikiThemeRegistration
 
 export const CUSTOM_THEME_STYLE_ID = "threebot-custom-theme";
 export const RUNTIME_THEME_STYLE_ID = "threebot-theme-runtime";
-export const WALLPAPER_LAYER_ID = "threebot-wallpaper-layer";
 export const THEME_PREFERENCES_STORAGE_KEY = "threebot.themePreferences.v1";
 
 /** Subset of T3 Code server settings (`server.getSettings` or `server.getConfig().settings`). */
@@ -138,28 +136,6 @@ html[data-bot-accent-tint="true"] main {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--bot-accent-tint) 7%, transparent) 0%, transparent 240px);
 }
 
-/* Wallpaper overlay layer */
-#${WALLPAPER_LAYER_ID} {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: var(--wallpaper-opacity, 0);
-  filter: blur(var(--wallpaper-blur, 0px));
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  transition: opacity 160ms ease;
-}
-html[data-wallpaper-kind="gradient"] #${WALLPAPER_LAYER_ID} {
-  background-image: var(--wallpaper-value);
-}
-html[data-wallpaper-kind="tint"] #${WALLPAPER_LAYER_ID} {
-  background-color: var(--wallpaper-value);
-}
-html[data-wallpaper-kind="image-data"] #${WALLPAPER_LAYER_ID} {
-  background-image: var(--wallpaper-image);
-}
 `.trim();
 
 function isBuiltinPalette(id: string): id is BuiltinPaletteId {
@@ -197,7 +173,7 @@ function resolveBotAccentHex(botColor: string | null | undefined): string | null
 
 /**
  * Apply the full `ThemePreferences` state onto the DOM (`documentElement`, runtime `<style>`,
- * wallpaper overlay, and sanitized `<style id="threebot-custom-theme">`) with zero flicker.
+ * and sanitized `<style id="threebot-custom-theme">`) with zero flicker.
  */
 export function applyThemePreferences(
   rawPreferences: ThemePreferences,
@@ -274,35 +250,6 @@ export function applyThemePreferences(
   } else {
     root.style.removeProperty("--bot-accent-tint");
     delete root.dataset.botAccentTint;
-  }
-
-  // Wallpaper overlay.
-  const wallpaper = normalizeWallpaper(prefs.wallpaper);
-  const existingLayer = doc.getElementById(WALLPAPER_LAYER_ID);
-  if (wallpaper.kind === "none") {
-    delete root.dataset.wallpaperKind;
-    root.style.removeProperty("--wallpaper-opacity");
-    root.style.removeProperty("--wallpaper-blur");
-    root.style.removeProperty("--wallpaper-value");
-    root.style.removeProperty("--wallpaper-image");
-    existingLayer?.remove();
-  } else {
-    root.dataset.wallpaperKind = wallpaper.kind;
-    root.style.setProperty("--wallpaper-opacity", String(wallpaper.opacity));
-    root.style.setProperty("--wallpaper-blur", `${wallpaper.blur}px`);
-    if (wallpaper.kind === "image-data") {
-      root.style.setProperty("--wallpaper-image", `url("${wallpaper.value}")`);
-      root.style.removeProperty("--wallpaper-value");
-    } else {
-      root.style.setProperty("--wallpaper-value", wallpaper.value);
-      root.style.removeProperty("--wallpaper-image");
-    }
-    if (!existingLayer && doc.body) {
-      const layer = doc.createElement("div");
-      layer.id = WALLPAPER_LAYER_ID;
-      layer.setAttribute("aria-hidden", "true");
-      doc.body.prepend(layer);
-    }
   }
 
   // Sanitized user custom CSS (`<style id="threebot-custom-theme">`).
@@ -489,6 +436,40 @@ export function loadThemePreferences(storage?: Pick<Storage, "getItem">): ThemeP
   } catch {
     return normalizeThemePreferences(DEFAULT_THEME_PREFERENCES);
   }
+}
+
+/** Whether this device has saved its own theme preferences yet. */
+export function hasStoredThemePreferences(storage?: Pick<Storage, "getItem">): boolean {
+  try {
+    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : undefined);
+    return store?.getItem(THEME_PREFERENCES_STORAGE_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * This device's theme preferences. Until the device saves its own, the account-level
+ * `theme` (appearance) and `palette` from Threebot settings apply.
+ */
+export function resolveThemePreferences(
+  account: { theme?: ThemeAppearance | null; palette?: string | null },
+  storage?: Pick<Storage, "getItem">,
+): ThemePreferences {
+  const stored = loadThemePreferences(storage);
+  if (hasStoredThemePreferences(storage)) return stored;
+  return normalizeThemePreferences({
+    ...stored,
+    appearance: account.theme ?? stored.appearance,
+    activeThemeId: account.palette ?? stored.activeThemeId,
+  });
+}
+
+/** Display name for the active color theme (built-in palette or installed theme). */
+export function activeThemeLabel(prefs: ThemePreferences): string {
+  const imported = prefs.importedThemes.find((theme) => theme.id === prefs.activeThemeId);
+  if (imported && !isBuiltinPalette(prefs.activeThemeId)) return imported.name;
+  return PALETTES.find((palette) => palette.id === prefs.activeThemeId)?.label ?? PALETTES[0].label;
 }
 
 export function saveThemePreferences(

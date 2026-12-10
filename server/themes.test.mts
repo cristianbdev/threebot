@@ -79,7 +79,7 @@ test("shared theme preferences schema normalizes defaults and enforces strict pa
   assert.equal(clamped.typography.chatFontSize, 12);
   assert.equal(clamped.typography.codeFontSize, 20);
   assert.equal(clamped.typography.sansFamily, DEFAULT_THEME_PREFERENCES.typography.sansFamily);
-  assert.equal(clamped.wallpaper.kind, "none");
+  assert.equal("wallpaper" in clamped, false, "retired wallpaper field is dropped");
   assert.equal(clamped.customCss, "");
 
   // Strict patch validator rejects invalid values with HTTP 400.
@@ -92,7 +92,7 @@ test("shared theme preferences schema normalizes defaults and enforces strict pa
     (err: unknown) => (err as { status?: number }).status === 400,
   );
   assert.throws(
-    () => patchThemePreferences(defaults, { wallpaper: { kind: "image-data", value: "https://evil.example/bg.png" } }),
+    () => patchThemePreferences(defaults, { backgroundVideo: "https://evil.example/bg.mp4" }),
     (err: unknown) => (err as { status?: number }).status === 400,
   );
 
@@ -107,6 +107,35 @@ test("shared theme preferences schema normalizes defaults and enforces strict pa
   assert.equal(patched.perBotAccentTint, true);
   assert.equal(patched.matchT3Theme, true);
   assert.equal(patched.typography.uiFontSize, 16);
+});
+
+test("settings saved before wallpapers were retired still load and save cleanly", () => {
+  // A v0.1.41 settings.json themePreferences entry, with the old wallpaper field and an uploaded image.
+  const saved = JSON.parse(JSON.stringify({
+    themeSource: "builtin",
+    activeThemeId: "ocean",
+    appearance: "light",
+    importedThemes: [],
+    customCss: ".bubble { border-radius: 12px; }",
+    wallpaper: { kind: "image-data", value: "data:image/png;base64,iVBORw0KGgo=", opacity: 0.25, blur: 4 },
+    typography: { uiFontSize: 15 },
+    density: "compact",
+    perBotAccentTint: true,
+    matchT3Theme: false,
+  }));
+  const loaded = normalizeThemePreferences(saved);
+  assert.equal(loaded.activeThemeId, "ocean");
+  assert.equal(loaded.appearance, "light");
+  assert.equal(loaded.customCss, ".bubble { border-radius: 12px; }");
+  assert.equal(loaded.typography.uiFontSize, 15);
+  assert.equal(loaded.density, "compact");
+  assert.equal("wallpaper" in loaded, false);
+
+  // An older client still sending a wallpaper patch is accepted, and the field is ignored.
+  const patched = patchThemePreferences(saved, { wallpaper: { kind: "tint", value: "#6366f1", opacity: 0.2, blur: 0 }, density: "comfortable" });
+  assert.equal(patched.density, "comfortable");
+  assert.equal(patched.activeThemeId, "ocean");
+  assert.equal("wallpaper" in patched, false);
 });
 
 test("isAllowedOpenVsxUrl enforces strict HTTPS Open VSX host allowlist", () => {
