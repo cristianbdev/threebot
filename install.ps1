@@ -177,7 +177,8 @@ if (pool[0]) process.stdout.write(pool[0].v);
     } finally { Pop-Location }
     (Get-Date) | Out-File (Join-Path $staging ".install-complete")
     if (Test-Path $target) { Remove-Item -Recurse -Force $target }
-    Rename-Item $staging $target
+    # A name, not a path: a short (8.3) THREEBOT_HOME or TEMP makes the two paths look different.
+    Rename-Item -LiteralPath $staging -NewName (Split-Path -Leaf $target)
   }
 
   $runtime = Join-Path $HomeDir "runtime"
