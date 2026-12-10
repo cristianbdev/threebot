@@ -670,7 +670,7 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     }
   });
 
-  it("relays full Wave 4F & 4I endpoints (SSE auth, Labs MCP Gateway, read-aloud audio, MCP/session/OpenClaw/Kinbot importers, usage dashboard)", async () => {
+  it("relays full Wave 4F & 4I endpoints (SSE auth, Labs MCP Gateway, read-aloud audio, MCP/session/OpenClaw/Hermes importers, usage dashboard)", async () => {
     const dir = await fs.mkdtemp(path.join(tmpdir(), "threebot-wave4fi-new-"));
     const homeDir = path.join(dir, "home");
     const localBotsRoot = path.join(dir, "bots");
@@ -680,7 +680,7 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     await fs.mkdir(staticDir, { recursive: true });
     await fs.writeFile(path.join(staticDir, "index.html"), "<!doctype html><title>Threebot</title>");
 
-    // Seed OpenClaw and Kinbot workspaces inside fake HOME for workspace importer end-to-end verification
+    // Seed OpenClaw and Hermes workspaces inside fake HOME for workspace importer end-to-end verification
     const openclawRoot = path.join(homeDir, ".openclaw", "workspace");
     await fs.mkdir(path.join(openclawRoot, "memory"), { recursive: true });
     await fs.mkdir(path.join(openclawRoot, "skills", "weather"), { recursive: true });
@@ -690,11 +690,15 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     await fs.writeFile(path.join(openclawRoot, "memory", "2026-12-01.md"), "Shipped Wave 4F.\n");
     await fs.writeFile(path.join(openclawRoot, "skills", "weather", "SKILL.md"), "---\nname: weather\ndescription: Forecast lookup\n---\nCheck local weather.\n");
 
-    const kinbotRoot = path.join(homeDir, ".kinbot");
-    await fs.mkdir(path.join(kinbotRoot, "bots", "scout", "memory"), { recursive: true });
-    await fs.writeFile(path.join(kinbotRoot, "bots", "scout", "bot.json"), JSON.stringify({ name: "Scout", color: "#ff8800" }));
-    await fs.writeFile(path.join(kinbotRoot, "bots", "scout", "instructions.md"), "Scout ahead.\n");
-    await fs.writeFile(path.join(kinbotRoot, "bots", "scout", "memory", "facts.md"), "Sky is blue.\n");
+    const hermesRoot = path.join(homeDir, ".hermes");
+    const scoutProfile = path.join(hermesRoot, "profiles", "scout");
+    await fs.mkdir(path.join(scoutProfile, "memories"), { recursive: true });
+    await fs.mkdir(path.join(scoutProfile, "skills", "research", "arxiv"), { recursive: true });
+    await fs.writeFile(path.join(hermesRoot, ".env"), "ANTHROPIC_API_KEY=sk-ant-hermes-never-imported\n");
+    await fs.writeFile(path.join(scoutProfile, "SOUL.md"), "Scout ahead.\n");
+    await fs.writeFile(path.join(scoutProfile, "memories", "MEMORY.md"), "Sky is blue.\n");
+    await fs.writeFile(path.join(scoutProfile, "memories", "USER.md"), "Prefers metric units.\n");
+    await fs.writeFile(path.join(scoutProfile, "skills", "research", "arxiv", "SKILL.md"), "---\nname: arxiv\ndescription: Paper search\n---\nSearch arXiv.\n");
 
     const T3_TOKEN = "mock_t3_new_token_abcdef";
     const SAMPLE_AUDIO_B64 = Buffer.from("ID3-mock-audio").toString("base64");
@@ -1018,7 +1022,7 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       assert.equal(importedBot.status, 200);
       assert.equal(importedBot.json.mainThreadId, "imported-thread-99");
 
-      // 8. OpenClaw & Kinbot workspace importers (preview + import via writeInside)
+      // 8. OpenClaw & Hermes workspace importers (preview + import via writeInside)
       const ocPreview = await req("/api/import/workspace/preview", {
         method: "POST",
         body: JSON.stringify({ source: "openclaw", root: openclawRoot }),
@@ -1043,17 +1047,28 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       assert.equal(clawSkills.status, 200);
       assert.ok(clawSkills.json.skills.some((s: { name: string }) => s.name === "weather"));
 
-      const kbImport = await req("/api/import/workspace", {
+      const hermesPreview = await req("/api/import/workspace/preview", {
         method: "POST",
-        body: JSON.stringify({ source: "kinbot", root: kinbotRoot, keys: ["bots/scout"] }),
+        body: JSON.stringify({ source: "hermes", root: hermesRoot }),
       });
-      assert.equal(kbImport.status, 200);
-      const scoutSlug = kbImport.json.imported[0].slug as string;
-      const scoutBot = await req(`/api/bots/${scoutSlug}`);
-      assert.equal(scoutBot.json.color, "#ff8800");
-      const scoutNote = await req(`/api/bots/${scoutSlug}/memory/notes/facts.md`);
-      assert.equal(scoutNote.status, 200);
-      assert.match(scoutNote.json.text, /Sky is blue\./);
+      assert.equal(hermesPreview.status, 200);
+      assert.deepEqual(hermesPreview.json.preview.bots.map((bot: { key: string }) => bot.key), ["profiles/scout"]);
+      assert.doesNotMatch(JSON.stringify(hermesPreview.json), /never-imported/);
+      const hermesImport = await req("/api/import/workspace", {
+        method: "POST",
+        body: JSON.stringify({ source: "hermes", root: hermesRoot, keys: ["profiles/scout"] }),
+      });
+      assert.equal(hermesImport.status, 200);
+      const scoutSlug = hermesImport.json.imported[0].slug as string;
+      const scoutAgents = await fs.readFile(path.join(localBotsRoot, scoutSlug, "AGENTS.md"), "utf8");
+      assert.match(scoutAgents, /Scout ahead\./);
+      const scoutMem = await fs.readFile(path.join(localBotsRoot, scoutSlug, "memory", "MEMORY.md"), "utf8");
+      assert.match(scoutMem, /Sky is blue\./);
+      const scoutUser = await req(`/api/bots/${scoutSlug}/memory/notes/USER.md`);
+      assert.equal(scoutUser.status, 200);
+      assert.match(scoutUser.json.text, /Prefers metric units\./);
+      const scoutSkills = await req(`/api/bots/${scoutSlug}/skills`);
+      assert.ok(scoutSkills.json.skills.some((s: { name: string }) => s.name === "arxiv"));
 
       // 9. Wave 4I Usage Dashboard using t3Ext.usageLimits() + server.getUsageSummary
       const dash = await req("/api/usage/dashboard?lab=all&days=7");

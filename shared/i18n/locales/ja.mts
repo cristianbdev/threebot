@@ -938,6 +938,8 @@ export const catalog: MessageCatalog = {
   "apps.addCustom": "カスタム MCP を追加…",
   "apps.more": "その他",
   "apps.importFromAgents": "エージェントからインポート",
+  "apps.importHermesHint": "既定の Hermes エージェントと ~/.hermes/profiles 内のすべてのプロファイルを Bot として取り込みます：SOUL.md、メモリー（MEMORY.md、USER.md）、スキル。.env、auth.json などのシークレットは読み込みません。必要なものは Vault に追加してください。",
+  "apps.importSkipSecret": "シークレットを含む可能性があるため読み込みません（Vault を使用）",
   "apps.copyFromMachine": "別のマシンからコピー",
   "apps.syncToMachines": "他の {count} 台のマシンに同期",
   "apps.empty": "まだアプリがありません。「探す」から Bot に最初のアプリを追加しましょう。",

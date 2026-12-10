@@ -938,6 +938,8 @@ export const catalog: MessageCatalog = {
   "apps.addCustom": "添加自定义 MCP…",
   "apps.more": "更多",
   "apps.importFromAgents": "从智能体导入",
+  "apps.importHermesHint": "将默认的 Hermes 智能体以及 ~/.hermes/profiles 中的每个配置文件导入为 Bot：SOUL.md、记忆（MEMORY.md、USER.md）和技能。.env、auth.json 等密钥从不读取；请将需要的密钥添加到保险库。",
+  "apps.importSkipSecret": "可能包含密钥，从不读取（请使用保险库）",
   "apps.copyFromMachine": "从另一台机器复制",
   "apps.syncToMachines": "同步到其他 {count} 台机器",
   "apps.empty": "还没有应用。去浏览为你的 Bot 添加第一个。",

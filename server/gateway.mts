@@ -523,7 +523,7 @@ const importRoutes = createImportRoutes({
     createBot: async ({ name, instructions, color, source }) => {
       const trimmed = sanitizeInstructions(instructions).trim();
       const validColor = isAvatarColor(color) ? color : undefined;
-      const label = source === "openclaw" ? "Imported from OpenClaw" : "Imported from Kinbot";
+      const label = source === "openclaw" ? "Imported from OpenClaw" : "Imported from Hermes";
       const inlineInstructions = trimmed && trimmed.length <= INSTRUCTION_LIMITS.customChars ? trimmed : "";
       let created;
       if (inlineInstructions) {

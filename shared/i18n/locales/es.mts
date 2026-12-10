@@ -938,6 +938,8 @@ export const catalog: MessageCatalog = {
   "apps.addCustom": "Añadir MCP personalizado…",
   "apps.more": "Más",
   "apps.importFromAgents": "Importar desde agentes",
+  "apps.importHermesHint": "Trae tu agente Hermes predeterminado y cada perfil de ~/.hermes/profiles como Bots: SOUL.md, memorias (MEMORY.md, USER.md) y habilidades. .env, auth.json y otros secretos nunca se leen; añade los que necesites a la Bóveda.",
+  "apps.importSkipSecret": "puede contener secretos, nunca se lee (usa la Bóveda)",
   "apps.copyFromMachine": "Copiar desde otra máquina",
   "apps.syncToMachines": "Sincronizar con {count} máquinas más",
   "apps.empty": "Aún no hay apps. Explora para dar a tus Bots la primera.",
