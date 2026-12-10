@@ -2,12 +2,19 @@
 # Nightly channel:              & ([scriptblock]::Create((irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1))) -Nightly
 # (Or download Threebot-Setup-<version>.exe from the releases for a one-click install.)
 # Downloads a release, checks its SHA-256, installs it in %THREEBOT_HOME%\runtime\versions.
+# Without Node.js 22.18+ it fetches Node's official build into %THREEBOT_HOME%\runtime\node (checked
+# against Node's SHASUMS256.txt; system Node untouched). Then it puts `threebot` on the user PATH and runs
+# `threebot up`, which installs T3 Code if needed, starts Threebot in the background and opens it.
+# -NoUp, THREEBOT_NO_UP=1 or CI=true install only; THREEBOT_NO_PATH=1 leaves the user PATH alone.
 param(
   [switch]$Nightly,
-  [string]$Channel = ""
+  [string]$Channel = "",
+  [switch]$NoUp
 )
 
 $ErrorActionPreference = "Stop"
+# Windows PowerShell's download progress bar slows big downloads (like Node) to a crawl.
+$ProgressPreference = "SilentlyContinue"
 $Repo = "swk-tools/threebot"
 $HomeDir = if ($env:THREEBOT_HOME) { $env:THREEBOT_HOME } else { Join-Path $env:USERPROFILE ".threebot" }
 $BinDir = if ($env:THREEBOT_INSTALL_BIN_DIR) { $env:THREEBOT_INSTALL_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
@@ -15,6 +22,13 @@ $BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL 
 
 function Say($msg) { Write-Host $msg }
 function Die($msg) { Write-Error "threebot install: $msg"; exit 1 }
+function Test-Truthy($value) { return [bool]$value -and @("0", "false", "no") -notcontains "$value".Trim().ToLowerInvariant() }
+# The Node.js the Windows bundle ships too.
+$NodeVersion = if ($env:THREEBOT_NODE_VERSION) { $env:THREEBOT_NODE_VERSION.TrimStart("v") } else { "24.22.3" }
+$NodeBaseUrl = if ($env:THREEBOT_NODE_BASE_URL) { $env:THREEBOT_NODE_BASE_URL } else { "https://nodejs.org/dist" }
+$SkipUp = $NoUp -or (Test-Truthy $env:THREEBOT_NO_UP) -or (Test-Truthy $env:CI)
+# A script with its output redirected installs only, unless THREEBOT_UP=1.
+if (-not $SkipUp -and -not (Test-Truthy $env:THREEBOT_UP) -and [Console]::IsOutputRedirected) { $SkipUp = $true }
 
 $ResolvedChannel = if ($Nightly) { "nightly" } elseif ($Channel) { $Channel } elseif ($env:THREEBOT_CHANNEL) { $env:THREEBOT_CHANNEL } else { "stable" }
 $ResolvedChannel = $ResolvedChannel.Trim().ToLowerInvariant()
@@ -23,17 +37,58 @@ if ($ResolvedChannel -ne "stable" -and $ResolvedChannel -ne "nightly") {
   Die "unknown channel: $ResolvedChannel (expected stable or nightly)"
 }
 
-# Node check
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 or newer is required: https://nodejs.org" }
-$nodeVer = (node -e "process.stdout.write(process.versions.node)").Trim()
-$parts = $nodeVer.Split(".")
-if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)) { Die "Node.js 22.18 or newer is required; this is v$nodeVer" }
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Die "npm is required (it comes with Node.js)" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }
+
+# True for Node 22.18 or newer; never throws when the command is missing or prints something odd.
+function Test-NodeOk($nodeCmd) {
+  try { $v = "$(& $nodeCmd --version 2>$null)".Trim().TrimStart("v") } catch { return $false }
+  if ($v -notmatch '^(\d+)\.(\d+)\.') { return $false }
+  $major = [int]$Matches[1]; $minor = [int]$Matches[2]
+  return ($major -gt 22) -or ($major -eq 22 -and $minor -ge 18)
+}
 
 $Version = $env:THREEBOT_VERSION
 $tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "threebot-install-$(Get-Random)")
 try {
+  # Threebot runs on Node 22.18+ next to T3 Code. Use the system's when it's new enough (with npm);
+  # otherwise fetch Node's official build into $HomeDir\runtime\node, just for Threebot.
+  $systemNode = Get-Command node -ErrorAction SilentlyContinue
+  $nodeDir = $null
+  if ($systemNode -and (Test-NodeOk $systemNode.Source) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
+    $nodeExe = $systemNode.Source
+    $npmCmd = "npm.cmd"
+  } else {
+    $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $nodeArch = switch ($cpu) { "AMD64" { "x64" } "ARM64" { "arm64" } default { $null } }
+    if (-not $nodeArch) { Die "no official Node.js build for $cpu; install Node.js 22.18 or newer: https://nodejs.org" }
+    $nodeDir = Join-Path $HomeDir "runtime\node\v$NodeVersion"
+    if (-not ((Test-NodeOk (Join-Path $nodeDir "node.exe")) -and (Test-Path (Join-Path $nodeDir "npm.cmd")))) {
+      if ($systemNode) { Say "Node.js on this PC is older than 22.18; fetching Node.js $NodeVersion for Threebot" } else { Say "Fetching Node.js $NodeVersion for Threebot" }
+      $nodeName = "node-v$NodeVersion-win-$nodeArch"
+      $nodeZip = Join-Path $tmp "$nodeName.zip"
+      Invoke-WebRequest -Uri "$NodeBaseUrl/v$NodeVersion/$nodeName.zip" -OutFile $nodeZip -UseBasicParsing
+      Invoke-WebRequest -Uri "$NodeBaseUrl/v$NodeVersion/SHASUMS256.txt" -OutFile (Join-Path $tmp "SHASUMS256.txt") -UseBasicParsing
+      $nodeLine = (Get-Content (Join-Path $tmp "SHASUMS256.txt")) | Where-Object { ($_ -split '\s+')[1] -eq "$nodeName.zip" } | Select-Object -First 1
+      if (-not $nodeLine) { Die "SHASUMS256.txt has no entry for $nodeName.zip" }
+      $nodeExpected = ($nodeLine -split '\s+')[0].ToLower()
+      $nodeActual = (Get-FileHash $nodeZip -Algorithm SHA256).Hash.ToLower()
+      if ($nodeExpected -ne $nodeActual) { Die "checksum mismatch for $nodeName.zip (expected $nodeExpected, got $nodeActual)" }
+      $nodeRoot = Join-Path $HomeDir "runtime\node"
+      New-Item -ItemType Directory -Force -Path $nodeRoot | Out-Null
+      $nodeStaging = New-Item -ItemType Directory -Path (Join-Path $nodeRoot ".staging-$(Get-Random)")
+      tar -xf $nodeZip -C $nodeStaging
+      if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $nodeStaging; Die "couldn't unpack $nodeName.zip" }
+      if (Test-Path $nodeDir) { Remove-Item -Recurse -Force $nodeDir }
+      Move-Item (Join-Path $nodeStaging $nodeName) $nodeDir
+      Remove-Item -Recurse -Force $nodeStaging
+      if (-not (Test-NodeOk (Join-Path $nodeDir "node.exe"))) { Die "the downloaded Node.js doesn't run on this PC" }
+    }
+    $nodeExe = Join-Path $nodeDir "node.exe"
+    $npmCmd = Join-Path $nodeDir "npm.cmd"
+    # npm.cmd finds node.exe next to it; scripts it runs find node through PATH.
+    $env:Path = "$nodeDir;$env:Path"
+  }
+
   if (-not $Version) {
     $apiHeaders = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "threebot-installer" }
     if ($ResolvedChannel -eq "nightly") {
@@ -79,7 +134,7 @@ if (pool[0]) process.stdout.write(pool[0].v);
       $pickerFile = Join-Path $tmp "pick-nightly.cjs"
       [System.IO.File]::WriteAllText($pickerFile, $picker)
       $mirrorFlag = if ($env:THREEBOT_RELEASE_BASE_URL) { "1" } else { "0" }
-      $Version = (& node $pickerFile $releasesFile $mirrorFlag)
+      $Version = (& $nodeExe $pickerFile $releasesFile $mirrorFlag)
       if ($LASTEXITCODE -ne 0) { Die "couldn't parse nightly releases" }
       if ($Version) { $Version = "$Version".Trim() }
       if (-not $Version) { Die "couldn't find a nightly release" }
@@ -117,7 +172,7 @@ if (pool[0]) process.stdout.write(pool[0].v);
     Say "Installing server dependencies"
     Push-Location (Join-Path $staging "server")
     try {
-      npm.cmd ci --omit=dev --no-audit --no-fund --loglevel=error
+      & $npmCmd ci --omit=dev --no-audit --no-fund --loglevel=error
       if ($LASTEXITCODE -ne 0) { throw "Server dependency installation failed" }
     } finally { Pop-Location }
     (Get-Date) | Out-File (Join-Path $staging ".install-complete")
@@ -139,21 +194,32 @@ if (pool[0]) process.stdout.write(pool[0].v);
   cmd /c "mklink /J `"$current`" `"$target`"" | Out-Null
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-  $nodeExe = (Get-Command node).Source
   $launcher = Join-Path $BinDir "threebot.cmd"
+  # A private Node also leads PATH for `threebot`, so `threebot update` finds its npm.
+  $nodePathLine = if ($nodeDir) { "set `"PATH=$nodeDir;%PATH%`"`r`n" } else { "" }
   @"
 @echo off
 set THREEBOT_HOME=$HomeDir
-"$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
+$nodePathLine"$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
-  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-  if (($userPath -split ';') -notcontains $BinDir) {
-    [Environment]::SetEnvironmentVariable("Path", "$BinDir;$userPath", "User")
+  if (-not (Test-Truthy $env:THREEBOT_NO_PATH)) {
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $userPath) { $userPath = "" }
+    if (($userPath -split ';') -notcontains $BinDir) {
+      [Environment]::SetEnvironmentVariable("Path", $(if ($userPath) { "$BinDir;$userPath" } else { $BinDir }), "User")
+      Say "Added $BinDir to your user PATH (new terminals pick it up)."
+    }
   }
   if (($env:Path -split ';') -notcontains $BinDir) { $env:Path = "$BinDir;$env:Path" }
   Say ""
   Say "Threebot $Version is installed."
-  Say "Next: run ``threebot up`` - it installs T3 Code automatically if needed, starts Threebot in the background, and guides you through setting up an AI provider."
+  if ($SkipUp) {
+    Say "Next: run ``threebot up`` - it installs T3 Code automatically if needed, starts Threebot in the background, and guides you through setting up an AI provider."
+  } else {
+    Say "Starting Threebot (threebot up)..."
+    & $launcher up
+    if ($LASTEXITCODE -ne 0) { Die "Threebot is installed, but ``threebot up`` failed (see above). Fix that, then run: threebot up" }
+  }
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

@@ -13,6 +13,7 @@ import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profi
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { findT3, isHeadless, isLoopbackT3Url, probeT3, setupT3, startT3Service } from "./t3-setup.mts";
+import { openBrowser, shouldOpenBrowser } from "./open-browser.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `threebot ${currentVersion()}
@@ -27,6 +28,7 @@ Usage: threebot <command> [options]
                        --no-start-t3    Don't start T3 Code's background service (you run T3 Desktop or \`t3 serve\`)
                        --no-service     Write the settings only; start it yourself with \`threebot serve\`
                        --tailscale      Also reach it from your devices over Tailscale
+                       --no-open        Don't open the app in the browser when it's running
   serve              Run the gateway in this terminal.
   profile list       List local profiles and their app URLs.
   profile add <id> --name <name> --port <n> --t3-url <url> --t3-token-file <file>
@@ -227,8 +229,12 @@ PORT=${port}
   say(`Installed the background service (${file})`);
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
-  say(`\nThreebot ${h.version} is running: http://127.0.0.1:${port}`);
-  say("Open it to finish connecting an AI provider (Claude, Codex, Antigravity, OpenCode, etc.) and create your first Bot.");
+  const appUrl = `http://127.0.0.1:${port}`;
+  say(`\nThreebot ${h.version} is running: ${appUrl}`);
+  const opened = shouldOpenBrowser({ flag: flags.open }) && await openBrowser(appUrl);
+  say(opened
+    ? "Opened it in your browser: connect an AI provider (Claude, Codex, Antigravity, OpenCode, etc.) and create your first Bot."
+    : "Open it to finish connecting an AI provider (Claude, Codex, Antigravity, OpenCode, etc.) and create your first Bot.");
   if (process.platform === "linux") say("On a server, run `loginctl enable-linger $USER` so it keeps running after you log out.");
   if (isHeadless()) {
     say("\nNo desktop here? Open it from your computer over SSH:");

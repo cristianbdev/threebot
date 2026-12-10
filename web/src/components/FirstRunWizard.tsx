@@ -1,5 +1,6 @@
 // The first-run wizard: guided setup from nothing to a Bot you're chatting with (rules in lib/firstRun).
-// Step 1 shows only while T3 Code doesn't answer; with T3 ready the wizard opens on step 2.
+// Step 1 shows only while T3 Code doesn't answer, and installs and starts it in one click; step 2 only
+// while no AI account is ready. With both ready the wizard opens straight on the Bot.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
 import {
@@ -16,7 +17,8 @@ import {
 import { Avatar, type AvatarState } from "./Avatar";
 import { ProviderAccountList } from "./AddProviderButton";
 import { Pill, Spinner } from "./ui";
-import { createBot as createStoreBot, useApp } from "../store";
+import { completeT3Setup, createBot as createStoreBot, useApp } from "../store";
+import { api, type SetupStatus } from "../lib/api";
 import { colorHex } from "../../../shared/avatar-color.mts";
 import { t3http } from "../lib/t3";
 import {
@@ -24,6 +26,7 @@ import {
   DEFAULT_AUTONOMY,
   STARTER_TEMPLATES,
   T3_INSTALL_URL,
+  T3_SETUP_STEPS,
   WIZARD_STEP_TITLES,
   accentTint,
   autonomyInstructions,
@@ -33,6 +36,7 @@ import {
   previousStep,
   rememberFirstRunDone,
   stepPosition,
+  t3SetupAction,
   templateById,
   visibleSteps,
   type AutonomyLevel,
@@ -60,10 +64,21 @@ const defaultCreateBot = async (input: WizardBotInput): Promise<WizardBot> => {
   return { slug: bot.slug, name: bot.name };
 };
 
+/** The gateway's one-click T3 Code setup (GET /api/setup, POST /api/setup/t3). */
+export type WizardSetup = {
+  status: () => Promise<SetupStatus>;
+  start: () => Promise<SetupStatus>;
+  /** T3 Code answers now: reconnect the app to it. */
+  connected?: () => void;
+};
+const defaultSetup: WizardSetup = { status: () => api.setupStatus(), start: () => api.setupT3(), connected: () => completeT3Setup() };
+/** How often to ask how the one-click setup is going while it runs. */
+const SETUP_POLL_MS = 1_000;
+const setupStepIndex = (step: string | null | undefined) => T3_SETUP_STEPS.findIndex((item) => item.id === step);
+
 const RAIL_LABELS: Record<WizardStep, string> = {
   "connect-t3": "Connect to T3 Code",
   account: "Connect an AI account",
-  permissions: "Bot permissions",
   bot: "Meet your first Bot",
   celebrate: "You're ready",
 };
@@ -100,6 +115,7 @@ export function FirstRunWizard({
   onAutonomy,
   checkT3 = defaultCheckT3,
   createBot = defaultCreateBot,
+  setup = defaultSetup,
 }: {
   /** The wizard is done: with the Bot it made, or null when the user chose "Not now". */
   onFinish: (bot: WizardBot | null) => void;
@@ -111,6 +127,7 @@ export function FirstRunWizard({
   onAutonomy?: (level: AutonomyLevel) => void;
   checkT3?: () => Promise<boolean>;
   createBot?: (input: WizardBotInput) => Promise<WizardBot>;
+  setup?: WizardSetup;
 }) {
   const [t3Ready, setT3Ready] = useState<boolean | null>(null);
   const [connectShown, setConnectShown] = useState(false);
@@ -126,6 +143,16 @@ export function FirstRunWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bot, setBot] = useState<WizardBot | null>(null);
+  // Skipped the account step: an AI account was ready when the wizard got to it.
+  const [accountReady, setAccountReady] = useState(false);
+  const [showAccounts, setShowAccounts] = useState(false);
+  // The one-click T3 Code setup: what the gateway says, and whether this run started it.
+  const [t3Setup, setT3Setup] = useState<SetupStatus | null>(null);
+  const [setupStarted, setSetupStarted] = useState(false);
+  const [setupRequesting, setSetupRequesting] = useState(false);
+  const setupApi = useRef(setup);
+  setupApi.current = setup;
+  const readyCountRef = useRef(0);
 
   // Asked once on open: a host passing a new function each render mustn't restart the wizard.
   const initialCheck = useRef(checkT3);
@@ -133,9 +160,11 @@ export function FirstRunWizard({
     let live = true;
     void initialCheck.current().catch(() => false).then((ready) => {
       if (!live) return;
+      const accounts = ready && readyCountRef.current > 0;
       setT3Ready(ready);
       setConnectShown(!ready);
-      setStep(firstStep(ready));
+      setAccountReady(accounts);
+      setStep(firstStep({ t3Ready: ready, accountReady: accounts }));
     });
     return () => { live = false; };
   }, []);
@@ -159,14 +188,16 @@ export function FirstRunWizard({
     return unique.size;
   }, [connected, readyProviders]);
   const hasConnectedAccount = readyCount > 0;
+  readyCountRef.current = readyCount;
 
   const template = templateById(templateId);
   // Step 1 stays in this run's numbering once it was shown, even after T3 answers.
   const ready = t3Ready === true && !connectShown;
-  const steps = useMemo(() => visibleSteps(ready), [ready]);
+  const skips = useMemo(() => ({ t3Ready: ready, accountReady }), [ready, accountReady]);
+  const steps = useMemo(() => visibleSteps(skips), [skips]);
   const currentIndex = step ? steps.indexOf(step) : -1;
-  const advance = () => { setError(null); if (step) setStep(nextStep(step, ready)); };
-  const back = step ? previousStep(step, ready) : null;
+  const advance = () => { setError(null); if (step) setStep(nextStep(step, skips)); };
+  const back = step ? previousStep(step, skips) : null;
   const finish = (made: WizardBot | null) => { rememberFirstRunDone(); onFinish(made); };
 
   // Always offer an Escape hatch while checking or stepping through setup (unless a creation request is in flight).
@@ -180,12 +211,62 @@ export function FirstRunWizard({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, step, bot]);
 
+  /** T3 Code answers: on to the account step, or past it when an AI account is already ready. */
+  const t3Connected = () => {
+    const accounts = readyCountRef.current > 0;
+    setError(null);
+    setT3Ready(true);
+    setAccountReady(accounts);
+    setStep(nextStep("connect-t3", { t3Ready: false, accountReady: accounts }));
+  };
   const recheck = async () => {
     setChecking(true);
     const answer = await checkT3().catch(() => false);
     setChecking(false);
-    if (answer) { setError(null); setT3Ready(true); setStep(nextStep("connect-t3", false)); }
+    if (answer) t3Connected();
     else setError("T3 Code still isn't answering. Start it, then check again.");
+  };
+
+  // Step 1 asks the gateway whether it can install and start T3 Code itself (only on this machine).
+  useEffect(() => {
+    if (step !== "connect-t3" || t3Setup) return;
+    let live = true;
+    void setupApi.current.status().then((status) => { if (live && status?.task) setT3Setup(status); }).catch(() => {});
+    return () => { live = false; };
+  }, [step, t3Setup]);
+  const setupRunning = t3Setup?.task.state === "running";
+  useEffect(() => {
+    if (!setupRunning) return;
+    const timer = window.setInterval(() => {
+      void setupApi.current.status().then((status) => { if (status?.task) setT3Setup(status); }).catch(() => {});
+    }, SETUP_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [setupRunning]);
+  // Setup finished: once T3 Code answers, move on by itself.
+  const setupDone = setupStarted && t3Setup?.task.state === "done" && !t3Setup.task.warning;
+  useEffect(() => {
+    if (!setupDone || step !== "connect-t3") return;
+    let live = true;
+    setupApi.current.connected?.();
+    void checkT3().catch(() => false).then((answer) => {
+      if (!live) return;
+      if (answer) t3Connected();
+      else setError("T3 Code is set up but isn't answering yet. Give it a moment, then check again.");
+    });
+    return () => { live = false; };
+  }, [setupDone, step]);
+  const startT3Setup = async () => {
+    setSetupRequesting(true);
+    setSetupStarted(true);
+    setError(null);
+    try {
+      const status = await setupApi.current.start();
+      if (status?.task) setT3Setup(status);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn't start setting up T3 Code.");
+    } finally {
+      setSetupRequesting(false);
+    }
   };
 
   const pickTemplate = (option: (typeof STARTER_TEMPLATES)[number]) => {
@@ -199,6 +280,7 @@ export function FirstRunWizard({
     if (!name.trim()) return;
     setBusy(true);
     setError(null);
+    onAutonomy?.(autonomy);
     try {
       const made = await createBot({
         name: name.trim(),
@@ -222,25 +304,27 @@ export function FirstRunWizard({
     background: tinted ? accentTint(color) : "var(--bg-app)",
     transition: "background 400ms ease",
   };
-  const position = step ? stepPosition(step, ready) : null;
+  const position = step ? stepPosition(step, skips) : null;
 
   const speech = useMemo((): { title: string; subtitle: string; state: AvatarState } => {
     if (!step) return { title: "Checking T3 Code…", subtitle: "Making sure the engine is awake.", state: "searching" };
-    if (step === "connect-t3") return { title: "First, T3 Code.", subtitle: "Start it on this computer, then check again.", state: "curious" };
+    if (step === "connect-t3") {
+      return t3Setup?.localAllowed && !t3Setup.remoteOnly
+        ? { title: "First, T3 Code.", subtitle: "One click installs and starts it.", state: "curious" }
+        : { title: "First, T3 Code.", subtitle: "Start it on this computer, then check again.", state: "curious" };
+    }
     if (step === "account") {
       return hasConnectedAccount
         ? { title: "Accounts look ready!", subtitle: "Continue now, or connect another one.", state: "happy" }
         : { title: "Now your AI account.", subtitle: "Pick the one you already pay for.", state: "happy" };
     }
-    if (step === "permissions") return { title: "Set the ground rules.", subtitle: "You can change this per Bot anytime.", state: "curious" };
     if (step === "bot") return { title: "Ooh, a new friend!", subtitle: "Give it a face, a name, and a job.", state: "excited" };
     return { title: "You did it!", subtitle: `${bot?.name ?? "Your Bot"} just joined the crew.`, state: "celebrate" };
-  }, [step, hasConnectedAccount, bot?.name]);
+  }, [step, hasConnectedAccount, bot?.name, t3Setup]);
 
   const railSubtitle = (item: WizardStep, idx: number): { text: string; ok?: boolean } | null => {
     if (item === "connect-t3" && t3Ready) return { text: "Connected", ok: true };
     if (item === "account" && readyCount > 0) return { text: `${readyCount} connected`, ok: true };
-    if (item === "permissions" && currentIndex > idx) return { text: AUTONOMY_SHORT[autonomy], ok: true };
     if (item === "bot" && bot) return { text: `${bot.name} is ready`, ok: true };
     return null;
   };
@@ -259,10 +343,36 @@ export function FirstRunWizard({
       </div>
     );
   } else if (step === "connect-t3") {
+    const oneClick = Boolean(t3Setup?.localAllowed && !t3Setup.remoteOnly);
+    const task = t3Setup?.task;
+    const showProgress = setupStarted && task && (task.state === "running" || task.state === "done");
+    const current = setupStepIndex(task?.step);
+    const working = setupRequesting || setupRunning;
+    const manual = (
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={T3_INSTALL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={clsx(
+            "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium transition-opacity hover:opacity-90",
+            oneClick ? "border border-line bg-elevated text-fg" : "bg-pill text-pill-fg",
+          )}
+        >
+          <Download size={14} aria-hidden="true" />
+          Get T3 Code
+        </a>
+        <Pill variant="soft" className="h-9 px-4" disabled={checking || working} onClick={() => void recheck()}>
+          {checking ? "Checking…" : "Check again"}
+        </Pill>
+      </div>
+    );
     body = (
       <>
         <p className="text-[14.5px] leading-relaxed text-muted">
-          Threebot runs your Bots through T3 Code on this machine. Install or start it, then check again.
+          {oneClick
+            ? "Threebot runs your Bots through T3 Code on this machine. Threebot can install it, start it and connect to it for you."
+            : "Threebot runs your Bots through T3 Code on this machine. Install or start it, then check again."}
         </p>
         <div className="rounded-2xl border border-line bg-card/70 p-4">
           <div className="flex flex-wrap items-center gap-3.5">
@@ -270,25 +380,49 @@ export function FirstRunWizard({
               <Avatar shape="t3" color="violet" size={26} still />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-medium text-fg">T3 Code isn't answering yet</p>
-              <p className="mt-0.5 text-[12.5px] text-muted">Once it's running locally, Threebot connects automatically.</p>
+              <p className="text-[14px] font-medium text-fg">
+                {oneClick && t3Setup?.t3Installed ? "T3 Code is installed but isn't running" : "T3 Code isn't answering yet"}
+              </p>
+              <p className="mt-0.5 text-[12.5px] text-muted">
+                {oneClick ? "One click: no terminal, no account needed." : "Once it's running locally, Threebot connects automatically."}
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={T3_INSTALL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pill px-4 text-[13px] font-medium text-pill-fg transition-opacity hover:opacity-90"
-              >
-                <Download size={14} aria-hidden="true" />
-                Get T3 Code
-              </a>
-              <Pill variant="soft" className="h-9 px-4" disabled={checking} onClick={() => void recheck()}>
-                {checking ? "Checking…" : "Check again"}
+            {oneClick ? (
+              <Pill className="h-9 gap-1.5 px-5" data-setup-t3 disabled={working} onClick={() => void startT3Setup()}>
+                {working ? <><Spinner />Setting up…</> : <>{t3SetupAction(t3Setup!)}<ArrowRight size={14} aria-hidden="true" /></>}
               </Pill>
-            </div>
+            ) : manual}
           </div>
+          {showProgress && (
+            <ol className="mt-4 space-y-1.5 border-t border-line pt-3.5" aria-label="T3 Code setup" data-setup-progress>
+              {T3_SETUP_STEPS.map((item, idx) => {
+                const done = task.state === "done" || idx < current;
+                const active = !done && idx === current;
+                return (
+                  <li key={item.id} data-setup-step={item.id} data-state={done ? "done" : active ? "active" : "waiting"} className="flex items-center gap-2.5 text-[13px]">
+                    <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
+                      {done ? <Check size={13} strokeWidth={2.5} className="text-success" /> : active ? <Spinner /> : <span className="size-1.5 rounded-full bg-line-strong" />}
+                    </span>
+                    <span className={done || active ? "text-fg" : "text-muted"}>{item.label}</span>
+                  </li>
+                );
+              })}
+              {task.message && task.state === "running" && <li className="ps-6.5 text-[12px] text-muted" role="status">{task.message}</li>}
+            </ol>
+          )}
+          {setupStarted && task?.state === "error" && task.error && (
+            <p className="mt-3 text-[12.5px] text-danger" role="alert">{task.error}</p>
+          )}
+          {setupStarted && task?.state === "done" && task.warning && (
+            <p className="mt-3 text-[12.5px] text-muted" role="status">{task.warning}</p>
+          )}
         </div>
+        {oneClick && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[12.5px] text-muted">Prefer to do it yourself? Get T3 Code, start it, then check again.</p>
+            {manual}
+          </div>
+        )}
       </>
     );
   } else if (step === "account") {
@@ -346,71 +480,6 @@ export function FirstRunWizard({
         </div>
       </div>
     );
-  } else if (step === "permissions") {
-    body = (
-      <>
-        <p className="text-[14.5px] leading-relaxed text-muted">
-          Choose the default guardrails for your first Bot. Approvals always stay right inside the chat.
-        </p>
-        <div role="radiogroup" aria-label="Autonomy" className="space-y-2.5">
-          {AUTONOMY_LEVELS.map((level) => {
-            const Icon = AUTONOMY_ICON[level.id];
-            const selected = autonomy === level.id;
-            return (
-              <button
-                key={level.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                data-autonomy={level.id}
-                onClick={() => setAutonomy(level.id)}
-                className={clsx(
-                  "flex w-full items-start gap-3.5 rounded-2xl border p-4 text-start transition-colors",
-                  selected
-                    ? "border-accent bg-active shadow-xs"
-                    : "border-line bg-card/70 hover:border-line-strong hover:bg-hover",
-                )}
-              >
-                <span
-                  className={clsx(
-                    "grid size-9 shrink-0 place-items-center rounded-xl border transition-colors",
-                    selected ? "border-accent/40 bg-pill text-pill-fg" : "border-line bg-elevated text-muted",
-                  )}
-                  aria-hidden="true"
-                >
-                  <Icon size={16} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] font-medium text-fg">{level.title}</span>
-                  <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{level.detail}</span>
-                </span>
-                <span
-                  className={clsx(
-                    "mt-1 grid size-5 shrink-0 place-items-center rounded-full border transition-colors",
-                    selected ? "border-pill bg-pill text-pill-fg" : "border-line-strong",
-                  )}
-                  aria-hidden="true"
-                >
-                  {selected && <Check size={11} strokeWidth={3} />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </>
-    );
-    footer = (
-      <div className="flex items-center justify-between gap-3">
-        {back ? (
-          <Pill variant="soft" className="h-9 gap-1.5 px-4" onClick={() => { setError(null); setStep(back); }}>
-            <ArrowLeft size={14} aria-hidden="true" />Back
-          </Pill>
-        ) : <span />}
-        <Pill className="h-9 gap-1.5 px-5" onClick={() => { onAutonomy?.(autonomy); advance(); }}>
-          Continue<ArrowRight size={14} aria-hidden="true" />
-        </Pill>
-      </div>
-    );
   } else if (step === "bot") {
     const previewTint = `color-mix(in srgb, ${accentHex} 14%, var(--bg-elevated))`;
     const badgeTint = `color-mix(in srgb, ${accentHex} 18%, transparent)`;
@@ -419,6 +488,32 @@ export function FirstRunWizard({
         <p className="text-[14.5px] leading-relaxed text-muted">
           A Bot is a personal agent that remembers you and works on its own. Pick a face, a name, and what it helps with.
         </p>
+        {accountReady && (
+          <div className="rounded-2xl border border-line bg-card/70 px-4 py-2.5" data-accounts-ready>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+              <Check size={14} className="shrink-0 text-success" aria-hidden="true" />
+              <span className="font-medium text-fg">{readyCount} AI {readyCount === 1 ? "account" : "accounts"} ready</span>
+              <span className="text-muted" aria-hidden="true">·</span>
+              <button
+                type="button"
+                aria-expanded={showAccounts}
+                className="text-muted underline underline-offset-2 transition-colors hover:text-fg"
+                onClick={() => setShowAccounts((open) => !open)}
+              >
+                {showAccounts ? "Done" : "Add another"}
+              </button>
+            </div>
+            {showAccounts && (
+              <div className="mt-3">
+                <ProviderAccountList
+                  variant="grouped"
+                  connectedIds={connectedIds}
+                  onConnected={(provider) => setConnected((list) => (list.includes(provider) ? list : [...list, provider]))}
+                />
+              </div>
+            )}
+          </div>
+        )}
         <div className="rounded-2xl border border-line bg-card/70 p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-[204px_1fr]">
             {/* Live Bot portrait preview */}
@@ -536,6 +631,38 @@ export function FirstRunWizard({
                     );
                   })}
                 </div>
+              </div>
+
+              <div>
+                <p className="text-[12px] font-medium text-muted">On its own, it should</p>
+                <div role="radiogroup" aria-label="Autonomy" className="mt-1.5 inline-flex max-w-full rounded-full border border-line bg-elevated/70 p-0.5">
+                  {AUTONOMY_LEVELS.map((level) => {
+                    const Icon = AUTONOMY_ICON[level.id];
+                    const selected = autonomy === level.id;
+                    return (
+                      <button
+                        key={level.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        aria-label={level.title}
+                        title={level.title}
+                        data-autonomy={level.id}
+                        onClick={() => setAutonomy(level.id)}
+                        className={clsx(
+                          "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors",
+                          selected ? "bg-pill text-pill-fg shadow-xs" : "text-muted hover:text-fg",
+                        )}
+                      >
+                        <Icon size={13} aria-hidden="true" />
+                        {level.short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11.5px] leading-snug text-muted" data-autonomy-detail>
+                  {AUTONOMY_LEVELS.find((level) => level.id === autonomy)?.detail} Change it per Bot anytime.
+                </p>
               </div>
             </div>
           </div>

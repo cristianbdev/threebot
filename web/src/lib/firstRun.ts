@@ -1,39 +1,49 @@
-// The first-run wizard's rules, kept apart from its screens so they're easy to test:
-//   1. Install / connect T3 Code (only while T3 doesn't answer)
-//   2. Connect an AI account (Claude and Codex first, the rest under "Other accounts")
-//   3. Permissions: how much the Bot may do on its own
-//   4. Create your first Bot ("Not now" skips it)
-//   5. Celebrate, with three starter prompts that open the chat
+// The first-run wizard's rules, kept apart from its screens so they're easy to test. At most three
+// steps, then the celebration; a run shows only the ones still needed:
+//   1. Install / connect T3 Code (only while T3 doesn't answer; one click installs and starts it)
+//   2. Connect an AI account (only while none is ready; Claude and Codex first, the rest under "Other accounts")
+//   3. Create your first Bot, with how much it may do on its own ("Not now" skips it)
+//   Then: celebrate, with three starter prompts that open the chat.
+// So someone already running T3 Code with an AI account sees one step: their first Bot.
 import { colorHex } from "../../../shared/avatar-color.mts";
 import { BOT_TEMPLATES, type BotTemplate } from "./botTemplates.ts";
 
-export type WizardStep = "connect-t3" | "account" | "permissions" | "bot" | "celebrate";
-export const WIZARD_STEPS: readonly WizardStep[] = ["connect-t3", "account", "permissions", "bot", "celebrate"];
+export type WizardStep = "connect-t3" | "account" | "bot" | "celebrate";
+export const WIZARD_STEPS: readonly WizardStep[] = ["connect-t3", "account", "bot", "celebrate"];
 export const WIZARD_STEP_TITLES: Record<WizardStep, string> = {
   "connect-t3": "Connect T3 Code",
   account: "Connect an AI account",
-  permissions: "How much should your Bot do on its own?",
   bot: "Create your first Bot",
   celebrate: "You're all set",
 };
 
-/** The steps this run shows: step 1 only while T3 Code is unreachable. */
-export const visibleSteps = (t3Ready: boolean): WizardStep[] => WIZARD_STEPS.filter((step) => step !== "connect-t3" || !t3Ready);
-export const firstStep = (t3Ready: boolean): WizardStep => visibleSteps(t3Ready)[0];
-export function nextStep(current: WizardStep, t3Ready: boolean): WizardStep {
-  const steps = visibleSteps(t3Ready);
-  const index = steps.indexOf(current);
-  return steps[Math.min(steps.length - 1, index + 1)] ?? steps[0];
+/** What this run can skip: T3 Code already answers; an AI account is already ready. */
+export type StepSkips = boolean | { t3Ready: boolean; accountReady?: boolean };
+const skipsOf = (skips: StepSkips) => typeof skips === "boolean" ? { t3Ready: skips, accountReady: false } : { accountReady: false, ...skips };
+
+/** The steps this run shows: step 1 only while T3 Code is unreachable, step 2 only while no AI account is ready. */
+export function visibleSteps(skips: StepSkips): WizardStep[] {
+  const { t3Ready, accountReady } = skipsOf(skips);
+  return WIZARD_STEPS.filter((step) => (step !== "connect-t3" || !t3Ready) && (step !== "account" || !accountReady));
 }
-export function previousStep(current: WizardStep, t3Ready: boolean): WizardStep | null {
-  const steps = visibleSteps(t3Ready);
+export const firstStep = (skips: StepSkips): WizardStep => visibleSteps(skips)[0];
+export function nextStep(current: WizardStep, skips: StepSkips): WizardStep {
+  const steps = visibleSteps(skips);
+  const index = steps.indexOf(current);
+  // A step this run no longer shows moves on to the first one after it that it does.
+  if (index < 0) return steps.find((step) => WIZARD_STEPS.indexOf(step) > WIZARD_STEPS.indexOf(current)) ?? steps[steps.length - 1];
+  return steps[Math.min(steps.length - 1, index + 1)];
+}
+export function previousStep(current: WizardStep, skips: StepSkips): WizardStep | null {
+  const steps = visibleSteps(skips);
   const index = steps.indexOf(current);
   // Once the Bot exists there's no going back to make it again.
   return index > 0 && current !== "celebrate" ? steps[index - 1] : null;
 }
-/** "Step 2 of 4": numbered among the steps this run shows. */
-export function stepPosition(current: WizardStep, t3Ready: boolean) {
-  const steps = visibleSteps(t3Ready);
+/** "Step 1 of 3": numbered among the steps this run shows; the celebration isn't a step. */
+export function stepPosition(current: WizardStep, skips: StepSkips): { index: number; total: number } | null {
+  if (current === "celebrate") return null;
+  const steps = visibleSteps(skips).filter((step) => step !== "celebrate");
   return { index: steps.indexOf(current) + 1, total: steps.length };
 }
 
@@ -49,6 +59,21 @@ export function rememberFirstRunDone() {
 
 /** Where T3 Code is downloaded (the README's link). Threebot needs it on the same machine. */
 export const T3_INSTALL_URL = "https://t3.codes";
+
+export type T3SetupProgress = "checking" | "installing" | "starting" | "token" | "ready";
+/** What the one-click setup (POST /api/setup/t3) says it's doing, in order. */
+export const T3_SETUP_STEPS: ReadonlyArray<{ id: T3SetupProgress; label: string }> = [
+  { id: "checking", label: "Looking for T3 Code" },
+  { id: "installing", label: "Installing T3 Code" },
+  { id: "starting", label: "Starting T3 Code" },
+  { id: "token", label: "Connecting Threebot" },
+  { id: "ready", label: "Ready" },
+];
+/** The one-click button's words: install, start or just connect, depending on what's there. */
+export function t3SetupAction(status: { t3Installed: boolean; t3Reachable: boolean }): string {
+  if (status.t3Reachable) return "Connect T3 Code";
+  return status.t3Installed ? "Start & connect T3 Code" : "Install & connect T3 Code";
+}
 
 // ---------- step 2 ----------
 
@@ -66,13 +91,13 @@ export const OTHER_ACCOUNTS: readonly AccountProvider[] = [
   { id: "pi", name: "Pi", blurb: "The Pi coding agent." },
 ];
 
-// ---------- step 3 ----------
+// ---------- step 3: the Bot, and how much it does on its own ----------
 
 export type AutonomyLevel = "ask" | "routine" | "full";
-export const AUTONOMY_LEVELS: ReadonlyArray<{ id: AutonomyLevel; title: string; detail: string }> = [
-  { id: "ask", title: "Ask before acting", detail: "Your Bot suggests and waits. Nothing changes until you say yes." },
-  { id: "routine", title: "Act on routine work, ask on money/identity", detail: "It handles everyday tasks itself, and checks with you before spending money, signing in or speaking as you." },
-  { id: "full", title: "Full autonomy", detail: "It acts on its own and tells you what it did. Best for Bots you trust with the whole job." },
+export const AUTONOMY_LEVELS: ReadonlyArray<{ id: AutonomyLevel; title: string; short: string; detail: string }> = [
+  { id: "ask", title: "Ask before acting", short: "Ask first", detail: "Your Bot suggests and waits. Nothing changes until you say yes." },
+  { id: "routine", title: "Act on routine work, ask on money/identity", short: "Routine", detail: "It handles everyday tasks itself, and checks with you before spending money, signing in or speaking as you." },
+  { id: "full", title: "Full autonomy", short: "Full auto", detail: "It acts on its own and tells you what it did. Best for Bots you trust with the whole job." },
 ];
 export const DEFAULT_AUTONOMY: AutonomyLevel = "routine";
 
@@ -83,7 +108,7 @@ export function autonomyInstructions(level: AutonomyLevel): string {
   return "## Permissions\n\nDo routine work without asking. Ask first before anything that spends money, signs in, shares personal data or speaks for the user.";
 }
 
-// ---------- step 4 ----------
+// ---------- starter templates ----------
 
 export type StarterTemplate = { id: string; name: string; label: string; shape: string; color: string; instructions: string; prompts: [string, string, string] };
 
