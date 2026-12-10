@@ -16,17 +16,20 @@
 //   </details>
 //
 // Usage (docs/self-hosting.md, "Releases"):
-//   node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--target <ref>] [--repo owner/name] [--out notes.md]
+//   node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--require-highlights] [--target <ref>] [--repo owner/name] [--out notes.md]
+//   node scripts/release-notes.mts <new tag> --auto-previous [--highlights highlights.md] [--require-highlights] [--target <ref>] [--repo owner/name] [--out notes.md]
+//   node scripts/release-notes.mts --check-highlights release-notes/v0.1.41.md
 //
 // It asks GitHub (through `gh`) for the generated notes between the two tags and for each PR's author,
 // so the counts skip bots. The app (web/src/lib/releaseNotes.ts) reads this format.
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_REPO = "swk-tools/threebot";
 export const MAX_HIGHLIGHTS = 7;
+const STABLE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 export interface Change { title: string; login: string; number: number | null; url: string }
 export interface Author { login: string; bot: boolean }
@@ -70,7 +73,7 @@ export function countContributors(changes: Change[], authors: ReadonlyMap<number
  * the PRs it covers, `(#12, #14)`; they're left out of the notes and those PRs out of "Plus N more".
  * Anything that isn't a bullet (a title, a comment) is ignored.
  */
-export function readHighlights(text: string): Highlight[] {
+export function readHighlights(text: string, options: { required?: boolean } = {}): Highlight[] {
   const highlights: Highlight[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -85,8 +88,19 @@ export function readHighlights(text: string): Highlight[] {
     if (!label || !detail) throw new Error(`A highlight needs a label and a sentence: ${line}`);
     highlights.push({ label, detail, text: body, prs });
   }
+  if (options.required && highlights.length === 0) {
+    throw new Error(`Highlights file must contain 1 to ${MAX_HIGHLIGHTS} "- **Label.** One sentence." bullets.`);
+  }
   if (highlights.length > MAX_HIGHLIGHTS) throw new Error(`Up to ${MAX_HIGHLIGHTS} highlights, like T3 Code; the file has ${highlights.length}.`);
   return highlights;
+}
+
+/** Reads and validates a highlights file on disk. Throws a clear error when missing or invalid. */
+export function readHighlightsFile(filePath: string, options: { required?: boolean } = {}): Highlight[] {
+  if (!existsSync(filePath)) {
+    throw new Error(`Missing release highlights file: ${filePath}. Add 1 to ${MAX_HIGHLIGHTS} "- **Label.** One sentence." bullets (see docs/self-hosting.md).`);
+  }
+  return readHighlights(readFileSync(filePath, "utf8"), options);
 }
 
 /**
@@ -128,9 +142,46 @@ export function buildReleaseNotes({ version, generated, highlights = [], authors
 type Gh = (args: string[]) => string;
 const gh: Gh = (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
 
+function parseStableTag(tag: string): [number, number, number] | null {
+  const m = STABLE_TAG.exec(tag.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareStableTags(a: [number, number, number], b: [number, number, number]): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+/** Finds the highest published non-draft stable release tag strictly older than `tag`, or null if none exists. */
+export function findPreviousStableTag({ repo, tag, run = gh }: { repo: string; tag: string; run?: Gh }): string | null {
+  const current = parseStableTag(tag);
+  const raw = run(["api", "--paginate", "--slurp", `repos/${repo}/releases?per_page=100`]);
+  const pages: unknown = JSON.parse(raw);
+  const releases = (Array.isArray(pages) ? pages.flat() : []) as Array<{ tag_name?: unknown; draft?: unknown; prerelease?: unknown }>;
+  const candidates: Array<{ tag: string; parts: [number, number, number] }> = [];
+  for (const r of releases) {
+    if (!r || r.draft || r.prerelease || typeof r.tag_name !== "string") continue;
+    if (r.tag_name === tag) continue;
+    const parts = parseStableTag(r.tag_name);
+    if (!parts) continue;
+    if (current && compareStableTags(parts, current) >= 0) continue;
+    candidates.push({ tag: r.tag_name, parts });
+  }
+  candidates.sort((a, b) => compareStableTags(b.parts, a.parts));
+  return candidates[0]?.tag ?? null;
+}
+
 /** GitHub's generated notes between two tags, the same text `gh release create --generate-notes` writes. */
-export function generatedNotes({ repo, tag, previousTag, target, run = gh }: { repo: string; tag: string; previousTag: string; target?: string; run?: Gh }): string {
-  const args = ["api", `repos/${repo}/releases/generate-notes`, "-f", `tag_name=${tag}`, "-f", `previous_tag_name=${previousTag}`, ...(target ? ["-f", `target_commitish=${target}`] : []), "--jq", ".body"];
+export function generatedNotes({ repo, tag, previousTag, target, run = gh }: { repo: string; tag: string; previousTag?: string | null; target?: string; run?: Gh }): string {
+  const args = [
+    "api",
+    `repos/${repo}/releases/generate-notes`,
+    "-f",
+    `tag_name=${tag}`,
+    ...(previousTag ? ["-f", `previous_tag_name=${previousTag}`] : []),
+    ...(target ? ["-f", `target_commitish=${target}`] : []),
+    "--jq",
+    ".body",
+  ];
   return run(args);
 }
 
@@ -154,25 +205,43 @@ export function pullRequestAuthors({ repo, numbers, run = gh }: { repo: string; 
 
 function usage(message?: string): never {
   if (message) console.error(message);
-  console.error("Usage: node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--target <ref>] [--repo owner/name] [--out notes.md]");
+  console.error("Usage:\n  node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--require-highlights] [--target <ref>] [--repo owner/name] [--out notes.md]\n  node scripts/release-notes.mts <new tag> --auto-previous [--highlights highlights.md] [--require-highlights] [--target <ref>] [--repo owner/name] [--out notes.md]\n  node scripts/release-notes.mts --check-highlights <highlights.md>");
   process.exit(2);
 }
 
 export function main(argv: string[], run: Gh = gh): string {
   const positional: string[] = [];
   const flags: Record<string, string> = {};
+  const boolFlags = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg.startsWith("--")) {
       const key = arg.slice(2);
-      if (!["highlights", "target", "repo", "out"].includes(key) || argv[i + 1] === undefined) usage(`Unknown or incomplete option: ${arg}`);
+      if (["require-highlights", "auto-previous"].includes(key)) {
+        boolFlags.add(key);
+        continue;
+      }
+      if (!["highlights", "check-highlights", "target", "repo", "out"].includes(key) || argv[i + 1] === undefined) usage(`Unknown or incomplete option: ${arg}`);
       flags[key] = argv[++i];
     } else positional.push(arg);
   }
-  if (positional.length !== 2) usage();
-  const [previousTag, tag] = positional;
+  if (flags["check-highlights"]) {
+    if (positional.length > 0) usage("--check-highlights does not accept positional tag arguments.");
+    const checked = readHighlightsFile(flags["check-highlights"], { required: true });
+    const summary = `Validated ${checked.length} release ${checked.length === 1 ? "highlight" : "highlights"} in ${flags["check-highlights"]}.\n`;
+    process.stdout.write(summary);
+    return summary;
+  }
+  const autoPrevious = boolFlags.has("auto-previous");
+  const requireHighlights = boolFlags.has("require-highlights");
+  if (autoPrevious ? positional.length !== 1 : positional.length !== 2) usage();
   const repo = flags.repo ?? DEFAULT_REPO;
-  const highlights = flags.highlights ? readHighlights(readFileSync(flags.highlights, "utf8")) : [];
+  const tag = autoPrevious ? positional[0] : positional[1];
+  const previousTag = autoPrevious ? findPreviousStableTag({ repo, tag, run }) : positional[0];
+  if (requireHighlights && !flags.highlights) {
+    throw new Error("--require-highlights requires --highlights <file>.");
+  }
+  const highlights = flags.highlights ? readHighlightsFile(flags.highlights, { required: requireHighlights }) : [];
   const generated = generatedNotes({ repo, tag, previousTag, target: flags.target, run });
   const changes = readChanges(generated);
   const authors = pullRequestAuthors({ repo, numbers: changes.flatMap((c) => c.number ?? []), run });

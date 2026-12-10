@@ -110,21 +110,21 @@ export function WhatsNewModal({ release, fallbackSummary, onClose }: WhatsNewMod
   return (
     <Modal
       onClose={onClose}
-      className="whats-new-modal w-full max-w-[520px]"
+      className="whats-new-modal w-[min(560px,calc(100vw-32px))] max-w-[560px] overflow-y-hidden"
       title={
         <span className="inline-flex items-center gap-2">
-          <Sparkles size={15} aria-hidden="true" className="text-muted" />
+          <Sparkles size={15} aria-hidden="true" className="shrink-0 text-attention" />
           <span>What's new in v{versionLabel}</span>
         </span>
       }
     >
-      <div data-whats-new-modal="" className="px-4 py-3.5">
+      <div data-whats-new-modal="" className="dialog-body scroll-thin flex-auto px-5 py-4">
         {!hasNotes && fallbackSummary && (
           <p className="mb-3 text-[13.5px] leading-5 text-muted">{fallbackSummary}</p>
         )}
         <ReleaseNotesView release={{ ...release, version: versionLabel }} />
       </div>
-      <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-3">
+      <div className="dialog-footer flex items-center justify-end gap-2 border-t border-line px-5 py-3">
         <Pill data-whats-new-close="" onClick={onClose}>
           Got it
         </Pill>

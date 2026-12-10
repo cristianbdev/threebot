@@ -11,8 +11,15 @@
   padding: var(--dialog-top) var(--dialog-right) var(--dialog-bottom) var(--dialog-left);
   overflow: hidden;
 }
+/* Keep the default viewport width cap inside @layer components so Tailwind @layer utilities
+ * (such as max-w-[560px] or max-w-xl on Modal className) can narrow desktop dialogs instead of
+ * stretching to 100vw - 32px on ultrawide displays. Mobile sheets override unlayered below. */
+@layer components {
+  .bot-modal-backdrop > [data-bot-modal] {
+    max-width: min(100%, calc(100vw - var(--dialog-left) - var(--dialog-right)));
+  }
+}
 .bot-modal-backdrop > [data-bot-modal] {
-  max-width: min(100%, calc(100vw - var(--dialog-left) - var(--dialog-right)));
   max-height: min(90vh, calc(100dvh - var(--dialog-top) - var(--dialog-bottom)));
   min-height: 0;
   overscroll-behavior: contain;

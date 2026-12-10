@@ -175,3 +175,17 @@ test("the view renders a malicious body as text", () => {
   // The decoded `<script>` from `&lt;script&gt;` would come out escaped, but the parser drops brackets anyway.
   assert.ok(!html.includes("&lt;script"));
 });
+
+test("changelog stays collapsed when curated highlights exist and auto-opens as fallback when highlights are absent", () => {
+  const withHighlights = renderToStaticMarkup(h(ReleaseNotesView, {
+    release: { version: "0.1.7", url: "https://github.com/swk-tools/threebot/releases/tag/v0.1.7", notes: T3_FORMAT, publishedAt: null },
+  }));
+  assert.match(withHighlights, /<details class="release-changelog/);
+  assert.doesNotMatch(withHighlights, /<details open="" class="release-changelog/);
+
+  const withoutHighlights = renderToStaticMarkup(h(ReleaseNotesView, {
+    release: { version: "0.1.6", url: "https://github.com/swk-tools/threebot/releases/tag/v0.1.6", notes: GITHUB_GENERATED, publishedAt: null },
+  }));
+  assert.match(withoutHighlights, /<details open="" class="release-changelog/);
+  assert.match(withoutHighlights, /Landing: show the GitHub star count/);
+});
