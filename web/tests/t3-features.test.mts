@@ -146,7 +146,7 @@ test("first-run rules: step 1 only while T3 is unreachable, three autonomy level
   assert.deepEqual(FEATURED_ACCOUNTS.map((account) => account.name), ["Claude", "Codex"]);
   assert.ok(OTHER_ACCOUNTS.length >= 3);
   assert.ok(STARTER_TEMPLATES.every((template) => template.prompts.length === 3));
-  assert.equal(accentTint("#ff0000"), "color-mix(in srgb, #ff0000 12%, var(--bg, #f9f8fd))");
+  assert.equal(accentTint("#ff0000"), "color-mix(in srgb, #ff0000 12%, var(--bg-app))");
 });
 
 test("routine advanced fields share the gateway's rules", () => {

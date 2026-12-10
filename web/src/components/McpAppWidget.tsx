@@ -89,6 +89,6 @@ export function McpAppWidget({ threadId, server, html, resourceUri, title = "App
   if (safeSrcDoc === null) return null;
   return (
     <iframe ref={frame} title={title} srcDoc={safeSrcDoc} sandbox={BOT_PAGE_SANDBOX} referrerPolicy="no-referrer"
-      className="w-full rounded-xl border border-line bg-white" style={{ height }} />
+      className="w-full rounded-xl border border-line bg-card" style={{ height }} />
   );
 }

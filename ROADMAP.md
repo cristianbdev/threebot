@@ -1,6 +1,6 @@
 # Threebot roadmap
 
-Threebot turns T3 Code threads into personal Bots that live on your own machines and run on your own subscriptions. This page says where it's heading, so you can pick work that fits. It's a direction, not a promise of dates. It's updated about once a month.
+Threebot turns T3 Code threads into personal Bots that live on your own machines and run on your own subscriptions. This page says where it's heading, so you can pick work that fits. It's a direction, not a promise of dates.
 
 ## Principles
 
@@ -8,19 +8,22 @@ Threebot turns T3 Code threads into personal Bots that live on your own machines
 - **Self-hosted first.** Your Bots, files, memory and Vault stay on your machines. Anything that reaches a third-party service is opt-in and listed in [PRIVACY.md](PRIVACY.md).
 - **Small changes, with a test.** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Now (being built)
+## Recently shipped in `v0.1.41`
 
-- **Animated avatars from Petdex** ([#174](https://github.com/swk-tools/threebot/issues/174)): pick an animated pet that acts out what the Bot is doing.
-- **Faster, lighter chat:** loading earlier messages while scrolling up, compressed chat data and a quicker Bot list (#184, #185).
-- **Sidebar sections you can drag Bots between** (#186).
-- **Daily security checks:** dependency audits and GitHub alerts run every day, and high-severity fixes ship the same day.
+- **Standalone headless T3 Code setup & 5-step First-Run Wizard:** auto-installs T3 Code if missing, signs into AI providers directly in-browser via T3's `provider.install.*` / `provider.auth.*` RPCs (`+ Add provider` in Model Picker), and falls back cleanly on headless VPS/containers.
+- **Unified Curated Catalog & Bot Templates v2:** public [`swk-tools/threebot-catalog`](https://github.com/swk-tools/threebot-catalog) with offline fallback, Official Verified HTTP OAuth & reviewed Community stdio MCP store, T3 Labs MCP Gateway toggle, 14 shareable `threebot-template-v2` starter Bots, and OpenClaw / Kinbot / agent-session importers.
+- **T3-parity Visualizations & Usage Dashboard:** live interactive inline `html_render` with active-theme bridge and WCAG 3:1 contrast, 50–200% reflow zoom, standalone `.html`/PNG export, Mermaid & Markdown table PNG exports, sandboxed code previews, pre-send Image Annotator, and a Grok-Bot–style weekly Usage Dashboard (`By source` / `By Bot` / `By lab`).
+- **Deep Themes & Customizability:** Open VSX theme browser, VS Code JSONC + Shiki import, 100 KB sanitized Custom CSS, wallpapers, typography/density, per-Bot accent tinting, and Match T3 Code theme.
+- **Flicker-free streaming, Trust Primitives & Routine power-ups:** streaming Markdown stabilizer, interactive grouped tool rows, collapsed 1-line Request Receipts with verified `"Threebot request"` seal, Context Meter + `/compact`, Native Read Aloud TTS + custom STT, Routine Fallback Model Chains, Zero-Token Gate Scripts, and full feature-detected T3 RPC pack (Guest Shares, Workflows, Speech Tuning, Thread Tags, Snooze, History Prefetch, Host Resources).
+- **Security hardening & Memory Taint Guard:** prefix-only strict CSP sandboxes, streaming secret masking with 10s reveal, gateway-owned signed Bot policies, `<!-- yours -->` owner memory locks + external-taint review queue, login backoff, and phone OAuth PKCE proxy.
+- **8 built-in languages, always-current local docs (`threebot_docs` MCP) & Nightly channel:** English, Spanish, Brazilian Portuguese, French, German, Japanese, Simplified Chinese, and Korean; offline `/api/docs` + synced docs site; opt-in Stable/Nightly dual-channel updates with automatic rollback.
 
-## Next
+## Next / in progress
 
+- **Canonical `.bot/skills/` cross-harness sync** ([#265](https://github.com/swk-tools/threebot/pull/265)): project Bot skills cleanly across Claude, Codex, Gemini, and other harnesses from a single canonical folder.
 - **Multi-machine, phase 2:** a Bot can live on any of your machines, not only the one running Threebot, and one Threebot spans all of them instead of a separate install per machine.
 - **Make a Bot from a project on another machine:** the remote half of "make a Bot from an existing project".
-- **Translations, starting with Spanish** ([#137](https://github.com/swk-tools/threebot/issues/137)).
-- **Docs site and project home** ([#128](https://github.com/swk-tools/threebot/issues/128)): a proper docs site for install, self-hosting, Bots, routines and the Vault.
+- **Custom animated avatar uploads:** upload custom GIF/WebP Bot avatars directly in Bot details alongside weather balls, Open Bot Avatar, Bot-drawn vectors, and Petdex.
 
 ## Later / exploring
 
@@ -38,4 +41,4 @@ Issues labelled [`help wanted`](https://github.com/swk-tools/threebot/labels/hel
 
 ## How changes ship
 
-PRs that are ready for review are reviewed, tested and merged every day. Each day's merges go out together in one release, with notes that credit everyone who contributed. Security fixes ship right away.
+PRs that are ready for review are reviewed, tested and merged continuously. Stable releases bundle tested changes with notes that credit everyone who contributed, and opt-in Nightly builds are available from **Settings → Updates**. Security fixes ship right away.
