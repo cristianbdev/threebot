@@ -564,7 +564,14 @@ const importRoutes = createImportRoutes({
       // canonical slug keeps the old place, where Codex, Pi and Antigravity still read it.
       const canonical = safeName.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
       if (isSkillSlug(canonical)) {
-        await withFileLock(skillsLock(bot.workspaceRoot), () => writeInside(bot.workspaceRoot, `.bot/skills/${canonical}/SKILL.md`, skill.text));
+        await withFileLock(skillsLock(bot.workspaceRoot), async () => {
+          // `foo_bar` and `foo-bar` both become `foo-bar`: the second gets a free name instead of overwriting.
+          let free = canonical;
+          for (let n = 2; await fs.lstat(path.join(bot.workspaceRoot, ".bot", "skills", free)).then(() => true, () => false); n++) {
+            free = `${canonical.slice(0, 62 - String(n).length).replace(/-+$/, "")}-${n}`;
+          }
+          await writeInside(bot.workspaceRoot, `.bot/skills/${free}/SKILL.md`, skill.text);
+        });
         await projectBotSkills(bot).catch((error) => console.error(`skills: projecting ${bot.slug}'s imported skills failed`, error));
       } else {
         await writeInside(bot.workspaceRoot, `.agents/skills/${safeName}/SKILL.md`, skill.text);

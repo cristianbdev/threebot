@@ -699,6 +699,10 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     await fs.writeFile(path.join(scoutProfile, "memories", "MEMORY.md"), "Sky is blue.\n");
     await fs.writeFile(path.join(scoutProfile, "memories", "USER.md"), "Prefers metric units.\n");
     await fs.writeFile(path.join(scoutProfile, "skills", "research", "arxiv", "SKILL.md"), "---\nname: arxiv\ndescription: Paper search\n---\nSearch arXiv.\n");
+    await fs.mkdir(path.join(scoutProfile, "skills", "research", "arxiv_v2"), { recursive: true });
+    await fs.writeFile(path.join(scoutProfile, "skills", "research", "arxiv_v2", "SKILL.md"), "---\nname: arxiv-v2\ndescription: Paper search v2\n---\nSearch arXiv v2.\n");
+    await fs.mkdir(path.join(scoutProfile, "skills", "research", "arxiv-v2"), { recursive: true });
+    await fs.writeFile(path.join(scoutProfile, "skills", "research", "arxiv-v2", "SKILL.md"), "---\nname: arxiv-v2\ndescription: Another\n---\nAnother arXiv.\n");
 
     const T3_TOKEN = "mock_t3_new_token_abcdef";
     const SAMPLE_AUDIO_B64 = Buffer.from("ID3-mock-audio").toString("base64");
@@ -1075,6 +1079,9 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       for (const folder of [".bot/skills", ".claude/skills", ".agents/skills"]) {
         assert.match(await fs.readFile(path.join(scoutRoot, folder, "arxiv", "SKILL.md"), "utf8"), /Search arXiv\./, folder);
       }
+      // Names that only differ in characters a canonical slug can't keep both survive.
+      const v2 = await Promise.all(["arxiv-v2", "arxiv-v2-2"].map((name) => fs.readFile(path.join(scoutRoot, ".bot/skills", name, "SKILL.md"), "utf8")));
+      assert.deepEqual(v2.map((text) => /Another arXiv/.test(text)).sort(), [false, true]);
 
       // 9. Wave 4I Usage Dashboard using t3Ext.usageLimits() + server.getUsageSummary
       const dash = await req("/api/usage/dashboard?lab=all&days=7");
