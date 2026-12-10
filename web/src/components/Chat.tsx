@@ -321,7 +321,10 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   const nudgeable = !!threadId && !embedded && !isChild && !archived && !offline && !working && data?.loaded === true && data.stale !== true && !shell?.pendingRuntimeRequest;
   const turnsSoFar = useCompletedTurns();
   // The first reply ever: one message asked, the Bot's answer last, and no earlier finished turn anywhere.
-  const firstReply = nudgeable && turnsSoFar <= 1 && entries.filter((e) => e.kind === "user").length === 1
+  // Older history not loaded yet means this isn't the start of the conversation; a failed or stopped
+  // turn isn't a successful reply.
+  const latestRun = runs.reduce<Run | undefined>((latest, run) => (!latest || run.ordinal > latest.ordinal ? run : latest), undefined);
+  const firstReply = nudgeable && turnsSoFar <= 1 && !data?.hasMoreHistory && latestRun?.status === "completed" && entries.filter((e) => e.kind === "user").length === 1
     && entries.findLast((e) => e.kind === "user" || e.kind === "bot")?.kind === "bot";
   // Row callbacks keep one identity for the chat's life: a new function would re-render every row.
   const replyTo = useRef({ bot, threadId });

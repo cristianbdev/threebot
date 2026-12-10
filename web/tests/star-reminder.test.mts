@@ -120,6 +120,8 @@ test("finished turns are counted once each, however often the app repaints", () 
   assert.equal(starValueReached(), false, "one turn, seen twice");
   recordValueSignals({ "t-alpha": at(2) }, false);
   assert.equal(starValueReached(), false, "two turns");
+  recordValueSignals({ "t-alpha": at(1) }, false);
+  assert.equal(starValueReached(), false, "an older saved copy painted after a newer one isn't a new turn");
   recordValueSignals({ "t-alpha": at(3) }, false);
   assert.equal(starValueReached(), true, "three turns");
   localStorage.clear();

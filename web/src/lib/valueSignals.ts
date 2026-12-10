@@ -62,7 +62,9 @@ export function recordValueSignals(completions: Record<string, string>, routine:
   let turns = current.turns;
   const last = { ...current.last };
   for (const [threadId, at] of Object.entries(completions)) {
-    if (last[threadId] === at) continue;
+    // The same turn again, or an older one from a stale saved copy painted after a newer one.
+    const seen = last[threadId];
+    if (seen && (seen === at || !(Date.parse(at) > Date.parse(seen)))) continue;
     last[threadId] = at;
     turns += 1;
   }

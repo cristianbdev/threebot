@@ -114,10 +114,10 @@ afterEach(async () => {
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function show(items: Record<string, unknown>, { status = "completed", offline = false, stale = false }: { status?: string; offline?: boolean; stale?: boolean } = {}) {
+async function show(items: Record<string, unknown>, { status = "completed", offline = false, stale = false, hasMoreHistory = false, runStatus = "completed" }: { status?: string; offline?: boolean; stale?: boolean; hasMoreHistory?: boolean; runStatus?: string } = {}) {
   useApp.setState({
     bots: { alpha: bot }, historicalBots: {}, threads: { [THREAD]: shell(status) },
-    threadData: { [THREAD]: { loaded: true, stale, items, subagents: {}, runs: status === "running" ? { "run-active": { id: "run-active", status: "running", ordinal: 2 } } : {}, requests: {} } },
+    threadData: { [THREAD]: { loaded: true, stale, hasMoreHistory, items, subagents: {}, runs: status === "running" ? { r1: { id: "r1", status: "completed", ordinal: 1 }, "run-active": { id: "run-active", status: "running", ordinal: 2 } } : Object.keys(items).length ? { r1: { id: "r1", status: runStatus, ordinal: 1 } } : {}, requests: {} } },
     tasks: [], settings: { sections: [], beta: { projects: false } }, offline, providers: [], dialog: null,
   });
   await act(async () => root.render(h(Chat, { bot, threadId: THREAD })));
@@ -195,6 +195,12 @@ test("the hint is only for the very first reply, and never on a phone", async ()
   await show(firstTurn);
   assert.equal(hint(), null, "a new Bot's first reply, long after the user's first");
   localStorage.clear();
+  await show(firstTurn, { hasMoreHistory: true });
+  assert.equal(hint(), null, "the latest page of a long conversation");
+  for (const runStatus of ["failed", "interrupted", "cancelled"]) {
+    await show(firstTurn, { runStatus });
+    assert.equal(hint(), null, `the first turn ${runStatus} after some text`);
+  }
   await show(firstTurn, { status: "running" });
   assert.equal(hint(), null, "while a turn runs");
   window.matchMedia = ((query: string) => ({ matches: query === "(pointer: coarse)", media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
