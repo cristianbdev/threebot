@@ -9,7 +9,7 @@ import { ActivityAvatar } from "./ActivityAvatar";
 import { Avatar } from "./Avatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./useUsagePeak";
-import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
+import { openUpdates, UpdatePopover, useUpdateNotice } from "./RemoteAccess";
 import { SidebarReminders } from "./SidebarReminders";
 import { archiveThread, archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botMainThreadKey, botStatus, mainThread, markThreadRead, quietRoutinePass, markThreadUnread, openApps, openDialog, openProjects, prefetchBotThread, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
@@ -294,7 +294,7 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
       })}</div>)}
       <RoomsCompact />
     </div>
-    <div className="flex shrink-0 flex-col items-center pt-2 empty:hidden"><UpdateButton /></div>
+    <div className="flex shrink-0 flex-col items-center pt-2 empty:hidden"><UpdateButton compact /></div>
     <AccountRow compact />
     {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
   </aside>;
@@ -554,22 +554,76 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
 }
 
 /**
- * T3 Code's footer update button: shown once Settings → Updates could install a newer release. It opens
- * a popover with what's new in it and an Update button.
+ * Footer update indicator:
+ * - Managed runtime services keep the accent download button opening the What's New + Update popover.
+ * - Windows installer builds show a subtle update pill/dot linking directly to Settings → Updates.
+ * - Source checkouts (and unmanaged runtimes) show a quiet non-blocking update dot ("vX.Y.Z available")
+ *   linking to Settings → Updates.
  */
-function UpdateButton({ large = false, className }: { large?: boolean; className?: string }) {
+function UpdateButton({ large = false, compact = false, className }: { large?: boolean; compact?: boolean; className?: string }) {
   const t = useT();
   const update = useUpdateNotice();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (!update?.installable) return null;
-  const label = t("nav.updateToVersion", { version: update.version });
-  return <>
-    <button type="button" onClick={(e) => { const el = e.currentTarget; setAnchor((open) => open ? null : el); }} title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={Boolean(anchor)}
-      className={clsx("update-button grid shrink-0 place-items-center rounded-full bg-accent text-app transition-[filter] hover:brightness-110", large ? "size-11" : "size-[30px]", className)}>
-      <CloudDownload size={large ? 21 : 16} aria-hidden="true" />
+  if (!update) return null;
+
+  if (update.installKind === "runtime" && update.canAutoUpdate) {
+    const label = t("nav.updateToVersion", { version: update.version });
+    return <>
+      <button type="button" onClick={(e) => { const el = e.currentTarget; setAnchor((open) => open ? null : el); }} title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={Boolean(anchor)}
+        data-update-kind="runtime"
+        className={clsx("update-button grid shrink-0 place-items-center rounded-full bg-accent text-app transition-[filter] hover:brightness-110", large ? "size-11" : "size-[30px]", className)}>
+        <CloudDownload size={large ? 21 : 16} aria-hidden="true" />
+      </button>
+      {anchor && <UpdatePopover anchor={anchor} release={update.release} onClose={() => setAnchor(null)} />}
+    </>;
+  }
+
+  const isWindows = update.installKind === "windows-installer";
+  const label = isWindows
+    ? t("nav.updateToVersion", { version: update.version })
+    : t("settings.updates.availableNotice", { version: update.version });
+  const visibleText = isWindows
+    ? `v${update.version}`
+    : t("settings.updates.availableNotice", { version: update.version });
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={openUpdates}
+        title={label}
+        aria-label={label}
+        data-update-kind={update.installKind}
+        className={clsx(
+          "update-button relative grid size-[30px] shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-hover hover:text-fg",
+          isWindows && "bg-hover/70 text-fg",
+          className,
+        )}
+      >
+        <CloudDownload size={15} aria-hidden="true" />
+        <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-[var(--bg-sidebar)]" aria-hidden="true" />
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={openUpdates}
+      title={label}
+      aria-label={label}
+      data-update-kind={update.installKind}
+      className={clsx(
+        "update-button inline-flex max-w-[136px] shrink-0 items-center gap-1.5 rounded-full border border-line transition-colors hover:bg-hover hover:text-fg",
+        large ? "h-11 px-3.5 text-[13px]" : "h-[30px] px-2.5 text-[11.5px]",
+        isWindows ? "bg-hover/70 font-medium text-fg" : "bg-transparent text-muted",
+        className,
+      )}
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+      <span className="truncate">{visibleText}</span>
     </button>
-    {anchor && <UpdatePopover anchor={anchor} release={update.release} onClose={() => setAnchor(null)} />}
-  </>;
+  );
 }
 
 type MenuPoint = { clientX: number; clientY: number; preventDefault: () => void };

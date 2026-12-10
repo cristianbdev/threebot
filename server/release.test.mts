@@ -1,20 +1,24 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import type { ChildProcess, SpawnOptions } from "node:child_process";
 import {
   activate,
   channelFor,
   compareVersions,
   createUpdateChecker,
+  detectInstallKind,
+  downloadAndLaunchWindowsInstaller,
   expectedSum,
   findRelease,
   installRelease,
   installedRuntime,
   isNightlyVersion,
+  isWindowsInstallerInstall,
   normalizeReleaseChannel,
   parseNightlyVersion,
   parseReleaseChannel,
@@ -23,10 +27,16 @@ import {
   rollback,
   runtimePaths,
   startUpdateChecks,
+  updateLogFile,
+  validateWindowsReleaseUrl,
+  WINDOWS_INSTALLER_FLAGS,
+  WINDOWS_SUMS_ASSET,
+  windowsInstallerAssetName,
   type FetchBytes,
   type FetchJson,
   type ReleaseChannel,
 } from "./release.mts";
+import { createUpdateRoutes } from "./routes/updates.mts";
 
 // A Buffer stands in for the ArrayBuffer a real response gives: download() copies either with Buffer.from.
 const json = (value: unknown) => ({ ok: true, status: 200, json: async () => value, arrayBuffer: async () => Buffer.from(JSON.stringify(value)) as unknown as ArrayBuffer });
@@ -457,4 +467,390 @@ test("nightly releases verify SHA-256 checksums and preserve rollback to the pre
   // Simulated startup failure rolls back to stable 0.1.40.
   assert.equal(await rollback(home), stableDir);
   assert.equal(await readLink(runtimePaths(home).current), stableDir);
+});
+
+test("detectInstallKind distinguishes Windows installer builds, managed runtimes, and git source checkouts", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "tb-kind-"));
+  try {
+    const home = path.join(base, "home");
+
+    // 1. Managed runtime install: THREEBOT_HOME/runtime/versions/<v>
+    const runtimeVersionDir = path.join(home, "runtime", "versions", "0.1.43");
+    mkdirSync(runtimeVersionDir, { recursive: true });
+    assert.equal(detectInstallKind({ root: runtimeVersionDir, home, env: {}, platform: "win32" }), "runtime");
+    assert.equal(isWindowsInstallerInstall({ root: runtimeVersionDir, home, env: {}, platform: "win32" }), false);
+
+    // 2. Windows installer layout: <installDir>/Threebot.exe + <installDir>/app/VERSION
+    const winInstall = path.join(base, "Programs", "Threebot");
+    const winApp = path.join(winInstall, "app");
+    mkdirSync(winApp, { recursive: true });
+    writeFileSync(path.join(winInstall, "Threebot.exe"), "stub-exe");
+    writeFileSync(path.join(winApp, "VERSION"), "0.1.43");
+
+    assert.equal(isWindowsInstallerInstall({ root: winApp, home, env: {}, platform: "win32" }), true);
+    assert.equal(detectInstallKind({ root: winApp, home, env: {}, platform: "win32" }), "windows-installer");
+    // Same directory on Linux/macOS is never treated as a Windows installer.
+    assert.equal(isWindowsInstallerInstall({ root: winApp, home, env: {}, platform: "linux" }), false);
+    assert.equal(detectInstallKind({ root: winApp, home, env: {}, platform: "darwin" }), "source");
+    // Explicit opt-out via THREEBOT_WINDOWS_LAUNCHER=0.
+    assert.equal(isWindowsInstallerInstall({ root: winApp, home, env: { THREEBOT_WINDOWS_LAUNCHER: "0" }, platform: "win32" }), false);
+
+    // 3. Explicit launcher env var on Windows without .git
+    const customApp = path.join(base, "custom-win");
+    mkdirSync(customApp, { recursive: true });
+    assert.equal(detectInstallKind({ root: customApp, home, env: { THREEBOT_WINDOWS_LAUNCHER: "1" }, platform: "win32" }), "windows-installer");
+    assert.equal(detectInstallKind({ root: customApp, home, env: {}, platform: "win32" }), "source");
+
+    // 4. Git source checkout (directory .git or worktree file .git) is NEVER a Windows installer.
+    const gitClone = path.join(base, "clone", "app");
+    mkdirSync(path.join(gitClone, ".git"), { recursive: true });
+    writeFileSync(path.join(base, "clone", "Threebot.exe"), "stub-exe");
+    writeFileSync(path.join(gitClone, "VERSION"), "0.1.43");
+    assert.equal(detectInstallKind({ root: gitClone, home, env: { THREEBOT_WINDOWS_LAUNCHER: "1" }, platform: "win32" }), "source");
+
+    const gitWorktree = path.join(base, "worktree");
+    mkdirSync(gitWorktree, { recursive: true });
+    writeFileSync(path.join(gitWorktree, ".git"), "gitdir: ../.git/worktrees/wt\n");
+    assert.equal(detectInstallKind({ root: gitWorktree, home, env: { THREEBOT_WINDOWS_LAUNCHER: "1" }, platform: "win32" }), "source");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("validateWindowsReleaseUrl allows only trusted HTTPS GitHub release URLs and rejects all others", () => {
+  const version = "0.1.44";
+  const exe = windowsInstallerAssetName(version);
+  assert.equal(
+    validateWindowsReleaseUrl(`https://github.com/swk-tools/threebot/releases/download/v${version}/${exe}`, { version, filename: exe }).hostname,
+    "github.com",
+  );
+  assert.equal(
+    validateWindowsReleaseUrl("https://objects.githubusercontent.com/github-production-release-asset/12345", { allowRedirectTarget: true }).hostname,
+    "objects.githubusercontent.com",
+  );
+  assert.equal(
+    validateWindowsReleaseUrl("https://release-assets.githubusercontent.com/github-production-release-asset/12345", { allowRedirectTarget: true }).hostname,
+    "release-assets.githubusercontent.com",
+  );
+
+  // Reject HTTP, untrusted hosts, direct CDN initial URLs, wrong repo, credentials, non-443 ports, and traversal.
+  for (const bad of [
+    `http://github.com/swk-tools/threebot/releases/download/v${version}/${exe}`,
+    "https://objects.githubusercontent.com/github-production-release-asset/12345",
+    "https://release-assets.githubusercontent.com/github-production-release-asset/12345",
+    `https://evil.example.com/swk-tools/threebot/releases/download/v${version}/${exe}`,
+    `https://github.com.evil.example/swk-tools/threebot/releases/download/v${version}/${exe}`,
+    `https://github.com/attacker/threebot/releases/download/v${version}/${exe}`,
+    `https://github.com/swk-tools/threebot/releases/download/v${version}/other.exe`,
+    `https://user:pass@github.com/swk-tools/threebot/releases/download/v${version}/${exe}`,
+    `https://github.com:8443/swk-tools/threebot/releases/download/v${version}/${exe}`,
+    `https://github.com/swk-tools/threebot/releases/download/v${version}/../${exe}`,
+    `https://github.com/swk-tools/threebot/releases/download/v${version}/%2e%2e/${exe}`,
+    "file:///C:/Windows/System32/calc.exe",
+    "not a url",
+  ]) {
+    assert.throws(() => validateWindowsReleaseUrl(bad, { version, filename: exe }), `should reject ${bad}`);
+  }
+});
+
+test("downloadAndLaunchWindowsInstaller verifies SHA256SUMS-windows across HTTPS redirects and launches with Inno Setup flags", async () => {
+  const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-ok-"));
+  try {
+    const version = "0.1.44";
+    const exeName = windowsInstallerAssetName(version);
+    const exeBytes = Buffer.from("MZ-fake-signed-inno-installer-payload-0.1.44");
+    const sha256 = createHash("sha256").update(exeBytes).digest("hex");
+    const sumsBytes = Buffer.from(
+      `${"00".repeat(32)}  Threebot-${version}-win64.zip\n${sha256}  ${exeName}\n`,
+      "utf8",
+    );
+    const exeInitial = `https://github.com/swk-tools/threebot/releases/download/v${version}/${exeName}`;
+    const exeRedirect = "https://release-assets.githubusercontent.com/github-production-release-asset/999/installer";
+    const sumsInitial = `https://github.com/swk-tools/threebot/releases/download/v${version}/${WINDOWS_SUMS_ASSET}`;
+    const sumsRedirect = "https://objects.githubusercontent.com/github-production-release-asset/999/sums";
+
+    const fetched: string[] = [];
+    const fetchImpl: FetchBytes = async (url, init) => {
+      assert.equal(init?.redirect, "manual", "must handle redirects manually for strict HTTPS host validation");
+      fetched.push(url);
+      if (url === exeInitial) return { ok: false, status: 302, headers: { location: exeRedirect } };
+      if (url === sumsInitial) return { ok: false, status: 302, headers: { location: sumsRedirect } };
+      if (url === exeRedirect) return { ok: true, status: 200, url: exeRedirect, arrayBuffer: async () => exeBytes as unknown as ArrayBuffer };
+      if (url === sumsRedirect) return { ok: true, status: 200, url: sumsRedirect, arrayBuffer: async () => sumsBytes as unknown as ArrayBuffer };
+      return { ok: false, status: 404 };
+    };
+
+    const spawned: { command: string; args: readonly string[]; options: SpawnOptions; unrefCalled: boolean }[] = [];
+    const spawnImpl = (command: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
+      const record = { command, args, options, unrefCalled: false };
+      spawned.push(record);
+      return { unref() { record.unrefCalled = true; } } as unknown as ChildProcess;
+    };
+
+    const logs: string[] = [];
+    const result = await downloadAndLaunchWindowsInstaller(
+      { version, windowsInstaller: exeInitial, windowsSums: sumsInitial },
+      { fetchImpl, spawnImpl, tmpRoot, log: (line) => logs.push(line) },
+    );
+
+    assert.equal(result.version, version);
+    assert.equal(result.sha256, sha256);
+    assert.equal(path.basename(result.installerPath), exeName);
+    assert.equal(existsSync(result.installerPath), true);
+    assert.equal(spawned.length, 1);
+    assert.equal(spawned[0].command, result.installerPath);
+    assert.deepEqual(spawned[0].args, [...WINDOWS_INSTALLER_FLAGS]);
+    assert.equal(spawned[0].options.detached, true);
+    assert.equal(spawned[0].options.stdio, "ignore");
+    assert.equal(spawned[0].unrefCalled, true);
+    assert.ok(fetched.includes(exeRedirect));
+    assert.ok(fetched.includes(sumsRedirect));
+    assert.ok(logs.some((l) => l.includes("Checksum OK")));
+    assert.ok(logs.some((l) => l.includes("Launching verified Windows installer")));
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("downloadAndLaunchWindowsInstaller fails closed and deletes temp dir on mismatch, missing entry, bad URL, or non-HTTPS redirect", async () => {
+  const version = "0.1.44";
+  const exeName = windowsInstallerAssetName(version);
+  const exeUrl = `https://github.com/swk-tools/threebot/releases/download/v${version}/${exeName}`;
+  const sumsUrl = `https://github.com/swk-tools/threebot/releases/download/v${version}/${WINDOWS_SUMS_ASSET}`;
+  const exeBytes = Buffer.from("installer-bytes");
+  const goodHash = createHash("sha256").update(exeBytes).digest("hex");
+
+  let spawnCalls = 0;
+  const neverSpawn = (): ChildProcess => {
+    spawnCalls++;
+    throw new Error("spawn must never be called on failure");
+  };
+
+  // 1. Checksum mismatch
+  {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-mismatch-"));
+    try {
+      const fetchImpl: FetchBytes = async (url) => {
+        if (url === exeUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from("tampered-bytes") as unknown as ArrayBuffer };
+        if (url === sumsUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(`${goodHash}  ${exeName}\n`) as unknown as ArrayBuffer };
+        return { ok: false, status: 404 };
+      };
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: exeUrl, windowsSums: sumsUrl }, { fetchImpl, spawnImpl: neverSpawn, tmpRoot }),
+        /Checksum mismatch/,
+      );
+      assert.deepEqual(readdirSync(tmpRoot), [], "temp dir must be deleted on checksum mismatch");
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  // 2. Missing entry in SHA256SUMS-windows
+  {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-missing-entry-"));
+    try {
+      const fetchImpl: FetchBytes = async (url) => {
+        if (url === exeUrl) return { ok: true, status: 200, arrayBuffer: async () => exeBytes as unknown as ArrayBuffer };
+        if (url === sumsUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(`${goodHash}  Threebot-${version}-win64.zip\n`) as unknown as ArrayBuffer };
+        return { ok: false, status: 404 };
+      };
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: exeUrl, windowsSums: sumsUrl }, { fetchImpl, spawnImpl: neverSpawn, tmpRoot }),
+        /SHA256SUMS-windows has no entry/,
+      );
+      assert.deepEqual(readdirSync(tmpRoot), [], "temp dir must be deleted on missing checksum entry");
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  // 3. Non-HTTPS redirect (downgrade attack)
+  {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-http-redir-"));
+    try {
+      const fetchImpl: FetchBytes = async (url) => {
+        if (url === exeUrl) return { ok: false, status: 302, headers: { location: `http://objects.githubusercontent.com/downgrade/${exeName}` } };
+        if (url === sumsUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(`${goodHash}  ${exeName}\n`) as unknown as ArrayBuffer };
+        return { ok: false, status: 404 };
+      };
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: exeUrl, windowsSums: sumsUrl }, { fetchImpl, spawnImpl: neverSpawn, tmpRoot }),
+        /non-HTTPS/i,
+      );
+      assert.deepEqual(readdirSync(tmpRoot), [], "temp dir must be deleted on non-HTTPS redirect");
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  // 4. Redirect to untrusted third-party host
+  {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-evil-redir-"));
+    try {
+      const fetchImpl: FetchBytes = async (url) => {
+        if (url === exeUrl) return { ok: false, status: 302, headers: { location: "https://attacker.example/evil.exe" } };
+        if (url === sumsUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(`${goodHash}  ${exeName}\n`) as unknown as ArrayBuffer };
+        return { ok: false, status: 404 };
+      };
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: exeUrl, windowsSums: sumsUrl }, { fetchImpl, spawnImpl: neverSpawn, tmpRoot }),
+        /untrusted Windows release host/i,
+      );
+      assert.deepEqual(readdirSync(tmpRoot), [], "temp dir must be deleted on untrusted redirect");
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  // 5. Missing assets or bad initial URL fails before creating temp dir
+  {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), "tb-win-bad-url-"));
+    try {
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: null, windowsSums: sumsUrl }, { spawnImpl: neverSpawn, tmpRoot }),
+        /missing verified Windows installer assets/i,
+      );
+      await assert.rejects(
+        downloadAndLaunchWindowsInstaller({ version, windowsInstaller: `https://evil.test/${exeName}`, windowsSums: sumsUrl }, { spawnImpl: neverSpawn, tmpRoot }),
+        /untrusted Windows release host/i,
+      );
+      assert.deepEqual(readdirSync(tmpRoot), []);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  assert.equal(spawnCalls, 0);
+});
+
+test("update routes expose installKind, run verified Windows installer updates, log to update.log, and reject source self-updates", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "tb-routes-win-"));
+  try {
+    const appDir = path.join(dir, "app");
+    const dataRoot = path.join(dir, "data");
+    mkdirSync(appDir, { recursive: true });
+    mkdirSync(dataRoot, { recursive: true });
+
+    const targetVersion = "0.1.44";
+    const exeName = windowsInstallerAssetName(targetVersion);
+    const exeUrl = `https://github.com/swk-tools/threebot/releases/download/v${targetVersion}/${exeName}`;
+    const sumsUrl = `https://github.com/swk-tools/threebot/releases/download/v${targetVersion}/${WINDOWS_SUMS_ASSET}`;
+    const exeBytes = Buffer.from("MZ-verified-win-setup-0.1.44");
+    const sha256 = createHash("sha256").update(exeBytes).digest("hex");
+
+    const fetchReleases: FetchJson = async () => json([
+      release(`v${targetVersion}`, {
+        assets: [
+          { name: `threebot-${targetVersion}.tar.gz`, browser_download_url: `https://github.com/swk-tools/threebot/releases/download/v${targetVersion}/threebot-${targetVersion}.tar.gz` },
+          { name: "SHA256SUMS", browser_download_url: `https://github.com/swk-tools/threebot/releases/download/v${targetVersion}/SHA256SUMS` },
+          { name: exeName, browser_download_url: exeUrl },
+          { name: WINDOWS_SUMS_ASSET, browser_download_url: sumsUrl },
+        ],
+      }),
+    ]);
+    const fetchBytes: FetchBytes = async (url) => {
+      if (url === exeUrl) return { ok: true, status: 200, arrayBuffer: async () => exeBytes as unknown as ArrayBuffer };
+      if (url === sumsUrl) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(`${sha256}  ${exeName}\n`) as unknown as ArrayBuffer };
+      return { ok: false, status: 404 };
+    };
+
+    const launches: { command: string; args: readonly string[] }[] = [];
+    const responses: { status: number; body: any }[] = [];
+    const send = (_res: any, status: number, body: any) => { responses.push({ status, body }); };
+    const noopReq = (method: string, reqPath: string, body?: unknown) => ({
+      req: { method, url: reqPath, headers: { "content-type": "application/json" } } as any,
+      res: {} as any,
+      url: new URL(reqPath, "http://127.0.0.1:3780"),
+      body,
+    });
+
+    let channel: ReleaseChannel = "stable";
+    const winRoutes = createUpdateRoutes({
+      appDir,
+      dataRoot,
+      version: "0.1.43",
+      selfUpdating: false,
+      secondaryProfile: false,
+      installKind: "windows-installer",
+      getUpdateChannel: () => channel,
+      setUpdateChannel: async (c) => { channel = parseReleaseChannel(c); return channel; },
+      busyThreads: async () => [],
+      send,
+      readBody: async () => ({ auto: true }),
+      requireJson: () => {},
+      fetchReleases,
+      fetchBytes,
+      spawnInstaller: (command, args) => {
+        launches.push({ command, args });
+        return { unref() {} } as unknown as ChildProcess;
+      },
+    });
+
+    // GET /api/system reports windows-installer capabilities and trusted installer link.
+    const sysReq = noopReq("GET", "/api/system");
+    await winRoutes.handle(sysReq.req, sysReq.res, sysReq.url);
+    assert.equal(responses[0].status, 200);
+    assert.equal(responses[0].body.installKind, "windows-installer");
+    assert.equal(responses[0].body.canUpdate, true);
+    assert.equal(responses[0].body.canAutoUpdate, false);
+    assert.equal(responses[0].body.auto, false);
+    assert.equal(responses[0].body.latest.windowsInstallerUrl, exeUrl);
+
+    // Enabling auto-update is rejected on Windows installer builds.
+    const autoReq = noopReq("PUT", "/api/system/auto-update");
+    await winRoutes.handle(autoReq.req, autoReq.res, autoReq.url);
+    assert.equal(responses[1].status, 409);
+
+    // Concurrent POST /api/system/update requests coalesce onto a single download & installer launch.
+    const updReq1 = noopReq("POST", "/api/system/update");
+    const updReq2 = noopReq("POST", "/api/system/update");
+    await Promise.all([
+      winRoutes.handle(updReq1.req, updReq1.res, updReq1.url),
+      winRoutes.handle(updReq2.req, updReq2.res, updReq2.url),
+    ]);
+    const expectedPayload = {
+      started: true,
+      version: targetVersion,
+      method: "windows-installer",
+      message: `Launching Threebot v${targetVersion} installer… Threebot will restart shortly.`,
+    };
+    assert.equal(responses[2].status, 202);
+    assert.deepEqual(responses[2].body, expectedPayload);
+    assert.equal(responses[3].status, 202);
+    assert.deepEqual(responses[3].body, expectedPayload);
+    assert.equal(launches.length, 1, "concurrent clicks must never launch the installer twice");
+    assert.equal(path.basename(launches[0].command), exeName);
+    assert.deepEqual(launches[0].args, [...WINDOWS_INSTALLER_FLAGS]);
+    const logContent = readFileSync(updateLogFile(dataRoot), "utf8");
+    assert.match(logContent, /Windows installer update: 0\.1\.43 → 0\.1\.44/);
+    assert.match(logContent, /Checksum OK/);
+    assert.match(logContent, /Launching verified Windows installer/);
+
+    // Source checkout exposes canUpdate: false and refuses POST /api/system/update.
+    const srcResponses: { status: number; body: any }[] = [];
+    const srcRoutes = createUpdateRoutes({
+      appDir,
+      dataRoot,
+      version: "0.1.43",
+      selfUpdating: false,
+      secondaryProfile: false,
+      installKind: "source",
+      getUpdateChannel: () => "stable",
+      setUpdateChannel: async () => "stable",
+      busyThreads: async () => [],
+      send: (_res: any, status: number, body: any) => { srcResponses.push({ status, body }); },
+      readBody: async () => ({}),
+      requireJson: () => {},
+      fetchReleases,
+    });
+    const srcSys = noopReq("GET", "/api/system");
+    await srcRoutes.handle(srcSys.req, srcSys.res, srcSys.url);
+    assert.equal(srcResponses[0].status, 200);
+    assert.equal(srcResponses[0].body.installKind, "source");
+    assert.equal(srcResponses[0].body.canUpdate, false);
+    assert.equal(srcResponses[0].body.canAutoUpdate, false);
+    await assert.rejects(srcRoutes.startSelfUpdate(), (err: any) => err?.status === 409);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1,14 +1,52 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
-import { api, type ReleaseInfo, type SystemInfo, type UpdateNotice } from "../lib/api";
+import { Check, Copy, X } from "lucide-react";
+import { api, type InstallKind, type ReleaseInfo, type SystemInfo, type UpdateNotice } from "../lib/api";
 import { timeAgo } from "../lib/projects";
+import { copyText } from "../lib/t3";
+import { useT } from "../i18n";
 import { openDialog, toast, useApp } from "../store";
 import { ReleaseNotesView } from "./ReleaseNotes";
 import { ReportBugLink } from "./FeedbackCard";
 import { Group, Row } from "./SettingsParts";
 import { IconButton, Pill, Spinner, Switch } from "./ui";
 import { channelForVersion, NightlyBadge, normalizeUpdateChannel, UpdateChannelPicker, type UpdateChannel } from "./UpdateChannelPicker";
+
+const SOURCE_UPDATE_COMMAND = "git pull && npm run setup";
+const SAFE_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/** Resolve how the gateway is installed, staying backwards-compatible with older gateways without `installKind`. */
+export function resolveInstallKind(info: Pick<SystemInfo, "installed" | "installKind"> | null | undefined): InstallKind {
+  if (info?.installKind === "runtime" || info?.installKind === "windows-installer" || info?.installKind === "source") {
+    return info.installKind;
+  }
+  return info?.installed ? "runtime" : "source";
+}
+
+/** Strict HTTPS GitHub download link for the Windows installer fallback link in Settings → Updates. */
+export function safeWindowsInstallerUrl(release: ReleaseInfo | null | undefined): string | null {
+  if (!release?.version || !SAFE_SEMVER.test(release.version)) return null;
+  const filename = `Threebot-Setup-${release.version}.exe`;
+  const canonical = `https://github.com/swk-tools/threebot/releases/download/v${release.version}/${filename}`;
+  if (release.windowsInstallerUrl) {
+    try {
+      const parsed = new URL(release.windowsInstallerUrl);
+      if (
+        parsed.protocol === "https:" &&
+        !parsed.username &&
+        !parsed.password &&
+        (!parsed.port || parsed.port === "443") &&
+        parsed.hostname.toLowerCase() === "github.com" &&
+        parsed.pathname.toLowerCase() === `/swk-tools/threebot/releases/download/v${release.version}/${filename}`.toLowerCase()
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall back to canonical URL below.
+    }
+  }
+  return canonical;
+}
 
 const UPDATE_CHANNEL_STORAGE_KEY = "threebot.updateChannel";
 
@@ -35,16 +73,40 @@ export const message = (error: unknown) => (error instanceof Error ? error.messa
 /** Cheap: the gateway answers from the result of its own 15-minute check, without asking GitHub. */
 const UPDATE_POLL_MS = 2 * 60 * 1000;
 
+export type UpdateNoticeInfo = {
+  version: string;
+  installable: boolean;
+  installKind: InstallKind;
+  canUpdate: boolean;
+  canAutoUpdate: boolean;
+  release: ReleaseInfo;
+};
+
 /**
  * The newer release Settings → Updates would offer, or null. `installable` says this copy can update
- * itself from Settings (an installed runtime run as a service), which the sidebar's update button needs.
+ * itself in-app (a managed runtime service or a Windows installer build).
  */
 export function useUpdateNotice() {
-  const [notice, setNotice] = useState<{ version: string; installable: boolean; release: ReleaseInfo } | null>(null);
+  const [notice, setNotice] = useState<UpdateNoticeInfo | null>(null);
   useEffect(() => {
     let live = true;
     const load = () => api.system().then((s) => {
-      if (live) setNotice(s.updateAvailable && s.latest ? { version: s.latest.version, installable: s.installed && s.service, release: s.latest } : null);
+      if (!live) return;
+      if (!s.updateAvailable || !s.latest) {
+        setNotice(null);
+        return;
+      }
+      const installKind = resolveInstallKind(s);
+      const canAutoUpdate = s.canAutoUpdate ?? (installKind === "runtime" && s.installed && s.service);
+      const canUpdate = s.canUpdate ?? (canAutoUpdate || installKind === "windows-installer");
+      setNotice({
+        version: s.latest.version,
+        installable: canUpdate,
+        installKind,
+        canUpdate,
+        canAutoUpdate,
+        release: s.latest,
+      });
     }).catch(() => { /* Offline or rate-limited: keep what we had and try again later. */ });
     load();
     const timer = setInterval(load, UPDATE_POLL_MS);
@@ -87,16 +149,23 @@ export function useAutoUpdateNotice() {
 }
 
 /**
- * Start `threebot update` on the server and reload once the gateway answers with the new version.
+ * Start an in-app update on the server (`threebot update` for managed runtimes or verified Inno Setup
+ * launch for Windows installer builds) and reload once the gateway answers with the new version.
  * Resolves with an error message when it didn't finish, or nothing when there was nothing to install.
  */
-async function runUpdate(onStarted: (version: string) => void): Promise<string | null> {
-  const { started, version } = await api.startUpdate();
+async function runUpdate(onStarted: (version: string, statusMessage?: string) => void, signal?: AbortSignal): Promise<string | null> {
+  const { started, version, message: statusMessage } = await api.startUpdate();
   if (!started) return null;
-  onStarted(version);
+  onStarted(version, statusMessage);
   const end = Date.now() + 4 * 60 * 1000;
   while (Date.now() < end) {
-    await new Promise((r) => setTimeout(r, 2000));
+    if (signal?.aborted) return null;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      const onAbort = () => { clearTimeout(timer); resolve(); };
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    if (signal?.aborted) return null;
     try { if ((await api.health()).version === version) { location.reload(); return null; } } catch { /* restarting */ }
   }
   return "The update didn't finish. Threebot keeps running the version it had; its log is in ~/.threebot/logs/update.log.";
@@ -111,6 +180,8 @@ export function UpdatePopover({ anchor, release, onClose }: { anchor: HTMLElemen
   const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
     const sheet = window.innerWidth < 640;
@@ -127,8 +198,11 @@ export function UpdatePopover({ anchor, release, onClose }: { anchor: HTMLElemen
   }, [anchor, onClose]);
   const update = async () => {
     setError("");
-    try { const failed = await runUpdate(() => setUpdating(true)); if (failed) { setUpdating(false); setError(failed); } }
-    catch (e) { setUpdating(false); setError(message(e)); }
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try { const failed = await runUpdate(() => setUpdating(true), controller.signal); if (failed && !controller.signal.aborted) { setUpdating(false); setError(failed); } }
+    catch (e) { if (!controller.signal.aborted) { setUpdating(false); setError(message(e)); } }
   };
   return createPortal(<div ref={ref} role="dialog" aria-label={`Update to v${release.version}`} tabIndex={-1}
     className="update-popover pop-in fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-line bg-elevated text-fg shadow-[var(--shadow-pop)] outline-none" style={place}>
@@ -147,12 +221,21 @@ export function UpdatePopover({ anchor, release, onClose }: { anchor: HTMLElemen
   </div>, document.body);
 }
 
-/** Settings → Updates: the same flow as T3 Code's, through `threebot update` on the server. */
+/** Settings → Updates: managed runtime self-update, verified Windows installer update, or source checkout command. */
 export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
+  const t = useT();
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
-  const [updating, setUpdating] = useState<string | null>(null);
+  const [updating, setUpdating] = useState<{ version: string; message?: string } | null>(null);
+  const [startingUpdate, setStartingUpdate] = useState(false);
+  const [copiedCommand, setCopiedCommand] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+  }, []);
   const [channel, setChannel] = useState<UpdateChannel>(() => readStoredUpdateChannel() ?? "stable");
   const [channelLoaded, setChannelLoaded] = useState(false);
   const [channelBusy, setChannelBusy] = useState(false);
@@ -218,59 +301,116 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
   };
 
   const update = async () => {
+    if (startingUpdate || updating) return;
     setError("");
+    setStartingUpdate(true);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       let started = false;
       // The gateway restarts on the new version; runUpdate reloads once it answers with it.
-      const failed = await runUpdate((version) => { started = true; setUpdating(version); });
+      const failed = await runUpdate((version, statusMessage) => {
+        started = true;
+        if (!controller.signal.aborted) setUpdating({ version, message: statusMessage });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       if (!started) return void check(true);
       if (failed) { setUpdating(null); setError(failed); }
-    } catch (e) { setUpdating(null); setError(message(e)); }
+    } catch (e) { if (!controller.signal.aborted) { setUpdating(null); setError(message(e)); } }
+    finally { if (!controller.signal.aborted) setStartingUpdate(false); }
+  };
+
+  const copySourceCommand = () => {
+    void copyText(SOURCE_UPDATE_COMMAND).then(
+      () => {
+        setCopiedCommand(true);
+        toast(t("common.copied"));
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopiedCommand(false), 2000);
+      },
+      () => toast(t("common.copyError")),
+    );
   };
 
   const latest = info?.latest;
-  let desc = "Checking…";
+  const installKind = resolveInstallKind(info);
+  const isWindowsInstaller = installKind === "windows-installer";
+  const canAutoUpdate = info?.canAutoUpdate ?? (installKind === "runtime" && Boolean(info?.installed && info?.service));
+  const canUpdate = info?.canUpdate ?? (canAutoUpdate || isWindowsInstaller);
+  const fallbackInstallerUrl = isWindowsInstaller ? safeWindowsInstallerUrl(latest) : null;
+
+  let desc = t("common.checking");
   if (info) {
-    if (updating) desc = `Updating to ${updating}. Threebot restarts and this page reloads.`;
-    else if (info.updateAvailable && latest) desc = `Version ${info.version}. Version ${latest.version} is available.`;
-    else if (info.error) desc = `Version ${info.version}. Couldn't check for updates: ${info.error}`;
-    else desc = `Version ${info.version}. Up to date.`;
+    if (updating) {
+      desc = updating.message
+        || (isWindowsInstaller
+          ? t("settings.updates.launchingWindowsInstaller", { version: updating.version })
+          : t("settings.updates.updating", { version: updating.version }));
+    } else if (info.updateAvailable && latest) desc = t("settings.updates.versionAvailable", { current: info.version, latest: latest.version });
+    else if (info.error) desc = t("settings.updates.checkError", { version: info.version, error: info.error });
+    else desc = t("settings.updates.upToDate", { version: info.version });
   }
-  const canUpdate = info?.installed && info.service;
   const setAuto = async (auto: boolean) => {
+    if (!canAutoUpdate) return;
     setInfo((i) => i && { ...i, auto });
     try { const saved = await api.setAutoUpdate(auto); setInfo((i) => i && { ...i, ...saved }); }
     catch (e) { setInfo((i) => i && { ...i, auto: !auto }); setError(message(e)); }
   };
-  const autoDesc = !canUpdate ? "Needs Threebot installed with the installer and running as a service."
+  const autoDesc = isWindowsInstaller
+    ? t("settings.updates.autoDisabledWindows")
+    : !canAutoUpdate ? t("settings.updates.autoNeedsService")
     : info?.waiting ? `${info.waiting.version} is waiting for your Bots to finish what they're doing.`
-    : "Installs new releases when no Bot is working or waiting on you, and restarts Threebot.";
+    : t("settings.updates.autoDesc");
 
   return <>
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3.5 py-3 text-[13px] text-danger">{error}</p>}
     <Group>
       <Row title={<span className="inline-flex flex-wrap items-center gap-2"><span>Threebot</span><NightlyBadge version={info?.version} channel={channel} /></span>} desc={desc}>
-        {updating ? <Spinner /> : <span className="flex shrink-0 items-center gap-3">
-          {info?.checkedAt && <span className="text-[12.5px] text-muted">Last checked {timeAgo(info.checkedAt)}</span>}
-          {info?.updateAvailable && canUpdate
-            ? <Pill onClick={() => void update()}>Update</Pill>
-            : <Pill variant="soft" disabled={checking} onClick={() => void check(true)}>{checking ? "Checking…" : "Check now"}</Pill>}
+        {updating || startingUpdate ? <Spinner /> : <span className="flex shrink-0 items-center gap-3">
+          {info?.checkedAt && <span className="text-[12.5px] text-muted">{t("settings.updates.lastChecked", { when: timeAgo(info.checkedAt) })}</span>}
+          {info?.updateAvailable && canUpdate && latest
+            ? <Pill onClick={() => void update()}>{isWindowsInstaller ? t("nav.updateToVersion", { version: latest.version }) : t("settings.updates.updateButton")}</Pill>
+            : <Pill variant="soft" disabled={checking} onClick={() => void check(true)}>{checking ? t("common.checking") : t("settings.updates.checkNow")}</Pill>}
         </span>}
       </Row>
       <UpdateChannelPicker
         value={channel}
         onChange={changeChannel}
         currentVersion={info?.version}
-        disabled={Boolean(updating)}
+        disabled={Boolean(updating || startingUpdate)}
         busy={channelBusy}
       />
-      {info && <Row title="Update automatically" desc={autoDesc}>
-        <Switch checked={info.auto} onChange={(v) => void setAuto(v)} label="Update automatically" />
+      {info && <Row title={t("settings.updates.autoTitle")} desc={autoDesc}>
+        <Switch checked={canAutoUpdate ? info.auto : false} disabled={!canAutoUpdate} onChange={(v) => void setAuto(v)} label={t("settings.updates.autoTitle")} />
       </Row>}
       {t3}
     </Group>
-    {info?.updateAvailable && latest && !canUpdate && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.installed ? <>Run <code>threebot update</code> on the server to install it.</> : <>This copy runs from a git checkout. Update it with <code>git pull &amp;&amp; npm run setup</code>, then restart it.</>}</p>}
-    {info?.updateAvailable && latest && <Group title="What's new"><ReleaseNotesView release={latest} className="px-4 py-3.5" /></Group>}
+    {info?.updateAvailable && latest && isWindowsInstaller && fallbackInstallerUrl && (
+      <p className="mb-3 text-[12.5px] leading-5 text-muted">
+        {t("settings.updates.windowsFallbackPrompt")}{" "}
+        <a href={fallbackInstallerUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-fg underline underline-offset-2 hover:text-accent">
+          Threebot-Setup-{latest.version}.exe
+        </a>
+      </p>
+    )}
+    {info?.updateAvailable && latest && !canUpdate && (
+      installKind === "runtime"
+        ? <p className="mb-3 text-[12.5px] leading-5 text-muted">Run <code>threebot update</code> on the server to install it.</p>
+        : <div className="mb-4 rounded-[14px] border border-line bg-card px-4 py-3">
+            <p className="mb-2 text-[12.5px] leading-5 text-muted">{t("settings.updates.sourceCheckoutNote")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 rounded-lg bg-app px-3 py-1.5 font-mono text-[12.5px] text-fg select-all">{SOURCE_UPDATE_COMMAND}</code>
+              <Pill variant="soft" aria-label={t("settings.updates.copyUpdateCommand")} onClick={copySourceCommand}>
+                <span className="inline-flex items-center gap-1.5">
+                  {copiedCommand ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  {copiedCommand ? t("common.copied") : t("common.copy")}
+                </span>
+              </Pill>
+            </div>
+          </div>
+    )}
+    {info?.updateAvailable && latest && <Group title={t("settings.updates.whatsNew")}><ReleaseNotesView release={latest} className="px-4 py-3.5" /></Group>}
     {info?.current
       ? <Group title={info.updateAvailable ? "Your version" : "What's new in your version"}><ReleaseNotesView release={info.current} className="px-4 py-3.5" /></Group>
       : latest && !info?.updateAvailable && <p className="text-[12.5px] text-muted"><a href={latest.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">What's new in {latest.version}</a></p>}
