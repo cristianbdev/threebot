@@ -112,15 +112,16 @@ export function isWindowsInstallerInstall({
   if (platform !== "win32") return false;
   if (installedRuntime(root, home)) return false;
   const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+  const safeExists = (p: string) => { try { return existsSync(p); } catch { return false; } };
   const resolvedRoot = real(root);
-  if (existsSync(path.join(resolvedRoot, ".git"))) return false;
+  if (safeExists(path.join(resolvedRoot, ".git"))) return false;
   if (env.THREEBOT_WINDOWS_LAUNCHER === "0") return false;
   if (env.THREEBOT_WINDOWS_LAUNCHER === "1") return true;
   const parent = path.dirname(resolvedRoot);
   return (
     path.basename(resolvedRoot).toLowerCase() === "app" &&
-    existsSync(path.join(parent, "Threebot.exe")) &&
-    existsSync(path.join(resolvedRoot, "VERSION"))
+    safeExists(path.join(parent, "Threebot.exe")) &&
+    safeExists(path.join(resolvedRoot, "VERSION"))
   );
 }
 
