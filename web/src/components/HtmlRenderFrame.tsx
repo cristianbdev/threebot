@@ -17,6 +17,7 @@ import {
   type WidthHeightBreakpoint,
 } from "../lib/htmlRenderProtocol";
 import { useHtmlRenderTheme } from "../lib/useHtmlRenderTheme";
+import { globalShortcutsActive, useGlobalShortcutsActive } from "../lib/shortcuts";
 import "./HtmlRender.css";
 
 export type HtmlRenderEntry = {
@@ -105,6 +106,9 @@ export function HtmlRenderFrame({
   const activeTheme = themeOverride ?? liveTheme;
   const activeThemeRef = useRef(activeTheme);
   activeThemeRef.current = activeTheme;
+  const shortcutsActive = useGlobalShortcutsActive();
+  const shortcutsActiveRef = useRef(shortcutsActive);
+  shortcutsActiveRef.current = shortcutsActive;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -134,29 +138,30 @@ export function HtmlRenderFrame({
       buildHtmlRenderSrcDoc(html, activeThemeRef.current, {
         instanceId,
         opaqueBackground,
+        forwardCommandPaletteShortcut: shortcutsActiveRef.current,
       }),
     [html, instanceId, opaqueBackground],
   );
 
-  const pushTheme = (tokens: HtmlRenderThemeTokens) => {
+  const pushTheme = (tokens: HtmlRenderThemeTokens, forwardCommandPaletteShortcut = shortcutsActiveRef.current) => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     try {
-      win.postMessage(buildThemeMessage(tokens), "*");
+      win.postMessage(buildThemeMessage(tokens, { forwardCommandPaletteShortcut }), "*");
     } catch {
       // Sandboxed frame may not yet be attached.
     }
   };
 
-  // Push live theme changes via `postMessage` without reloading `srcDoc`.
+  // Push live theme and shortcut-forwarding changes via `postMessage` without reloading `srcDoc`.
   const didMountThemeRef = useRef(false);
   useEffect(() => {
     if (!didMountThemeRef.current) {
       didMountThemeRef.current = true;
       return;
     }
-    pushTheme(activeTheme);
-  }, [activeTheme]);
+    pushTheme(activeTheme, shortcutsActive);
+  }, [activeTheme, shortcutsActive]);
 
   // Re-resolve cached / breakpoint height when `cacheKey`, `heights`, or observed container width changes.
   useEffect(() => {
@@ -207,6 +212,7 @@ export function HtmlRenderFrame({
         return;
       }
       if (parsed.kind === "shortcut" && parsed.key === "k" && (parsed.metaKey || parsed.ctrlKey)) {
+        if (!globalShortcutsActive()) return;
         if (onCommandPaletteRef.current) {
           onCommandPaletteRef.current();
         } else {

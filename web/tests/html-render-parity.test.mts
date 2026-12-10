@@ -73,6 +73,7 @@ const bundle = await buildOnce({
             export * from ${JSON.stringify(`${src}lib/htmlRenderProtocol.ts`)};
             export * from ${JSON.stringify(`${src}lib/workspacePage.ts`)};
             export * from ${JSON.stringify(`${src}lib/useHtmlRenderTheme.ts`)};
+            export { setKeyboardShortcutsMode } from ${JSON.stringify(`${src}lib/shortcuts.ts`)};
             export { HtmlRenderFrame } from ${JSON.stringify(`${src}components/HtmlRenderFrame.tsx`)};
             export { HtmlRenderDialog } from ${JSON.stringify(`${src}components/HtmlRenderDialog.tsx`)};
           `
@@ -120,6 +121,7 @@ const {
   themedWorkspacePage,
   readActiveHtmlRenderTheme,
   buildHtmlPreviewThemePayload,
+  setKeyboardShortcutsMode,
   HtmlRenderFrame,
   HtmlRenderDialog,
 } = mod;
@@ -433,7 +435,27 @@ test("HtmlRenderFrame renders interactively inline, enforces strict CSP/sandbox,
   );
   assert.equal(iframe.style.height, "20000px");
 
-  // Forwarded Cmd+K shortcut triggers command palette callback
+  // Forwarded Cmd+K shortcut respects shortcut policy: ignored in regular browser tabs by default, forwarded when enabled
+  await settle(() =>
+    window.dispatchEvent(
+      new window.MessageEvent("message", {
+        source: fakeWin,
+        data: {
+          type: HTML_RENDER_SHORTCUT_MESSAGE_TYPE,
+          key: "k",
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          altKey: false,
+        },
+      }),
+    ),
+  );
+  assert.equal(paletteCalls, 0);
+
+  await settle(() => {
+    setKeyboardShortcutsMode("always");
+  });
   await settle(() =>
     window.dispatchEvent(
       new window.MessageEvent("message", {
@@ -450,6 +472,9 @@ test("HtmlRenderFrame renders interactively inline, enforces strict CSP/sandbox,
     ),
   );
   assert.equal(paletteCalls, 1);
+  await settle(() => {
+    setKeyboardShortcutsMode("auto");
+  });
 
   // Expand button fires callback
   const expandBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Open visual, Revenue Dashboard"]');
@@ -624,6 +649,9 @@ test("HtmlRenderDialog supports zoom reflow math (width / zoom), 1144px + Wide t
     "dialog pushes live theme update via postMessage",
   );
 
+  await settle(() => {
+    setKeyboardShortcutsMode("always");
+  });
   await settle(() =>
     window.dispatchEvent(
       new window.MessageEvent("message", {
@@ -640,6 +668,9 @@ test("HtmlRenderDialog supports zoom reflow math (width / zoom), 1144px + Wide t
     ),
   );
   assert.equal(paletteCount, 1);
+  await settle(() => {
+    setKeyboardShortcutsMode("auto");
+  });
 
   await settle(() =>
     window.dispatchEvent(

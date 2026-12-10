@@ -7,6 +7,7 @@ import { botMainThreadKey, botReferenceKey, navigateSearchHit, openApps, openBot
 import { copyText, t3, threadKey } from "../lib/t3";
 import { executorApi, type ExecutorApp } from "../lib/executor";
 import { cycleFilter, parseQuery, scoreMatch, shortcutLabel, type Searchable } from "../lib/commandPalette";
+import { useGlobalShortcutsActive } from "../lib/shortcuts";
 import { chatModelFrom, testRoutine } from "../lib/routines";
 import { applyModelPreferences } from "../lib/modelPicker";
 import { getDisplayModelName, getTriggerDisplayModelName, selectionForModel } from "../lib/modelTraits";
@@ -78,6 +79,7 @@ function sectionsOf(entries: Entry[], ranked: boolean): Section[] {
 
 export function SearchDialog() {
   const t = useT();
+  const shortcutsActive = useGlobalShortcutsActive();
   const bots = useApp((s) => s.bots);
   const rooms = useApp((s) => s.rooms);
   const historicalBots = useApp((s) => s.historicalBots);
@@ -309,7 +311,8 @@ export function SearchDialog() {
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     const count = flat.length;
-    const step = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n") ? 1 : e.key === "ArrowUp" || (e.ctrlKey && e.key === "p") ? -1 : 0;
+    const ctrlNav = shortcutsActive && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const step = e.key === "ArrowDown" || (ctrlNav && e.key === "n") ? 1 : e.key === "ArrowUp" || (ctrlNav && e.key === "p") ? -1 : 0;
     if (step) { e.preventDefault(); e.stopPropagation(); if (count) setI((active + step + count) % count); }
     // A held Enter repeats; it must not confirm a routine run the first press only armed.
     else if (e.key === "Enter") { if (flat[active]) { e.preventDefault(); if (!e.repeat) go(flat[active]); } }
@@ -371,7 +374,7 @@ export function SearchDialog() {
                   <span className={clsx("flex min-w-0 items-center gap-1.5 text-[12.5px]", isArmed ? "text-attention" : "text-muted")}>{r.kind === "message" && <MessageSquareText size={13} className="shrink-0" />}<span className="min-w-0 truncate">{isArmed ? t("nav.commandPalette.confirmRun") : r.detail}</span></span>
                 </span>
                 {r.kind === "action" && r.count ? <span className="shrink-0 rounded-full bg-attention px-1.5 text-[11.5px] font-medium tabular-nums text-white">{r.count}</span> : null}
-                {r.kind === "action" && r.shortcut && <span className="shrink-0 rounded-md border border-line px-1.5 text-[11.5px] text-muted max-sm:hidden">{shortcutLabel(r.shortcut, APPLE)}</span>}
+                {shortcutsActive && r.kind === "action" && r.shortcut && <span className="shrink-0 rounded-md border border-line px-1.5 text-[11.5px] text-muted max-sm:hidden">{shortcutLabel(r.shortcut, APPLE)}</span>}
                 <span className="shrink-0 text-[11.5px] text-faint">{isArmed ? t("common.confirm") : r.kind === "model" && r.current ? t("common.current") : t(KIND_KEY[r.kind])}</span>
               </button>
             );
