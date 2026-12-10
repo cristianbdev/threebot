@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   buildCatalogPrUrl,
   CATALOG_TEMPLATE_SCHEMA_VERSION,
+  connectorIconUrl,
   exportBotAsTemplate,
   getBundledCatalogFallback,
   isSafeCatalogHttpsUrl,
@@ -80,6 +81,39 @@ test("bundled catalog-fallback.json validates strictly with all official connect
     const payload = templateToBotCreatePayload(tpl);
     assert.ok(payload.name.length > 0);
     assert.ok(payload.instructions.includes("## What this Bot does"));
+  }
+});
+
+test("connector brand icons: icon/iconUrl parse when safe, are dropped (not fatal) when unsafe, and resolve to an HTTPS URL", () => {
+  const base = {
+    schemaVersion: "threebot-connector-v1", id: "acme", name: "Acme", description: "Acme tickets over remote MCP.", category: "Development",
+    trustTier: "official-http-oauth", transport: "http", requiresReview: false, vendor: "Acme", homepage: "https://acme.com",
+    docsUrl: "https://docs.acme.com", tags: ["tickets"], url: "https://mcp.acme.com/mcp", auth: { type: "oauth" },
+  };
+  const withBoth = parseCatalogConnector({ ...base, icon: "v1/icons/acme.svg", iconUrl: "https://cdn.acme.com/acme.svg" });
+  assert.equal(withBoth.icon, "v1/icons/acme.svg");
+  assert.equal(withBoth.iconUrl, "https://cdn.acme.com/acme.svg");
+  assert.equal(connectorIconUrl(withBoth), "https://cdn.acme.com/acme.svg", "iconUrl wins");
+
+  const repoOnly = parseCatalogConnector({ ...base, icon: "v1/icons/acme.svg" });
+  assert.equal(repoOnly.iconUrl, undefined);
+  assert.equal(connectorIconUrl(repoOnly), "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/acme.svg");
+
+  for (const iconUrl of ["http://cdn.acme.com/a.svg", "javascript:alert(1)", "https://127.0.0.1/a.svg", "https://user:pw@acme.com/a.svg", "data:image/svg+xml,<svg/>", 42]) {
+    const parsed = parseCatalogConnector({ ...base, iconUrl });
+    assert.equal(parsed.iconUrl, undefined, `drops unsafe iconUrl ${String(iconUrl)}`);
+  }
+  for (const icon of ["../../etc/passwd", "v1/icons/../x.svg", "/v1/icons/acme.svg", "v1/icons/Acme.svg", "https://x.com/a.svg"]) {
+    assert.equal(parseCatalogConnector({ ...base, icon }).icon, undefined, `drops unsafe icon ${icon}`);
+  }
+  const bare = parseCatalogConnector(base);
+  assert.ok(!("icon" in bare) && !("iconUrl" in bare));
+  assert.equal(connectorIconUrl(bare), undefined);
+
+  // The bundled offline snapshot carries an icon for every connector, on the catalog's raw host.
+  for (const connector of getBundledCatalogFallback().connectors) {
+    assert.equal(connector.icon, `v1/icons/${connector.id}.svg`);
+    assert.equal(connectorIconUrl(connector), `https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/${connector.id}.svg`);
   }
 });
 

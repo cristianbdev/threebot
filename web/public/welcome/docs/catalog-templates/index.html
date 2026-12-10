@@ -44,6 +44,8 @@ img { display: block; max-width: 100%; height: auto; }
 .brand img { width: 26px; height: 26px; }
 .nav a:not(.brand):not(.btn) { font-size: 14px; color: var(--muted); transition: color .15s; }
 .nav a:not(.brand):not(.btn):hover, .nav a[aria-current="page"] { color: var(--fg); }
+.nav .links { display: flex; align-items: center; gap: 24px; }
+@media (max-width: 1020px) { .nav .links a.opt { display: none; } }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding-inline: 16px; border: 0; border-radius: 999px; background: var(--pill); color: var(--pill-fg); font-size: 14px; font-weight: 500; cursor: pointer; }
 .btn.soft { background: var(--pill-soft); color: var(--fg); }
 .btn.sm { height: 34px; padding-inline: 14px; }
@@ -119,8 +121,13 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
   .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 32px; }
   .toc { position: static; max-height: none; padding: 16px 18px; border-radius: 16px; background: var(--chat); box-shadow: inset 0 0 0 1px var(--line); }
 }
-@media (max-width: 640px) {
-  .nav a:not(.brand):not(.btn) { display: none; }
+@media (max-width: 760px) {
+  html { scroll-padding-top: 112px; }
+  .nav .wrap { flex-wrap: wrap; height: auto; column-gap: 12px; row-gap: 0; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a:not(.brand):not(.btn) { flex: none; padding: 6px 12px; border-radius: 999px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
 }
 </style>
 </head>
@@ -128,12 +135,15 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
 <nav class="nav" aria-label="Main">
   <div class="wrap">
     <a class="brand" href="/"><img src="/welcome/img/mark.webp" width="26" height="26" alt="" />Threebot</a>
-    <a href="/#how">How it works</a>
-    <a href="/roadmap/">Roadmap</a>
-    <a href="/docs/" aria-current="page">Docs</a>
-    <a href="/vs/grok-bot/">vs Grok Bot</a>
-    <a href="/vs/openclaw/">vs OpenClaw</a>
-    <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    <div class="links">
+      <a href="/#how">How it works</a>
+      <a href="/catalog/">Catalog</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
+      <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
   </div>
 </nav>
@@ -173,6 +183,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <h1>MCP Store, Bot Templates &amp; T3 Labs MCP Gateway</h1>
     <p class="lede">Extend your Bots safely with curated MCP servers from <code>swk-tools/threebot-catalog</code>, sign in once through T3 Labs MCP Gateway, package and share Bots as <code>threebot-template-v2</code> templates, and import existing MCP configs, T3 sessions, OpenClaw, or Kinbot setups.</p>
     <div class="meta-links">
+      <a class="btn" href="https://threebot.dev/catalog/">Browse the Catalog</a>
       <a class="btn soft" href="/docs/">All docs</a>
       <a class="btn soft" href="https://github.com/swk-tools/threebot/blob/main/docs/catalog-templates.md" rel="noopener">View Markdown</a>
       <a class="btn soft" href="/llms.txt">llms.txt</a>
@@ -180,7 +191,8 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
 
     <div class="guide-body">
 <h2 id="1-curated-mcp-store-swk-tools-threebot-catalog">1. Curated MCP Store (<code>swk-tools/threebot-catalog</code>)</h2>
-<p>Open <strong>Settings → MCP servers → Browse Store</strong> to install MCP servers from the open-source <strong><code>swk-tools/threebot-catalog</code></strong> registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.</p>
+<p>Browse every connector and template on the web at **<a href="https://threebot.dev/catalog/" rel="noopener">threebot.dev/catalog</a><strong>: copy an MCP config, download a template&#39;s JSON, or use </strong><a href="https://threebot.dev/catalog/#submit" rel="noopener">Submit to Catalog</a>** to open a pull request or issue on <code>swk-tools/threebot-catalog</code>.</p>
+<p>In the app, open <strong>Settings → MCP servers → Browse Catalog</strong> to install MCP servers from the open-source <strong><code>swk-tools/threebot-catalog</code></strong> registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.</p>
 <h3 id="two-trust-tiers">Two Trust Tiers</h3>
 <div class="table-wrap"><table><thead><tr><th>Tier</th><th>Transport</th><th>How It Works</th><th>Security Posture</th></tr></thead><tbody><tr><td><strong>Official Verified</strong></td><td>Streamable HTTP + OAuth</td><td>Hosted directly on the vendor&#39;s official domain (e.g., Linear, GitHub, Notion, Google Workspace). Authenticates via OAuth.</td><td>No local binary execution; no static API keys copied into dotfiles.</td></tr><tr><td><strong>Reviewed Community</strong></td><td>Local <code>stdio</code> command</td><td>Community-maintained local command server reviewed by catalog maintainers with pinned package invocations and typed env schemas.</td><td>Sensitive env vars are marked <code>sensitive: true</code> and stored write-only in T3&#39;s secret store; verified with a staged handshake (<code>initialize</code> + <code>tools/list</code>) before saving.</td></tr></tbody></table></div>
 <p>Before activating any new enabled server, Threebot runs a <strong>staged check</strong> (<code>POST /api/mcp/verify</code>) against a temporary copy without touching existing saved servers. If an HTTP server answers <code>401</code>/<code>403</code> (<strong>Needs sign-in</strong>), click <strong>Save anyway</strong> and then complete OAuth sign-in.</p>
@@ -207,7 +219,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>

@@ -488,6 +488,8 @@ img.pi { border-radius: 4px; }
 .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
 .bento .card { display: flex; flex-direction: column; min-height: 520px; }
 .b-apps { grid-column: span 7; }
+.catalog-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 7px 13px; border-radius: 999px; background: #a97efe17; box-shadow: inset 0 0 0 1px #a97efe40; color: #dccbff; font-size: 14px; font-weight: 500; transition: background .15s, color .15s; }
+.catalog-link:hover { background: #a97efe2a; color: var(--fg); }
 .b-vault { grid-column: span 5; }
 .b-routine { grid-column: 1 / -1; min-height: 0 !important; display: grid !important; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); align-items: center; }
 /* A live little scene at the bottom of a card */
@@ -624,7 +626,12 @@ footer span { max-width: 620px; }
 }
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .nav .links { display: none; }
+  html { scroll-padding-top: 116px; }
+  .nav .wrap { flex-wrap: wrap; height: auto; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a { flex: none; padding: 6px 12px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
   .nav .btn.sm { padding-inline: 12px; }
   .nav .hide-sm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav .stars { margin-left: 0; padding-left: 0; box-shadow: none; }
@@ -758,6 +765,7 @@ footer span { max-width: 620px; }
       <a href="#models" class="opt">Models</a>
       <a href="#compare" class="opt">Compare</a>
       <a href="#film" class="opt">Film</a>
+      <a href="https://threebot.dev/catalog/">Catalog</a>
       <a href="https://threebot.dev/roadmap/">Roadmap</a>
       <a href="https://threebot.dev/docs/">Docs</a>
     </div>
@@ -1020,6 +1028,7 @@ footer span { max-width: 620px; }
           <div class="txt">
             <h3>Connect your apps</h3>
             <p>Gmail, Calendar, GitHub, Linear, Slack, Notion, Stripe: connect the ones a Bot should work with. Powered by Executor.</p>
+            <a class="catalog-link" href="https://threebot.dev/catalog/">Browse the Catalog: 18 MCP connectors &amp; 14 Bot templates <span aria-hidden="true">&rarr;</span></a>
           </div>
           <div class="scene" role="img" aria-label="GitHub, Slack, Linear, Notion, Stripe and Gmail going round a Bot">
             <div class="sky" data-sky>
@@ -1197,7 +1206,7 @@ footer span { max-width: 620px; }
 </main>
 
 <footer class="wrap">
-  <span>Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. · <a href="https://threebot.dev/roadmap/">Roadmap</a> · <a href="https://threebot.dev/docs/">Docs</a> · <a href="https://threebot.dev/vs/grok-bot/">vs Grok Bot</a> · <a href="https://threebot.dev/vs/openclaw/">vs OpenClaw</a> · <a href="https://threebot.dev/llms.txt">llms.txt</a> · <a href="https://threebot.dev/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener">MIT License</a></span>
+  <span>Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. · <a href="https://threebot.dev/catalog/">Catalog</a> · <a href="https://threebot.dev/roadmap/">Roadmap</a> · <a href="https://threebot.dev/docs/">Docs</a> · <a href="https://threebot.dev/vs/grok-bot/">vs Grok Bot</a> · <a href="https://threebot.dev/vs/openclaw/">vs OpenClaw</a> · <a href="https://threebot.dev/llms.txt">llms.txt</a> · <a href="https://threebot.dev/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener">MIT License</a></span>
   <span>Screenshots are of the real app on sample data. Film music: "House Vibes" by Alejandro Magaña, Mixkit.</span>
 </footer>
 

@@ -382,6 +382,7 @@ Threebot listens on \`http://127.0.0.1:3780\` by default.
 
 - [Full text for LLMs](${SITE_ORIGIN}/llms-full.txt): Everything on this site and every canonical guide from \`docs/\` in one Markdown file
 - [Landing page](${SITE_ORIGIN}/): Product overview, live demos, launch film and FAQ
+- [Catalog](${SITE_ORIGIN}/catalog/): Browseable directory of every curated MCP connector (Official Verified remote HTTP + OAuth, Reviewed Community stdio) and Bot template (\`threebot-template-v2\`) from [swk-tools/threebot-catalog](https://github.com/swk-tools/threebot-catalog), with copyable configs, downloadable templates, and a GitHub-native Submit to Catalog form (PR or issue). Machine-readable index: ${SITE_ORIGIN}/catalog/index.json (\`threebot-catalog-v1\`)
 - [Roadmap](${SITE_ORIGIN}/roadmap/): Upcoming features (Soon™) and chronological release history
 - [Documentation hub](${SITE_ORIGIN}/docs/): Overview, install steps, comparisons, FAQ, and all guides
 - [README](${REPO_BLOB_BASE}/README.md): Project overview, screenshots, and quick start
@@ -409,6 +410,7 @@ export function renderLlmsFullTxt(docs: readonly DocDocument[], version: string)
 > Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for. Every Bot is a real T3 Code thread. Free, MIT licensed, $0 markup.
 
 - Website: ${SITE_ORIGIN}/
+- Catalog (MCP connectors & Bot templates): ${SITE_ORIGIN}/catalog/ (source: https://github.com/swk-tools/threebot-catalog, index: ${SITE_ORIGIN}/catalog/index.json)
 - Roadmap: ${SITE_ORIGIN}/roadmap/
 - Docs: ${SITE_ORIGIN}/docs/
 - Short summary: ${SITE_ORIGIN}/llms.txt
@@ -558,6 +560,8 @@ img { display: block; max-width: 100%; height: auto; }
 .brand img { width: 26px; height: 26px; }
 .nav a:not(.brand):not(.btn) { font-size: 14px; color: var(--muted); transition: color .15s; }
 .nav a:not(.brand):not(.btn):hover, .nav a[aria-current="page"] { color: var(--fg); }
+.nav .links { display: flex; align-items: center; gap: 24px; }
+@media (max-width: 1020px) { .nav .links a.opt { display: none; } }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding-inline: 16px; border: 0; border-radius: 999px; background: var(--pill); color: var(--pill-fg); font-size: 14px; font-weight: 500; cursor: pointer; }
 .btn.soft { background: var(--pill-soft); color: var(--fg); }
 .btn.sm { height: 34px; padding-inline: 14px; }
@@ -633,8 +637,13 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
   .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 32px; }
   .toc { position: static; max-height: none; padding: 16px 18px; border-radius: 16px; background: var(--chat); box-shadow: inset 0 0 0 1px var(--line); }
 }
-@media (max-width: 640px) {
-  .nav a:not(.brand):not(.btn) { display: none; }
+@media (max-width: 760px) {
+  html { scroll-padding-top: 112px; }
+  .nav .wrap { flex-wrap: wrap; height: auto; column-gap: 12px; row-gap: 0; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a:not(.brand):not(.btn) { flex: none; padding: 6px 12px; border-radius: 999px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
 }`;
 
 function groupByCategory(docs: readonly DocDocument[]): Array<{ category: string; docs: DocDocument[] }> {
@@ -768,12 +777,15 @@ ${SHARED_DOCS_CSS}
 <nav class="nav" aria-label="Main">
   <div class="wrap">
     <a class="brand" href="/"><img src="/welcome/img/mark.webp" width="26" height="26" alt="" />Threebot</a>
-    <a href="/#how">How it works</a>
-    <a href="/roadmap/">Roadmap</a>
-    <a href="/docs/" aria-current="page">Docs</a>
-    <a href="/vs/grok-bot/">vs Grok Bot</a>
-    <a href="/vs/openclaw/">vs OpenClaw</a>
-    <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    <div class="links">
+      <a href="/#how">How it works</a>
+      <a href="/catalog/">Catalog</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
+      <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
   </div>
 </nav>
@@ -794,6 +806,7 @@ ${SHARED_DOCS_CSS}
     <div class="toc-title">Guides</div>
 ${tocGuides}
     <div class="toc-sep"></div>
+    <a href="/catalog/">Catalog: connectors &amp; templates</a>
     <a href="/roadmap/">Roadmap</a>
     <a href="/vs/grok-bot/">Threebot vs Grok Bot (full)</a>
     <a href="/vs/openclaw/">Threebot vs OpenClaw (full)</a>
@@ -968,7 +981,7 @@ npm start</code></pre>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>
@@ -1023,12 +1036,15 @@ ${SHARED_DOCS_CSS}
 <nav class="nav" aria-label="Main">
   <div class="wrap">
     <a class="brand" href="/"><img src="/welcome/img/mark.webp" width="26" height="26" alt="" />Threebot</a>
-    <a href="/#how">How it works</a>
-    <a href="/roadmap/">Roadmap</a>
-    <a href="/docs/" aria-current="page">Docs</a>
-    <a href="/vs/grok-bot/">vs Grok Bot</a>
-    <a href="/vs/openclaw/">vs OpenClaw</a>
-    <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    <div class="links">
+      <a href="/#how">How it works</a>
+      <a href="/catalog/">Catalog</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
+      <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
+    </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
   </div>
 </nav>
@@ -1048,7 +1064,7 @@ ${allGuidesNav}
     <h1>${escapeHtml(doc.title)}</h1>
     ${ledeHtml ? `<p class="lede">${ledeHtml}</p>` : doc.summary ? `<p class="lede">${escapeHtml(doc.summary)}</p>` : ""}
     <div class="meta-links">
-      <a class="btn soft" href="/docs/">All docs</a>
+      ${doc.slug === "catalog-templates" ? `<a class="btn" href="${SITE_ORIGIN}/catalog/">Browse the Catalog</a>\n      ` : ""}<a class="btn soft" href="/docs/">All docs</a>
       <a class="btn soft" href="${escapeHtml(sourceUrl)}" rel="noopener">View Markdown</a>
       <a class="btn soft" href="/llms.txt">llms.txt</a>
     </div>
@@ -1061,7 +1077,7 @@ ${html}
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>
@@ -1072,6 +1088,7 @@ ${html}
 export function renderSitemapXml(docs: readonly DocDocument[]): string {
   const staticUrls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: `${SITE_ORIGIN}/`, changefreq: "weekly", priority: "1.0" },
+    { loc: `${SITE_ORIGIN}/catalog/`, changefreq: "daily", priority: "0.9" },
     { loc: `${SITE_ORIGIN}/roadmap/`, changefreq: "weekly", priority: "0.9" },
     { loc: `${SITE_ORIGIN}/docs/`, changefreq: "weekly", priority: "0.9" },
     ...docs.map((doc) => ({ loc: `${SITE_ORIGIN}/docs/${doc.slug}/`, changefreq: "weekly", priority: "0.8" })),

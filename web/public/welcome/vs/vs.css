@@ -124,7 +124,12 @@ footer span { max-width: 620px; }
 
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .nav .links { display: none; }
+  html { scroll-padding-top: 116px; }
+  .nav .wrap { flex-wrap: wrap; height: auto; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a { flex: none; padding: 6px 12px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
   .cta .btn { flex: 1 1 auto; }
   .reasons { grid-template-columns: minmax(0, 1fr); }
   .compare table, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto !important; }

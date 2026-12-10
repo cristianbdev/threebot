@@ -3,6 +3,7 @@
 > Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for. Every Bot is a real T3 Code thread. Free, MIT licensed, $0 markup.
 
 - Website: https://threebot.dev/
+- Catalog (MCP connectors & Bot templates): https://threebot.dev/catalog/ (source: https://github.com/swk-tools/threebot-catalog, index: https://threebot.dev/catalog/index.json)
 - Roadmap: https://threebot.dev/roadmap/
 - Docs: https://threebot.dev/docs/
 - Short summary: https://threebot.dev/llms.txt
@@ -475,7 +476,9 @@ Extend your Bots safely with curated MCP servers from `swk-tools/threebot-catalo
 
 #### 1. Curated MCP Store (`swk-tools/threebot-catalog`)
 
-Open **Settings → MCP servers → Browse Store** to install MCP servers from the open-source **`swk-tools/threebot-catalog`** registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.
+Browse every connector and template on the web at **[threebot.dev/catalog](https://threebot.dev/catalog/)**: copy an MCP config, download a template's JSON, or use **[Submit to Catalog](https://threebot.dev/catalog/#submit)** to open a pull request or issue on `swk-tools/threebot-catalog`.
+
+In the app, open **Settings → MCP servers → Browse Catalog** to install MCP servers from the open-source **`swk-tools/threebot-catalog`** registry. Every entry displays its verified icon, transport type, harness compatibility (Claude Code, Codex, Grok Build, OpenCode, Pi, Antigravity), and required credentials.
 
 ##### Two Trust Tiers
 

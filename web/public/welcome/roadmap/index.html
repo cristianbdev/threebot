@@ -215,7 +215,12 @@ footer span { max-width: 620px; }
 }
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .nav .links { display: none; }
+  html { scroll-padding-top: 116px; }
+  .nav .wrap { flex-wrap: wrap; height: auto; }
+  .nav .brand { height: 56px; }
+  .nav .links { order: 9; flex: 1 0 100%; gap: 4px; margin: 0 -4px; padding: 0 0 9px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .nav .links::-webkit-scrollbar { display: none; }
+  .nav .links a { flex: none; padding: 6px 12px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
   .nav .btn.sm { padding-inline: 12px; }
   .nav .hide-sm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav .stars { margin-left: 0; padding-left: 0; box-shadow: none; }
@@ -257,6 +262,7 @@ footer span { max-width: 620px; }
     <div class="links">
       <a href="/#how">Product</a>
       <a href="/#models" class="opt">Models</a>
+      <a href="/catalog/">Catalog</a>
       <a href="/roadmap/" aria-current="page">Roadmap</a>
       <a href="/docs/">Docs</a>
       <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
@@ -466,13 +472,13 @@ footer span { max-width: 620px; }
       <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
       <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>100</span><span class="sr"> stars</span></span></a>
     </div>
-    <p class="see">See also <a href="/">Home</a><a href="/docs/">Docs</a><a href="/vs/grok-bot/">vs Grok Bot</a><a href="/vs/openclaw/">vs OpenClaw</a><a href="https://github.com/swk-tools/threebot/releases" rel="noopener">All GitHub Releases</a></p>
+    <p class="see">See also <a href="/">Home</a><a href="/catalog/">Catalog</a><a href="/docs/">Docs</a><a href="/vs/grok-bot/">vs Grok Bot</a><a href="/vs/openclaw/">vs OpenClaw</a><a href="https://github.com/swk-tools/threebot/releases" rel="noopener">All GitHub Releases</a></p>
   </div>
 </main>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 
 <script>

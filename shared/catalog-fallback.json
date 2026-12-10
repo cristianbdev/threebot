@@ -42,6 +42,8 @@
       "vendor": "Atlassian",
       "homepage": "https://www.atlassian.com",
       "docsUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/",
+      "icon": "v1/icons/atlassian.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/atlassian.svg",
       "tags": [
         "jira",
         "confluence",
@@ -66,6 +68,8 @@
       "vendor": "Cloudflare",
       "homepage": "https://www.cloudflare.com",
       "docsUrl": "https://developers.cloudflare.com/agents/model-context-protocol/",
+      "icon": "v1/icons/cloudflare.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/cloudflare.svg",
       "tags": [
         "edge",
         "workers",
@@ -90,6 +94,8 @@
       "vendor": "Figma",
       "homepage": "https://www.figma.com",
       "docsUrl": "https://help.figma.com/hc/en-us/articles/32132100833559",
+      "icon": "v1/icons/figma.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/figma.svg",
       "tags": [
         "design",
         "ui",
@@ -114,6 +120,8 @@
       "vendor": "GitHub",
       "homepage": "https://github.com",
       "docsUrl": "https://github.com/github/github-mcp-server",
+      "icon": "v1/icons/github.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/github.svg",
       "tags": [
         "git",
         "prs",
@@ -139,6 +147,8 @@
       "vendor": "Linear",
       "homepage": "https://linear.app",
       "docsUrl": "https://linear.app/docs/mcp",
+      "icon": "v1/icons/linear.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/linear.svg",
       "tags": [
         "issues",
         "roadmap",
@@ -163,6 +173,8 @@
       "vendor": "Notion",
       "homepage": "https://www.notion.so",
       "docsUrl": "https://developers.notion.com/docs/mcp",
+      "icon": "v1/icons/notion.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/notion.svg",
       "tags": [
         "docs",
         "wiki",
@@ -187,6 +199,8 @@
       "vendor": "Sentry",
       "homepage": "https://sentry.io",
       "docsUrl": "https://docs.sentry.io/product/sentry-mcp/",
+      "icon": "v1/icons/sentry.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/sentry.svg",
       "tags": [
         "errors",
         "monitoring",
@@ -211,6 +225,8 @@
       "vendor": "Stripe",
       "homepage": "https://stripe.com",
       "docsUrl": "https://docs.stripe.com/mcp",
+      "icon": "v1/icons/stripe.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/stripe.svg",
       "tags": [
         "billing",
         "payments",
@@ -235,6 +251,8 @@
       "vendor": "Supabase",
       "homepage": "https://supabase.com",
       "docsUrl": "https://supabase.com/docs/guides/getting-started/mcp",
+      "icon": "v1/icons/supabase.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/supabase.svg",
       "tags": [
         "postgres",
         "database",
@@ -259,6 +277,8 @@
       "vendor": "Tuyo",
       "homepage": "https://tuyo.com",
       "docsUrl": "https://docs.tuyo.com",
+      "icon": "v1/icons/tuyo.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/tuyo.svg",
       "tags": [
         "treasury",
         "accounting",
@@ -283,6 +303,8 @@
       "vendor": "Vercel",
       "homepage": "https://vercel.com",
       "docsUrl": "https://vercel.com/docs/mcp/vercel-mcp",
+      "icon": "v1/icons/vercel.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/vercel.svg",
       "tags": [
         "deployments",
         "hosting",
@@ -307,6 +329,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://modelcontextprotocol.io",
       "docsUrl": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+      "icon": "v1/icons/filesystem.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/filesystem.svg",
       "tags": [
         "files",
         "local",
@@ -334,6 +358,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://drive.google.com",
       "docsUrl": "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/gdrive",
+      "icon": "v1/icons/google-drive.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/google-drive.svg",
       "tags": [
         "drive",
         "docs",
@@ -368,6 +394,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://modelcontextprotocol.io",
       "docsUrl": "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
+      "icon": "v1/icons/memory.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/memory.svg",
       "tags": [
         "memory",
         "graph",
@@ -402,6 +430,8 @@
       "vendor": "Microsoft Playwright",
       "homepage": "https://playwright.dev",
       "docsUrl": "https://github.com/microsoft/playwright-mcp",
+      "icon": "v1/icons/playwright.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/playwright.svg",
       "tags": [
         "browser",
         "automation",
@@ -428,6 +458,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://modelcontextprotocol.io",
       "docsUrl": "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/postgres",
+      "icon": "v1/icons/postgres-readonly.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/postgres-readonly.svg",
       "tags": [
         "postgres",
         "sql",
@@ -462,6 +494,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://slack.com",
       "docsUrl": "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/slack",
+      "icon": "v1/icons/slack.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/slack.svg",
       "tags": [
         "slack",
         "chat",
@@ -503,6 +537,8 @@
       "vendor": "Model Context Protocol Community",
       "homepage": "https://modelcontextprotocol.io",
       "docsUrl": "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/sqlite",
+      "icon": "v1/icons/sqlite.svg",
+      "iconUrl": "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/icons/sqlite.svg",
       "tags": [
         "sqlite",
         "sql",

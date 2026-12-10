@@ -19,6 +19,7 @@ import { McpServerIcon } from "./McpServerIcon";
 import { Modal, Pill, Spinner } from "./ui";
 import { mcpApi, type McpServerInput, type McpValueInput } from "../lib/mcp";
 import {
+  connectorIconUrl,
   connectorToMcpInput,
   fetchCatalog,
   isSafeStdioArg,
@@ -29,6 +30,45 @@ import {
   type CatalogTrustTier,
 } from "../lib/catalog";
 import { toast } from "../store";
+
+/**
+ * A connector's brand logo from the catalog (`iconUrl`, or its repo `icon`). The catalog draws its marks for a dark
+ * ground (GitHub, Notion and Vercel are white), so they sit on a fixed dark tile that reads in light and dark themes.
+ * Offline, blocked or broken icons fall back to the transport glyph (globe / terminal).
+ */
+export function ConnectorLogo({ connector, size = 34 }: { connector: CatalogConnector; size?: number }) {
+  const src = connectorIconUrl(connector);
+  const [broken, setBroken] = useState<string | null>(null);
+  if (!src || broken === src) {
+    return (
+      <span data-connector-logo="fallback" className="contents">
+        <McpServerIcon command={connector.transport === "stdio"} size={size} />
+      </span>
+    );
+  }
+  return (
+    <span
+      data-connector-logo="image"
+      aria-hidden="true"
+      className="grid shrink-0 place-items-center overflow-hidden rounded-lg bg-[#17151f] ring-1 ring-line"
+      style={{ width: size, height: size }}
+    >
+      <img
+        src={src}
+        alt=""
+        width={size}
+        height={size}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        draggable={false}
+        className="object-contain"
+        style={{ width: Math.round(size * 0.62), height: Math.round(size * 0.62) }}
+        onError={() => setBroken(src)}
+      />
+    </span>
+  );
+}
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -270,7 +310,7 @@ export function CatalogStore({
                 className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-4 transition-colors hover:border-line-strong"
               >
                 <div className="flex items-start gap-3">
-                  <McpServerIcon command={isStdio} size={34} />
+                  <ConnectorLogo connector={connector} size={34} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="text-[14px] font-semibold text-fg">{connector.name}</h3>
