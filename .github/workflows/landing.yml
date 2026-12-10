@@ -51,7 +51,7 @@ jobs:
           cp -R web/public/welcome/roadmap _site/roadmap
           # The catalog directory: /catalog/ (and /welcome/catalog/), with its bundled index.json and icons.
           cp -R web/public/welcome/catalog _site/catalog
-          # The comparison pages: /vs/grok-bot/ and /vs/openclaw/.
+          # The comparison pages: /vs/grok-bot/, /vs/openclaw/ and /vs/kinbot/.
           cp -R web/public/welcome/vs _site/vs
           cp web/public/welcome/robots.txt _site/robots.txt
           cp web/public/welcome/sitemap.xml _site/sitemap.xml
@@ -106,6 +106,8 @@ jobs:
               sed -i "s|releases/download/v[0-9.]*/Threebot-Setup-[0-9.]*\.exe|releases/download/v$version/Threebot-Setup-$version.exe|g" _site/index.html _site/welcome/index.html
             fi
             sed -i "s|\"softwareVersion\": \"[^\"]*\"|\"softwareVersion\": \"$version\"|" _site/index.html _site/welcome/index.html _site/docs/index.html _site/welcome/docs/index.html _site/roadmap/index.html _site/welcome/roadmap/index.html _site/catalog/index.html _site/welcome/catalog/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
+            # The comparison tables label the Threebot column with the release they describe.
+            sed -i "s|<small class=\"ver\">v[0-9.]*</small>|<small class=\"ver\">v$version</small>|g" _site/index.html _site/welcome/index.html _site/vs/*/index.html _site/welcome/vs/*/index.html
             grep -c "Threebot $version</b>" _site/index.html
           else
             echo "No latest release found; keeping the version in the page."

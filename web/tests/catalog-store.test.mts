@@ -195,6 +195,12 @@ test("TemplateStore filters categories, previews v2 detail sheet with zero-token
     assert.ok(prLink, "pre-filled GitHub PR link rendered");
     assert.match(prLink.href, /^https:\/\/github\.com\/swk-tools\/threebot-catalog\/new\/main\?/);
     assert.equal(new URL(prLink.href).searchParams.get("filename"), "templates/audit-helper.json");
+
+    // …and a second way to share: copy the JSON and land on threebot.dev's Submit form, paste box open.
+    const siteLink = shareModal.querySelector<HTMLAnchorElement>("a[data-catalog-site-submit]");
+    assert.ok(siteLink, "Submit to threebot.dev/catalog link rendered");
+    assert.equal(siteLink.href, "https://threebot.dev/catalog/?submit=template#submit");
+    assert.match(siteLink.textContent ?? "", /Submit to threebot\.dev\/catalog/);
   } finally {
     globalThis.fetch = previousFetch;
     await act(async () => root.unmount());

@@ -207,6 +207,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
       <a href="/docs/" aria-current="page">Docs</a>
       <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
       <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="/vs/kinbot/" class="opt">vs KinBot</a>
       <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
     </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
@@ -245,6 +246,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="/roadmap/">Roadmap</a>
     <a href="/vs/grok-bot/">Threebot vs Grok Bot (full)</a>
     <a href="/vs/openclaw/">Threebot vs OpenClaw (full)</a>
+    <a href="/vs/kinbot/">Threebot vs KinBot (full)</a>
     <a href="/llms.txt">llms.txt summary</a>
     <a href="/llms-full.txt">llms-full.txt</a>
     <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub repository</a>
@@ -410,6 +412,9 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
 
       <h3>Threebot vs OpenClaw</h3>
       <p>Both Threebot and OpenClaw are open-source, self-hosted personal AI agent apps. The key architectural difference is that Threebot does not build a separate agent runtime from scratch — it builds directly on <strong>T3 Code</strong>. That gives Threebot immediate access to T3's multi-provider harnesses, delegated worktree threads, headless browser, encrypted secret requests, scheduled tasks, and multi-machine environments, while keeping the Threebot codebase small and focused on the personal-agent experience. Read the full <a href="/vs/openclaw/">Threebot vs OpenClaw</a> comparison.</p>
+
+      <h3>Threebot vs KinBot</h3>
+      <p>KinBot is another open-source, self-hosted agent platform: its own runtime of persistent "Kins" that reach you through chat apps like Telegram, Discord and Signal. Threebot instead runs every Bot as a real T3 Code thread on the subscriptions you already have, and ships a built-in Kinbot importer so your agents' instructions, memory and skills come along. Read the full <a href="/vs/kinbot/">Threebot vs KinBot</a> comparison.</p>
     </section>
 
     <section id="install">
@@ -515,7 +520,7 @@ npm start</code></pre>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/vs/kinbot/">vs KinBot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>

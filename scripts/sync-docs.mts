@@ -350,7 +350,8 @@ Threebot does not sell AI subscriptions or host your data. Everything runs on yo
 - **Markdown memory + \`memory_search\`:** Per-Bot \`MEMORY.md\` plus shared memory, editable in the Memory tab with snapshot budget warnings and read-only \`memory_search\`.
 - **Routines:** Natural-language schedules, quiet \`(pass)\` runs, Fallback Model Chains (up to 6 models / 3 provider families), Zero-Token Gate Scripts (\`T3_GATE_STATE_FILE\`), progress notes, and inline editing.
 - **Themes & customizability:** Open VSX theme browser, VS Code Theme JSON import, up to 100 KB sanitized custom CSS, typography/density, per-Bot accent tinting, and Match T3 Code theme.
-- **MCP Store, T3 Labs MCP Gateway & Bot Templates:** Official Verified HTTP OAuth and reviewed Community stdio servers from \`swk-tools/threebot-catalog\`, \`threebot-template-v2\` sharing, and importers for MCP configs, sessions, OpenClaw, and Kinbot.
+- **Settings → Apps, public catalog & Bot Templates:** One Settings → Apps screen (Connected and Browse) for hosted and MCP apps; Official Verified HTTP OAuth and reviewed Community stdio servers from \`swk-tools/threebot-catalog\`, browsable at ${SITE_ORIGIN}/catalog/ with 18 brand logos, shareable card links and community submissions; \`threebot-template-v2\` sharing (Share as Template → Submit to threebot.dev/catalog); and importers for MCP configs, sessions, OpenClaw, and Kinbot.
+- **Skills sync across harnesses:** Each Bot keeps skills in a canonical \`.bot/skills/\` folder projected into Claude, Codex, Antigravity, and Pi.
 - **Mobile PWA (iOS & Android):** Installable Home Screen PWA / Chrome WebAPK with Web Push deep links, camera/photo/file attachments, PWA Share Target, and phone MCP OAuth PKCE flow.
 - **Remote access & security hardening:** One-click Tailscale (\`*.ts.net\`, \`TAILSCALE_SOCKET\`, \`svc:threebot\`), Cloudflare Tunnel, Cloudflare Access with Google sign-in, scoped revocable Bot MCP tokens, optional OS-user/Docker sandboxing, and Stable/Nightly dual-channel updates with automatic rollback.
 - **Multi-machine, Rooms, Needs You & Vault:** Multi-Bot Rooms, unified Needs You attention inbox, \`Cmd+K\` command palette, AES-256-GCM encrypted Vault, and connected apps via [Executor](https://executor.sh).
@@ -377,6 +378,7 @@ Threebot listens on \`http://127.0.0.1:3780\` by default.
 
 - [Threebot vs Grok Bot](${SITE_ORIGIN}/vs/grok-bot/): Self-hosted, open-source Grok Bot alternative. Your machine instead of xAI's cloud, your own subscriptions (including Grok via Grok Build) instead of one vendor's models, MIT instead of closed source.
 - [Threebot vs OpenClaw](${SITE_ORIGIN}/vs/openclaw/): Both are open-source and self-hosted. OpenClaw runs its own gateway and agent runtime; Threebot has none of its own, so every Bot is a real T3 Code thread with T3's providers, subagents, browser and linked machines.
+- [Threebot vs KinBot](${SITE_ORIGIN}/vs/kinbot/): Both are open-source and self-hosted. KinBot runs its own runtime of persistent Kins that reach you through chat apps; every Threebot Bot is a real T3 Code thread on the subscriptions you already have, with $0 markup and a built-in Kinbot importer.
 
 ## Documentation & guides
 
@@ -416,7 +418,7 @@ export function renderLlmsFullTxt(docs: readonly DocDocument[], version: string)
 - Short summary: ${SITE_ORIGIN}/llms.txt
 - Repository: https://github.com/swk-tools/threebot
 - Latest release: https://github.com/swk-tools/threebot/releases/latest (${version})
-- License: MIT. Threebot is an independent project, not affiliated with or endorsed by T3 Tools Inc., xAI, or OpenClaw.
+- License: MIT. Threebot is an independent project, not affiliated with or endorsed by T3 Tools Inc., xAI, OpenClaw, or KinBot.
 
 ---
 
@@ -459,10 +461,14 @@ Full page: ${SITE_ORIGIN}/vs/grok-bot/
 | | Threebot | Grok Bot |
 |---|---|---|
 | Hosting | Self-hosted on your own Mac, Linux or Windows machine, or a server you run | Hosted by xAI |
+| Install | One command or a Windows \`.exe\`; Node and T3 Code set up for you, then a 1–3 step first run | Sign up for xAI's hosted service |
 | Pricing | Free; $0 markup on the subscriptions you already have, or local models | Set by xAI |
 | Models | Anything T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Gemini via Antigravity, Pi, Hermes and other ACP agents, Ollama | xAI's Grok models |
 | Memory | Plain Markdown files on your disk, searchable with \`memory_search\` | Kept in xAI's service |
+| Apps & skills | One Settings → Apps, a public catalog of 18 brand-logo connectors and Bot templates, skills in \`.bot/skills/\` synced to Claude, Codex, Antigravity and Pi | Integrations chosen by xAI |
 | Logins | Encrypted Vault on your machine; Bots fill logins without seeing the password | Connected through xAI's service |
+| Visuals & usage | Live interactive HTML and Mermaid visualizations, plus a Usage Dashboard | What xAI's app shows |
+| Look & language | T3-parity theme engine with Open VSX themes, 8 built-in languages | xAI's app design |
 | Phone | Installable PWA (iOS & Android) with push, Share Target, and approvals over Tailscale or Cloudflare | xAI's own app |
 | Multi-machine | Bots start T3 threads and subagents on any machine linked in T3 Code | Works from xAI's cloud |
 | License | MIT open source | Closed source |
@@ -477,13 +483,35 @@ Full page: ${SITE_ORIGIN}/vs/openclaw/
 |---|---|---|
 | Agent runtime | None of its own; every Bot is a long-lived T3 Code thread | Its own gateway and agent runtime |
 | Hosting | Self-hosted next to T3 Code | Self-hosted |
+| Install | One command or a Windows \`.exe\`; Node and T3 Code set up for you, then a 1–3 step first run | Its own installer and onboarding |
 | Models | Anything T3 Code runs, with the subscriptions you already signed into | The model providers you configure in OpenClaw |
 | Pricing | Free, $0 markup | Free; you pay your model providers |
 | Work it can do | Starts T3 threads, worktrees and subagents, with T3's browser, MCP servers and skills | OpenClaw's own tools, skills and sessions |
+| Apps & catalog | One Settings → Apps, a public catalog of 18 brand-logo connectors and Bot templates, skills synced across harnesses | Its own skills and plugins |
 | Memory | Per-Bot \`MEMORY.md\` plus shared memory, searchable with \`memory_search\` | Files in its own workspace |
 | Where you talk | Its own installable phone and desktop app with push, approvals and a Needs You inbox | Chat apps such as WhatsApp, Telegram, Slack and Discord, plus its control UI |
+| Moving over | Built-in OpenClaw importer (\`SOUL.md\`, memory, skills), previewed first | Your workspace stays plain files |
 | Multi-machine | Any machine linked in T3 Code | Devices paired to its gateway |
 | License | MIT | Open source (MIT) |
+
+### Threebot vs KinBot
+
+Full page: ${SITE_ORIGIN}/vs/kinbot/
+
+**Short answer:** Threebot and KinBot are both open-source, self-hosted personal AI agents, but Threebot has no agent runtime of its own: every Threebot Bot is a real T3 Code thread. So it runs on the subscriptions you already signed into (Claude, Codex, Gemini, Cursor, Grok, Pi or local models through Ollama) with $0 markup, and a built-in Kinbot importer brings your existing agents along. KinBot's repository is archived; its author continues the project as Hivekeep.
+
+| | Threebot | KinBot |
+|---|---|---|
+| Agent runtime | None of its own; every Bot is a long-lived T3 Code thread | Its own runtime: a single Bun process with an embedded SQLite database |
+| Install | One command or a Windows \`.exe\`; Node and T3 Code set up for you, then a 1–3 step first run | Docker, Docker Compose or its install script, then an onboarding wizard |
+| Models & pricing | Anything T3 Code runs, free with $0 markup | The LLM providers you configure in KinBot; free, you pay your providers |
+| Agents | Bots with a face, T3 subagents and worktrees, Rooms where several Bots talk | Kins with their own identity that message each other, delegate and spawn sub-agents |
+| Memory | Per-Bot \`MEMORY.md\` plus shared memory, searchable with \`memory_search\` | Continuous memory with vector and full-text search |
+| Apps & skills | One Settings → Apps, a public catalog of 18 brand-logo connectors, skills in \`.bot/skills/\` synced across harnesses | 100+ built-in tools, MCP servers, custom tools and plugins |
+| Automation | Routines with fallback model chains and zero-token gate scripts | Cron jobs and webhooks |
+| Where you talk | Its own installable phone and desktop app (PWA) with push, approvals and 8 languages | Its web app plus Telegram, Discord, Slack, WhatsApp, Signal and Matrix |
+| Moving over | Built-in Kinbot importer (instructions, memory, skills), previewed first | Agents and memory live in its own data folder and database |
+| License | MIT | Open source (AGPL-3.0) |
 
 ---
 
@@ -519,6 +547,9 @@ Yes. It is a free, open-source, self-hosted alternative to Grok Bot that runs on
 
 **Is Threebot an OpenClaw alternative?**
 Yes, especially if you use T3 Code: every Threebot Bot is a real T3 Code thread rather than a session in a separate runtime. You can also import existing OpenClaw workspaces directly into Threebot. See ${SITE_ORIGIN}/vs/openclaw/.
+
+**Is Threebot a KinBot alternative?**
+Yes. Both are open-source and self-hosted; Threebot runs every Bot as a real T3 Code thread on the subscriptions you already have, and its Import from existing agents dialog has a Kinbot tab that previews and imports your agents' instructions, memory and skills. See ${SITE_ORIGIN}/vs/kinbot/.
 
 **Do I need another AI subscription?**
 No. Bots run on the providers you already use with T3 Code, or on local models. Threebot has no account of its own.
@@ -784,6 +815,7 @@ ${SHARED_DOCS_CSS}
       <a href="/docs/" aria-current="page">Docs</a>
       <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
       <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="/vs/kinbot/" class="opt">vs KinBot</a>
       <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
     </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
@@ -810,6 +842,7 @@ ${tocGuides}
     <a href="/roadmap/">Roadmap</a>
     <a href="/vs/grok-bot/">Threebot vs Grok Bot (full)</a>
     <a href="/vs/openclaw/">Threebot vs OpenClaw (full)</a>
+    <a href="/vs/kinbot/">Threebot vs KinBot (full)</a>
     <a href="/llms.txt">llms.txt summary</a>
     <a href="/llms-full.txt">llms-full.txt</a>
     <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub repository</a>
@@ -876,6 +909,9 @@ ${guidesMarkup}
 
       <h3>Threebot vs OpenClaw</h3>
       <p>Both Threebot and OpenClaw are open-source, self-hosted personal AI agent apps. The key architectural difference is that Threebot does not build a separate agent runtime from scratch — it builds directly on <strong>T3 Code</strong>. That gives Threebot immediate access to T3's multi-provider harnesses, delegated worktree threads, headless browser, encrypted secret requests, scheduled tasks, and multi-machine environments, while keeping the Threebot codebase small and focused on the personal-agent experience. Read the full <a href="/vs/openclaw/">Threebot vs OpenClaw</a> comparison.</p>
+
+      <h3>Threebot vs KinBot</h3>
+      <p>KinBot is another open-source, self-hosted agent platform: its own runtime of persistent "Kins" that reach you through chat apps like Telegram, Discord and Signal. Threebot instead runs every Bot as a real T3 Code thread on the subscriptions you already have, and ships a built-in Kinbot importer so your agents' instructions, memory and skills come along. Read the full <a href="/vs/kinbot/">Threebot vs KinBot</a> comparison.</p>
     </section>
 
     <section id="install">
@@ -981,7 +1017,7 @@ npm start</code></pre>
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/vs/kinbot/">vs KinBot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>
@@ -1043,6 +1079,7 @@ ${SHARED_DOCS_CSS}
       <a href="/docs/" aria-current="page">Docs</a>
       <a href="/vs/grok-bot/" class="opt">vs Grok Bot</a>
       <a href="/vs/openclaw/" class="opt">vs OpenClaw</a>
+      <a href="/vs/kinbot/" class="opt">vs KinBot</a>
       <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
     </div>
     <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
@@ -1077,7 +1114,7 @@ ${html}
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/vs/kinbot/">vs KinBot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>
@@ -1094,6 +1131,7 @@ export function renderSitemapXml(docs: readonly DocDocument[]): string {
     ...docs.map((doc) => ({ loc: `${SITE_ORIGIN}/docs/${doc.slug}/`, changefreq: "weekly", priority: "0.8" })),
     { loc: `${SITE_ORIGIN}/vs/grok-bot/`, changefreq: "monthly", priority: "0.8" },
     { loc: `${SITE_ORIGIN}/vs/openclaw/`, changefreq: "monthly", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/vs/kinbot/`, changefreq: "monthly", priority: "0.8" },
     { loc: `${SITE_ORIGIN}/llms.txt`, changefreq: "weekly", priority: "0.6" },
     { loc: `${SITE_ORIGIN}/llms-full.txt`, changefreq: "weekly", priority: "0.6" },
   ];

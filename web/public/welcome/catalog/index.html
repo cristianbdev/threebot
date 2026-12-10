@@ -196,6 +196,7 @@ h1 .dim { color: var(--ghost); }
 .card { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px; border-radius: 22px; background: linear-gradient(180deg, #14121f, var(--card) 62%); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 #ffffff0d; transition: box-shadow .22s, transform .22s var(--ease); }
 .card:hover { box-shadow: inset 0 0 0 1px var(--line-2), inset 0 1px 0 #ffffff14; }
 .card:target, .card.flash { box-shadow: inset 0 0 0 1px #a97efe99, 0 0 0 4px #a97efe22; }
+.card.linked { box-shadow: inset 0 0 0 1.5px var(--violet), 0 0 0 4px #a97efe2e; }
 .card-top { display: flex; align-items: flex-start; gap: 14px; }
 .card-title { min-width: 0; flex: 1; }
 .card h3 { font-size: 18px; line-height: 1.28; font-weight: 500; letter-spacing: -.015em; overflow-wrap: anywhere; }
@@ -342,6 +343,15 @@ dialog.modal[open] { display: flex; flex-direction: column; animation: pop .28s 
 .kind button[aria-pressed="true"] { background: var(--fg); color: #0b0a12; }
 .kind button small { font: 400 11px/1 var(--mono); opacity: .7; margin-left: 6px; }
 fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+.importer { margin-top: 16px; padding: 12px 14px; border-radius: 16px; background: #a97efe0b; box-shadow: inset 0 0 0 1px #a97efe33; }
+.importer summary { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; list-style: none; }
+.importer summary::-webkit-details-marker { display: none; }
+.importer summary svg { width: 15px; height: 15px; color: var(--violet); }
+.importer summary small { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--faint); }
+.importer p { margin-top: 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.importer .field { margin-top: 10px; }
+.importer .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.importer .row .err { font-size: 12px; color: #ff9aab; }
 fieldset[hidden] { display: none; }
 legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ghost); }
 .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
@@ -441,6 +451,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   .m-head { padding: 14px 16px; }
   .m-head p { display: none; }
   .m-form { padding: 16px 16px 22px; }
+  .importer summary small { display: none; }
   .m-side { padding: 16px; }
   .fgrid, .radios { grid-template-columns: minmax(0, 1fr); }
   .avatar-row { align-items: flex-start; }
@@ -479,6 +490,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   <symbol id="i-x" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m4 4 8 8M12 4l-8 8"/></symbol>
   <symbol id="i-plus" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 3v10M3 8h10"/></symbol>
   <symbol id="i-ext" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 7.5 8.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M6.6 9.4a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0L2.9 8.9a3 3 0 0 0 4.2 4.2l.9-.9"/></symbol>
   <symbol id="i-plug" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M5.5 1.8v3M10.5 1.8v3M3.8 4.8h8.4v2.4a4.2 4.2 0 0 1-8.4 0zM8 11.4v2.8"/></symbol>
   <symbol id="i-bot" viewBox="0 0 16 16"><rect x="2.5" y="4.5" width="11" height="8.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 2v2.5M6 8.4v1M10 8.4v1"/></symbol>
   <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 4.8V8l2.2 1.4"/></symbol>
@@ -551,7 +563,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
 
   <section class="howto" aria-labelledby="howto-title">
     <h2 id="howto-title">Install from here or from the app</h2>
-    <div class="step"><span class="num">1</span><b>In Threebot</b>Open <b>Settings &rarr; MCP servers &rarr; Browse Catalog</b> and pick a connector. Official servers connect through OAuth; community stdio servers open a security review of the exact command, args and env before anything runs.</div>
+    <div class="step"><span class="num">1</span><b>In Threebot</b>Open <b>Settings &rarr; Apps &rarr; Browse</b> and pick a connector. Official servers connect through OAuth; community stdio servers open a security review of the exact command, args and env before anything runs.</div>
     <div class="step"><span class="num">2</span><b>Any MCP client</b>Copy a connector's config and paste it into T3 Code, Claude, Codex, Cursor, Antigravity, OpenCode or any ACP harness that speaks MCP. Remote servers need no local install.</div>
     <div class="step"><span class="num">3</span><b>Bot templates</b>In Threebot, choose <b>Browse Templates</b> in the sidebar &mdash; every template here appears there, ready to create a Bot. Download a template's <code>.json</code> to keep, fork or share it. See the <a href="/docs/catalog-templates/">Catalog &amp; Templates guide</a>.</div>
   </section>
@@ -570,7 +582,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
 
 <footer class="wrap">
   <span>Threebot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. Catalog entries live in <a href="https://github.com/swk-tools/threebot-catalog" rel="noopener">swk-tools/threebot-catalog</a>; vendor names and marks belong to their owners.</span>
-  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/catalog/">Catalog</a> · <a href="/roadmap/">Roadmap</a> · <a href="/docs/">Docs</a> · <a href="/vs/grok-bot/">vs Grok Bot</a> · <a href="/vs/openclaw/">vs OpenClaw</a> · <a href="/vs/kinbot/">vs KinBot</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
 </footer>
 
 <dialog class="modal" id="submit-dialog" aria-labelledby="submit-title" data-dialog>
@@ -587,6 +599,17 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
         <button type="button" aria-pressed="true" data-kind="connector">MCP Connector<small>v1</small></button>
         <button type="button" aria-pressed="false" data-kind="template">Bot Template<small>v2</small></button>
       </div>
+
+      <details class="importer" data-importer>
+        <summary><svg aria-hidden="true"><use href="#i-copy"/></svg>Paste JSON to fill the form<small>from Threebot or a .json file</small></summary>
+        <p data-import-hint>Paste a <code>threebot-template-v2</code> or <code>threebot-connector-v1</code> JSON (in Threebot: <b>Share as Template &rarr; Submit to threebot.dev/catalog</b> copies it for you). Every field is filled in and checked here, secrets guard included, before anything leaves this page.</p>
+        <div class="field"><label class="sr" for="import-json">Template or connector JSON</label><textarea id="import-json" class="mono" maxlength="100000" spellcheck="false" placeholder='{ "schemaVersion": "threebot-template-v2", … }' data-import-text></textarea></div>
+        <div class="row">
+          <button type="button" class="btn xs" data-import-fill>Fill the form</button>
+          <button type="button" class="btn xs ghost" data-import-paste hidden><svg aria-hidden="true"><use href="#i-copy"/></svg>Paste from clipboard</button>
+          <span class="err" data-import-err role="alert"></span>
+        </div>
+      </details>
 
       <!-- Connector (threebot-connector-v1) -->
       <fieldset data-kind-fields="connector">
@@ -702,6 +725,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
 (() => {
   "use strict";
   const REPO = "https://github.com/swk-tools/threebot-catalog";
+  const SITE = "https://threebot.dev/catalog/";
   const HARNESSES = "T3 Code, Claude, Codex, Cursor, Antigravity, OpenCode & ACP";
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -786,8 +810,13 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   /* ---------- State, URL sync ---------- */
   const params = new URLSearchParams(location.search);
   const hashTab = location.hash.replace("#", "");
+  // Deep links: ?tab=templates&item=<id> (or #template-<id> / #connector-<id>) scroll to and open one card.
+  const hashItem = /^#(template|connector)-([a-z][a-z0-9_-]{0,62})$/.exec(location.hash);
+  const ITEM_ID = /^[a-z][a-z0-9_-]{0,62}$/;
+  const linkedTab = hashItem ? hashItem[1] + "s" : params.get("tab");
   const state = {
-    tab: ["templates", "connectors"].includes(params.get("tab")) ? params.get("tab") : hashTab === "templates" ? "templates" : "connectors",
+    tab: ["templates", "connectors"].includes(linkedTab) ? linkedTab : hashTab === "templates" ? "templates" : "connectors",
+    item: hashItem ? hashItem[2] : ITEM_ID.test(params.get("item") || "") ? params.get("item") : "",
     q: (params.get("q") || "").slice(0, 120),
     cat: params.get("category") || "all",
     trust: ["official", "community"].includes(params.get("trust")) ? params.get("trust") : "all",
@@ -799,6 +828,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     if (state.q) p.set("q", state.q);
     if (state.cat !== "all") p.set("category", state.cat);
     if (state.tab === "connectors" && state.trust !== "all") p.set("trust", state.trust);
+    if (state.item) p.set("item", state.item);
     const qs = p.toString();
     const hash = location.hash === "#submit" ? "#submit" : "";
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + hash);
@@ -844,6 +874,9 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   const copyBtn = (label, getText, done) => el("button", { type: "button", class: "btn xs ghost", onclick: async () => { toast((await copy(getText())) ? done : "Couldn't copy — select the text instead"); } }, svg("i-copy"), label);
+  // A shareable link to one card: always the public directory, so a link copied anywhere works on X, Reddit or Discord.
+  const itemLink = (tab, id) => `${SITE}?` + new URLSearchParams({ tab, item: id }).toString();
+  const linkBtn = (tab, id, name) => el("button", { type: "button", class: "btn xs ghost", "data-copy-link": id, title: `Copy a link to ${name}`, onclick: async () => { toast((await copy(itemLink(tab, id))) ? `Link to ${name} copied` : "Couldn't copy the link"); } }, svg("i-link"), "Copy link");
 
   /* ---------- Cards ---------- */
   const connectorCard = (c) => {
@@ -856,7 +889,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
         el("pre", { class: "code", tabindex: "0", text: config }),
         official && c.auth ? el("p", { class: "guide" }, el("b", { text: "Auth: " }), (c.auth.type === "oauth" ? "OAuth" : c.auth.type === "bearer" ? "Bearer token" : "None") + (c.auth.note ? " — " + c.auth.note : "")) : null,
         !official && c.env?.length ? el("div", {}, el("h4", { text: "Environment" }), el("ul", {}, c.env.map((e) => el("li", {}, el("code", { text: e.name }), ` ${e.description}${e.required ? " (required" + (e.secret ? ", secret)" : ")") : e.secret ? " (secret)" : ""}`)))) : null,
-        el("p", { class: "guide" }, el("b", { text: "In Threebot: " }), `Settings → MCP servers → Browse Catalog → ${c.name} → ${official ? "Connect" : "Review & Install"}.`)));
+        el("p", { class: "guide" }, el("b", { text: "In Threebot: " }), `Settings → Apps → Browse → ${c.name} → ${official ? "Connect" : "Review & Install"}.`)));
     return el("article", { class: "card", id: "connector-" + c.id, "data-id": c.id },
       el("div", { class: "card-top" }, mark(c),
         el("div", { class: "card-title" }, el("h3", { text: c.name }), el("p", { class: "sub", text: c.vendor }))),
@@ -873,6 +906,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
       details,
       el("div", { class: "card-actions" },
         copyBtn("Copy config", () => config, `Copied ${c.name} MCP config`),
+        linkBtn("connectors", c.id, c.name),
         el("span", { class: "spacer" }),
         docs ? el("a", { class: "linkish", href: docs, rel: "noopener", target: "_blank" }, "Docs", svg("i-ext")) : null));
   };
@@ -900,11 +934,34 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
       el("div", { class: "card-actions" },
         copyBtn("Copy JSON", () => json, `Copied ${t.name} template JSON`),
         el("button", { type: "button", class: "btn xs ghost", onclick: () => { download(`${t.id}.json`, json); toast(`Downloaded ${t.id}.json`); } }, svg("i-dl"), "Download .json"),
+        linkBtn("templates", t.id, t.name),
         el("span", { class: "spacer" }),
         t.author?.name ? author : null));
   };
 
+  // Opens the linked card: switches to the tab that has it, clears filters that would hide it, then scrolls to it.
+  const focusItem = () => {
+    if (!state.item || !data) return;
+    const inTab = (tab) => data[tab].some((it) => it.id === state.item);
+    if (!inTab(state.tab)) {
+      const other = state.tab === "connectors" ? "templates" : "connectors";
+      if (!inTab(other)) { toast(`"${state.item}" isn't in the catalog (yet)`); state.item = ""; syncUrl(); return; }
+      state.tab = other;
+    }
+    const item = data[state.tab].find((it) => it.id === state.item);
+    if (!matches(item, state.tab)) { state.q = ""; state.cat = "all"; state.trust = "all"; searchInput.value = ""; }
+    render(); syncUrl();
+    const card = document.getElementById((state.tab === "connectors" ? "connector-" : "template-") + state.item);
+    if (!card) return;
+    card.classList.add("linked");
+    const more = card.querySelector("details.more"); if (more) more.open = true;
+    requestAnimationFrame(() => card.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  };
+  // Any browsing after a deep link drops the item from the URL (and its highlight).
+  const leaveItem = () => { if (!state.item) return; state.item = ""; for (const c of $$(".card.linked")) c.classList.remove("linked"); };
+
   const showConnector = (id) => {
+    leaveItem();
     state.tab = "connectors"; state.q = id; state.cat = "all"; state.trust = "all"; searchInput.value = id;
     render(); syncUrl();
     const card = document.getElementById("connector-" + id);
@@ -947,22 +1004,22 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     $("[data-clear]").hidden = !state.q;
     $("[data-kbd]").hidden = !!state.q;
   };
-  const resetFilters = () => { state.q = ""; state.cat = "all"; state.trust = "all"; searchInput.value = ""; render(); syncUrl(); };
+  const resetFilters = () => { leaveItem(); state.q = ""; state.cat = "all"; state.trust = "all"; searchInput.value = ""; render(); syncUrl(); };
 
-  tabs.forEach((t) => t.addEventListener("click", () => { if (state.tab === t.dataset.tab) return; state.tab = t.dataset.tab; state.cat = "all"; render(); syncUrl(); }));
+  tabs.forEach((t) => t.addEventListener("click", () => { if (state.tab === t.dataset.tab) return; leaveItem(); state.tab = t.dataset.tab; state.cat = "all"; render(); syncUrl(); }));
   $(".tabs").addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     const next = state.tab === "connectors" ? "templates" : "connectors";
     const target = e.key === "Home" ? "connectors" : e.key === "End" ? "templates" : next;
-    state.tab = target; state.cat = "all"; render(); syncUrl(); $(`[data-tab="${target}"]`).focus();
+    leaveItem(); state.tab = target; state.cat = "all"; render(); syncUrl(); $(`[data-tab="${target}"]`).focus();
   });
   let qTimer = 0;
-  searchInput.addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = searchInput.value.trim().slice(0, 120); render(); syncUrl(); }, 90); });
-  $("[data-clear]").addEventListener("click", () => { searchInput.value = ""; state.q = ""; render(); syncUrl(); searchInput.focus(); });
+  searchInput.addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { leaveItem(); state.q = searchInput.value.trim().slice(0, 120); render(); syncUrl(); }, 90); });
+  $("[data-clear]").addEventListener("click", () => { leaveItem(); searchInput.value = ""; state.q = ""; render(); syncUrl(); searchInput.focus(); });
   resetBtn.addEventListener("click", resetFilters);
-  catRow.addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (!b) return; state.cat = b.dataset.cat; render(); syncUrl(); });
-  trustRow.addEventListener("click", (e) => { const b = e.target.closest("[data-trust-value]"); if (!b) return; state.trust = b.dataset.trustValue; render(); syncUrl(); });
+  catRow.addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (!b) return; leaveItem(); state.cat = b.dataset.cat; render(); syncUrl(); });
+  trustRow.addEventListener("click", (e) => { const b = e.target.closest("[data-trust-value]"); if (!b) return; leaveItem(); state.trust = b.dataset.trustValue; render(); syncUrl(); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !dialog.open) { e.preventDefault(); searchInput.focus(); }
   });
@@ -972,14 +1029,15 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   fetch(new URL("index.json", location.href), { cache: "no-cache" }).then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).then((j) => {
     if (!isCatalog(j)) throw new Error("not a threebot-catalog-v1 index");
     data = j; setCounts(); render(); populateForm();
-    if (location.hash === "#submit") openSubmit();
+    focusItem();
+    openSubmitFromUrl();
   }).catch((err) => {
     grid.classList.remove("loading");
     grid.replaceChildren(el("div", { class: "empty" }, el("b", { text: "The catalog couldn't load." }), "Browse the entries directly on GitHub instead.", el("br"), el("a", { class: "btn sm ghost", href: REPO, rel: "noopener" }, svg("i-gh"), "swk-tools/threebot-catalog")));
     resultEl.textContent = "Catalog unavailable";
     const note = $("[data-load-note]"); note.hidden = false; note.textContent = "Details: " + err.message;
     populateForm();
-    if (location.hash === "#submit") openSubmit();
+    openSubmitFromUrl();
   });
 
   /* =====================================================================
@@ -1169,7 +1227,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     return { json: out, errs, id, dir: "templates" };
   };
 
-  const scanFields = () => $$("input:not([type=radio]):not([type=checkbox]), textarea", form).filter((i) => !i.closest("[hidden]")).map((i) => [i.id, LABELS[i.id] || i.getAttribute("aria-label") || i.placeholder || i.name, i.value]);
+  const scanFields = () => $$("input:not([type=radio]):not([type=checkbox]), textarea", form).filter((i) => !i.closest("[hidden]") && !i.closest("[data-importer]")).map((i) => [i.id, LABELS[i.id] || i.getAttribute("aria-label") || i.placeholder || i.name, i.value]);
 
   let current = null;
   const statusEl = $("[data-status]");
@@ -1244,7 +1302,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   };
 
   let rCount = 0;
-  const addRoutine = () => {
+  const addRoutine = (prefill) => {
     if (routineBlocks().length >= 6) return;
     const n = ++rCount;
     const block = el("div", { class: "rblock", "data-routine": true },
@@ -1257,7 +1315,8 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     LABELS[`r-title-${n}`] = `Routine ${n} title`; LABELS[`r-schedule-${n}`] = `Routine ${n} schedule`; LABELS[`r-prompt-${n}`] = `Routine ${n} prompt`;
     $("[data-routines]").append(block);
     $("[data-add-routine]").hidden = routineBlocks().length >= 6;
-    block.querySelector("input").focus();
+    if (prefill) for (const key of ["title", "schedule", "prompt"]) block.querySelector(`[name="r-${key}"]`).value = typeof prefill[key] === "string" ? prefill[key] : "";
+    else block.querySelector("input").focus();
     update();
   };
 
@@ -1266,7 +1325,7 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
   form.addEventListener("focusout", (e) => { if (e.target.id && (e.target.value ?? "") !== "") { touched.add(e.target.id); update(); } });
   form.addEventListener("submit", (e) => e.preventDefault());
   $$("[data-kind]", form).forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
-  $("[data-add-routine]").addEventListener("click", addRoutine);
+  $("[data-add-routine]").addEventListener("click", () => addRoutine());
 
   $("[data-copy-json]").addEventListener("click", async () => { update(); toast((await copy(current.text)) ? `Copied ${current.dir}/${current.id || "<id>"}.json` : "Couldn't copy — select the preview instead"); });
 
@@ -1317,6 +1376,80 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     openGitHub(url);
   });
 
+  /* ---------- Paste JSON to fill the form (what Threebot's "Submit to threebot.dev/catalog" copies) ---------- */
+  const importer = $("[data-importer]");
+  const importText = $("[data-import-text]");
+  const importErr = $("[data-import-err]");
+  const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const setVal = (id, v) => { const node = document.getElementById(id); if (node) node.value = typeof v === "string" ? v : ""; };
+  // Selects take only values they already offer (a hex avatar color is the one addition), so nothing invalid slips in.
+  const setSelect = (id, v, allowHex = false) => {
+    const node = document.getElementById(id);
+    if (!node || typeof v !== "string") return;
+    if (![...node.options].some((o) => o.value === v)) { if (!(allowHex && /^#[0-9a-f]{6}$/i.test(v))) return; node.append(el("option", { value: v, text: v })); }
+    node.value = v;
+  };
+  const fillTemplate = (j) => {
+    setKind("template");
+    setVal("t-id", j.id); setVal("t-name", j.name); setVal("t-tagline", j.tagline); setSelect("t-category", j.category);
+    setVal("t-tags", strings(j.tags).join(", "));
+    const av = j.avatar && typeof j.avatar === "object" ? j.avatar : {};
+    setSelect("t-kind", ["object", "ball", "petdex"].includes(av.kind) ? av.kind : "ball"); updatePresetList();
+    setVal("t-preset", av.preset); setSelect("t-color", av.color, true); setSelect("t-material", typeof av.material === "string" ? av.material : "");
+    setVal("t-does", j.instructions?.does); setVal("t-doesnot", j.instructions?.doesNot); setVal("t-style", j.instructions?.style);
+    const prompts = strings(j.starterPrompts);
+    ["t-p1", "t-p2", "t-p3"].forEach((id, i) => setVal(id, prompts[i]));
+    routineBlocks().forEach((b) => b.remove());
+    for (const r of (Array.isArray(j.routines) ? j.routines : []).filter((r) => r && typeof r === "object").slice(0, 6)) addRoutine(r);
+    $("[data-add-routine]").hidden = routineBlocks().length >= 6;
+    const wanted = new Set(strings(j.recommendedConnectors));
+    for (const box of $$('input[name="t-connectors"]', form)) box.checked = wanted.has(box.value);
+    setVal("t-skills", strings(j.recommendedSkills).join(", "));
+    setVal("t-author", j.author?.name); setVal("t-handle", j.author?.handle); setVal("t-author-url", j.author?.url);
+    updateAvatar();
+  };
+  const fillConnector = (j) => {
+    setKind("connector");
+    setVal("c-id", j.id); setVal("c-name", j.name); setVal("c-vendor", j.vendor); setSelect("c-category", j.category);
+    setVal("c-description", j.description); setVal("c-homepage", j.homepage); setVal("c-docs", j.docsUrl);
+    setVal("c-tags", strings(j.tags).join(", ")); setVal("c-icon", j.iconUrl);
+    const tier = j.trustTier === "community-stdio" || j.transport === "stdio" ? "community-stdio" : "official-http-oauth";
+    form.querySelector(`input[name="c-tier"][value="${tier}"]`).checked = true; setTier();
+    setVal("c-url", j.url); setSelect("c-auth", j.auth?.type); setVal("c-auth-note", j.auth?.note);
+    setSelect("c-command", j.command); setVal("c-args", strings(j.args).join("\n"));
+    setVal("c-env", (Array.isArray(j.env) ? j.env : []).filter((e) => e && typeof e.name === "string")
+      .map((e) => [e.name, typeof e.description === "string" ? e.description : "", e.required ? "required" : "optional", e.secret ? "secret" : "public"].join(" | ")).join("\n"));
+    setVal("c-security", j.securityNotes);
+  };
+  const importJson = (text) => {
+    importErr.textContent = "";
+    let j;
+    try { j = JSON.parse(String(text || "").replace(/^\uFEFF/, "").trim()); } catch { importErr.textContent = "That isn't valid JSON. Paste the whole file, braces included."; return false; }
+    if (!j || typeof j !== "object" || Array.isArray(j)) { importErr.textContent = "Paste one template or connector object."; return false; }
+    if (j.schemaVersion === "threebot-template-v2") fillTemplate(j);
+    else if (j.schemaVersion === "threebot-connector-v1") fillConnector(j);
+    else { importErr.textContent = 'Expected "schemaVersion": "threebot-template-v2" or "threebot-connector-v1".'; return false; }
+    showAll = true; update();
+    importer.open = false;
+    toast(`Filled from ${typeof j.id === "string" && j.id ? j.id : "your JSON"} — review it, then submit`);
+    return true;
+  };
+  $("[data-import-fill]").addEventListener("click", () => importJson(importText.value));
+  // Pasting a whole JSON object fills the form at once; anything else stays in the box to edit.
+  importText.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text") || "";
+    if (!text.trim().startsWith("{")) return;
+    e.preventDefault(); importText.value = text; importJson(text);
+  });
+  const pasteBtn = $("[data-import-paste]");
+  if (navigator.clipboard?.readText) {
+    pasteBtn.hidden = false;
+    pasteBtn.addEventListener("click", async () => {
+      try { const text = await navigator.clipboard.readText(); importText.value = text; importJson(text); }
+      catch { importErr.textContent = "Your browser blocked clipboard access. Click the box and press Ctrl+V (⌘V on a Mac)."; importText.focus(); }
+    });
+  }
+
   // Validation runs only on user input; the summary shows everything still missing.
   const openSubmit = (preset) => {
     if (!form.querySelector("select option")) populateForm();
@@ -1327,7 +1460,22 @@ legend { padding: 0; margin-bottom: 10px; font: 500 11px/1 var(--mono); letter-s
     setTimeout(() => form.querySelector(`[data-kind-fields="${kind}"] input`)?.focus(), 30);
   };
   const closeSubmit = () => { if (dialog.open) dialog.close(); };
-  dialog.addEventListener("close", () => { document.body.classList.remove("modal-open"); if (location.hash === "#submit") history.replaceState(null, "", location.pathname + location.search); });
+  dialog.addEventListener("close", () => {
+    document.body.classList.remove("modal-open");
+    if (location.hash === "#submit") history.replaceState(null, "", location.pathname + location.search);
+    if (new URLSearchParams(location.search).has("submit")) syncUrl();
+  });
+  // ?submit=template|connector (where Threebot's "Submit to threebot.dev/catalog" lands) or #submit opens the form;
+  // arriving from the app also opens the paste box, since the template JSON is already on the clipboard.
+  const openSubmitFromUrl = () => {
+    const ask = params.get("submit");
+    if (ask === null && location.hash !== "#submit") return;
+    openSubmit(ask === "template" || ask === "connector" ? ask : state.tab === "templates" ? "template" : undefined);
+    if (ask === null) return;
+    importer.open = true;
+    if (ask === "template") $("[data-import-hint]").textContent = "Threebot copied your template JSON (secrets already scrubbed). Paste it below with Ctrl+V (⌘V on a Mac) or use Paste from clipboard: every field fills in and is checked here, secret guard included, before anything goes to GitHub.";
+    setTimeout(() => importText.focus(), 60);
+  };
   dialog.addEventListener("click", (e) => { if (e.target === dialog) closeSubmit(); });
   $("[data-close]").addEventListener("click", closeSubmit);
   document.addEventListener("click", (e) => { const a = e.target.closest("[data-open-submit]"); if (!a) return; e.preventDefault(); openSubmit(state.tab === "templates" ? "template" : undefined); });

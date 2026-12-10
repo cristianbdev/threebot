@@ -6,6 +6,8 @@ import avatarConfig from "./avatar-config.json" with { type: "json" };
 import fallbackCatalogRaw from "./catalog-fallback.json" with { type: "json" };
 
 export const CATALOG_REPO = "swk-tools/threebot-catalog" as const;
+/** threebot.dev's public catalog, opened on its Submit form in template mode with the paste box ready. */
+export const CATALOG_SITE_SUBMIT_TEMPLATE_URL = "https://threebot.dev/catalog/?submit=template#submit" as const;
 export const CATALOG_DEFAULT_URL = "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/v1/index.json" as const;
 /** Where a connector's repo-relative `icon` (`v1/icons/<id>.svg`) is served from when it has no `iconUrl`. */
 export const CATALOG_RAW_BASE = "https://raw.githubusercontent.com/swk-tools/threebot-catalog/main/" as const;
