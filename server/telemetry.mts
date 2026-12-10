@@ -93,8 +93,12 @@ export function detectInstallType({
   home?: string;
   platform?: NodeJS.Platform;
 } = {}): InstallType {
-  if (platform === "win32" && existsSync(path.join(path.dirname(root), "Threebot.exe"))) {
-    return "exe";
+  if (platform === "win32") {
+    try {
+      if (existsSync(path.join(path.dirname(root), "Threebot.exe"))) return "exe";
+    } catch {
+      // Restricted parent directory or Node --permission sandbox: not an exe bundle.
+    }
   }
   if (installedRuntime(root, home)) {
     return "runtime";
