@@ -10,6 +10,8 @@ import { t3 } from "../../lib/t3";
 import { useLegacyValidatorRevision } from "../Avatar";
 import { ThreadFamily } from "../ThreadFamily";
 import { SideChatList } from "../SideChat";
+import { LinkedPRList } from "../TaskChanges";
+import { useRuntimeWork } from "../../lib/runtimeApi";
 import { DevServersRow, runningServers, useDevServers } from "../DevServers";
 import { AuditTimeline } from "../AuditTimeline";
 import { AvatarEditorDialog } from "../AvatarEditor";
@@ -86,6 +88,7 @@ export function DetailsOverviewTab({
       {!showRoutines && !archived && (threadId === bot.mainThreadId || threadId === botMainThreadKey(bot)) && <BotMachineSection bot={bot} />}
       {!showRoutines && !archived && threadId === bot.mainThreadId && <CodingWorkSection bot={bot} />}
       {!showRoutines && !archived && <BotUsageLine bot={bot} />}
+      {!showRoutines && threadId && <DetailsPullRequests threadId={threadId} />}
       {!showRoutines && threadId && <ThreadFamily bot={bot} threadId={threadId} />}
       {!showRoutines && threadId && <SideChatList parentThreadId={threadId} />}
       {threadId && threadId !== bot.mainThreadId && bot.mainThreadId && (
@@ -226,6 +229,19 @@ function CodingWorkSection({ bot }: { bot: Bot }) {
     <CodingWorkRows value={bot.codingWork ?? null} machines={machines} inherit={inherit}
       onChange={(codingWork) => void updateBot(bot.slug, { codingWork })} />
   </div></DetailsSection></div>;
+}
+
+function DetailsPullRequests({ threadId }: { threadId: string }) {
+  const t = useT();
+  const state = useRuntimeWork(threadId);
+  if (!state.pullRequests.length) return null;
+  return (
+    <div className="details-prs">
+      <DetailsSection title={t("bots.details.pullRequestsTitle")}>
+        <LinkedPRList key={threadId} state={state} />
+      </DetailsSection>
+    </div>
+  );
 }
 
 /** This Bot's token use this week; the line opens Settings → Usage. */

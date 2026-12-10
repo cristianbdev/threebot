@@ -52,6 +52,7 @@ export type GatewaySettings = {
   themePreferences: ThemePreferences;
   updateChannel: ReleaseChannel;
   budgets: BotBudgetConfig | null;
+  showToolActivity: boolean;
   [key: string]: unknown;
 };
 
@@ -150,6 +151,7 @@ export function createSettingsStore({
     themePreferences: normalizeThemePreferences(DEFAULT_THEME_PREFERENCES),
     updateChannel: defaultUpdateChannel,
     budgets: null,
+    showToolActivity: false,
   };
 
   let cachedUpdateChannel: ReleaseChannel = defaultUpdateChannel;
@@ -452,6 +454,7 @@ export function createSettingsRoutes({
       if ("budgets" in patch) next.budgets = normalizeBudgetsPatch(patch.budgets);
       if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
       if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean") return send(res, 400, { error: "starReminderDismissed must be true or false" });
+      if ("showToolActivity" in patch && typeof patch.showToolActivity !== "boolean") return send(res, 400, { error: "showToolActivity must be true or false" });
       if ("githubFeedback" in patch && !isGithubFeedbackMode(patch.githubFeedback)) return send(res, 400, { error: "githubFeedback must be ask, background, or off" });
       await writeJson(settingsStore.settingsPath, next);
       if ("updateChannel" in patch) {

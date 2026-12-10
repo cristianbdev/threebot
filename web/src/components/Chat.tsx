@@ -60,11 +60,10 @@ import type { Bot, Provider, Run, ThreadShell, TurnItem } from "../lib/types";
 import { splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
 import { replyLabel, replyText, type ReplyQuote } from "../lib/reply";
-import { useRuntimeWork } from "../lib/runtimeApi";
+import { activeFooterTodoPlan, useRuntimeWork } from "../lib/runtimeApi";
 import { QueuedWork } from "./QueuedWork";
 import { PlanMessage, PlanItemMessage } from "./PlanMessage";
 import { GoalCard } from "./GoalCard";
-import { TaskChanges } from "./TaskChanges";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
 import { UserMessageText } from "./UserMessageText";
@@ -80,16 +79,19 @@ const VoiceDock = optionalView(() => loadVoiceDock().then((module) => module.Voi
 const BotExchange = optionalView(() => import("./BotExchange").then((module) => module.BotExchange));
 const NEEDS_CONNECTION = "This needs a connection the first time it opens. Try again when you're back online.";
 
-const ConversationWork = memo(function ConversationWork({ threadId, readOnly, offline }: { threadId: string; readOnly: boolean; offline: boolean }) {
+const ConversationWork = memo(function ConversationWork({ threadId, readOnly, offline, transcriptPlanIds }: { threadId: string; readOnly: boolean; offline: boolean; transcriptPlanIds: ReadonlySet<string> }) {
   const t = useT();
   const state = useRuntimeWork(threadId);
+  const threadItems = useApp((s) => s.threadData[threadId]?.items);
+  const threadRuns = useApp((s) => s.threadData[threadId]?.runs);
+  const proposedPlans = state.plans.filter((plan) => plan.kind === "proposed_plan").slice(-3);
+  const activeTodo = activeFooterTodoPlan(state, threadItems, threadRuns);
   return <>
     <QueuedWork state={state} />
-    {state.plans.slice(-3).map(plan => <ArtifactPlan key={plan.id} threadId={threadId} plan={plan} />)}
+    {proposedPlans.map(plan => <ArtifactPlan key={plan.id} threadId={threadId} plan={plan} inTranscript={transcriptPlanIds.has(plan.id)} />)}
+    {activeTodo && <ArtifactPlan key={activeTodo.id} threadId={threadId} plan={activeTodo} inTranscript={transcriptPlanIds.has(activeTodo.id)} />}
     <GoalCard threadId={threadId} state={state} readOnly={readOnly} />
     {!offline && <WorkflowList threadId={threadId} />}
-    {/* Keyed so a PR linked in two threads gets fresh chip state (read, hide rule, timer) per thread. */}
-    <TaskChanges key={threadId} state={state} />
     {state.error && <p className="my-2 text-[12px] text-muted" role="status">{t("chat.taskDetailsUnavailable")}</p>}
   </>;
 });
@@ -124,8 +126,7 @@ function ChatThreadMetaBar({ threadId, initialTags }: { threadId: string; initia
   );
 }
 
-const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan }: { threadId: string; plan: Parameters<typeof PlanMessage>[0]["plan"] & { runId?: string } }) {
-  const inTranscript = useApp(s => Object.values(s.threadData[threadId]?.items ?? {}).some(item => (item.type === "todo_list" || item.type === "proposed_plan") && item.planId === plan.id));
+const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan, inTranscript }: { threadId: string; plan: Parameters<typeof PlanMessage>[0]["plan"] & { runId?: string }; inTranscript: boolean }) {
   // A plan from a run older than the loaded rows belongs to history not shown yet.
   const beforeLoaded = useApp(s => {
     const data = s.threadData[threadId];
@@ -230,17 +231,22 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const byId = new Map(senderIds.map((id, index) => [id, titles[index] ?? undefined]));
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
+  const showToolActivity = settings?.showToolActivity === true;
   const calendar = useLocalCalendar();
   // Entries that did not change keep their objects, so memoized rows skip while the last message streams.
   // A new time zone, locale or day changes rows' labels without changing an entry, so it starts afresh.
   const previousEntries = useRef<{ calendar: string; entries: Entry[] }>({ calendar, entries: [] });
   const entries = useMemo(() => {
-    const built = buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle, threadId: threadId ? threadTarget(threadId).threadId : undefined });
+    const built = buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle, threadId: threadId ? threadTarget(threadId).threadId : undefined, includeToolCalls: showToolActivity });
     const previous = previousEntries.current;
     const next = previous.calendar === calendar ? stableEntries(previous.entries, built) : built;
     previousEntries.current = { calendar, entries: next };
     return next;
-  }, [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, calendar, threadId]);
+  }, [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, calendar, threadId, showToolActivity]);
+  const transcriptPlanIds = useMemo(
+    () => new Set(entries.flatMap((entry) => (entry.kind === "plan" ? [String(entry.item.planId || entry.item.id)] : []))),
+    [entries],
+  );
   const activeRun = runs.filter(run => isActiveRun(run) && run.status !== "queued").sort((a, b) => b.ordinal - a.ordinal)[0];
   // A stale paint is history: it cannot say a run is going on right now.
   const working = Boolean(activeRun) && !shell?.pendingRuntimeRequest && data?.stale !== true;
@@ -435,7 +441,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
           {visibleEntries.map((e, i) => (
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
-              <EntryView entry={e} prevKind={visibleEntries[i - 1]?.kind} bot={bot} threadId={threadId!} onOpenFile={openWorkspaceFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
+              <EntryView entry={e} prevKind={visibleEntries[i - 1]?.kind} bot={bot} threadId={threadId!} onOpenFile={openWorkspaceFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} showToolActivity={showToolActivity} />
             </div>
           ))}
           {emptyTurn && threadId && (
@@ -460,7 +466,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
             />
           )}
           {threadId && !archived && <PendingMemoryTaint bot={bot} threadId={threadId} items={items} runCount={runs.length} />}
-          {threadId && <ConversationWork threadId={threadId} readOnly={archived} offline={offline} />}
+          {threadId && <ConversationWork threadId={threadId} readOnly={archived} offline={offline} transcriptPlanIds={transcriptPlanIds} />}
           {threadId && <WatchdogNotice bot={bot} threadId={threadId} currentThreadId={threadId} active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)} />}
           {threadId && <ThreadFeedbackCards threadId={threadId} readOnly={archived} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
@@ -578,7 +584,7 @@ const WorkingLine = memo(function WorkingLine({ threadId, shape, color, picture,
   );
 });
 
-const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: { entry: Entry; prevKind?: Entry["kind"]; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
+const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk, showToolActivity }: { entry: Entry; prevKind?: Entry["kind"]; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>; showToolActivity: boolean }) {
   const tight = prevKind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -660,7 +666,7 @@ const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOp
     case "unknown":
       return <UnknownItemLine entry={entry} threadId={threadId} />;
     case "tool-group":
-      return <ToolCallGroup entry={entry} />;
+      return showToolActivity ? <ToolCallGroup entry={entry} /> : null;
   }
 });
 
