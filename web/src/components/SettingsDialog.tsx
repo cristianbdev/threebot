@@ -19,7 +19,7 @@ import { ThemeCustomizer } from "./ThemeCustomizer";
 import { ProviderUsageLimits } from "./ProviderUsageLimits";
 import { SpeechTuningPanel } from "./SpeechTuningPanel";
 import { HostResourcesBadge } from "./HostResourcesBadge";
-import { GithubFeedbackSettings } from "./FeedbackCard";
+import { GithubFeedbackSettings, ReportBugLink } from "./FeedbackCard";
 import { setSquareCorners, squareCorners } from "../lib/corners";
 import { activeThemeLabel, resolveThemePreferences } from "../lib/themeEngine";
 import { BUILTIN_PALETTE_IDS, type ThemePreferences } from "../../../shared/theme-preferences.mts";
@@ -277,6 +277,9 @@ function General({ s }: { s: Settings }) {
         </Row>
       </Group>
       <UsageStatsPane title={t("settings.general.privacyTitle")} />
+      <p className="pl-3.5 text-[12.5px] text-muted">
+        <ReportBugLink label={t("settings.general.reportBug")} />
+      </p>
     </>
   );
 }
@@ -673,7 +676,7 @@ function Beta({ s }: { s: Settings }) {
       </Group>
       <Group title="GitHub issue feedback">
         <GithubFeedbackSettings
-          mode={s.githubFeedback ?? "off"}
+          mode={s.githubFeedback ?? "ask"}
           onChange={(githubFeedback) => void save({ githubFeedback })}
         />
       </Group>

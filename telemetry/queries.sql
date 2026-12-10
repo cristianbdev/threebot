@@ -12,8 +12,8 @@ SELECT
 -- Installs by Threebot version (latest day)
 SELECT threebot, COUNT(*) AS installs FROM pings WHERE day = (SELECT MAX(day) FROM pings) GROUP BY threebot ORDER BY installs DESC;
 
--- Installs by T3 Code version, OS and arch (last 7 days, each install once)
-SELECT t3code, os, arch, COUNT(DISTINCT install_id) AS installs FROM pings WHERE day >= date('now', '-6 days') GROUP BY t3code, os, arch ORDER BY installs DESC;
+-- Installs by T3 Code version, OS, arch and install type (last 7 days, each install once)
+SELECT t3code, os, arch, COALESCE(install_type, 'unknown') AS install_type, COUNT(DISTINCT install_id) AS installs FROM pings WHERE day >= date('now', '-6 days') GROUP BY t3code, os, arch, COALESCE(install_type, 'unknown') ORDER BY installs DESC;
 
 -- Tokens by model per day
 SELECT day, model, SUM(turns) AS turns, SUM(input_tokens) AS input, SUM(cached_input_tokens) AS cache_read,

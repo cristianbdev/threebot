@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "Vos Bots l’utilisent quand ils vous parlent.",
   "settings.general.yourNamePlaceholder": "Saisissez votre nom",
   "settings.general.privacyTitle": "Confidentialité",
+  "settings.general.reportBug": "Signaler un bug",
   "settings.general.keyboardShortcuts": "Raccourcis clavier",
   "settings.general.keyboardShortcutsDesc": "Préserve les raccourcis d’onglet du navigateur sauf en fenêtre d’application installée.",
   "settings.general.keyboardShortcutsAuto": "Fenêtre d’app uniquement",

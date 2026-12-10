@@ -776,6 +776,7 @@ export const catalog: MessageCatalog = {
   "settings.general.yourNameDesc": "Bot이 대화할 때 사용하는 이름이에요.",
   "settings.general.yourNamePlaceholder": "이름 입력",
   "settings.general.privacyTitle": "개인정보 보호",
+  "settings.general.reportBug": "버그 신고",
   "settings.general.keyboardShortcuts": "키보드 단축키",
   "settings.general.keyboardShortcutsDesc": "설치된 앱 창으로 실행할 때를 제외하고 브라우저 탭 단축키를 그대로 유지해요.",
   "settings.general.keyboardShortcutsAuto": "앱 창에서만",

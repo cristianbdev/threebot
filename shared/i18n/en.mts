@@ -776,6 +776,7 @@ export const en = {
   "settings.general.yourNameDesc": "Your Bots use it when they talk to you.",
   "settings.general.yourNamePlaceholder": "Enter your name",
   "settings.general.privacyTitle": "Privacy",
+  "settings.general.reportBug": "Report a bug",
   "settings.general.keyboardShortcuts": "Keyboard shortcuts",
   "settings.general.keyboardShortcutsDesc": "Keep browser tab shortcuts free unless running as an installed app.",
   "settings.general.keyboardShortcutsAuto": "App window only",

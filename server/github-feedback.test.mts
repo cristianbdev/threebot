@@ -11,6 +11,8 @@ import {
   createFeedbackService,
   createFeedbackTools,
   formatIssueBody,
+  MAX_PREFILLED_URL_LENGTH,
+  normalizeGithubFeedbackMode,
   parseIssueUrl,
   prefilledIssueUrl,
   validateProposalInput,
@@ -64,7 +66,28 @@ test("formatIssueBody, prefilledIssueUrl, and parseIssueUrl", () => {
   const parsedUrl = new URL(url);
   assert.equal(parsedUrl.pathname, "/swk-tools/threebot/issues/new");
   assert.equal(parsedUrl.searchParams.get("title"), "Crash");
+  assert.equal(parsedUrl.searchParams.get("labels"), "bug");
   assert.match(parsedUrl.searchParams.get("body") ?? "", /Bug report/);
+
+  // Long bodies with percent-expanded characters are clamped safely to browser URL limits.
+  const longUrl = prefilledIssueUrl({
+    repo: "swk-tools/threebot",
+    kind: "feedback",
+    title: "Long draft",
+    body: "Line with spaces & symbols!\n".repeat(400),
+    version: "0.1.44",
+  });
+  assert.ok(longUrl.length <= MAX_PREFILLED_URL_LENGTH, `expected <= ${MAX_PREFILLED_URL_LENGTH}, got ${longUrl.length}`);
+  const parsedLong = new URL(longUrl);
+  assert.equal(parsedLong.searchParams.get("labels"), "feedback");
+  assert.match(parsedLong.searchParams.get("body") ?? "", /Truncated/);
+
+  // Default mode is "ask", while explicit "off" stays off forever.
+  assert.equal(normalizeGithubFeedbackMode(undefined), "ask");
+  assert.equal(normalizeGithubFeedbackMode("invalid"), "ask");
+  assert.equal(normalizeGithubFeedbackMode("off"), "off");
+  assert.equal(normalizeGithubFeedbackMode("background"), "background");
+  assert.equal(normalizeGithubFeedbackMode("ask"), "ask");
 
   assert.deepEqual(parseIssueUrl("https://github.com/swk-tools/threebot/issues/412\n"), {
     url: "https://github.com/swk-tools/threebot/issues/412",

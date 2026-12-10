@@ -209,7 +209,7 @@ function githubFeedbackSection(mode: TemplateSettings["githubFeedback"], userNam
   if (mode !== "ask" && mode !== "background") return "";
   const behavior = mode === "background"
     ? `${userName} has automatic background sending on: calling \`threebot_suggest_issue\` files the issue directly through their \`gh\` account (or falls back to an inline card if \`gh\` isn't signed in). Mention the filed link briefly.`
-    : `Calling \`threebot_suggest_issue\` shows a small review card in chat where ${userName} can edit and send it with their \`gh\` account, turn on background sending, or dismiss it permanently. Don't paste a second copy of the draft in chat.`;
+    : `Calling \`threebot_suggest_issue\` shows a small review card in chat where ${userName} can edit and send it with their \`gh\` account (or open it pre-filled on GitHub in their browser), turn on background sending, or dismiss it permanently. Don't paste a second copy of the draft in chat.`;
   return `## Threebot feedback
 - When you hit a real Threebot bug, a missing Threebot capability, or ${userName} shares clear feedback or a feature request about Threebot itself, call \`threebot_suggest_issue\` on the \`bot\` MCP server with \`kind\` (\`bug\`, \`feature\`, or \`feedback\`), \`title\`, \`body\`, and \`threadId\`.
 - ${behavior}

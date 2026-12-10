@@ -946,7 +946,7 @@ test('usage stats: off and unasked by default, with an exact preview from the re
     const preview = (await fixture.request('/api/telemetry/preview')).body;
     assert.equal(preview.installId, status.installId);
     // The basic fixture's fake T3 reports no version and no provider turns, like T3 Code before 0.1.5: no token section.
-    assert.deepEqual({ ...preview, installId: 'x', threebot: 'x', node: 'x', os: 'x', arch: 'x' }, { schema: 1, installId: 'x', threebot: 'x', t3code: null, node: 'x', os: 'x', arch: 'x', bots: '2-5', routines: '0', features: { projects: false, autoUpdate: false, freshSessionRoutines: false } });
+    assert.deepEqual({ ...preview, installId: 'x', threebot: 'x', node: 'x', os: 'x', arch: 'x' }, { schema: 1, installId: 'x', threebot: 'x', t3code: null, node: 'x', os: 'x', arch: 'x', installType: 'source', bots: '2-5', routines: '0', features: { projects: false, autoUpdate: false, freshSessionRoutines: false } });
     assert.equal((await fixture.request('/api/telemetry', 'PUT', { enabled: 'yes' })).status, 400);
     assert.equal((await fixture.request('/api/telemetry', 'PUT', { enabled: true })).body.enabled, true);
     const reset = (await fixture.request('/api/telemetry/reset-id', 'POST', {})).body;

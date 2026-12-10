@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS pings (
   projects INTEGER NOT NULL,
   auto_update INTEGER NOT NULL,
   fresh_session_routines INTEGER NOT NULL,
+  install_type TEXT,              -- exe, runtime, source, or NULL for older clients
   PRIMARY KEY (day, install_id)
 );
 -- Token usage since the install's previous ping, per model.

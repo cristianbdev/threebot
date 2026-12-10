@@ -9,23 +9,34 @@ import { Group, Row } from "./SettingsParts";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 
 export const PRIVACY_URL = "https://github.com/swk-tools/threebot/blob/main/PRIVACY.md";
-const SUMMARY = "Once a day, a random install ID, the Threebot, T3 Code and Node versions, your OS, how many Bots and routines you have (in ranges), which features are on, and how many tokens your Bots used per model. Never messages, names, titles, files, Vault items, apps, emails or addresses.";
+export const TELEMETRY_TRUST_LINE = "Only Threebot version, OS, and token counts per model — never chats, prompts, or file names.";
+const SUMMARY = "Once a day, a random install ID, the Threebot, T3 Code and Node versions, your OS, install type, how many Bots and routines you have (in ranges), which features are on, and how many tokens your Bots used per model. Never messages, names, titles, files, Vault items, apps, emails or addresses.";
 
 function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
   return blockedBy === "DO_NOT_TRACK" ? "Off because DO_NOT_TRACK is set on the computer running Threebot." : "Off because THREEBOT_TELEMETRY=0 is set on the computer running Threebot.";
 }
 
 /** The exact JSON of the next ping, gathered on request. */
-export function NextPing() {
+export function NextPing({ compact = false }: { compact?: boolean } = {}) {
   const [state, setState] = useState<{ kind: "loading" } | { kind: "ready"; json: string } | { kind: "error" }>({ kind: "loading" });
   useEffect(() => {
     let live = true;
     api.telemetryPreview().then((value) => { if (live) setState({ kind: "ready", json: JSON.stringify(value, null, 2) }); }).catch(() => { if (live) setState({ kind: "error" }); });
     return () => { live = false; };
   }, []);
-  if (state.kind === "loading") return <div role="status" className="grid h-20 place-items-center"><Spinner /></div>;
-  if (state.kind === "error") return <p role="alert" className="text-[12.5px] text-danger">Couldn't build the preview.</p>;
-  return <pre aria-label="Next usage stats ping" className="scroll-thin max-h-72 overflow-auto rounded-xl border border-line bg-app p-3 font-mono text-[11.5px] leading-[1.5]">{state.json}</pre>;
+  if (state.kind === "loading") return <div role="status" className={clsx("grid place-items-center", compact ? "h-14" : "h-20")}><Spinner /></div>;
+  if (state.kind === "error") return <p role="alert" className="text-[12px] text-danger">Couldn't build the preview.</p>;
+  return (
+    <pre
+      aria-label="Next usage stats ping"
+      className={clsx(
+        "scroll-thin w-full max-w-full overflow-auto rounded-xl border border-line bg-app font-mono",
+        compact ? "max-h-44 p-2.5 text-[10.5px] leading-[1.45]" : "max-h-72 p-3 text-[11.5px] leading-[1.5]",
+      )}
+    >
+      {state.json}
+    </pre>
+  );
 }
 
 export function UsageStatsPane({ title }: { title?: string }) {
@@ -64,6 +75,7 @@ export function UsageStatsPane({ title }: { title?: string }) {
  */
 export function StatsReminder({ large = false, onDone }: { large?: boolean; onDone: () => void }) {
   const [details, setDetails] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [showing, setShowing] = useState(false);
   const answer = (share: boolean) => {
     rememberStatsAskedHere();
@@ -71,20 +83,57 @@ export function StatsReminder({ large = false, onDone }: { large?: boolean; onDo
     void api.setTelemetry(share).catch(() => { /* This browser remembers the answer; Settings → General → Privacy can still change it. */ });
   };
   return <>
-    <div className={clsx("stats-reminder mb-2 flex shrink-0 items-center gap-1 rounded-xl border border-line bg-elevated/60 py-1.5 ps-3 pe-1", large ? "mx-4" : "mx-2")} role="note" aria-label="Share anonymous usage stats">
-      <p className="min-w-0 flex-1 truncate text-[12.5px] text-muted">Usage stats?</p>
-      <button type="button" onClick={() => setDetails(true)} className="inline-flex h-7 shrink-0 items-center rounded-full px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg">Details</button>
-      <button type="button" data-stats-share onClick={() => answer(true)} className="inline-flex h-7 shrink-0 items-center rounded-full bg-pill-soft px-2.5 text-[12.5px] font-medium text-fg hover:bg-active">Share</button>
-      <button type="button" onClick={() => answer(false)} aria-label="No thanks" title="No thanks"
-        className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg">
-        <X size={14} aria-hidden="true" />
-      </button>
+    <div
+      className={clsx("stats-reminder mb-2 flex min-w-0 shrink-0 flex-col gap-1.5 rounded-xl border border-line bg-elevated/60 p-2.5", large ? "mx-4" : "mx-2")}
+      role="note"
+      aria-label="Share anonymous usage stats"
+    >
+      <div className="flex items-center gap-1">
+        <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">Usage stats?</p>
+        <button
+          type="button"
+          onClick={() => answer(false)}
+          aria-label="No thanks"
+          title="No thanks"
+          className="grid size-6 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="text-[11.5px] leading-4 text-muted">{TELEMETRY_TRUST_LINE}</p>
+      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <button
+          type="button"
+          data-stats-share
+          onClick={() => answer(true)}
+          className="inline-flex h-7 shrink-0 items-center rounded-full bg-pill-soft px-2.5 text-[12px] font-medium text-fg hover:bg-active"
+        >
+          Share
+        </button>
+        <button
+          type="button"
+          data-stats-preview-toggle
+          aria-expanded={showPreview}
+          onClick={() => setShowPreview((open) => !open)}
+          className="inline-flex h-7 shrink-0 items-center rounded-full px-2 text-[12px] text-muted underline underline-offset-2 hover:bg-hover hover:text-fg"
+        >
+          {showPreview ? "Hide payload" : "Preview payload"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setDetails(true)}
+          className="inline-flex h-7 shrink-0 items-center rounded-full px-2 text-[12px] text-muted hover:bg-hover hover:text-fg"
+        >
+          Details
+        </button>
+      </div>
+      {showPreview && <div className="min-w-0 pt-1"><NextPing compact /></div>}
     </div>
     {details && <Modal onClose={() => setDetails(false)} title="Share anonymous usage stats?" className="w-[min(520px,94vw)]">
       <div className="px-5 pb-5">
         <p className="text-[13.5px] text-muted">{SUMMARY}</p>
         <p className="mt-2 text-[13px] text-muted">You can change this any time in Settings → General → Privacy. <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Privacy details</a></p>
-        <div className="mt-4">{showing ? <NextPing /> : <button type="button" className="text-[13px] text-muted underline underline-offset-2 hover:text-fg" onClick={() => setShowing(true)}>See what's sent</button>}</div>
+        <div className="mt-4">{showing ? <NextPing /> : <button type="button" className="text-[13px] text-muted underline underline-offset-2 hover:text-fg" onClick={() => setShowing(true)}>Preview payload</button>}</div>
         <div className="mt-5 flex justify-end gap-2">
           <Pill variant="soft" onClick={() => answer(false)}>No thanks</Pill>
           <Pill onClick={() => answer(true)}>Share</Pill>

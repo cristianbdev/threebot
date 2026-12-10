@@ -35,7 +35,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited"; version: string; from: string; url: string; at: string };
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
-export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
+export type SystemInfo = { version: string; platform?: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
   auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null };
 /** The shared failover URL: a Tailscale Service (`svc:threebot`) this machine can host next to its own link. */
 export type TailscaleServiceState = { enabled: boolean; name: string; url: string | null; serving: boolean; approved: boolean; tagged: boolean; supported: boolean };

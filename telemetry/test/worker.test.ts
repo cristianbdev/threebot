@@ -27,15 +27,18 @@ function fakeD1(): D1Database & { sqlite: DatabaseSync } {
 const post = (body: unknown, headers: Record<string, string> = {}) => new Request("https://collector.example/v1/ping", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
 
 test("validation keeps only documented fields", () => {
-  const result = validatePing({ ...ping(), hostname: "nas.local", email: "a@b.c", features: { ...ping().features, vault: true }, tokens: { m: { ...ping().tokens["claude-opus-5-5"], title: "x" } } });
+  const result = validatePing({ ...ping({ installType: "runtime" }), hostname: "nas.local", email: "a@b.c", features: { ...ping().features, vault: true }, tokens: { m: { ...ping().tokens["claude-opus-5-5"], title: "x" } } });
   assert.ok(result.ok);
-  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "node", "os", "routines", "schema", "t3code", "threebot", "tokens"]);
+  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "installType", "node", "os", "routines", "schema", "t3code", "threebot", "tokens"]);
+  assert.equal(result.ping.installType, "runtime");
   assert.deepEqual(Object.keys(result.ping.features).sort(), ["autoUpdate", "freshSessionRoutines", "projects"]);
   assert.deepEqual(Object.keys(result.ping.tokens!.m).sort(), ["cacheCreationTokens", "cachedInputTokens", "inputTokens", "outputTokens", "turns"]);
-  // No tokens section (older T3 Code) is fine.
+  // No tokens section or installType (older clients), and invalid installType, stay schema-1 compatible.
   const { tokens: _, ...noTokens } = ping();
   const older = validatePing({ ...noTokens, t3code: null, routines: null });
-  assert.ok(older.ok); assert.equal(older.ping.tokens, null);
+  assert.ok(older.ok); assert.equal(older.ping.tokens, null); assert.equal(older.ping.installType, null);
+  const unknownInstall = validatePing(ping({ installType: "brew" }));
+  assert.ok(unknownInstall.ok); assert.equal(unknownInstall.ping.installType, null);
 });
 
 test("validation refuses anything outside the documented forms", () => {
@@ -72,8 +75,8 @@ test("the Worker stores one ping per install per day, with no request data", asy
 test("stats need the token and sum installs and tokens per day", async () => {
   const db = fakeD1();
   const env = { DB: db, STATS_TOKEN: "dashboard-secret" };
-  await worker.fetch(post(ping()), env);
-  await worker.fetch(post(ping({ installId: "0b8e4f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", threebot: "0.1.4" })), env);
+  await worker.fetch(post(ping({ os: "win32", installType: "exe" })), env);
+  await worker.fetch(post(ping({ installId: "0b8e4f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", threebot: "0.1.4", os: "darwin" })), env);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats"), env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats", { headers: { authorization: "Bearer wrong" } }), env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats"), { DB: db })).status, 404, "no token configured");
@@ -82,6 +85,14 @@ test("stats need the token and sum installs and tokens per day", async () => {
   const body = await response.json() as Awaited<ReturnType<typeof stats>>;
   assert.equal((body.installsByDay[0] as { installs: number }).installs, 2);
   assert.deepEqual(body.installsByVersion.map((r) => (r as { threebot: string }).threebot).sort(), ["0.1.4", "0.1.5"]);
+  assert.deepEqual(body.installsByOs.map((r) => ({ os: (r as { os: string }).os, installs: (r as { installs: number }).installs })).sort((a, b) => a.os.localeCompare(b.os)), [
+    { os: "darwin", installs: 1 },
+    { os: "win32", installs: 1 },
+  ]);
+  assert.deepEqual(body.installsByInstallType.map((r) => ({ install_type: (r as { install_type: string }).install_type, installs: (r as { installs: number }).installs })).sort((a, b) => a.install_type.localeCompare(b.install_type)), [
+    { install_type: "exe", installs: 1 },
+    { install_type: "unknown", installs: 1 },
+  ]);
   assert.deepEqual(body.tokensByModel.map((r) => ({ ...r as object, day: undefined })), [{ day: undefined, model: "claude-opus-5-5", turns: 6, input_tokens: 2400, cached_input_tokens: 1800, cache_creation_tokens: 200, output_tokens: 600, installs: 2 }]);
 });
 

@@ -110,6 +110,7 @@ export function createUpdateRoutes({
     const updateChannel = getUpdateChannel();
     return {
       version,
+      platform: process.platform,
       installed: installedRuntime(),
       service: process.env.THREEBOT_SERVICE === "1",
       updateChannel,

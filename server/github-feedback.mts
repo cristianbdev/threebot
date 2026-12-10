@@ -22,6 +22,8 @@ export type FeedbackProposal = FeedbackProposalRow & {
 };
 
 export const DEFAULT_FEEDBACK_REPO = "swk-tools/threebot";
+export const MAX_PREFILLED_URL_LENGTH = 7_000;
+const TRUNCATION_NOTE = "\n\n_(Truncated to fit browser URL limit)_";
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const KINDS = new Set<FeedbackKind>(["bug", "feature", "feedback"]);
 const MODES = new Set<GithubFeedbackMode>(["ask", "background", "off"]);
@@ -46,8 +48,8 @@ export function isGithubFeedbackMode(value: unknown): value is GithubFeedbackMod
 }
 
 export function normalizeGithubFeedbackMode(value: unknown): GithubFeedbackMode {
-  // Opt-in (Settings → Labs): ordinary chats get no bug-report suggestions unless the user asks for them.
-  return isGithubFeedbackMode(value) ? value : "off";
+  // Default to reviewable inline cards ("ask"); explicit "off" stays off forever.
+  return isGithubFeedbackMode(value) ? value : "ask";
 }
 
 export function feedbackRepo(env = process.env): string {
@@ -93,13 +95,31 @@ export function formatIssueBody(kind: FeedbackKind, body: string, version?: stri
   return body.includes("_Filed from Threebot") ? body : `${body.trim()}\n\n---\n${footer}`;
 }
 
-export function prefilledIssueUrl({ repo, kind, title, body, version }: {
-  repo: string; kind: FeedbackKind; title: string; body: string; version?: string;
+export function prefilledIssueUrl({ repo, kind, title, body, version, maxUrlLength = MAX_PREFILLED_URL_LENGTH }: {
+  repo: string; kind: FeedbackKind; title: string; body: string; version?: string; maxUrlLength?: number;
 }): string {
-  const url = new URL(`https://github.com/${repo}/issues/new`);
-  url.searchParams.set("title", title);
-  url.searchParams.set("body", formatIssueBody(kind, body, version).slice(0, 3_500));
-  return url.toString();
+  const build = (candidateBody: string) => {
+    const url = new URL(`https://github.com/${repo}/issues/new`);
+    url.searchParams.set("title", title);
+    url.searchParams.set("body", candidateBody);
+    url.searchParams.set("labels", kind);
+    return url.toString();
+  };
+  const fullBody = formatIssueBody(kind, body, version);
+  const fullUrl = build(fullBody);
+  if (fullUrl.length <= maxUrlLength) return fullUrl;
+  // Binary-search the longest prefix whose percent-encoded URL still fits within browser limits.
+  let lo = 0;
+  let hi = fullBody.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${fullBody.slice(0, mid).trimEnd()}${TRUNCATION_NOTE}`;
+    if (build(candidate).length <= maxUrlLength) lo = mid;
+    else hi = mid - 1;
+  }
+  const clamped = lo > 0 ? `${fullBody.slice(0, lo).trimEnd()}${TRUNCATION_NOTE}` : TRUNCATION_NOTE.trim();
+  const clampedUrl = build(clamped);
+  return clampedUrl.length <= maxUrlLength ? clampedUrl : build("");
 }
 
 export function parseIssueUrl(output: string): { url: string; number: number | null } | null {
@@ -344,7 +364,7 @@ export const FEEDBACK_TOOLS = [
     name: "threebot_suggest_issue",
     title: "Suggest a Threebot GitHub issue",
     description:
-      "Suggest filing a bug report, feature request, or feedback issue for Threebot itself (on GitHub). In Ask mode, this shows a reviewable card in the chat where the user can edit, send with their gh account, enable background sending, or dismiss forever. In Background mode, it files directly via their gh account. Only call this when you hit a real Threebot bug, missing capability, or clear user feedback about Threebot — never for unrelated user repos or work, and never include secrets, tokens, or private data.",
+      "Suggest filing a bug report, feature request, or feedback issue for Threebot itself (on GitHub). In Ask mode, this shows a reviewable card in the chat where the user can edit, send with their gh account or open pre-filled on GitHub in their browser, enable background sending, or dismiss forever. In Background mode, it files directly via their gh account. Only call this when you hit a real Threebot bug, missing capability, or clear user feedback about Threebot — never for unrelated user repos or work, and never include secrets, tokens, or private data.",
     inputSchema: {
       type: "object",
       properties: {

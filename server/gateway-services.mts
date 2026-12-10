@@ -19,7 +19,7 @@ import { createRoutineProgressTools, ROUTINE_PROGRESS_TOOLS } from "./routine-pr
 import { createExecutorProxyRoutes } from "./routes/executor-proxy.mts";
 import type { SettingsStore } from "./routes/settings.mts";
 import type { T3Client } from "./t3rpc.mts";
-import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
+import { aggregateTurnUsage, createTelemetry, detectInstallType, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { withTimeout } from "./timeout.mts";
 import { createUsagePass, usageBotRoster } from "./usage-pass.mts";
 import type { createVault } from "./vault.mts";
@@ -258,6 +258,7 @@ export function createGatewayMonitors({
         node: process.versions.node,
         os: process.platform,
         arch: process.arch,
+        installType: detectInstallType(),
         bots: bots.length,
         routines: routines?.length ?? null,
         features: { projects: settings.beta.projects, autoUpdate: auto.auto, freshSessionRoutines: routines?.some((task) => task.threadMode === "fresh_session") ?? false },

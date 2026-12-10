@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Bug, Check, ExternalLink, Lightbulb, MessageSquarePlus, RefreshCw, X } from "lucide-react";
 import { api, type FeedbackKind, type FeedbackProposal, type GhAuthStatus } from "../lib/api";
-import { threadTarget } from "../lib/t3";
+import { copyText, t3http, threadTarget } from "../lib/t3";
 import type { GithubFeedbackMode } from "../lib/types";
 import { toast, useApp } from "../store";
 import { subscribeFeedbackEvents } from "../store/events";
@@ -15,13 +15,145 @@ const KIND_META: Record<FeedbackKind, { title: string; badge: string; icon: Reac
   feedback: { title: "Suggest Threebot feedback", badge: "Feedback", icon: <MessageSquarePlus size={14} /> },
 };
 
-function buildManualIssueUrl(repo: string, kind: FeedbackKind, title: string, body: string): string {
+export const MAX_ISSUE_URL_LENGTH = 7_000;
+const TRUNCATED_URL_NOTE = "\n\n_(Truncated to fit URL — full draft copied to clipboard; paste here)_";
+const CLEAN_VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,48})?$/;
+
+export function buildManualIssueLink(
+  repo: string,
+  kind: FeedbackKind,
+  title: string,
+  body: string,
+  maxUrlLength = MAX_ISSUE_URL_LENGTH,
+): { url: string; truncated: boolean; fullBody: string } {
   const label = kind === "bug" ? "Bug report" : kind === "feature" ? "Feature request" : "Feedback";
+  const trimmedBody = body.trim();
+  const fullBody = trimmedBody.includes("_Filed from Threebot")
+    ? trimmedBody
+    : `${trimmedBody}\n\n---\n_Filed from Threebot (${label})_`;
+  const build = (candidateBody: string) => {
+    const url = new URL(`https://github.com/${repo}/issues/new`);
+    url.searchParams.set("title", title.trim());
+    url.searchParams.set("body", candidateBody);
+    url.searchParams.set("labels", kind);
+    return url.toString();
+  };
+  const fullUrl = build(fullBody);
+  if (fullUrl.length <= maxUrlLength) {
+    return { url: fullUrl, truncated: false, fullBody };
+  }
+  let lo = 0;
+  let hi = fullBody.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${fullBody.slice(0, mid).trimEnd()}${TRUNCATED_URL_NOTE}`;
+    if (build(candidate).length <= maxUrlLength) lo = mid;
+    else hi = mid - 1;
+  }
+  const clamped = lo > 0 ? `${fullBody.slice(0, lo).trimEnd()}${TRUNCATED_URL_NOTE}` : TRUNCATED_URL_NOTE.trim();
+  const clampedUrl = build(clamped);
+  return { url: clampedUrl.length <= maxUrlLength ? clampedUrl : build(""), truncated: true, fullBody };
+}
+
+function friendlyOs(platform?: string | null): string | null {
+  if (platform === "darwin") return "macOS";
+  if (platform === "win32") return "Windows";
+  if (platform === "linux") return "Linux";
+  if (platform === "freebsd" || platform === "openbsd" || platform === "android") return platform;
+  if (typeof navigator !== "undefined") {
+    const ua = navigator.userAgent || "";
+    if (/Macintosh|Mac OS X/i.test(ua)) return "macOS";
+    if (/Windows/i.test(ua)) return "Windows";
+    if (/Linux/i.test(ua)) return "Linux";
+  }
+  return null;
+}
+
+/** Pre-filled bug report URL with only version strings and OS name (zero secrets or PII). */
+export function buildBugReportUrl({
+  repo = "swk-tools/threebot",
+  threebotVersion,
+  t3Version,
+  platform,
+}: {
+  repo?: string;
+  threebotVersion?: string | null;
+  t3Version?: string | null;
+  platform?: string | null;
+} = {}): string {
   const url = new URL(`https://github.com/${repo}/issues/new`);
-  url.searchParams.set("title", title.trim());
-  const fullBody = body.includes("_Filed from Threebot") ? body.trim() : `${body.trim()}\n\n---\n_Filed from Threebot (${label})_`;
-  url.searchParams.set("body", fullBody.slice(0, 3_500));
+  url.searchParams.set("template", "bug.yml");
+  const parts: string[] = [];
+  if (threebotVersion && CLEAN_VERSION_RE.test(threebotVersion.trim())) parts.push(`Threebot v${threebotVersion.trim()}`);
+  if (t3Version && CLEAN_VERSION_RE.test(t3Version.trim())) parts.push(`T3 Code ${t3Version.trim()}`);
+  const os = friendlyOs(platform);
+  if (os) parts.push(os);
+  if (parts.length > 0) url.searchParams.set("versions", parts.join(" · "));
   return url.toString();
+}
+
+/** Quiet "Report a bug" link pre-filled with Threebot version, T3 Code version, and OS. */
+export function ReportBugLink({
+  threebotVersion,
+  t3Version,
+  platform,
+  label = "Report a bug",
+  className = "inline-flex items-center gap-1 text-[12.5px] text-muted underline underline-offset-2 hover:text-fg",
+}: {
+  threebotVersion?: string | null;
+  t3Version?: string | null;
+  platform?: string | null;
+  label?: string;
+  className?: string;
+}) {
+  const [meta, setMeta] = useState<{ threebot?: string | null; t3?: string | null; platform?: string | null }>({
+    threebot: threebotVersion,
+    t3: t3Version,
+    platform,
+  });
+
+  useEffect(() => {
+    setMeta((prev) => ({
+      threebot: threebotVersion ?? prev.threebot,
+      t3: t3Version ?? prev.t3,
+      platform: platform ?? prev.platform,
+    }));
+  }, [threebotVersion, t3Version, platform]);
+
+  useEffect(() => {
+    let live = true;
+    if (!threebotVersion || !platform) {
+      api.system().then((info) => {
+        if (!live) return;
+        setMeta((prev) => ({
+          ...prev,
+          threebot: threebotVersion ?? info.version ?? prev.threebot,
+          platform: platform ?? info.platform ?? prev.platform,
+        }));
+      }).catch(() => {});
+    }
+    if (!t3Version) {
+      t3http<unknown>("/.well-known/t3/environment").then((value) => {
+        if (!live || !value || typeof value !== "object") return;
+        const serverVersion = "serverVersion" in value && typeof value.serverVersion === "string" ? value.serverVersion : null;
+        if (serverVersion) setMeta((prev) => ({ ...prev, t3: t3Version ?? serverVersion }));
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [threebotVersion, t3Version, platform]);
+
+  const href = buildBugReportUrl({
+    threebotVersion: threebotVersion ?? meta.threebot,
+    t3Version: t3Version ?? meta.t3,
+    platform: platform ?? meta.platform,
+  });
+
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" data-report-bug className={className}>
+      {label}
+      <ExternalLink size={12} aria-hidden="true" />
+    </a>
+  );
 }
 
 function updateStoreFeedbackMode(mode: GithubFeedbackMode) {
@@ -32,7 +164,7 @@ function updateStoreFeedbackMode(mode: GithubFeedbackMode) {
 }
 
 export function ThreadFeedbackCards({ threadId, readOnly = false }: { threadId: string; readOnly?: boolean }) {
-  const mode = useApp((s) => s.settings?.githubFeedback ?? "off");
+  const mode = useApp((s) => (s.settings ? (s.settings.githubFeedback ?? "ask") : "off"));
   const enabled = mode !== "off";
   const offline = useApp((s) => s.offline);
   const rawThreadId = threadTarget(threadId).threadId;
@@ -183,8 +315,15 @@ function PendingFeedbackCard({
   }, [proposal.id, proposal.title, proposal.body, proposal.error]);
 
   const meta = KIND_META[proposal.kind] ?? KIND_META.feedback;
-  const edited = title !== proposal.title || body !== proposal.body;
-  const manualUrl = edited ? buildManualIssueUrl(proposal.repo, proposal.kind, title, body) : proposal.prefilledUrl;
+  const manual = buildManualIssueLink(proposal.repo, proposal.kind, title, body);
+
+  const openManual = () => {
+    if (!manual.truncated) return;
+    void copyText(manual.fullBody).then(
+      () => toast("Full draft copied to clipboard — paste it into GitHub if the body was shortened."),
+      () => toast("Draft was shortened to fit the URL — copy the details above if needed."),
+    );
+  };
 
   const send = async () => {
     setBusy("send");
@@ -268,8 +407,8 @@ function PendingFeedbackCard({
             <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
               <span className="min-w-0 flex-1">
                 {gh.installed
-                  ? "Sign in with `gh auth login` to send straight from Threebot or in the background."
-                  : "Install GitHub CLI (`gh`) and run `gh auth login` to send directly or in the background."}
+                  ? "Opens pre-filled on GitHub in your browser — or sign in with `gh auth login` to send directly."
+                  : "Opens pre-filled on GitHub in your browser — no GitHub CLI (`gh`) needed."}
               </span>
               <button
                 type="button"
@@ -280,19 +419,36 @@ function PendingFeedbackCard({
               </button>
             </div>
           )}
+          {manual.truncated && (
+            <p className="text-[11.5px] text-muted">
+              Long draft — clicking Open on GitHub copies the full text to your clipboard.
+            </p>
+          )}
         </div>
         {error && <p role="alert" className="px-2.5 pt-2 text-[12.5px] text-danger">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 px-1.5 pt-2 pb-1">
           {gh.authenticated ? (
-            <Pill onClick={() => void send()} disabled={busy !== null || title.trim().length < 3 || body.trim().length < 5}>
-              {busy === "send" ? "Sending…" : "Send to GitHub"}
-            </Pill>
+            <>
+              <Pill onClick={() => void send()} disabled={busy !== null || title.trim().length < 3 || body.trim().length < 5}>
+                {busy === "send" ? "Sending…" : "Send to GitHub"}
+              </Pill>
+              <a
+                href={manual.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={openManual}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pill-soft px-3 text-[12.5px] font-medium text-fg hover:bg-active"
+              >
+                Open on GitHub<ExternalLink size={12} aria-hidden="true" />
+              </a>
+            </>
           ) : (
             <a
-              href={manualUrl}
+              href={manual.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[13px] font-medium text-accent-fg hover:brightness-110"
+              onClick={openManual}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pill px-3.5 text-[13px] font-medium text-pill-fg hover:opacity-90"
             >
               Open on GitHub<ExternalLink size={12} aria-hidden="true" />
             </a>

@@ -5,6 +5,7 @@ import { api, type ReleaseInfo, type SystemInfo, type UpdateNotice } from "../li
 import { timeAgo } from "../lib/projects";
 import { openDialog, toast, useApp } from "../store";
 import { ReleaseNotesView } from "./ReleaseNotes";
+import { ReportBugLink } from "./FeedbackCard";
 import { Group, Row } from "./SettingsParts";
 import { IconButton, Pill, Spinner, Switch } from "./ui";
 import { channelForVersion, NightlyBadge, normalizeUpdateChannel, UpdateChannelPicker, type UpdateChannel } from "./UpdateChannelPicker";
@@ -273,5 +274,8 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
     {info?.current
       ? <Group title={info.updateAvailable ? "Your version" : "What's new in your version"}><ReleaseNotesView release={info.current} className="px-4 py-3.5" /></Group>
       : latest && !info?.updateAvailable && <p className="text-[12.5px] text-muted"><a href={latest.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">What's new in {latest.version}</a></p>}
+    <p className="mt-4 pl-3.5 text-[12.5px] text-muted">
+      Found a bug? <ReportBugLink threebotVersion={info?.version} platform={info?.platform} />
+    </p>
   </>;
 }
