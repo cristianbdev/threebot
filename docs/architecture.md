@@ -230,8 +230,9 @@ the scheduler and the source of each run; the note is only the memory a fresh ru
 lack.
 
 Routines also support ordered **Fallback Model Chains** (up to 6 models across up to 3 provider
-families) and **Zero-Token Gate Scripts** (local pre-checks given a persistent per-routine
-`T3_GATE_STATE_FILE` path so unchanged runs exit without waking an LLM). See [Routines](routines.md).
+families) and **Zero-Token Gate Scripts** (local shell commands run before timed ticks with a fixed
+60-second timeout — exit 0 runs, any non-zero exit skips at zero tokens, and timeout or spawn errors
+fail closed). See [Routines](routines.md).
 
 ## Web Push
 
