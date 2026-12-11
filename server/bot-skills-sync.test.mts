@@ -915,3 +915,21 @@ test("replaceSkillSymlink also works for an enabled shared skill", async (t) => 
   assert.equal((await manifestOf(botRoot)).projections[".agents/skills/handbook/SKILL.md"].source, "shared");
   assert.equal(await read(outside, "sentinel.txt"), "The target stays.\n");
 });
+
+test("a delayed sync reads persisted bot.json opt-ins under lock so a toggle-off is never undone", async (t) => {
+  const { botRoot, appDir } = await botAndApp(t);
+  await put(appDir, "skills/handbook/SKILL.md", SKILL("Shared handbook"));
+  await put(botRoot, ".bot/bot.json", JSON.stringify({ name: "Alpha", sharedSkills: ["handbook"] }));
+  await syncBotSkills({ workspaceRoot: botRoot, appDir, sharedSlugs: ["handbook"] });
+  assert.equal(exists(botRoot, ".agents/skills/handbook/SKILL.md"), true);
+
+  // Toggle off persists sharedSkills: [] and reconciles while an older caller still holds ["handbook"].
+  await put(botRoot, ".bot/bot.json", JSON.stringify({ name: "Alpha", sharedSkills: [] }));
+  await syncBotSkills({ workspaceRoot: botRoot, appDir, sharedSlugs: [] });
+  assert.equal(exists(botRoot, ".agents/skills/handbook/SKILL.md"), false);
+
+  // The stale caller now acquires the lock and runs: persisted bot.json wins, so the skill stays removed.
+  const stale = await syncBotSkills({ workspaceRoot: botRoot, appDir, sharedSlugs: ["handbook"] });
+  assert.equal(exists(botRoot, ".agents/skills/handbook/SKILL.md"), false);
+  assert.equal(stale.shared.find((skill) => skill.slug === "handbook")?.enabled, false);
+});

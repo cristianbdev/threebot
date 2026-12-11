@@ -230,7 +230,10 @@ export async function exportBotArchive(bot: Bot, { managed = [], sharedSkills: e
   for (const skill of extraSkills) {
     for (const file of skill.files) {
       const name = `${CANONICAL_SKILL_ROOT}/${skill.slug}/${file.rel}`;
-      if (files.has(name) || name === SKILLS_MANIFEST_PATH || !archivePath(name) || excludedArchivePath(name) || file.bytes.includes(0)) continue;
+      if (files.has(name)) continue;
+      if (++seen > ARCHIVE_MAX_ENTRIES - 5) throw bad("Too many skill files to export.");
+      if (name === SKILLS_MANIFEST_PATH || !isSkillArchivePath(name) || !archivePath(name) || excludedArchivePath(name) || redactArchiveText(name).redacted) { exclude(name); continue; }
+      if (file.bytes.includes(0)) { exclude(`${name} (binary, not scanned)`); continue; }
       if (file.bytes.length > ARCHIVE_MAX_FILE_BYTES || scannedBytes + file.bytes.length > ARCHIVE_MAX_BYTES - 1024 * 1024) throw bad("Skill files are too large to export.");
       scannedBytes += file.bytes.length;
       addText(name, file.bytes.toString("utf8"));

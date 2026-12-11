@@ -145,6 +145,8 @@ export function SkillsView(props: SkillsViewProps) {
   const [rowFailure, setRowFailure] = useState<{ key: string; message: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [library, setLibrary] = useState<SharedLibrary | null>(null);
+  const [libraryError, setLibraryError] = useState("");
+  const [libraryAttempt, setLibraryAttempt] = useState(0);
   const [managingSlug, setManagingSlug] = useState<string | null>(null);
   const botRevision = useRef(0);
   const refreshOp = useRef(0);
@@ -218,17 +220,22 @@ export function SkillsView(props: SkillsViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [botKey, workspaceAttempt]);
 
-  // Settings › Skills loads the shared library once; a gateway without it simply shows no section.
+  // Settings › Skills loads the shared library; 404 hides the section, errors show an inline Retry.
   useEffect(() => {
     if (props.mode !== "overview") return;
+    setLibraryError("");
     const controller = new AbortController();
     void readSharedLibrary(controller.signal).then((result) => {
-      if (!controller.signal.aborted) setLibrary(result);
-    }).catch(() => {
-      if (!controller.signal.aborted) setLibrary(null);
+      if (!controller.signal.aborted) { setLibrary(result); setLibraryError(""); }
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        setLibrary(null);
+        setLibraryError(error instanceof Error && error.message ? error.message : t("bots.skills.sharedFailed"));
+      }
     });
     return () => controller.abort();
-  }, [props.mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.mode, libraryAttempt]);
 
   const reported = skills ?? [];
   const currentInstance = effectiveModel?.instanceId ?? null;
@@ -266,7 +273,8 @@ export function SkillsView(props: SkillsViewProps) {
   ];
   const presentCategories = [...new Set(part1Rows.map((row) => row.category))];
   const showFilters = props.mode === "bot" && presentCategories.length >= 2;
-  const shownPart1 = part1Rows.filter((row) => matches(...row.parts) && (filter === "all" || row.category === filter));
+  const activeFilter: Part1Filter = showFilters && (filter === "all" || presentCategories.includes(filter)) ? filter : "all";
+  const shownPart1 = part1Rows.filter((row) => matches(...row.parts) && (activeFilter === "all" || row.category === activeFilter));
 
   const availableShared = sharedAll.filter((skill) => !skill.enabled && skill.availability === "available" && !skill.overriddenByBot);
   const shownAvailableShared = availableShared.filter((skill) => matches(skill.slug, skill.title, skill.description, ...skill.usedBy.map((entry) => entry.name)));
@@ -508,6 +516,7 @@ export function SkillsView(props: SkillsViewProps) {
   };
 
   const removeShared = async (skill: SharedLibrarySkill) => {
+    if (deletingShared || anyBusy) return;
     captureRowFocus(`library:${skill.slug}`);
     const op = ++toggleOp.current;
     const current = () => op === toggleOp.current;
@@ -747,7 +756,10 @@ export function SkillsView(props: SkillsViewProps) {
             {managing && <ul className="skills-list">{library.bots.map((entry) => {
               const busy = toggling?.key === `${entry.slug}:${skill.slug}`;
               return <li className="skill-row" key={entry.slug}>
-                <div><strong>{entry.name}</strong></div>
+                <div>
+                  <strong>{entry.name}</strong>
+                  {rowFailureFor(`toggle:${entry.slug}:${skill.slug}`)}
+                </div>
                 <span className="skill-switch"><Switch checked={entry.sharedSkills.includes(skill.slug)} label={t("bots.skills.useSkillInBot", { title: skill.title, bot: entry.name })} busy={busy} disabled={busy || anyBusy || deleting} onChange={(next) => void toggleShared(entry.slug, skill.slug, skill.title, next)} /></span>
               </li>;
             })}</ul>}
@@ -755,7 +767,7 @@ export function SkillsView(props: SkillsViewProps) {
           </div>
           <div className="skill-actions max-sm:ml-0 max-sm:w-full">
             <Pill variant="soft" className="max-sm:min-h-11" aria-expanded={managing} onClick={() => setManagingSlug(managing ? null : skill.slug)}>{t("bots.skills.manageBots")}</Pill>
-            <Pill variant="ghost" className="max-sm:min-h-11" aria-label={t("bots.skills.removeFromLibraryFor", { title: skill.title })} disabled={deleting} onClick={(event) => openConfirm({ kind: "removeShared", skill }, event)}>{deleting ? <Spinner /> : null}{t("bots.skills.removeFromLibrary")}</Pill>
+            <Pill variant="ghost" className="max-sm:min-h-11" aria-label={t("bots.skills.removeFromLibraryFor", { title: skill.title })} disabled={deleting || anyBusy} onClick={(event) => openConfirm({ kind: "removeShared", skill }, event)}>{deleting ? <Spinner /> : null}{t("bots.skills.removeFromLibrary")}</Pill>
           </div>
         </li>;
       })}</ul>}
@@ -779,6 +791,7 @@ export function SkillsView(props: SkillsViewProps) {
     {hint && <p className="skills-note">{hint}</p>}
     {workspaceError && <p role="alert" className="skills-alert">{workspaceError} <Pill variant="soft" className="max-sm:min-h-11" onClick={() => setWorkspaceAttempt((count) => count + 1)}>{t("common.retry")}</Pill></p>}
     {providerError && <p role="alert" className="skills-alert">{providerError} <Pill variant="soft" className="max-sm:min-h-11" onClick={() => setProviderAttempt((count) => count + 1)}>{t("common.retry")}</Pill></p>}
+    {props.mode === "overview" && libraryError && <p role="alert" className="skills-alert">{libraryError} <Pill variant="soft" className="max-sm:min-h-11" onClick={() => setLibraryAttempt((count) => count + 1)}>{t("common.retry")}</Pill></p>}
     {bot && local?.available === false && local.reason === "remote" && <p className="skills-note">{t("bots.skills.remoteNote")}</p>}
     {bot && local?.available && (local.incomplete || local.sharedIncomplete) && <p className="skills-note">{t("bots.skills.incompleteNote")}</p>}
     {bot && manifestError && <p role="alert" className="skills-alert">{t("bots.skills.manifestNote")}</p>}
@@ -790,7 +803,7 @@ export function SkillsView(props: SkillsViewProps) {
       {showFilters && <div className="skills-filters" role="group" aria-label={t("bots.skills.filterLabel")}>
         {([["all", t("bots.skills.filterAll")], ["bot", t("bots.skills.filterThisBot")], ["global", t("bots.skills.filterGlobal")], ["unknown", t("bots.skills.filterUnknown")]] as [Part1Filter, string][])
           .filter(([value]) => value === "all" || presentCategories.includes(value as "bot" | "global" | "unknown"))
-          .map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
+          .map(([value, label]) => <button key={value} type="button" aria-pressed={activeFilter === value} onClick={() => setFilter(value)}>{label}</button>)}
       </div>}
       {shownPart1.length > 0 && <Section title={t("bots.skills.part1Title")}><ul className="skills-list">{shownPart1.map(renderPart1Row)}</ul></Section>}
       {showPart2 && <Section title={<><span className="skill-origin-icon" aria-hidden="true"><Library size={15} /></span>{t("bots.skills.availableFromShared")}</>} note={t("bots.skills.availableFromSharedSubtitle")}>

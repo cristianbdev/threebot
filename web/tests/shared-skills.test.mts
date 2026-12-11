@@ -385,6 +385,24 @@ test("Settings overview shows the shared library first with per-Bot switches and
   assert.match(status(), /Handbook skill was removed from the shared library\./);
 });
 
+test("Settings overview shows an inline Retry alert when loading the shared library fails", async () => {
+  let fail = true;
+  reply = (url) => {
+    if (url === "/api/skills/shared") {
+      if (fail) return new Response(JSON.stringify({ error: "Library unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
+      return answer({ skills: [{ slug: "handbook", title: "Handbook skill", description: "Team guide.", usedBy: [], usageCount: 0 }], bots: [], incomplete: false });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  await open(bot(), true);
+  const alert = host.querySelector('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /Library unavailable\./);
+  fail = false;
+  await click(buttonIn(alert, "Retry"));
+  assert.equal(host.querySelector('[role="alert"]'), null);
+  assert.match(text(), /Handbook skill/);
+});
+
 test("the mobile stylesheet hides the duplicate Details Skills entry", async () => {
   const css = await readFile(new URL("../src/styles/mobile.css", import.meta.url), "utf8");
   const routinesAt = css.indexOf(".profile-routines .routine-section { display: none; }");

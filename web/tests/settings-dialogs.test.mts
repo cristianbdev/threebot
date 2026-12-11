@@ -70,6 +70,7 @@ beforeEach(() => {
     if (url === "/api/settings") { if (init.method === "PUT") settings = { ...settings, ...JSON.parse(init.body) }; return Response.json(settings); }
     if (url === "/api/executor") return Response.json({ configured: false });
     if (url === "/api/vault") return Response.json({ items: [] });
+    if (url === "/api/skills/shared") return new Response(null, { status: 404 });
     if (url === "/t3/.well-known/t3/environment") return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
     throw new Error(`Unexpected request: ${url}`);
   };

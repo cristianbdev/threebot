@@ -381,6 +381,29 @@ type CanonicalRead = {
 };
 
 const sanitizeSlugs = (values: readonly string[] | undefined): Set<string> => new Set((values ?? []).filter((value) => typeof value === "string" && isSkillSlug(value)));
+const BOT_METADATA_PATH = ".bot/bot.json";
+
+/**
+ * Reads the Bot's persisted `sharedSkills` directly from `.bot/bot.json` under the projection locks
+ * without re-entering the `mainBots` registry lock. Returns null when no readable `.bot/bot.json`
+ * exists (e.g. direct unit tests), so callers fall back to the `sharedSlugs` argument.
+ */
+async function readPersistedSharedSlugs(workspaceRoot: string): Promise<Set<string> | null> {
+  let state: PathState;
+  try { state = await inspectPath(workspaceRoot, BOT_METADATA_PATH); }
+  catch { return null; }
+  if (state.kind !== "file") return null;
+  const bytes = await readRegularFile(state.abs, MANIFEST_MAX_BYTES).catch(() => null);
+  if (!bytes) return null;
+  try {
+    const parsed = JSON.parse(bytes.toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const rawShared = (parsed as { sharedSkills?: unknown }).sharedSkills;
+    return sanitizeSlugs(Array.isArray(rawShared) ? rawShared : undefined);
+  } catch {
+    return null;
+  }
+}
 
 export type SharedLibraryRead = { skills: CanonicalSkill[]; problems: Set<string>; present: Set<string>; incomplete: boolean };
 
@@ -412,11 +435,14 @@ export async function readSharedLibrary(appDir: string): Promise<SharedLibraryRe
 }
 
 async function readCanonical(workspaceRoot: string, appDir?: string | null, sharedSlugs?: readonly string[]): Promise<CanonicalRead> {
-  const { manifest, error: manifestError } = await readManifest(workspaceRoot);
+  const [{ manifest, error: manifestError }, persistedShared] = await Promise.all([
+    readManifest(workspaceRoot),
+    readPersistedSharedSlugs(workspaceRoot),
+  ]);
   const read: CanonicalRead = {
     workspaceRoot, skills: [], problems: new Set(), manifest, manifestError, incomplete: false,
     sharedSkills: [], sharedProblems: new Set(), sharedPresent: new Set(), sharedIncomplete: false,
-    enabledShared: sanitizeSlugs(sharedSlugs), appDir: appDir ?? null,
+    enabledShared: persistedShared ?? sanitizeSlugs(sharedSlugs), appDir: appDir ?? null,
   };
   const finish = async (value: CanonicalRead) => {
     if (appDir) {
@@ -515,8 +541,12 @@ async function checkProjection(
   // Git first: a tracked symlink is reported as git-tracked and never offered for replacement.
   if (tracked(dest)) return { status: "git-tracked", destination: dest };
   // The exact path that is a link, which may be a folder above the file itself. Only a link at the exact
-  // skill folder (`<root>/<slug>`) is replaceable; a parent link or a link inside the skill is not.
-  if (state.kind === "symlink") return { status: "symlink", destination: state.at, replaceable: state.at === `${root}/${slug}` };
+  // skill folder (`<root>/<slug>`) is replaceable; a parent link, a link inside the skill, or a folder
+  // with any git-tracked path under it is not.
+  if (state.kind === "symlink") {
+    if (state.at === `${root}/${slug}` && tracked(state.at)) return { status: "git-tracked", destination: state.at };
+    return { status: "symlink", destination: state.at, replaceable: state.at === `${root}/${slug}` };
+  }
   if (state.kind !== "file") return { status: "pending", destination: `${root}/${slug}` };
   const managed = manifest.projections[dest];
   // A file Threebot never wrote belongs to the user, even when its name matches.
@@ -927,28 +957,37 @@ export async function replaceSkillSymlink({ workspaceRoot, appDir, root, slug, s
     if (!effectiveSkills(read).some((skill) => skill.slug === slug)) {
       throw failure(`Only a skill this Bot owns or uses from the shared library can replace ${root}/${slug}.`, 409);
     }
-    // Every parent segment must be a real folder: a link at `.agents` or `.agents/skills` is never replaced.
-    let current = workspace;
-    let relative = "";
-    for (const part of root.split("/")) {
-      current = path.join(current, part);
-      relative = relative ? `${relative}/${part}` : part;
-      let info;
-      try { info = await fs.lstat(current); }
-      catch { throw failure(`${relative} is not a folder Threebot can write into.`, 409); }
-      if (info.isSymbolicLink()) throw failure(`${relative} is a symbolic link. Threebot won't replace a parent link.`, 409);
-      if (!info.isDirectory()) throw failure(`${relative} is not a folder.`, 409);
-    }
     const targetAbs = path.join(workspace, ...`${root}/${slug}`.split("/"));
-    let targetInfo;
-    try { targetInfo = await fs.lstat(targetAbs); }
-    catch { throw failure(`${root}/${slug} is not a symbolic link Threebot can replace.`, 409); }
-    if (!targetInfo.isSymbolicLink()) throw failure(`${root}/${slug} is not a symbolic link.`, 409);
+    // Every parent segment must be a real folder and the exact destination must be a link; re-checked
+    // immediately before unlinking so a concurrent swap across the Git check is refused.
+    const verifyTargetLink = async () => {
+      let current = workspace;
+      let relative = "";
+      for (const part of root.split("/")) {
+        current = path.join(current, part);
+        relative = relative ? `${relative}/${part}` : part;
+        let info;
+        try { info = await fs.lstat(current); }
+        catch { throw failure(`${relative} is not a folder Threebot can write into.`, 409); }
+        if (info.isSymbolicLink()) throw failure(`${relative} is a symbolic link. Threebot won't replace a parent link.`, 409);
+        if (!info.isDirectory()) throw failure(`${relative} is not a folder.`, 409);
+      }
+      let targetInfo;
+      try { targetInfo = await fs.lstat(targetAbs); }
+      catch { throw failure(`${root}/${slug} is not a symbolic link Threebot can replace.`, 409); }
+      if (!targetInfo.isSymbolicLink()) throw failure(`${root}/${slug} is not a symbolic link.`, 409);
+      return { dev: targetInfo.dev, ino: targetInfo.ino };
+    };
+    const before = await verifyTargetLink();
     // Git is asked before anything is removed: a tracked link stays exactly where it is.
     let tracked: Tracked;
     try { tracked = await trackedLookup(workspace, adopted, true, git); }
     catch (error) { throw failure(error instanceof Error ? error.message : "Couldn't ask git which skill files this project tracks.", 409); }
     if (tracked(`${root}/${slug}`)) throw failure(`${root}/${slug} is tracked by Git. It was left unchanged.`, 409);
+    const after = await verifyTargetLink();
+    if (after.dev !== before.dev || after.ino !== before.ino) {
+      throw failure(`${root}/${slug} changed before Threebot could replace it.`, 409);
+    }
     try { await fs.unlink(targetAbs); }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -1001,7 +1040,7 @@ export async function deleteSharedSkill<T>(options: {
   return withFileLock(sharedSkillsLock(appDir), async () => {
     const state = await inspectPath(appDir, `${SHARED_SKILL_FOLDER}/${slug}`);
     if (state.kind === "missing") throw failure(`The shared library has no skill named ${slug}.`, 404);
-    if (state.kind === "symlink" || state.kind === "blocked") throw failure(`${SHARED_SKILL_FOLDER}/${slug} is not a folder Threebot manages.`, 409);
+    if (state.kind !== "dir") throw failure(`${SHARED_SKILL_FOLDER}/${slug} is not a folder Threebot manages.`, 409);
     await fs.rm(path.join(appDir, SHARED_SKILL_FOLDER, slug), { recursive: true, force: true });
     const syncUnderSharedLock = async (opts: Omit<RunOptions, "appDir">): Promise<BotSkillsSyncResult> => {
       const workspace = await canonicalWorkspace(opts.workspaceRoot);

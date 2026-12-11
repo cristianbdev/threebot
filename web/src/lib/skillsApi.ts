@@ -230,9 +230,10 @@ export async function promoteToShared(botSlug: string, skillSlug: string, signal
   return writeBotSkills(`/api/bots/${encodeURIComponent(botSlug)}/skills/promote`, { slug: skillSlug }, signal);
 }
 
-/** The shared library and which Bots use each skill. */
-export async function readSharedLibrary(signal?: AbortSignal): Promise<SharedLibrary> {
+/** The shared library and which Bots use each skill; null on gateways from before this route. */
+export async function readSharedLibrary(signal?: AbortSignal): Promise<SharedLibrary | null> {
   const response = await fetch(`/api/skills/shared`, { signal, cache: "no-store", headers: { accept: "application/json" } });
+  if (response.status === 404) return null;
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new Error(isRecord(value) && typeof value.error === "string" ? value.error : "Couldn't load the shared skill library.");
   return describeSharedLibrary(value);

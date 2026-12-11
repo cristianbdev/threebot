@@ -13,7 +13,7 @@ import { busyBotThreads } from "./auto-update.mts";
 import { createBotEnvironments } from "./bot-environments.mts";
 import { botBadgePng, botFace } from "./bot-icons.mts";
 import { archivedBotIdentities } from "./bot-identities.mts";
-import { inspectBotSkillsSync, isSkillSlug, skillsLock, syncBotSkills } from "./bot-skills-sync.mts";
+import { inspectBotSkillsSync, isSkillSlug, sharedSkillsLock, skillsLock, syncBotSkills } from "./bot-skills-sync.mts";
 import { createBotWorkspace } from "./bot-workspace.mts";
 import type { Bot } from "./main-bot.mts";
 import { sanitizeSharedSkills } from "./main-bot.mts";
@@ -271,13 +271,16 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
   applyFile: async (rel, write) => {
     if (rel === ".botapp/projects.json") return projects.reload(write);
     if (rel === ".botapp/rooms.json") { const applied = await rooms.reload(write); if (applied) events.emit("rooms"); return applied; }
-    // A canonical skill file lands under the lock a projection of this Bot takes, so a sync on this machine never
+    // A canonical or shared skill file lands under the lock a projection takes, so a sync on this machine never
     // reads it half written. The lock is released before projecting: `syncBotSkills` takes that very same one.
+    const isSharedSkill = rel.startsWith(".botapp/skills/");
     const skillSlug = rel.includes("/.bot/skills/") ? rel.split("/")[0] : null;
     const skillBot = skillSlug ? await botWorkspace.getBot(skillSlug).catch(() => null) : null;
-    const applied = skillSlug
-      ? await withFileLock(skillsLock(skillBot?.workspaceRoot ?? path.join(cfg.botsRoot, skillSlug)), write)
-      : await write();
+    const applied = isSharedSkill
+      ? await withFileLock(sharedSkillsLock(appDir), write)
+      : skillSlug
+        ? await withFileLock(skillsLock(skillBot?.workspaceRoot ?? path.join(cfg.botsRoot, skillSlug)), write)
+        : await write();
     if (!applied) return false;
     if (rel === "vault.enc") { await vault.reload().catch(() => {}); void secretMasker?.refresh().catch(() => {}); }
     if (rel.endsWith("bot.json") || rel.endsWith("AGENTS.md") || rel.includes("/memory/")) events.emit("bots", { action: "synced" });

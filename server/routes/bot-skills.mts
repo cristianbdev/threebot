@@ -48,6 +48,15 @@ export function createBotSkillsRoutes({ getBot, runsHere, adoptedEntry, send, re
   onSync?: () => void;
 }) {
   const router = createRouter();
+  const sharedToggleQueues = new Map<string, Promise<unknown>>();
+  const serializeSharedToggle = <T,>(botSlug: string, work: () => Promise<T>): Promise<T> => {
+    const previous = sharedToggleQueues.get(botSlug) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(work);
+    const tail = next.then(() => {}, () => {});
+    sharedToggleQueues.set(botSlug, tail);
+    void tail.finally(() => { if (sharedToggleQueues.get(botSlug) === tail) sharedToggleQueues.delete(botSlug); });
+    return next;
+  };
 
   const sharedSlugsOf = (bot: Bot) => sanitizeSharedSkills(bot.sharedSkills);
 
@@ -157,27 +166,30 @@ export function createBotSkillsRoutes({ getBot, runsHere, adoptedEntry, send, re
 
   router.post(SHARED, async ({ req, res, match }) => {
     requireJson(req);
-    const bot = await getBot(match![1]);
-    if (!bot) return send(res, 404, { error: "Bot not found" });
-    if (!(await runsHere(bot))) return send(res, 409, { error: "Use shared skills on the machine that hosts this Bot." });
+    const botSlug = match![1];
     if (!appDir || !saveBot) throw bad("The shared skill library is not available on this machine.");
     const body = await readBody(req);
     const slug = typeof body?.slug === "string" ? body.slug : "";
     if (!isSkillSlug(slug)) throw bad("Choose a skill name of lowercase letters, numbers and dashes.");
     if (typeof body?.enabled !== "boolean") throw bad("Tell Threebot whether this Bot uses the skill.");
-    if (body.enabled) {
-      const read = await withFileLock(sharedSkillsLock(appDir), () => readSharedLibrary(appDir));
-      if (!read.present.has(slug)) return send(res, 404, { error: `The shared library has no skill named ${slug}.` });
-      if (read.problems.has(slug)) return send(res, 409, { error: `The shared skill ${slug} couldn't be read safely.` });
-    }
-    const current = sharedSlugsOf(bot);
-    const next = body.enabled ? [...new Set([...current, slug])] : current.filter((entry) => entry !== slug);
-    // The Bot registry lock is taken and released before the shared/skills locks below (lock DAG order).
-    const saved = await saveBot(bot.slug, { sharedSkills: next });
-    const adopted = await adoptedEntry(bot.slug);
-    const result = await syncBotSkills({ workspaceRoot: saved.workspaceRoot, adopted, appDir, sharedSlugs: sanitizeSharedSkills(next) });
-    onSync?.();
-    return send(res, 200, { ...(await stateAfter(saved, result)), summary: result.summary }, { "cache-control": "no-store" });
+    return serializeSharedToggle(botSlug, async () => {
+      const bot = await getBot(botSlug);
+      if (!bot) return send(res, 404, { error: "Bot not found" });
+      if (!(await runsHere(bot))) return send(res, 409, { error: "Use shared skills on the machine that hosts this Bot." });
+      if (body.enabled) {
+        const read = await withFileLock(sharedSkillsLock(appDir), () => readSharedLibrary(appDir));
+        if (!read.present.has(slug)) return send(res, 404, { error: `The shared library has no skill named ${slug}.` });
+        if (read.problems.has(slug)) return send(res, 409, { error: `The shared skill ${slug} couldn't be read safely.` });
+      }
+      const current = sharedSlugsOf(bot);
+      const next = body.enabled ? [...new Set([...current, slug])] : current.filter((entry) => entry !== slug);
+      // The Bot registry lock is taken and released before the shared/skills locks below (lock DAG order).
+      const saved = await saveBot(bot.slug, { sharedSkills: next });
+      const adopted = await adoptedEntry(bot.slug);
+      const result = await syncBotSkills({ workspaceRoot: saved.workspaceRoot, adopted, appDir, sharedSlugs: sharedSlugsOf(saved) });
+      onSync?.();
+      return send(res, 200, { ...(await stateAfter(saved, result)), summary: result.summary }, { "cache-control": "no-store" });
+    });
   });
 
   router.post(PROMOTE, async ({ req, res, match }) => {
