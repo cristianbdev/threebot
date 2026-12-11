@@ -252,6 +252,7 @@ export function applyServerConfig(cfg: any) {
       voiceTranscription: cfg.environment?.capabilities?.voiceTranscription === true,
       freshContext: cfg.environment?.capabilities?.freshContext === true,
       scheduledTaskThreadModes: cfg.environment?.capabilities?.scheduledTaskThreadModes === true,
+      scheduledTaskGateScripts: cfg.environment?.capabilities?.scheduledTaskGateScripts === true,
       linkThreadStream: cfg.environment?.capabilities?.linkThreadStream === true,
       htmlPreviewTheme: cfg.environment?.capabilities?.htmlPreviewTheme === true,
     };
