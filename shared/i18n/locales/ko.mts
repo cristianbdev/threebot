@@ -448,6 +448,7 @@ export const catalog: MessageCatalog = {
   "chat.context.used": "컨텍스트 {percent}% 사용됨",
   "chat.context.tokensUsed": "{used} / {limit} 토큰",
   "chat.context.nearLimit": "컨텍스트가 거의 가득 찼어요. 빠른 응답을 유지하려면 대화를 압축해 보세요.",
+  "chat.context.nearlyFull": "컨텍스트가 거의 가득 찼어요. 세부 내용이 누락되지 않도록 압축하거나 새로 시작해 보세요.",
   "chat.context.full": "컨텍스트 창이 가득 찼어요. 계속하려면 대화를 압축하거나 새로 시작해 주세요.",
   "chat.context.compactShort": "압축",
   "chat.context.compactingShort": "압축 중…",

@@ -448,6 +448,7 @@ export const catalog: MessageCatalog = {
   "chat.context.used": "已使用 {percent}% 上下文",
   "chat.context.tokensUsed": "{used} / {limit} tokens",
   "chat.context.nearLimit": "上下文接近上限，建议压缩对话以保持快速响应。",
+  "chat.context.nearlyFull": "上下文即将用尽。压缩对话或重新开始，以免遗漏细节。",
   "chat.context.full": "上下文窗口已满，请压缩对话或重新开始以继续。",
   "chat.context.compactShort": "压缩",
   "chat.context.compactingShort": "正在压缩…",

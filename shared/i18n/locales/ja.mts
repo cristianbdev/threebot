@@ -448,6 +448,7 @@ export const catalog: MessageCatalog = {
   "chat.context.used": "コンテキスト使用率 {percent}%",
   "chat.context.tokensUsed": "{used} / {limit} トークン",
   "chat.context.nearLimit": "コンテキスト残量が少なくなっています。応答速度を保つために圧縮してください。",
+  "chat.context.nearlyFull": "コンテキストがほぼいっぱいです。詳細が欠落しないように、圧縮するか新しく始めてください。",
   "chat.context.full": "コンテキストウィンドウがいっぱいです。続けるには会話を圧縮するか、新しく始めてください。",
   "chat.context.compactShort": "圧縮",
   "chat.context.compactingShort": "圧縮中…",

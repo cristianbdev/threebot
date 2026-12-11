@@ -448,6 +448,7 @@ export const en = {
   "chat.context.used": "{percent}% of context used",
   "chat.context.tokensUsed": "{used} / {limit} tokens",
   "chat.context.nearLimit": "Context is getting full. Compact to keep replies fast.",
+  "chat.context.nearlyFull": "Context is nearly full. Compact or start fresh to avoid dropped details.",
   "chat.context.full": "Context window is full. Compact or start fresh to continue.",
   "chat.context.compactShort": "Compact",
   "chat.context.compactingShort": "Compacting…",

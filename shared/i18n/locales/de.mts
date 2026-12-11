@@ -448,6 +448,7 @@ export const catalog: MessageCatalog = {
   "chat.context.used": "{percent} % des Kontexts belegt",
   "chat.context.tokensUsed": "{used} / {limit} Tokens",
   "chat.context.nearLimit": "Der Kontext wird langsam voll. Komprimiere die Unterhaltung, damit Antworten schnell bleiben.",
+  "chat.context.nearlyFull": "Der Kontext ist fast voll. Komprimiere die Unterhaltung oder starte neu, damit keine Details verloren gehen.",
   "chat.context.full": "Das Kontextfenster ist voll. Komprimiere die Unterhaltung oder starte neu, um weiterzumachen.",
   "chat.context.compactShort": "Komprimieren",
   "chat.context.compactingShort": "Wird komprimiert…",

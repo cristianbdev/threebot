@@ -282,7 +282,7 @@ export function ContextMeter({
           {metrics.tone !== "neutral" && (
             <p className="mt-2.5 text-[11.5px] leading-4 text-muted">
               {metrics.tone === "red"
-                ? t("chat.context.full")
+                ? t("chat.context.nearlyFull")
                 : t("chat.context.nearLimit")}
             </p>
           )}
