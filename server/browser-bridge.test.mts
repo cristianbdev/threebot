@@ -770,18 +770,24 @@ test("dropping the socket while pairing persists rolls back the device instead o
   const ctx = await setup(t, { timing: { sweepMs: 60_000 } });
   const { code: pairCode } = ctx.bridge.createPairingCode();
   const socket = await ctx.connect();
-  // Hold the registry lock so pair() is mid-persistence when the socket drops.
+  // Hold the registry lock deterministically so pair() is waiting on persistence when the socket drops.
+  let lockAcquired!: () => void;
+  const acquired = new Promise<void>((resolve) => { lockAcquired = resolve; });
   let releaseLock!: () => void;
-  const held = withFileLock(ctx.registry, () => new Promise<void>((resolve) => { releaseLock = resolve; }));
-  await sleep(10);
+  const held = withFileLock(ctx.registry, () => {
+    lockAcquired();
+    return new Promise<void>((resolve) => { releaseLock = resolve; });
+  });
+  await acquired;
   socket.send({ type: "pair", code: pairCode, label: "Dropped" });
-  await sleep(20);
+  await sleep(30);
   socket.ws.terminate();
   await socket.closed;
   releaseLock();
   await held;
-  await withFileLock(ctx.registry, async () => {});
-  await sleep(30);
+  // Wait for any queued rollback write on slower filesystems (e.g. Windows CI).
+  const deadline = Date.now() + 2_000;
+  while (ctx.bridge.overview().devices.length > 0 && Date.now() < deadline) await sleep(20);
   assert.deepEqual(ctx.bridge.overview().devices, []);
   assert.equal(ctx.audit.some((entry) => entry.action === "browser.paired"), false);
 });

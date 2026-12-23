@@ -409,11 +409,14 @@ export function createBrowserBridge(deps: {
     const deviceId = `dev_${randomBytes(8).toString("hex")}`;
     const token = randomBytes(32).toString("base64url");
     const label = cleanLabel(frame.label);
+    let aborted = false;
     const saved = await mutate((registry) => {
+      if (connection.dead || connection.ws.readyState !== connection.ws.OPEN) { aborted = true; return false; }
       if (registry.devices.length >= MAX_DEVICES) return false;
       registry.devices.push({ id: deviceId, label, extensionOrigin: connection.origin, tokenHash: sha256(token), createdAt: iso(), lastSeenAt: null, allowedBots: [] });
       return true;
     });
+    if (aborted) return;
     if (!saved) return refuse(connection, "too_many_devices", CLOSE.TRY_LATER);
     // Socket dropped while persisting: roll back so an unreachable device doesn't occupy a slot.
     if (connection.dead || connection.ws.readyState !== connection.ws.OPEN) {
