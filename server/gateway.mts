@@ -49,7 +49,7 @@ import { listMemoryNotes, readMemoryFiles, readMemoryNote } from "./memory.mts";
 import { commitProposalToMemory, createMemoryGuardRoutes, createPendingMemoryStore } from "./memory-guard.mts";
 import { memoryTidyPrompt, setMemoryTidy } from "./memory-tidy.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createProfileT3Guard, isLocalProfileRequest, readProfileStartupToken } from "./profiles.mts";
+import { createProfileT3Guard, isLocalProfileRequest, readProfileStartupToken, readProfiles } from "./profiles.mts";
 import { setGlobalDispatcher } from "undici";
 import { createVerifiedT3Agent, createVerifiedT3Dispatcher } from "./verified-t3-connection.mts";
 import { createProjects } from "./projects.mts";
@@ -119,6 +119,9 @@ import { createUsageLimitsExtraTools } from "./usage-limits-mcp.mts";
 import { createVault } from "./vault.mts";
 import { startLogRotation } from "./log-rotate.mts";
 import { handleMcpHttp } from "./vault-mcp.mts";
+import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
+import { createBrowserBridge, createSelfPolicy } from "./browser-bridge.mts";
+import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
@@ -1029,6 +1032,34 @@ const setupRoutes = createSetupRoutes({
   activateToken: activateLocalT3, emitEvent: (data) => events.emit("setup", data), send, getLocale: settingsStore.resolveLocale,
 });
 
+// ---------- My Browser (Labs) ----------
+async function browserLabOn(): Promise<boolean> {
+  try { return (await settingsStore.getSettings()).beta.myBrowser; } catch { return false; }
+}
+const otherProfiles = () => {
+  try { return readProfiles(profileRoot, profileRootPort); } catch { return []; }
+};
+const browserBridge = createBrowserBridge({
+  file: path.join(appDir, "browser-devices.json"), labOn: browserLabOn, recordAudit,
+  self: createSelfPolicy({
+    urls: () => [appUrl, cfg.t3Url, ...auth.originPolicy.allowed, ...otherProfiles().map((profile) => profile.t3Url)],
+    ports: () => {
+      const address = server.address();
+      const t3Ports = [cfg.t3Url, ...otherProfiles().map((profile) => profile.t3Url)].map((url) => Number(URL.parse(url)?.port));
+      return [...t3Ports, cfg.port, typeof address === "object" && address ? address.port : 0, auth.exposure.tailnetPort,
+        profileRootPort, ...otherProfiles().map((profile) => profile.port), 3773];
+    },
+    remote: async () => {
+      const { tailscale, tunnel } = await auth.remoteAccess.status();
+      return {
+        urls: [tailscale.url, tailscale.service.url, tunnel.url].filter((url): url is string => Boolean(url)),
+        names: tailscale.dnsName ? [tailscale.dnsName] : [],
+      };
+    },
+  }),
+});
+const browserBridgeRoutes = createBrowserBridgeRoutes({ bridge: browserBridge, labOn: browserLabOn, canLogin: auth.canLogin, send, requireJson });
+
 // ---------- HTTP server & WebSocket upgrades ----------
 const authenticatedHandlers = [
   machineRoutes.handle, tailscaleServiceRoutes.handle, mcpRoutes.handle, setupRoutes.handle, feedbackRoutes.handle,
@@ -1038,7 +1069,7 @@ const authenticatedHandlers = [
   settingsRoutes.handle, vaultRoutes.handle, pushRoutes.handle, routineHistoryRoutes.handle, externalMemoryRoutes.handle,
   routineAlertRoutes.handle, routineFallbackRoutes.handle, modelFailoverRoutes.handle, routineProgressRoutes.handle, routineGateTestRoutes.handle, routineHandoffRoutes.handle, openTasksRoutes.handle, projectRoutes.handle, gatewayRooms.handle,
   catalogRoutes.handle, themeRoutes.handle, docsRoutes.handle, oauthProxyRoutes.handle,
-  memoryGuardRoutes.handle, fileSnapshotRoutes.handle, botSkillsRoutes.handle, botRoutes.handle,
+  memoryGuardRoutes.handle, fileSnapshotRoutes.handle, botSkillsRoutes.handle, botRoutes.handle, browserBridgeRoutes.handle,
 ];
 
 const server = http.createServer(async (req, res) => {
@@ -1104,6 +1135,8 @@ server.on("upgrade", async (req, socket, head) => {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
+  // Ahead of the same-origin check: the extension's origin is never this app's, and it carries its own token.
+  if (URL.parse(req.url!, "http://x")?.pathname === BROWSER_WS_PATH) return browserBridgeRoutes.upgrade(req, socket, head);
   if (!checkOrigin(req)) {
     console.warn(`refused cross-site WebSocket from ${String(req.headers.origin ?? "unknown").slice(0, 120)}`);
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
@@ -1156,6 +1189,7 @@ function stopGateway() {
   if (stopping) return;
   stopping = true;
   closeMacWiFi?.();
+  browserBridge.close();
   server.close();
   server.closeAllConnections();
   for (const socket of auth.upgraded) socket.destroy();
