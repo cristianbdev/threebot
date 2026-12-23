@@ -1733,6 +1733,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "このノードではアドレスを検証できませんでした。もう一方のマシンから到達できるプライベート HTTPS アドレスを使用してください。",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "選んだ Bot が、ログイン済みのあなたのブラウザーで作業できます。Bot は各 Bot の詳細の「コンピューター」で選びます。",
+  "settings.myBrowser.labsDesc": "選んだBotが、あなたのChromeやBraveで、ログイン済みの状態のまま作業できます。Threebotの拡張機能が必要です。",
+  "settings.myBrowser.getExtension": "拡張機能のインストール方法",
   "settings.myBrowser.empty": "ペアリング済みのブラウザーはまだありません。",
   "settings.myBrowser.pair": "ブラウザーをペアリング",
   "settings.myBrowser.pairDesc": "Threebot 拡張機能にこのアドレスとコードを入力してください。コードは 1 回だけ使えます。",

@@ -1,12 +1,13 @@
 // Ties Chrome's events, the gateway link, the leases, the questions and the hands together. No rule lives here that
 // another module could hold.
-import { MAX_WAITS, checkUrl, type BrowserErrorCode, type LeaseEndReason, type LeaseSnapshot } from "../../../shared/browser-protocol.mts";
+import { MAX_LEASE_TABS, MAX_WAITS, checkUrl, type BrowserErrorCode, type LeaseEndReason, type LeaseSnapshot } from "../../../shared/browser-protocol.mts";
 import { translate } from "./cdp.mts";
 import { RETRY_ALARM, createGatewayLink, type CommandFrame, type LinkDeps } from "./gateway-link.mts";
 import { createLeases, updatesFor } from "./leases.mts";
+import { createPanelHost } from "./panel-host.mts";
 import { createQuestions, type Surface } from "./questions.mts";
 import { createTabDriver } from "./tab-driver.mts";
-import { Refusal, type Bot, type LeaseRecord, type LocalState, type Question, type Run } from "./types.mts";
+import { Refusal, type Bot, type LeaseRecord, type GroupProblem, type LocalState, type PanelRequest, type PanelState, type Question, type Run } from "./types.mts";
 
 /** A Bot the person refused isn't asked about again for this long. */
 const REFUSED_MS = 10 * 60_000;
@@ -19,10 +20,12 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   const save = async (state: LocalState) => { local = state; await chrome.storage.local.set({ state }); };
 
   const questions = createQuestions();
-  questions.setSurface(options.surface ?? null);
   const refused = new Map<string, number>();
+  const openingFor = new Map<string, Bot>();
   /** Commands running now, so a lost connection cuts them off. */
   const running = new Set<{ cancelled: boolean }>();
+  /** The last thing that stopped each group and only the person can fix, until a command there works again. */
+  const problems = new Map<string, { code: GroupProblem; tabId: number }>();
 
   const driver = createTabDriver({
     onCancel: (tabId) => void leases.ready.then(() => {
@@ -40,6 +43,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     release: (tabId) => driver.release(tabId),
     async authorize(bot: Bot, url: string, leaseId: string) {
       const same = (entry: Bot) => entry.slug === bot.slug && entry.instance === bot.instance;
+      openingFor.set(leaseId, bot);
       if ((await load()).bots.some(same)) return;
       const key = `${bot.slug}\n${bot.instance}`;
       if ((refused.get(key) ?? 0) > Date.now()) throw new Refusal("refused_by_user");
@@ -115,6 +119,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     } catch (error) {
       failed(frame.id, error);
     } finally {
+      openingFor.delete(frame.leaseId);
       commands.delete(frame.leaseId);
     }
   }
@@ -150,7 +155,14 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         }
       }
       await answered(id, leaseId, data);
+      problems.delete(leaseId);
+      panel.changed();
     } catch (error) {
+      const code = error instanceof Refusal ? error.code : translate(error).code;
+      if (wire.op !== "openTab" && (code === "tab_hidden" || code === "extension_iframe_blocked")) {
+        problems.set(leaseId, { code, tabId: wire.tabId });
+        panel.changed();
+      }
       failed(id, sent ? new Refusal("ambiguous_outcome") : error);
     } finally {
       running.delete(ticket);
@@ -163,7 +175,8 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   let told: LeaseSnapshot[] = [];
 
   const link = createGatewayLink({
-    version: chrome.runtime.getManifest().version,
+    // The full version, so two nightlies with the same number aren't the same one after `outdated`.
+    version: chrome.runtime.getManifest().version_name ?? chrome.runtime.getManifest().version,
     label: `Browser on ${globalThis.navigator?.platform || "this computer"}`,
     load,
     save,
@@ -193,6 +206,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       for (const ticket of running) ticket.cancelled = true;
       leases.abortOpening();
     },
+    onChange: () => panel.changed(),
     onUnpaired() {
       refused.clear();
       void leases.ready.then(async () => { for (const lease of leases.all()) await leases.end(lease.leaseId, "browser_lost"); });
@@ -200,16 +214,88 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     ...options.link,
   });
 
+  async function panelState(): Promise<PanelState> {
+    const state = await load();
+    await leases.ready;
+    for (const leaseId of problems.keys()) if (!leases.snapshot(leaseId)) problems.delete(leaseId);
+    const connection = state.halted === "revoked" || state.halted === "outdated" || state.halted === "replaced" ? state.halted
+      : !state.pairing ? "unpaired" : link.online() ? "online" : link.connecting() ? "connecting" : "offline";
+    const groups = await Promise.all(leases.all().map(async (lease) => {
+      const inGroup = await chrome.tabs.query({ groupId: lease.tabGroupId }).catch(() => []);
+      const listed = new Set(lease.tabs.map((tab) => tab.tabId));
+      return {
+        leaseId: lease.leaseId,
+        bot: leases.bot(lease.leaseId)?.name ?? "",
+        control: lease.control,
+        tabs: inGroup.filter((tab) => tab.id !== undefined && listed.has(tab.id))
+          .map((tab) => ({ tabId: tab.id!, title: tab.title ?? "", host: URL.parse(tab.url ?? "")?.host ?? "" })),
+        extraTabs: inGroup.length > MAX_LEASE_TABS ? inGroup.length - MAX_LEASE_TABS : 0,
+        problem: problems.get(lease.leaseId)?.code ?? null,
+      };
+    }));
+    return { connection, address: state.pairing?.address ?? null, question: questions.current(), groups, bots: state.bots };
+  }
+
+  /** What the person asks for in the panel. */
+  async function handle(request: PanelRequest) {
+    await ready;
+    await leases.ready;
+    switch (request.type) {
+      case "answer": return questions.answer(request.id, request.yes === true);
+      case "stop": return leases.stop(request.leaseId);
+      case "stopAll": return leases.stopAll();
+      case "takeOver": return leases.setControl(request.leaseId, "human");
+      case "handBack": return leases.setControl(request.leaseId, "bot");
+      case "unpair": return link.unpair();
+      case "resume": return link.resume();
+      case "addTab": {
+        const url = (await chrome.tabs.get(request.tabId)).url;
+        const policy = link.policy();
+        // Only what a Bot could use anyway: a web page, and not one that is blocked.
+        if (!policy || !checkUrl(url, policy).ok) return;
+        return leases.addTab(request.leaseId, request.tabId);
+      }
+      case "show": {
+        const problem = problems.get(request.leaseId);
+        const tabId = problem?.tabId ?? leases.snapshot(request.leaseId)?.tabs[0]?.tabId;
+        if (tabId === undefined) return;
+        const tab = await chrome.tabs.update(tabId, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        if (problem?.code === "tab_hidden") problems.delete(request.leaseId);
+        return;
+      }
+      case "forgetBot": {
+        const same = (bot: Bot) => bot.slug === request.slug && bot.instance === request.instance;
+        await save({ ...local, bots: local.bots.filter((bot) => !same(bot)) });
+        for (const [leaseId, bot] of openingFor) if (same(bot)) await leases.end(leaseId, "stopped");
+        // Taking the permission away takes it from what is open now too.
+        for (const lease of leases.all()) {
+          const bot = leases.bot(lease.leaseId);
+          if (bot && same(bot)) await leases.stop(lease.leaseId);
+        }
+      }
+    }
+  }
+
+  const panel = createPanelHost({
+    state: panelState,
+    handle,
+    pair: (address, code) => link.pair(address, code),
+    question: () => questions.current(),
+    dismiss: (id) => questions.answer(id, false),
+  });
+  questions.setSurface(options.surface === undefined ? panel.surface : options.surface);
+
   // Chrome only wakes a worker for listeners registered while it starts; each one waits for the stored state.
   // Group-membership events sync at once (never debounced); URL-only noise is throttled so it can't starve sync.
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
     if (syncTimer !== undefined) return;
-    syncTimer = setTimeout(() => { syncTimer = undefined; void leases.sync(); }, SYNC_DELAY_MS);
+    syncTimer = setTimeout(() => { syncTimer = undefined; void leases.sync().then(() => panel.changed()); }, SYNC_DELAY_MS);
   };
   const syncNow = () => {
     if (syncTimer !== undefined) { clearTimeout(syncTimer); syncTimer = undefined; }
-    void leases.sync();
+    void leases.sync().then(() => panel.changed());
   };
   chrome.tabs.onCreated.addListener((tab) => {
     if (tab.id !== undefined && tab.openerTabId !== undefined) void leases.opened(tab.id, tab.openerTabId);
@@ -224,9 +310,14 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   chrome.tabs.onAttached.addListener(syncNow);
   chrome.tabs.onDetached.addListener(syncNow);
   chrome.tabGroups.onRemoved.addListener(syncNow);
+  // Groups, control and the Bots allowed are all saved: whatever changes them shows in the panel.
+  chrome.storage.onChanged.addListener(() => panel.changed());
   chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === RETRY_ALARM) void link.ensure(); });
   chrome.runtime.onStartup.addListener(() => void link.ensure());
-  chrome.runtime.onInstalled.addListener(() => void link.ensure());
+  chrome.runtime.onInstalled.addListener(() => {
+    void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+    void link.ensure();
+  });
   chrome.commands.onCommand.addListener((name) => { if (name === "stop-all") void leases.stopAll(); });
   void link.ensure();
 

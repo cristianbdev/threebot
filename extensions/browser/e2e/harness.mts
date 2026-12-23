@@ -60,13 +60,16 @@ async function cdpSocket(url: string) {
 }
 type Socket = Awaited<ReturnType<typeof cdpSocket>>;
 
-export async function launch(pages: Pages, { flags = [] as string[], extensions = [] as string[] } = {}) {
+/** `packaged`: load this folder as it is, the way a person loads the released zip, instead of the test build. */
+export async function launch(pages: Pages, { flags = [] as string[], extensions = [] as string[], packaged = "" } = {}) {
   const chrome = process.env.CHROME;
   assert.ok(chrome && existsSync(chrome), "Set CHROME to a Chromium or Chrome for Testing binary.");
   const dir = mkdtempSync(path.join(tmpdir(), "threebot-extension-e2e-"));
-  const build = path.join(dir, "extension");
-  const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-extension.mts"), "--entry", path.join(HERE, "sw.mts"), "--out", build], { encoding: "utf8" });
-  assert.equal(built.status, 0, built.stderr);
+  const build = packaged || path.join(dir, "extension");
+  if (!packaged) {
+    const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-extension.mts"), "--entry", path.join(HERE, "sw.mts"), "--out", build], { encoding: "utf8" });
+    assert.equal(built.status, 0, built.stderr);
+  }
 
   const origins = { a: "", b: "", gateway: "" };
   const site: http.RequestListener = (request, response) => {
@@ -158,7 +161,7 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   const code = (result: BrowserResult) => result.ok ? "ok" : result.error.code;
 
   return {
-    origins, bridge, audit, sw, inPage, targets, root, pair, run, ok, open, snapshot, ref, act, code,
+    origins, bridge, audit, sw, inPage, targets, root, pair, connectTo: cdpSocket, run, ok, open, snapshot, ref, act, code,
     /** Stops the service worker, as Chrome does with an idle one. */
     async killWorker() {
       const target = await workerTarget();

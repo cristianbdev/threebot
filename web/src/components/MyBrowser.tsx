@@ -10,6 +10,8 @@ import { openSettingsPane, toast } from "../store";
 import { Group, Row } from "./SettingsParts";
 import { IconButton, Modal, Pill, Spinner, Switch } from "./ui";
 
+const EXTENSION_GUIDE_URL = "https://threebot.dev/docs/my-browser/";
+
 type MyBrowser = ReturnType<typeof useMyBrowser>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -63,6 +65,7 @@ export function MyBrowserSettings() {
         {data && (
           <div className="flex flex-wrap items-center gap-3 px-4 py-3">
             <span className="min-w-0 flex-1 text-[13px] text-muted">{!data.devices.length && t("settings.myBrowser.empty")}</span>
+            <a href={EXTENSION_GUIDE_URL} target="_blank" rel="noreferrer noopener" className="text-[13px] text-muted underline underline-offset-2 hover:text-fg">{t("settings.myBrowser.getExtension")}</a>
             <Pill variant="soft" onClick={() => setPairingSince(data.devices.map((device) => device.id))}>{t("settings.myBrowser.pair")}</Pill>
           </div>
         )}

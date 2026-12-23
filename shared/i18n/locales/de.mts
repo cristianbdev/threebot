@@ -1733,6 +1733,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "Dieser Knoten konnte die Adresse nicht verifizieren. Verwende eine private HTTPS-Adresse, die der andere Rechner erreichen kann.",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "Bots deiner Wahl können in deinem eigenen Browser arbeiten, mit deinen Anmeldungen. Wähle sie in den Details des jeweiligen Bots unter Computer.",
+  "settings.myBrowser.labsDesc": "Von dir ausgewählte Bots können in deinem eigenen Chrome oder Brave arbeiten, mit deinen Anmeldungen. Dafür brauchst du die Threebot-Erweiterung.",
+  "settings.myBrowser.getExtension": "So installierst du die Erweiterung",
   "settings.myBrowser.empty": "Noch kein Browser gekoppelt.",
   "settings.myBrowser.pair": "Browser koppeln",
   "settings.myBrowser.pairDesc": "Gib diese Adresse und diesen Code in der Threebot-Erweiterung ein. Der Code gilt nur einmal.",

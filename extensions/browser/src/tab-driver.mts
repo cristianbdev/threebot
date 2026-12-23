@@ -295,6 +295,8 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
 
   async function mouse(page: Page, command: Command, run: Run, point: Point, target: Element, modifiers = 0) {
     const at = { x: point.x, y: point.y, modifiers };
+    run.guard();
+    await run.verifyTab?.();
     await page.conn.send(null, "Input.dispatchMouseEvent", { ...at, type: "mouseMoved" });
     // Hovering may have opened something over it: checked last, with nothing between this and the press.
     if (moved(await framesNow(page.conn, run), page.frames)) throw new Refusal("stale_ref");

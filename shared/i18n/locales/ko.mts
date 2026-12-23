@@ -1733,6 +1733,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "이 노드에서 주소를 확인하지 못했어요. 다른 머신에서 접근할 수 있는 비공개 HTTPS 주소를 사용하세요.",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "선택한 Bot이 로그인된 내 브라우저에서 작업할 수 있어요. 각 Bot 상세 정보의 컴퓨터에서 선택하세요.",
+  "settings.myBrowser.labsDesc": "선택한 Bot이 내 Chrome 또는 Brave에서 로그인된 상태로 작업할 수 있습니다. Threebot 확장 프로그램이 필요합니다.",
+  "settings.myBrowser.getExtension": "확장 프로그램 설치 방법",
   "settings.myBrowser.empty": "아직 페어링된 브라우저가 없어요.",
   "settings.myBrowser.pair": "브라우저 페어링",
   "settings.myBrowser.pairDesc": "Threebot 확장 프로그램에 이 주소와 코드를 입력하세요. 코드는 한 번만 쓸 수 있어요.",

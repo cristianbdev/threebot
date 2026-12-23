@@ -162,8 +162,6 @@ test("verifyTab aborts click, hover and scroll immediately if a tab left its gro
   const ref = ctx.ref(await ctx.snapshot(), "button");
   const gone = { ...run, verifyTab: async () => { throw new Refusal("tab_not_in_lease"); } };
   await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "click", ref }, gone), { code: "tab_not_in_lease" });
-  assert.deepEqual(ctx.input().map((call) => call.params.type), ["mouseMoved"]);
-  ctx.calls.length = 0;
   await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "hover", ref }, gone), { code: "tab_not_in_lease" });
   await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "scroll", ref, deltaY: 100 }, gone), { code: "tab_not_in_lease" });
   assert.deepEqual(ctx.input(), []);

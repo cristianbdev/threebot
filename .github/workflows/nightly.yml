@@ -211,7 +211,10 @@ jobs:
       - name: Pack nightly release artifacts without mutating main
         env:
           NIGHTLY_VERSION: ${{ needs.verify.outputs.version }}
-        run: node scripts/pack-release.mts --out release --version "$NIGHTLY_VERSION"
+        run: |
+          node scripts/pack-release.mts --out release --version "$NIGHTLY_VERSION"
+          # After the pack, which writes SHA256SUMS anew: this adds the extension's line to it.
+          node scripts/build-extension.mts --zip release --version "$NIGHTLY_VERSION"
       - name: Create draft nightly prerelease
         id: draft
         env:
@@ -224,6 +227,7 @@ jobs:
           args=(
             release create "$NIGHTLY_TAG"
             "release/threebot-${NIGHTLY_VERSION}.tar.gz"
+            release/threebot-browser-extension.zip
             release/SHA256SUMS
             release/install.ps1
             --target "$TARGET_SHA"

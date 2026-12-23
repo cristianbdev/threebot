@@ -7,12 +7,14 @@ import { FakeSocket, fakeChrome, tick, until } from "./fake-chrome.mts";
 const policy = { blockedHosts: [], selfHosts: [], localNames: [], localPorts: [] };
 const bot = { slug: "ada", instance: "i-1", name: "Ada" };
 
-async function setup(t: TestContext, { surface = true } = {}) {
+/** `surface: undefined` leaves the real one, the panel's. */
+async function setup(t: TestContext, options: { surface?: boolean } = { surface: true }) {
   const chrome = fakeChrome();
   await chrome.api.storage.local.set({ state: { pairing: { address: "https://bots.example", deviceId: "d", token: "t" }, halted: null, bots: [] } });
   FakeSocket.all = [];
   const asked: AskedQuestion[] = [];
-  const app = start({ surface: surface ? (question) => { if (question) asked.push(question); } : null, link: { socket: (url) => new FakeSocket(url) as unknown as WebSocket } });
+  const surface = "surface" in options && options.surface === undefined ? undefined : options.surface ? (question: AskedQuestion | null) => { if (question) asked.push(question); } : null;
+  const app = start({ surface, link: { socket: (url) => new FakeSocket(url) as unknown as WebSocket } });
   t.after(() => app.link.close());
   const socket = await until(() => FakeSocket.all[0]);
   socket.open();
@@ -120,4 +122,84 @@ test("after welcome, the group that loses a tab reports before the one that gain
   await tick(50);
   const sent = socket.frames.filter((frame) => frame.type === "lease.update").map((frame) => [frame.lease.leaseId, frame.lease.tabs.map((tab: { tabId: number }) => tab.tabId)]);
   assert.deepEqual(sent, [["b", [2]], ["a", [1, 3]]]);
+});
+
+async function allowed(t: TestContext) {
+  const ctx = await setup(t, { surface: undefined });
+  ctx.socket.say({ type: "policy", policy });
+  const panel = ctx.chrome.connect();
+  const id = await ctx.open();
+  const question = await until(() => panel.state()?.question);
+  panel.say({ type: "answer", id: question.id, yes: true });
+  const { lease } = await ctx.result(id);
+  return { ...ctx, panel, lease };
+}
+
+test("the panel gets the whole state without the token, answers, and no window opens beside it", async (t) => {
+  const ctx = await allowed(t);
+  const state = await until(() => ctx.panel.state()?.groups.length && ctx.panel.state());
+  assert.equal(state.connection, "online");
+  assert.equal(state.address, "https://bots.example");
+  assert.deepEqual([state.groups[0].bot, state.groups[0].control, state.groups[0].tabs[0].host], ["Ada", "bot", "site.example"]);
+  assert.deepEqual(state.bots, [bot]);
+  assert.ok(!ctx.panel.messages.some((message) => /"token"|"t"/.test(JSON.stringify(message))));
+  assert.equal(ctx.chrome.popups.size, 0);
+  assert.equal(ctx.chrome.badge.text, "1");
+});
+
+test("the panel takes over, hands back, adds a web tab only and stops; a removed Bot loses its group", async (t) => {
+  const ctx = await allowed(t);
+  const { leaseId, tabGroupId } = ctx.lease;
+  ctx.panel.say({ type: "takeOver", leaseId });
+  await until(() => ctx.panel.state().groups[0]?.control === "human");
+  ctx.panel.say({ type: "handBack", leaseId });
+  await until(() => ctx.panel.state().groups[0]?.control === "bot");
+  const own = ctx.chrome.add(1, "chrome://settings"), web = ctx.chrome.add(1, "https://mine.example/");
+  ctx.panel.say({ type: "addTab", leaseId, tabId: own.id });
+  ctx.panel.say({ type: "addTab", leaseId, tabId: web.id });
+  await until(() => ctx.panel.state().groups[0]?.tabs.length === 2);
+  assert.equal(ctx.chrome.tabs.get(own.id)!.groupId, -1);
+  assert.equal(ctx.chrome.tabs.get(web.id)!.groupId, tabGroupId);
+  ctx.panel.say({ type: "forgetBot", slug: bot.slug, instance: bot.instance });
+  await until(() => ctx.panel.state().groups.length === 0 && ctx.panel.state().bots.length === 0);
+  assert.ok(ctx.socket.frames.some((frame) => frame.type === "lease.ended" && frame.reason === "stopped"));
+  assert.ok(ctx.chrome.tabs.has(web.id), "the person's tab is never closed");
+});
+
+test("with no panel the question gets a window; closing it is a no", async (t) => {
+  const ctx = await setup(t, { surface: undefined });
+  ctx.socket.say({ type: "policy", policy });
+  const id = await ctx.open();
+  await until(() => ctx.chrome.popups.size);
+  const [windowId, url] = [...ctx.chrome.popups][0]!;
+  assert.equal(url, "chrome-extension://self/panel.html#popup");
+  assert.equal(ctx.chrome.badge.text, "!");
+  const popup = ctx.chrome.connect(url);
+  await until(() => popup.state()?.question);
+  assert.ok(ctx.socket.frames.some((frame) => frame.type === "waiting"));
+  await ctx.chrome.api.windows.remove(windowId);
+  assert.equal((await ctx.result(id)).error.code, "refused_by_user");
+});
+
+test("a side panel opening takes the question from the window, and closing it brings the window back", async (t) => {
+  const ctx = await setup(t, { surface: undefined });
+  ctx.socket.say({ type: "policy", policy });
+  await ctx.open();
+  await until(() => ctx.chrome.popups.size === 1);
+  const panel = ctx.chrome.connect();
+  await until(() => ctx.chrome.popups.size === 0);
+  assert.ok(ctx.app.questions.current(), "still being asked");
+  panel.close();
+  await until(() => ctx.chrome.popups.size === 1);
+});
+
+test("only this extension's own panel is listened to", async (t) => {
+  const ctx = await setup(t, { surface: undefined });
+  for (const port of [ctx.chrome.connect("chrome-extension://self/other.html"), ctx.chrome.connect("https://evil.example/panel.html"), ctx.chrome.connect(undefined, "other")]) {
+    assert.equal(port.open(), false);
+    port.say({ type: "unpair" });
+  }
+  await tick(30);
+  assert.ok((await ctx.chrome.api.storage.local.get("state")).state);
+  assert.equal(ctx.app.link.online(), true);
 });

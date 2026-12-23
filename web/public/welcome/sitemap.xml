@@ -101,6 +101,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://threebot.dev/docs/my-browser/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://threebot.dev/docs/home-server-routines/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>

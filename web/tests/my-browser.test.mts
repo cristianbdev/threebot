@@ -60,6 +60,10 @@ let codes = 0;
 globalThis.fetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = String(input), method = init.method ?? "GET";
   const body = init.body ? JSON.parse(String(init.body)) : undefined;
+  if (url === "/api/settings" && method === "PUT") {
+    requests.push({ method, url, body });
+    return Response.json({ ...settings(false), ...body });
+  }
   if (!url.startsWith("/api/browser-bridge")) return Response.json({ error: "not found" }, { status: 404 });
   requests.push({ method, url, body });
   const refused = refuse?.(method, url);
@@ -111,11 +115,10 @@ const click = (label: string) => run(() => button(label).click());
 const changed = () => run(() => notifyBrowserBridge());
 const toggle = () => document.querySelector('[role="switch"][aria-label="Let Lab Bot use Brave · Linux"]') as HTMLButtonElement;
 
-test("with Labs off nothing is mounted or asked for, and Labs has no switch for it", async () => {
+test("with Labs off nothing is mounted or asked for", async () => {
   useApp.setState({ settings: settings(false) });
   await openSettings();
-  await run(() => useApp.setState({ settingsPane: "beta" }));
-  assert.ok(!text().includes("My Browser"));
+  assert.ok(!document.querySelector("[data-my-browser]"));
   await run(() => root.unmount());
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await openDetails();
@@ -123,10 +126,14 @@ test("with Labs off nothing is mounted or asked for, and Labs has no switch for 
   assert.deepEqual(requests, []);
 });
 
-test("Labs on still shows no switch for it in Labs", async () => {
-  useApp.setState({ settingsPane: "beta" });
+test("Labs has its switch, which turns My Browser on", async () => {
+  useApp.setState({ settings: settings(false), settingsPane: "beta" });
   await openSettings();
-  assert.ok(!text().includes("My Browser"));
+  const labs = document.querySelector('[role="switch"][aria-label="My Browser"]') as HTMLButtonElement;
+  assert.equal(labs.getAttribute("aria-checked"), "false");
+  assert.ok(text().includes("Needs the Threebot extension."));
+  await run(() => labs.click());
+  assert.deepEqual(requests.at(-1), { method: "PUT", url: "/api/settings", body: { beta: { projects: false, myBrowser: true } } });
 });
 
 test("pairing shows the address and code, then the browser that used it", async () => {

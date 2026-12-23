@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "Les Bots de votre choix travaillent dans ce navigateur, dans leurs propres groupes d'onglets, sous vos yeux."
+  },
+  "pairIntro": {
+    "message": "Dans Threebot, ouvrez Paramètres → Machines → My Browser → Associer un navigateur. Copiez ici l'adresse et le code."
+  },
+  "address": {
+    "message": "Adresse de Threebot"
+  },
+  "code": {
+    "message": "Code"
+  },
+  "pair": {
+    "message": "Associer"
+  },
+  "errAddress": {
+    "message": "Utilisez une adresse https://, ou http://127.0.0.1 ou http://localhost sur cet ordinateur."
+  },
+  "errCode": {
+    "message": "Ce code est incorrect ou n'est plus valable. Demandez-en un nouveau dans Threebot."
+  },
+  "errUnreachable": {
+    "message": "Impossible de joindre Threebot à cette adresse. Vérifiez que My Browser est activé dans Paramètres → Labs."
+  },
+  "online": {
+    "message": "Connecté"
+  },
+  "connecting": {
+    "message": "Connexion…"
+  },
+  "offline": {
+    "message": "Aucune connexion. Nouvel essai…"
+  },
+  "revoked": {
+    "message": "Ce navigateur a été retiré dans Threebot. Associez-le de nouveau pour l'utiliser."
+  },
+  "outdated": {
+    "message": "Cette extension ne correspond pas à votre Threebot. Installez l'extension de la version de votre Threebot."
+  },
+  "replaced": {
+    "message": "Une autre fenêtre ou un autre profil est connecté en tant que ce navigateur."
+  },
+  "useHere": {
+    "message": "Utiliser ici"
+  },
+  "unpair": {
+    "message": "Dissocier"
+  },
+  "groups": {
+    "message": "En cours"
+  },
+  "noGroups": {
+    "message": "Aucun Bot n'utilise ce navigateur."
+  },
+  "botControls": {
+    "message": "$1 a le contrôle"
+  },
+  "youControl": {
+    "message": "Vous avez le contrôle"
+  },
+  "takeOver": {
+    "message": "Prendre le contrôle"
+  },
+  "handBack": {
+    "message": "Rendre le contrôle"
+  },
+  "stop": {
+    "message": "Arrêter"
+  },
+  "stopAll": {
+    "message": "Arrêter tous les Bots"
+  },
+  "addTab": {
+    "message": "Ajouter cet onglet au groupe de $1"
+  },
+  "addTabNote": {
+    "message": "$1 pourra lire et utiliser $2 avec votre session ouverte."
+  },
+  "extraTabs": {
+    "message": "$1 ne peut utiliser que les 20 premiers onglets du groupe."
+  },
+  "hidden": {
+    "message": "$1 ne peut pas travailler tant que la fenêtre est masquée ou réduite."
+  },
+  "show": {
+    "message": "Afficher la fenêtre"
+  },
+  "iframeBlocked": {
+    "message": "Une autre extension a ajouté son propre contenu à cette page, $1 ne peut donc pas l'utiliser. Faites cette étape vous-même ou désactivez cette extension pour le site."
+  },
+  "askBot": {
+    "message": "Autoriser $1 à utiliser ce navigateur ?"
+  },
+  "askBotDetail": {
+    "message": "Il veut ouvrir $1. Il travaillera avec vos sessions ouvertes, dans son propre groupe d'onglets. La question ne vous sera posée qu'une fois."
+  },
+  "askPay": {
+    "message": "$1 veut payer ou acheter sur $2"
+  },
+  "askDelete": {
+    "message": "$1 veut supprimer quelque chose sur $2"
+  },
+  "askPublish": {
+    "message": "$1 veut publier sur $2"
+  },
+  "askSend": {
+    "message": "$1 veut envoyer ou accepter quelque chose sur $2"
+  },
+  "askShare": {
+    "message": "$1 veut partager quelque chose sur $2"
+  },
+  "askSubmit": {
+    "message": "$1 veut envoyer un formulaire sur $2"
+  },
+  "askUnnamed": {
+    "message": "$1 veut appuyer sur un bouton sans nom sur $2"
+  },
+  "askKeyboard": {
+    "message": "$1 veut utiliser un raccourci clavier sur $2"
+  },
+  "askDialog": {
+    "message": "$2 demande à $1 de confirmer"
+  },
+  "pageSays": {
+    "message": "La page indique : « $1 »"
+  },
+  "allow": {
+    "message": "Autoriser"
+  },
+  "allowOnce": {
+    "message": "Autoriser une fois"
+  },
+  "deny": {
+    "message": "Ne pas autoriser"
+  },
+  "timeLeft": {
+    "message": "Encore $1 s. Sans réponse, c'est non."
+  },
+  "bots": {
+    "message": "Bots autorisés ici"
+  },
+  "forget": {
+    "message": "Retirer $1"
+  }
+}

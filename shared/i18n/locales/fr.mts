@@ -1733,6 +1733,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "Ce nœud n’a pas pu vérifier l’adresse. Utilisez une adresse HTTPS privée que l’autre machine peut joindre.",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "Les Bots que vous choisissez peuvent travailler dans votre propre navigateur, avec vos sessions ouvertes. Choisissez-les dans les détails de chaque Bot, sous Ordinateur.",
+  "settings.myBrowser.labsDesc": "Les Bots de votre choix peuvent travailler dans votre propre Chrome ou Brave, avec vos sessions ouvertes. Nécessite l'extension Threebot.",
+  "settings.myBrowser.getExtension": "Comment installer l'extension",
   "settings.myBrowser.empty": "Aucun navigateur associé pour l’instant.",
   "settings.myBrowser.pair": "Associer un navigateur",
   "settings.myBrowser.pairDesc": "Saisissez cette adresse et ce code dans l’extension Threebot. Le code ne sert qu’une fois.",

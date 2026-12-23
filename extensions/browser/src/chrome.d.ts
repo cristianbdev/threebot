@@ -3,7 +3,19 @@ declare namespace chrome {
   type Event<F extends (...args: never[]) => void> = { addListener(listener: F): void };
 
   namespace runtime {
-    function getManifest(): { version: string };
+    const id: string;
+    type Port = {
+      name: string;
+      sender?: { id?: string; url?: string };
+      postMessage(message: unknown): void;
+      disconnect(): void;
+      onMessage: Event<(message: unknown) => void>;
+      onDisconnect: Event<() => void>;
+    };
+    function connect(info: { name: string }): Port;
+    function getURL(path: string): string;
+    const onConnect: Event<(port: Port) => void>;
+    function getManifest(): { version: string; version_name?: string };
     const onStartup: Event<() => void>;
     const onInstalled: Event<() => void>;
   }
@@ -16,6 +28,7 @@ declare namespace chrome {
     };
     const local: Area;
     const session: Area;
+    const onChanged: Event<() => void>;
   }
 
   namespace alarms {
@@ -30,7 +43,7 @@ declare namespace chrome {
       url?: string; pendingUrl?: string; title?: string; status?: string; openerTabId?: number;
     };
     function get(tabId: number): Promise<Tab>;
-    function query(filter: { groupId?: number; windowId?: number }): Promise<Tab[]>;
+    function query(filter: { groupId?: number; windowId?: number; active?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     function create(properties: { windowId?: number; url?: string; active?: boolean }): Promise<Tab>;
     function update(tabId: number, properties: { url?: string; active?: boolean }): Promise<Tab>;
     function remove(tabId: number): Promise<void>;
@@ -42,6 +55,7 @@ declare namespace chrome {
     const onAttached: Event<(tabId: number) => void>;
     const onDetached: Event<(tabId: number) => void>;
     const onReplaced: Event<(addedTabId: number, removedTabId: number) => void>;
+    const onActivated: Event<(info: { tabId: number; windowId: number }) => void> & { removeListener(listener: () => void): void };
   }
 
   namespace tabGroups {
@@ -51,9 +65,25 @@ declare namespace chrome {
 
   namespace windows {
     type Window = { id?: number; state?: string; tabs?: tabs.Tab[] };
-    function create(properties: { url?: string; focused?: boolean }): Promise<Window>;
+    function create(properties: { url?: string; focused?: boolean; type?: "popup"; width?: number; height?: number }): Promise<Window>;
+    function update(windowId: number, properties: { focused?: boolean }): Promise<Window>;
     function get(windowId: number): Promise<Window>;
     function remove(windowId: number): Promise<void>;
+    const onRemoved: Event<(windowId: number) => void>;
+  }
+
+  namespace action {
+    function setBadgeText(details: { text: string }): Promise<void>;
+    function setBadgeBackgroundColor(details: { color: string }): Promise<void>;
+  }
+
+  namespace sidePanel {
+    function setPanelBehavior(behavior: { openPanelOnActionClick: boolean }): Promise<void>;
+  }
+
+  namespace i18n {
+    function getMessage(name: string, substitutions?: string[]): string;
+    function getUILanguage(): string;
   }
 
   namespace commands {

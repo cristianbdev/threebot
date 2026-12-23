@@ -12,7 +12,6 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
   const queue: Entry[] = [];
   let surface: Surface | null = null;
   let shown: string | null = null;
-  let seq = 0;
 
   function show() {
     const next = queue[0]?.question ?? null;
@@ -31,7 +30,7 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
     ask(question: Question, bot: Bot, leaseId: string): Promise<Answer> {
       if (!surface) return Promise.resolve("cancelled");
       return new Promise((resolve) => {
-        const asked: AskedQuestion = { ...question, id: `q${++seq}`, bot, leaseId, expiresAt: now() + timeoutMs };
+        const asked: AskedQuestion = { ...question, id: crypto.randomUUID(), bot, leaseId, expiresAt: now() + timeoutMs };
         const entry: Entry = {
           question: asked,
           settle(answer) {

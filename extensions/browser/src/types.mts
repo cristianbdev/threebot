@@ -53,3 +53,32 @@ export type Run = {
   /** Resolves only on yes; otherwise throws refused_by_user or confirmation_timeout. Restarts the deadline. */
   ask(question: Question): Promise<void>;
 };
+
+/** What a person has to sort out before a Bot can go on in a group. */
+export type GroupProblem = "tab_hidden" | "extension_iframe_blocked";
+
+/** Sent whole on every change over the "panel" port. Never holds the token. */
+export type PanelState = {
+  connection: "unpaired" | "connecting" | "online" | "offline" | "revoked" | "outdated" | "replaced";
+  address: string | null;
+  question: AskedQuestion | null;
+  groups: Array<{
+    leaseId: string; bot: string; control: LeaseControl;
+    tabs: Array<{ tabId: number; title: string; host: string }>;
+    /** Tabs in the group past MAX_LEASE_TABS: the Bot can't use them. */
+    extraTabs: number;
+    problem: GroupProblem | null;
+  }>;
+  bots: Bot[];
+};
+
+export type PanelRequest =
+  | { type: "pair"; address: string; code: string }
+  | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
+  | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
+  | { type: "addTab"; leaseId: string; tabId: number }
+  | { type: "forgetBot"; slug: string; instance: string }
+  | { type: "answer"; id: string; yes: boolean };
+
+export type PairError = "address" | "code" | "unreachable" | "outdated";
+export type PanelMessage = { type: "state"; state: PanelState } | { type: "pairResult"; result: { ok: true } | { ok: false; error: PairError } };
