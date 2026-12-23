@@ -747,3 +747,41 @@ test("a tab moved between groups while offline ends up in its new one", async (t
   await ctx.hello(again, device, [snapshotOf(first, { tabs: tabList(1, 3) }), snapshotOf(second, { tabs: tabList(2) })]);
   assert.equal(code(await ctx.run(again, { op: "snapshot", lease: first, tab: 3 }, snapshotOf(first, { tabs: tabList(1, 3) }))), "ok");
 });
+
+test("pair and hello recheck Labs on an already-upgraded socket", async (t) => {
+  // Long sweep so the close must come from pair()/hello() itself, not the housekeeping timer.
+  const ctx = await setup(t, { timing: { sweepMs: 60_000 } });
+  const { code: pairCode } = ctx.bridge.createPairingCode();
+  const pairingSocket = await ctx.connect();
+  ctx.labs.on = false;
+  pairingSocket.send({ type: "pair", code: pairCode, label: "Brave" });
+  assert.equal(await pairingSocket.closed, 1001);
+  assert.deepEqual(ctx.bridge.overview().devices, []);
+
+  ctx.labs.on = true;
+  const device = await ctx.browser();
+  const helloSocket = await ctx.connect();
+  ctx.labs.on = false;
+  helloSocket.send({ type: "hello", deviceId: device.deviceId, token: device.token, extensionVersion: "0.1.0", leases: [] });
+  assert.equal(await helloSocket.closed, 1001);
+});
+
+test("dropping the socket while pairing persists rolls back the device instead of stranding an orphan", async (t) => {
+  const ctx = await setup(t, { timing: { sweepMs: 60_000 } });
+  const { code: pairCode } = ctx.bridge.createPairingCode();
+  const socket = await ctx.connect();
+  // Hold the registry lock so pair() is mid-persistence when the socket drops.
+  let releaseLock!: () => void;
+  const held = withFileLock(ctx.registry, () => new Promise<void>((resolve) => { releaseLock = resolve; }));
+  await sleep(10);
+  socket.send({ type: "pair", code: pairCode, label: "Dropped" });
+  await sleep(20);
+  socket.ws.terminate();
+  await socket.closed;
+  releaseLock();
+  await held;
+  await withFileLock(ctx.registry, async () => {});
+  await sleep(30);
+  assert.deepEqual(ctx.bridge.overview().devices, []);
+  assert.equal(ctx.audit.some((entry) => entry.action === "browser.paired"), false);
+});

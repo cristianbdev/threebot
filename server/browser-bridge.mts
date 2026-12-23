@@ -396,6 +396,8 @@ export function createBrowserBridge(deps: {
   }
 
   async function pair(connection: Connection, frame: Extract<ClientFrame, { type: "pair" }>) {
+    if (!(await labOn())) return refuse(connection, "labs_off", CLOSE.SHUTDOWN);
+    if (connection.dead || connection.ws.readyState !== connection.ws.OPEN) return;
     const code = frame.code.toUpperCase().replace(/[^0-9A-Z]/g, "");
     if (pairing && now() >= pairing.expiresAt) pairing = null;
     if (!pairing || !safeEqual(code, pairing.code)) {
@@ -413,13 +415,23 @@ export function createBrowserBridge(deps: {
       return true;
     });
     if (!saved) return refuse(connection, "too_many_devices", CLOSE.TRY_LATER);
+    // Socket dropped while persisting: roll back so an unreachable device doesn't occupy a slot.
+    if (connection.dead || connection.ws.readyState !== connection.ws.OPEN) {
+      await mutate((registry) => {
+        const before = registry.devices.length;
+        registry.devices = registry.devices.filter((entry) => entry.id !== deviceId);
+        return registry.devices.length !== before;
+      }).catch(() => {});
+      return;
+    }
     recordAudit({ action: "browser.paired", details: { device: deviceId, label } });
-    if (connection.dead) return;
     send(connection, { v: BROWSER_PROTOCOL, type: "paired", deviceId, token });
     armHello(connection);
   }
 
-  function hello(connection: Connection, frame: Extract<ClientFrame, { type: "hello" }>) {
+  async function hello(connection: Connection, frame: Extract<ClientFrame, { type: "hello" }>) {
+    if (!(await labOn())) return refuse(connection, "labs_off", CLOSE.SHUTDOWN);
+    if (connection.dead || connection.ws.readyState !== connection.ws.OPEN) return;
     const registry = load();
     if (!registry) return drop(connection, CLOSE.TRY_LATER);
     const device = registry.devices.find((entry) => entry.id === frame.deviceId);
