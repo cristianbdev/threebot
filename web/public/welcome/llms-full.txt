@@ -1817,6 +1817,24 @@ The `bot` server exposes:
 - **Local docs (`threebot_docs`):** Read-only tool (`{ action: "list" | "search" | "read", query?: string, slug?: string }`) serving the exact bundled offline docs for the running Threebot version (iOS/Android setup, remote access, routines, gate scripts, themes, troubleshooting, and MCP guides) with bounded output and strict slug validation.
 - **Usage limits (`usage_limits`):** Read-only tool (`{ lab?: "all" | "anthropic" | "openai" | "google" | "xai" | "other", refresh?: boolean }`) serving the provider limits shown in **Settings → Usage**: percent used and remaining, reset times and the last check for each connected account, with every time in UTC. It needs the Bot's own bearer, like memory and open tasks. `warnings` says when part of the data could not be read, and when nothing could be read the tool answers with an error instead of an empty list. A Bot can check how much of a plan is left before it starts long work. Answers are cached for 15 seconds, and account links, emails and saved secrets are left out.
 
+#### `my-browser` server (Labs)
+
+A Bot allowed to use one of the user's own browsers ([My Browser](architecture.md#my-browser-labs); **the extension isn't published yet**) gets a second server, `my-browser` (`POST /mcp/browser`, loopback-only, forwarding headers refused). It needs the Bot's own bearer: the shared one gets 403. While Labs is off the route answers 404.
+
+| Tool | Does |
+|---|---|
+| `browser_status` | The browsers this Bot may use, whether each is connected, and its open tab groups. |
+| `browser_open` | Opens a page in the Bot's tab group, or starts one. |
+| `browser_snapshot` | Reads a tab as text, with a ref for each element. Required before acting. |
+| `browser_act` | `click`, `type`, `hover`, `select`, `press`, `scroll` or `navigate`. |
+| `browser_screenshot` | A picture of the visible part of a tab. |
+| `browser_close` | Closes a tab or the whole group. |
+
+The list is the same for every Bot; permission is checked on each call.
+
+- **Who gets it:** only Bots allowed on a browser, registered in the Bot's T3 Code project next to `bot`. It is never written to `.mcp.json`, `.codex/config.toml` or `.pi/mcp.json`, and it doesn't show in **Settings → Apps**. Threebot only replaces or removes an entry that is its own (loopback, path `/mcp/browser`); a `my-browser` of yours is left alone and reported as a conflict.
+- **Limits:** it needs a T3 Code with per-project MCP servers, so Bots on an older T3 Code don't get it, and neither does a Bot running on another machine. Harnesses that don't take T3 Code's MCP servers, such as Pi, don't get it either. A change applies when the Bot starts its next session.
+
 #### T3 Labs MCP Gateway & Curated MCP Store
 
 - **T3 Labs MCP Gateway:** When T3 Code enables `mcpGateway.*`, Threebot lists managed gateway connectors (`GET /api/mcp/gateway`, with optional `?projectId=` for a Bot's own HTTP servers) and runs their OAuth lifecycle through `POST /api/mcp/gateway/{start,complete,sign-out}` (with optional `projectId` in the body) without ever exposing credentials to the browser. On an older T3 Code that ignores `projectId` and does not echo it back, per-project gateway status quietly reports `supported: false`.
@@ -3155,6 +3173,18 @@ T3 Code's MCP servers are the default way to connect apps. Executor is opt-in, f
 - **The switch** (`server/beta.mts`): the **Hosted apps (Executor)** switch at the end of Settings → Apps → Browse (shown only when Executor is configured, `/api/config`'s `executorConfigured`) saves `beta.executor` in `settings.json` (the key stays `beta` for older settings). It is settled once: an install that already had Executor configured (`EXECUTOR_URL`, or `EXECUTOR_CLOUD_ORG` for Cloud) starts with it on, so existing users keep their apps; every other install starts with it off. Configuring Executor later doesn't switch it on by itself.
 - **Off:** no Bot gets the `executor` MCP server (it is removed from each Bot's `.mcp.json`, `.pi/mcp.json`, `.codex/config.toml` and T3 project override when the switch changes), AGENTS.md says nothing about Executor, `/api/config` has no `executorUrl` (so Executor links in chat stay ordinary links and Details has no app approval switch), `GET /api/executor` answers not configured, every other `/api/executor/*` route answers 404, and Settings → Apps shows MCP servers only (plus that one switch).
 - **On:** everything below works as it did before Labs. If settings.json can't be read, the gateway keeps Executor as configured rather than dropping it for a passing error.
+
+#### My Browser (Labs)
+
+Lets a Bot work in the user's own browser, with their sign-ins, through the Threebot extension. **The extension isn't published yet**, so there is no switch for it in Labs: the gateway and the screens are in place, off behind `beta.myBrowser` in `settings.json`.
+
+- **Flow:** the Bot calls a `browser_*` tool on the `my-browser` MCP server ([MCP servers](mcp.md#my-browser-server-labs)). `server/browser-mcp.mts` turns it into a command, `server/browser-bridge.mts` decides whether it may run, and the paired extension runs it over its own WebSocket. Every answer is checked again before the Bot sees it. Commands, frames and the address policy are in `shared/browser-protocol.mts`.
+- **Pairing:** **Settings → Machines → My Browser** shows this gateway's address and a single-use code that lasts ten minutes. The extension trades it for its own token; the gateway keeps only the token's hash, in `browser-devices.json` (owner-readable only).
+- **Permission:** per Bot and per browser, off until the user turns it on in the Bot's details, under **Computer**. A new browser, or a new Bot with an old name, starts with none. Taking it away ends that Bot's tab groups at once.
+- **What a Bot can't do:** open or read Threebot, T3 Code or a site the user blocked (and its subdomains), or keep acting while the user has control.
+- **Routes:** `GET /api/browser-bridge` (browsers, blocked sites, pairing expiry and each allowed Bot's tools state), `POST …/pairing-code`, `DELETE …/devices/:id`, `PUT …/devices/:id/bots/:slug` (`{ allowed }`), `PUT …/blocked-hosts` (`{ hosts }`, the whole list) and the extension's `WS …/ws`. All but the socket need the app's session; all answer 404 while Labs is off. A change sends a `browser` event on `/api/events`, with no data.
+- **Audit:** pairing, revoking, permissions, the number of blocked sites and each command are recorded with the site's host only, never page text, typed text or tokens. Reading status isn't recorded.
+- **Limit:** a Bot on this machine runs as your user, so it can edit `browser-devices.json`. The permission keeps Bots to what you chose; it is not a sandbox.
 
 #### Security
 

@@ -464,6 +464,21 @@ test("MCP over HTTP needs the bearer, refuses tunnel traffic and GET", async () 
   }
 });
 
+test("a tool server that needs the Bot's own token refuses the shared one", async () => {
+  const tools = { handleRpc: async (message: { id?: unknown }) => ({ jsonrpc: "2.0" as const, id: message.id, result: {} }) };
+  const server = http.createServer((req, res) => void handleMcpHttp(req, res, {
+    tools: tools as never, requireBot: true, readBody: async () => ({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    resolveAuth: async (raw) => (raw === "bot" ? { botSlug: "ada", legacy: false } : raw === "shared" ? { botSlug: null, legacy: true } : null),
+  }));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const status = async (token: string) => (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { method: "POST", headers: { authorization: `Bearer ${token}` } })).status;
+  try {
+    assert.deepEqual([await status("x"), await status("shared"), await status("bot")], [401, 403, 200]);
+  } finally {
+    server.close();
+  }
+});
+
 test("/mcp/bot caps a JSON-RPC batch and runs its messages one at a time", async () => {
   let running = 0;
   let peak = 0;

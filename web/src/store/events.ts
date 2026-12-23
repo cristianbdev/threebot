@@ -23,6 +23,15 @@ export function watchRoutineHandoffs(listener: () => void) {
 export function notifyRoutineHandoffs() {
   for (const listener of handoffListeners) listener();
 }
+/** A paired browser, a permission or the blocked sites changed (My Browser); the gateway says nothing more. */
+const browserListeners = new Set<() => void>();
+export function watchBrowserBridge(listener: () => void) {
+  browserListeners.add(listener);
+  return () => { browserListeners.delete(listener); };
+}
+export function notifyBrowserBridge() {
+  for (const listener of browserListeners) listener();
+}
 let source: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let backoffMs = 1_000;
@@ -69,6 +78,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
         handlers.onReconnect();
         for (const listener of failoverListeners) listener({});
         notifyRoutineHandoffs();
+        notifyBrowserBridge();
       }
       hadConnection = true;
     });
@@ -82,6 +92,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
       if (scope?.threadId && scope.environmentId) for (const listener of draftListeners) listener(scope);
     });
     es.addEventListener("routine-handoffs", () => notifyRoutineHandoffs());
+    es.addEventListener("browser", () => notifyBrowserBridge());
     es.addEventListener("failover", (event) => {
       let scope: FailoverScope = {};
       try { scope = JSON.parse((event as MessageEvent).data ?? "{}"); } catch { return; }

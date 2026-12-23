@@ -46,7 +46,7 @@ import { avatarImagePatch, decodeAvatarImage, storeAvatarImage, storeAvatarMedia
 import { avatarAnimationPatch, decodeAvatarAnimation } from "./avatar-animation.mts";
 import { avatarPetdexPatch, decodePetdexSheet } from "./avatar-petdex.mts";
 import { ensureBotGitRepo } from "./bot-git.mts";
-import { clearBotMcpViaT3, probeT3McpSupport, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
+import { BROWSER_MCP_PATH, clearBotMcpViaT3, probeT3McpSupport, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import {
   applyBotPolicy,
   createBotPolicyStore,
@@ -147,6 +147,9 @@ function resolvePolicyFile(botsRoot: string, vaultKeyFile: string, dataRoot: str
   return path.join(path.dirname(path.resolve(botsRoot)), ".threebot-bot-policies.json");
 }
 
+/** Whether an allowed Bot really has the My Browser tools: only T3 Code with MCP settings, on this machine, can hand them out. */
+export type BrowserToolsState = "pending" | "ready" | "unsupported" | "conflict" | "remote" | "failed";
+
 export interface BotWorkspaceDeps {
   here: string;
   dataRoot: string;
@@ -163,6 +166,10 @@ export interface BotWorkspaceDeps {
   events: EventStream;
   executorConfig: ExecutorConfiguration;
   executorLabOn: () => Promise<boolean>;
+  /** Whether the Bot gets the My Browser server; null when that can't be told, and what T3 has stays. */
+  browserAllowed?: (slug: string) => Promise<boolean | null>;
+  /** A Bot's `browserToolsState` changed. */
+  onBrowserTools?: () => void;
   environmentPool: EnvironmentPool;
   projectsClient: T3Client;
   fileSnapshots: FileSnapshots;
@@ -194,6 +201,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     events,
     executorConfig,
     executorLabOn,
+    browserAllowed,
+    onBrowserTools,
     environmentPool,
     projectsClient,
     fileSnapshots,
@@ -490,6 +499,12 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     }
   }
 
+  const browserTools = new Map<string, BrowserToolsState>();
+  function setBrowserTools(slug: string, state: BrowserToolsState | null) {
+    if ((browserTools.get(slug) ?? null) === state) return;
+    if (state) browserTools.set(slug, state); else browserTools.delete(slug);
+    onBrowserTools?.();
+  }
   const botMcpFingerprints = new Map<string, string>();
   /** Server names Threebot registered in T3 per projectId (survives failed rotation clearing `.bot/mcp-t3.json`). */
   const registeredT3ServersByProject = new Map<string, Set<string>>();
@@ -530,6 +545,10 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
         console.error("Executor credential unavailable; managed Executor MCP is disabled.");
       }
     }
+    // My Browser never goes into `servers`: those are also written to dotfiles, and this one only lives in T3.
+    const browserOn = await browserAllowed?.(slug).catch(() => null) ?? null;
+    // Without a T3 project yet there is nothing to have failed: the provisioner's next pass registers it.
+    let browserState: BrowserToolsState = isRemote ? "remote" : t3Target?.projectId ? "failed" : "pending";
     // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
     let t3SyncOutcome: "managed" | "unsupported" | "unavailable" = "unavailable";
     const t3Key = t3Target?.projectId ? `${t3Target.environmentId ?? "local"}:${t3Target.projectId}` : null;
@@ -544,6 +563,9 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
         botMcpUrl,
         botToken,
         executor: execDef,
+        // The address is this machine's loopback, so another machine's entry is not ours to add or remove.
+        browser: isRemote || browserOn === null ? undefined
+          : browserOn ? { type: "http", url: new URL(BROWSER_MCP_PATH, botMcpUrl).href, headers: { Authorization: `Bearer ${botToken}` } } : null,
         previousFingerprint: botMcpFingerprints.get(t3Key!),
       }).catch(() => ({ managedByT3: false as const }));
       if (synced.managedByT3) {
@@ -555,6 +577,7 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
         }
         for (const name of Object.keys(servers)) known.add(name);
         t3SyncOutcome = "managed";
+        if (!isRemote) browserState = synced.browserConflict ? "conflict" : "ready";
         if (!isRemote) localT3McpSupported = true;
       } else if (!isRemote) {
         const supported = await probeT3McpSupport({ pool: environmentPool, environmentId: "local" });
@@ -575,6 +598,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
         localT3McpSupported = false;
       }
     }
+    if (t3SyncOutcome === "unsupported") browserState = "unsupported";
+    if (browserOn !== null) setBrowserTools(slug, browserOn ? browserState : null);
     if (isRemote && t3SyncOutcome === "managed") {
       return Boolean(servers.executor);
     }
@@ -1678,6 +1703,7 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
   }
 
   function forgetBotMcpTracking(slug: string, projectId?: string | null) {
+    setBrowserTools(slug, null);
     failedLocalT3Syncs.delete(slug);
     botsWithExtraBridgeServers.delete(slug);
     if (projectId) {
@@ -1824,6 +1850,21 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     return { ok: true, revoked: 1 + revokedBroker };
   }
 
+  /** Registers or removes one Bot's My Browser server after its permission changed. */
+  async function syncBrowserTools(slug: string) {
+    const bot = await getBot(slug);
+    if (!bot) return setBrowserTools(slug, null);
+    const allowed = await browserAllowed?.(slug);
+    if (allowed) setBrowserTools(slug, "pending");
+    try {
+      await writeAgentsMd(bot, await getSettings());
+    } catch (error) {
+      // Otherwise it would say it is still setting up, with no way to retry.
+      if (allowed) setBrowserTools(slug, "failed");
+      throw error;
+    }
+  }
+
   async function refreshAllAgentsMd() {
     await mainBots.refreshInstructions();
   }
@@ -1856,6 +1897,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     writeAgentsMd,
     syncAdoptedThreadInstructions,
     refreshAllAgentsMd,
+    syncBrowserTools,
+    browserToolsState: (slug: string) => browserTools.get(slug) ?? null,
     instructionsTarget,
     loadInstructions,
     writeBotInstructions,

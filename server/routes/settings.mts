@@ -487,7 +487,7 @@ export function createSettingsRoutes({
       if (next.beta.settleBotThreads && !current.beta.settleBotThreads) onSettleBotsEnabled();
       if (next.beta.profiles !== current.beta.profiles) await onProfilesToggled();
       if (next.githubFeedback !== current.githubFeedback) onGithubFeedbackChanged?.(next.githubFeedback);
-      if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects || next.beta.executor !== current.beta.executor || next.githubFeedback !== current.githubFeedback) {
+      if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects || next.beta.executor !== current.beta.executor || next.beta.myBrowser !== current.beta.myBrowser || next.githubFeedback !== current.githubFeedback) {
         await onAgentsMdChanged();
       }
       return send(res, 200, next);

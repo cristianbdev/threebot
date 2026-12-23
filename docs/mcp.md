@@ -123,6 +123,24 @@ The `bot` server exposes:
 - **Local docs (`threebot_docs`):** Read-only tool (`{ action: "list" | "search" | "read", query?: string, slug?: string }`) serving the exact bundled offline docs for the running Threebot version (iOS/Android setup, remote access, routines, gate scripts, themes, troubleshooting, and MCP guides) with bounded output and strict slug validation.
 - **Usage limits (`usage_limits`):** Read-only tool (`{ lab?: "all" | "anthropic" | "openai" | "google" | "xai" | "other", refresh?: boolean }`) serving the provider limits shown in **Settings → Usage**: percent used and remaining, reset times and the last check for each connected account, with every time in UTC. It needs the Bot's own bearer, like memory and open tasks. `warnings` says when part of the data could not be read, and when nothing could be read the tool answers with an error instead of an empty list. A Bot can check how much of a plan is left before it starts long work. Answers are cached for 15 seconds, and account links, emails and saved secrets are left out.
 
+## `my-browser` server (Labs)
+
+A Bot allowed to use one of the user's own browsers ([My Browser](architecture.md#my-browser-labs); **the extension isn't published yet**) gets a second server, `my-browser` (`POST /mcp/browser`, loopback-only, forwarding headers refused). It needs the Bot's own bearer: the shared one gets 403. While Labs is off the route answers 404.
+
+| Tool | Does |
+|---|---|
+| `browser_status` | The browsers this Bot may use, whether each is connected, and its open tab groups. |
+| `browser_open` | Opens a page in the Bot's tab group, or starts one. |
+| `browser_snapshot` | Reads a tab as text, with a ref for each element. Required before acting. |
+| `browser_act` | `click`, `type`, `hover`, `select`, `press`, `scroll` or `navigate`. |
+| `browser_screenshot` | A picture of the visible part of a tab. |
+| `browser_close` | Closes a tab or the whole group. |
+
+The list is the same for every Bot; permission is checked on each call.
+
+- **Who gets it:** only Bots allowed on a browser, registered in the Bot's T3 Code project next to `bot`. It is never written to `.mcp.json`, `.codex/config.toml` or `.pi/mcp.json`, and it doesn't show in **Settings → Apps**. Threebot only replaces or removes an entry that is its own (loopback, path `/mcp/browser`); a `my-browser` of yours is left alone and reported as a conflict.
+- **Limits:** it needs a T3 Code with per-project MCP servers, so Bots on an older T3 Code don't get it, and neither does a Bot running on another machine. Harnesses that don't take T3 Code's MCP servers, such as Pi, don't get it either. A change applies when the Bot starts its next session.
+
 ## T3 Labs MCP Gateway & Curated MCP Store
 
 - **T3 Labs MCP Gateway:** When T3 Code enables `mcpGateway.*`, Threebot lists managed gateway connectors (`GET /api/mcp/gateway`, with optional `?projectId=` for a Bot's own HTTP servers) and runs their OAuth lifecycle through `POST /api/mcp/gateway/{start,complete,sign-out}` (with optional `projectId` in the body) without ever exposing credentials to the browser. On an older T3 Code that ignores `projectId` and does not echo it back, per-project gateway status quietly reports `supported: false`.

@@ -3,6 +3,7 @@
 // `run(bot, command)` is the only door through which a Bot reaches a browser: every check lives behind it.
 // They share this one file because revoking a device has to cut its socket, leases and registration at once.
 
+import { isIP } from "node:net";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -10,7 +11,7 @@ import type { WebSocket } from "ws";
 import {
   BROWSER_PROTOCOL, CLOSE, HELLO_TIMEOUT_MS, MAX_DEVICE_LEASES, MAX_FRAME_BYTES, MAX_HELLO_FRAME_BYTES, MAX_LEASE_TABS, MAX_ORIGIN_CHARS, MAX_UNAUTHENTICATED_FRAME_BYTES, RETRYABLE,
   SOCKET_SILENCE_MS, canonicalHost, checkUrl,
-  type BrowserAction, type BrowserCommand, type BrowserErrorCode, type BrowserResult, type ClientFrame, type LeaseControl,
+  type BrowserAction, type BrowserCommand, type BrowserErrorCode, type BrowserResult, type BrowserStatus, type ClientFrame, type LeaseControl,
   type LeaseEndReason, type LeaseSnapshot, type LeaseTab, type ServerFrame, type UrlPolicy, type WireCommand,
 } from "../shared/browser-protocol.mts";
 import type { AuditInput } from "./db.mts";
@@ -22,7 +23,7 @@ import { localInterfaceIps } from "./tailnet-peer.mts";
 import { messageBytes, sendWithin } from "./ws-limits.mts";
 
 export type BrowserBotRef = { slug: string; instance: string; name: string };
-export type PublicBrowserDevice = { id: string; label: string; createdAt: string; lastSeenAt: string | null; online: boolean };
+export type PublicBrowserDevice = { id: string; label: string; createdAt: string; lastSeenAt: string | null; online: boolean; allowedBots: AllowedBot[] };
 export type SelfPolicy = Pick<UrlPolicy, "selfHosts" | "localNames" | "localPorts">;
 
 export type BridgeTiming = {
@@ -193,15 +194,23 @@ function parseCommand(raw: unknown): BrowserCommand | null {
   return action ? { op: "act", lease, ...tab, action } : null;
 }
 
+/** Whether a Bot gets the browser tools. `null` when settings can't be read: that isn't "off", so T3 Code keeps what it has. */
+export async function browserToolsAllowed(getSettings: () => Promise<{ beta: { myBrowser?: boolean } }>, botAllowed: () => boolean | null): Promise<boolean | null> {
+  const on = await getSettings().then((settings) => !!settings.beta.myBrowser, () => null);
+  return on ? botAllowed() : on;
+}
+
 export function createBrowserBridge(deps: {
   file: string;
   labOn: () => Promise<boolean>;
   self: () => SelfPolicy | Promise<SelfPolicy>;
   recordAudit: (entry: AuditInput) => void;
+  /** Something `overview` shows has changed. */
+  onChange?: () => void;
   now?: () => number;
   timing?: Partial<BridgeTiming>;
 }) {
-  const { file, recordAudit } = deps;
+  const { file, recordAudit, onChange = () => {} } = deps;
   const now = deps.now ?? Date.now;
   const timing = { ...TIMING, ...deps.timing };
   const labOn = () => deps.labOn().catch(() => false);
@@ -262,7 +271,7 @@ export function createBrowserBridge(deps: {
     }).catch((error) => console.error("my browser: saving lastSeenAt failed", (error as Error).message));
   }
 
-  const allows = (device: StoredDevice, bot: BrowserBotRef) =>
+  const allows = (device: StoredDevice, bot: AllowedBot) =>
     !revoked.has(device.id) && device.allowedBots.some((entry) => entry.slug === bot.slug && entry.instance === bot.instance);
 
   // ---------- audit ----------
@@ -296,6 +305,7 @@ export function createBrowserBridge(deps: {
       online.delete(connection.deviceId);
       // A person holding control keeps the lease fresh for as long as they are connected.
       for (const lease of leases.values()) if (lease.deviceId === connection.deviceId && lease.control === "human") lease.lastActivityAt = now();
+      onChange();
     }
     for (const pending of [...connection.pending.values()]) {
       const lease = leases.get(pending.leaseId);
@@ -401,7 +411,7 @@ export function createBrowserBridge(deps: {
     const code = frame.code.toUpperCase().replace(/[^0-9A-Z]/g, "");
     if (pairing && now() >= pairing.expiresAt) pairing = null;
     if (!pairing || !safeEqual(code, pairing.code)) {
-      if (pairing && ++pairing.failures >= MAX_PAIRING_FAILURES) pairing = null;
+      if (pairing && ++pairing.failures >= MAX_PAIRING_FAILURES) { pairing = null; onChange(); }
       return refuse(connection, "bad_code", CLOSE.AUTH_FAILED);
     }
     pairing = null; // Single use: spent before anything is awaited.
@@ -428,6 +438,7 @@ export function createBrowserBridge(deps: {
       return;
     }
     recordAudit({ action: "browser.paired", details: { device: deviceId, label } });
+    onChange();
     send(connection, { v: BROWSER_PROTOCOL, type: "paired", deviceId, token });
     armHello(connection);
   }
@@ -463,6 +474,7 @@ export function createBrowserBridge(deps: {
     }
     send(connection, { v: BROWSER_PROTOCOL, type: "welcome", leases: kept.map(([lease]) => lease.leaseId), blockedHosts: registry.blockedHosts });
     touch(device.id);
+    onChange();
   }
 
   // ---------- leases ----------
@@ -480,6 +492,7 @@ export function createBrowserBridge(deps: {
     lease.control = control;
     lease.tabGroupId = theirs.tabGroupId;
     lease.tabs = theirs.tabs.filter((tab) => !taken.has(tab.tabId));
+    for (const tabId of lease.snapped) if (!lease.tabs.some((tab) => tab.tabId === tabId)) lease.snapped.delete(tabId);
     lease.lastActivityAt = now();
   }
 
@@ -691,7 +704,8 @@ export function createBrowserBridge(deps: {
       if (wire.op !== "act") return discard("tab_not_in_lease");
       return { ok: true, lease: lease.leaseId, tab: tabId, origin: captured?.origin ?? null };
     }
-    if (wire.op === "snapshot") lease.snapped.add(captured.tabId);
+    // A reconnect while this answer was being checked asks for a new look.
+    if (wire.op === "snapshot" && online.get(lease.deviceId) === connection) lease.snapped.add(captured.tabId);
     return { ok: true, lease: lease.leaseId, tab: captured.tabId, origin: captured.origin, data: outcome.frame.data };
   }
 
@@ -729,12 +743,32 @@ export function createBrowserBridge(deps: {
     return result;
   }
 
+  /** What the Bot may use, read-only. Not audited: it touches no page and Bots ask often. */
+  async function status(bot: BrowserBotRef): Promise<BrowserStatus | Failure> {
+    if (!(await labOn())) return deny("labs_off");
+    const policyFor = await policyNow();
+    const registry = load();
+    if (!registry) return deny("browser_error");
+    const policy = policyFor(registry.blockedHosts);
+    const devices = registry.devices.filter((device) => allows(device, bot));
+    const ids = new Set(devices.map((device) => device.id));
+    return {
+      ok: true,
+      browsers: devices.map(({ id, label }) => ({ device: id, label, online: online.has(id) })),
+      groups: [...leases.values()]
+        .filter((lease) => ids.has(lease.deviceId) && lease.bot.slug === bot.slug && lease.bot.instance === bot.instance && !expire(lease))
+        .map((lease) => ({ lease: lease.leaseId, device: lease.deviceId, control: lease.control,
+          tabs: lease.tabs.map((tab) => ({ tab: tab.tabId, origin: checkUrl(tab.origin, policy).ok ? tab.origin : null })) })),
+    };
+  }
+
   // ---------- settings ----------
 
-  function overview(): { devices: PublicBrowserDevice[]; pairing: { expiresAt: string } | null } {
-    const devices = requireRegistry().devices.filter((device) => !revoked.has(device.id))
-      .map(({ id, label, createdAt, lastSeenAt }) => ({ id, label, createdAt, lastSeenAt, online: online.has(id) }));
-    return { devices, pairing: pairing && now() < pairing.expiresAt ? { expiresAt: new Date(pairing.expiresAt).toISOString() } : null };
+  function overview(): { devices: PublicBrowserDevice[]; blockedHosts: string[]; pairing: { expiresAt: string } | null } {
+    const { devices: stored, blockedHosts } = requireRegistry();
+    const devices = stored.filter((device) => !revoked.has(device.id))
+      .map(({ id, label, createdAt, lastSeenAt, allowedBots }) => ({ id, label, createdAt, lastSeenAt, online: online.has(id), allowedBots }));
+    return { devices, blockedHosts, pairing: pairing && now() < pairing.expiresAt ? { expiresAt: new Date(pairing.expiresAt).toISOString() } : null };
   }
 
   function createPairingCode() {
@@ -742,6 +776,7 @@ export function createBrowserBridge(deps: {
     const code = Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
     pairing = { code, expiresAt: now() + timing.pairingMs, failures: 0 };
     recordAudit({ action: "browser.pairing_code" });
+    onChange();
     return { code: `${code.slice(0, 5)}-${code.slice(5)}`, expiresAt: new Date(pairing.expiresAt).toISOString() };
   }
 
@@ -753,8 +788,12 @@ export function createBrowserBridge(deps: {
     if (connection) drop(connection, CLOSE.REVOKED);
     const device = load()?.devices.find((entry) => entry.id === id);
     if (device || connection) recordAudit({ action: "browser.revoked", details: { device: id, ...(device ? { label: device.label } : {}) } });
+    onChange();
     requireRegistry();
-    if (!device) return false;
+    if (!device) {
+      revoked.delete(id);
+      return false;
+    }
     try {
       await mutate((registry) => {
         registry.devices = registry.devices.filter((entry) => entry.id !== id);
@@ -766,20 +805,29 @@ export function createBrowserBridge(deps: {
     return true;
   }
 
-  async function setAllowedBots(id: string, bots: BrowserBotRef[]): Promise<boolean> {
-    const allowed = bots.map(({ slug, instance }) => ({ slug, instance }));
+  /** One Bot on one browser, so two open tabs of the app can't undo each other. */
+  async function setBotAllowed(id: string, bot: BrowserBotRef, allowed: boolean): Promise<boolean> {
     const done = await mutate((registry) => {
       const device = registry.devices.find((entry) => entry.id === id);
       if (!device || revoked.has(id)) return false;
-      device.allowedBots = allowed;
+      // Any older instance of the slug goes too: it belonged to a Bot that no longer exists.
+      device.allowedBots = device.allowedBots.filter((entry) => entry.slug !== bot.slug);
+      if (allowed) device.allowedBots.push({ slug: bot.slug, instance: bot.instance });
       return true;
     });
-    if (done) {
-      for (const lease of [...leases.values()]) {
-        if (lease.deviceId === id && !allowed.some((bot) => bot.slug === lease.bot.slug && bot.instance === lease.bot.instance)) endLease(lease, "bot_not_allowed");
-      }
+    if (!done) return false;
+    for (const lease of [...leases.values()]) {
+      if (lease.deviceId === id && lease.bot.slug === bot.slug && !(allowed && lease.bot.instance === bot.instance)) endLease(lease, "bot_not_allowed");
     }
-    return done;
+    recordAudit({ botSlug: bot.slug, action: allowed ? "browser.bot_allowed" : "browser.bot_removed", details: { device: id } });
+    onChange();
+    return true;
+  }
+
+  /** Whether any browser allows the Bot; null when the registry can't be read, so nobody acts on a guess. */
+  function botAllowed(bot: AllowedBot): boolean | null {
+    const registry = load();
+    return registry ? registry.devices.some((device) => allows(device, bot)) : null;
   }
 
   async function setBlockedHosts(hosts: string[]): Promise<void> {
@@ -789,13 +837,16 @@ export function createBrowserBridge(deps: {
       if (String(host).includes("*")) throw failure(400, "Give site names without *: a name already includes its subdomains.");
       const url = URL.parse(`http://${String(host).trim()}`);
       const name = url && url.pathname === "/" && !url.username && !url.search && !url.port ? canonicalHost(url.hostname) : "";
-      if (!name) throw failure(400, "Give site names such as example.com.");
+      // `.bank.com` or `a.com,b.com` would be stored, shown as blocked and never match.
+      if (!isIP(name) && !/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(name)) throw failure(400, "Give site names such as example.com.");
       return name;
     });
     await mutate((registry) => {
       registry.blockedHosts = [...new Set(clean)];
       return true;
     });
+    recordAudit({ action: "browser.blocked_hosts", details: { count: new Set(clean).size } });
+    onChange();
   }
 
   // ---------- housekeeping ----------
@@ -840,7 +891,7 @@ export function createBrowserBridge(deps: {
     return closed || !load() ? "unavailable" : null;
   }
 
-  return { overview, createPairingCode, revokeDevice, setAllowedBots, setBlockedHosts, accept, unavailable, run, close };
+  return { overview, createPairingCode, revokeDevice, setBotAllowed, botAllowed, setBlockedHosts, accept, unavailable, status, run, close };
 }
 
 export type BrowserBridge = ReturnType<typeof createBrowserBridge>;
@@ -874,7 +925,12 @@ export function createSelfPolicy({ urls, ports, remote, env = process.env, now =
   return async () => {
     if (!cached || now() - cached.at >= SELF_TTL_MS) {
       // A failing `tailscale status` answers with nothing: the names already known stay Threebot's.
-      const keep = (value: typeof last) => (last = value.names.length ? value : { names: last.names, urls: [...new Set([...value.urls, ...last.urls])] });
+      const keep = (value: typeof last) => {
+        const names = value.names.length ? value.names : last.names;
+        const known = new Set(names.map(canonicalHost));
+        const kept = last.urls.filter((url) => !value.names.length || known.has(hostParts(url)?.name ?? ""));
+        return (last = { names, urls: [...new Set([...value.urls, ...kept])] });
+      };
       cached = { at: now(), value: remote().then(keep, () => last) };
     }
     const found = await cached.value;

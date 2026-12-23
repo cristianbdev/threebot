@@ -91,6 +91,8 @@ export const projectsEnabled = (s: Pick<State, "settings" | "settingsConfirmed">
 export const useProjectsOn = () => useApp(projectsEnabled);
 /** Executor's connected apps are a Labs feature (Settings → Labs), off unless switched on. */
 export const useExecutorOn = () => useApp((s) => s.settings?.beta?.executor === true);
+/** My Browser (Bots in the user's own browser) is a Labs feature, off unless switched on. */
+export const useMyBrowserOn = () => useApp((s) => s.settings?.beta?.myBrowser === true);
 
 /** Open the Projects page, optionally on one item. */
 export function openProjects(itemId: string | null = null) {

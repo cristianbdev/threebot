@@ -164,6 +164,7 @@ export {
   useProjectsOn,
   projectsEnabled,
   useExecutorOn,
+  useMyBrowserOn,
   openProjects,
   openBotMap,
   openWork,

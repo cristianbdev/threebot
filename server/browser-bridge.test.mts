@@ -9,7 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { BROWSER_WS_PATH, checkUrl, isExtensionOrigin, type BrowserCommand, type BrowserResult, type LeaseSnapshot, type UrlPolicy } from "../shared/browser-protocol.mts";
-import { createBrowserBridge, createSelfPolicy, type BridgeTiming, type BrowserBotRef } from "./browser-bridge.mts";
+import { browserToolsAllowed, createBrowserBridge, createSelfPolicy, type BridgeTiming, type BrowserBotRef } from "./browser-bridge.mts";
 import type { AuditInput } from "./db.mts";
 import { withFileLock } from "./file-lock.mts";
 import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
@@ -64,7 +64,7 @@ async function setup(t: TestContext, { timing = {}, file }: { timing?: Partial<B
     // Short enough that a test expecting a refusal fails fast if the command is sent instead.
     timing: { sweepMs: 10, commandMs: 2_000, openMs: 2_000, graceMs: 100, ...timing },
   });
-  const routes = createBrowserBridgeRoutes({ bridge, labOn: async () => labs.on, canLogin: () => true, send: () => {}, requireJson: () => {} });
+  const routes = createBrowserBridgeRoutes({ bridge, labOn: async () => labs.on, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null, botRef: async () => null, instanceOf: () => "", toolsState: () => null, syncTools: async () => {} });
   const server = http.createServer();
   server.on("upgrade", (req, socket, head) => void routes.upgrade(req, socket, head));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -100,7 +100,7 @@ async function setup(t: TestContext, { timing = {}, file }: { timing?: Partial<B
   async function browser(bots: BrowserBotRef[] = [ADA], origin = ORIGIN) {
     const device = await pair(origin);
     await hello(device.extension, device);
-    await bridge.setAllowedBots(device.deviceId, bots);
+    for (const bot of bots) await bridge.setBotAllowed(device.deviceId, bot, true);
     return device;
   }
   async function open(extension: Extension, bot = ADA, tabs?: LeaseSnapshot["tabs"], url = "https://site.example/page") {
@@ -183,7 +183,7 @@ test("7: the registry is private and holds neither the token nor the code", asyn
   assert.equal(device.label, ("Brave " + "x".repeat(80)).slice(0, 60));
   assert.deepEqual(device.allowedBots, []);
   if (process.platform !== "win32") assert.equal((await stat(ctx.registry)).mode & 0o777, 0o600);
-  assert.deepEqual(Object.keys(ctx.bridge.overview().devices[0]!).sort(), ["createdAt", "id", "label", "lastSeenAt", "online"]);
+  assert.deepEqual(Object.keys(ctx.bridge.overview().devices[0]!).sort(), ["allowedBots", "createdAt", "id", "label", "lastSeenAt", "online"]);
 });
 
 test("8: a file it doesn't know makes the bridge unavailable and is left byte for byte", async (t) => {
@@ -198,7 +198,7 @@ test("8: a file it doesn't know makes the bridge unavailable and is left byte fo
     assert.throws(() => ctx.bridge.overview(), unavailable);
     assert.throws(() => ctx.bridge.createPairingCode(), unavailable);
     await assert.rejects(ctx.bridge.revokeDevice("dev_x"), unavailable);
-    await assert.rejects(ctx.bridge.setAllowedBots("dev_x", [ADA]), unavailable);
+    await assert.rejects(ctx.bridge.setBotAllowed("dev_x", ADA, true), unavailable);
     await assert.rejects(ctx.bridge.setBlockedHosts(["a.com"]), unavailable);
     await assert.rejects(ctx.connect(), /503/);
     assert.equal(code(await ctx.bridge.run(ADA, { op: "open", url: "https://a.com" })), "browser_error");
@@ -299,12 +299,12 @@ test("14: only an allowed Bot opens; losing permission ends its leases; a new Bo
   const ctx = await setup(t);
   const device = await ctx.browser([]);
   assert.equal(code(await ctx.bridge.run(ADA, { op: "open", url: "https://a.com" })), "bot_not_allowed");
-  await ctx.bridge.setAllowedBots(device.deviceId, [ADA]);
+  await ctx.bridge.setBotAllowed(device.deviceId, ADA, true);
   const lease = await ctx.open(device.extension);
   const reborn = { ...ADA, instance: "i9" };
   assert.equal(code(await ctx.bridge.run(reborn, { op: "open", url: "https://a.com" })), "bot_not_allowed");
   assert.equal(code(await ctx.bridge.run(reborn, snap(lease))), "no_lease");
-  await ctx.bridge.setAllowedBots(device.deviceId, []);
+  await ctx.bridge.setBotAllowed(device.deviceId, ADA, false);
   assert.equal((await device.extension.next("lease.close")).reason, "bot_not_allowed");
   const after = await ctx.bridge.run(ADA, snap(lease));
   assert.ok(!after.ok && after.error.code === "lease_ended" && after.error.reason === "bot_not_allowed");
@@ -561,7 +561,7 @@ test("26: the audit log never holds content, and repeated rejections are one row
   assert.equal(act.target, "site.example");
   assert.deepEqual(Object.keys(act.details!).sort(), ["code", "device", "lease", "ms", "verb"]);
   assert.equal(String(act.details!.lease), lease.slice(0, 8));
-  assert.deepEqual([...new Set(ctx.audit.map((row) => row.action))].sort(), ["browser.act", "browser.open", "browser.paired", "browser.pairing_code", "browser.rejected", "browser.snapshot"]);
+  assert.deepEqual([...new Set(ctx.audit.map((row) => row.action))].sort(), ["browser.act", "browser.bot_allowed", "browser.open", "browser.paired", "browser.pairing_code", "browser.rejected", "browser.snapshot"]);
 });
 
 test("leases expire after 30 idle minutes, but not while a connected person holds control", async (t) => {
@@ -785,9 +785,206 @@ test("dropping the socket while pairing persists rolls back the device instead o
   await socket.closed;
   releaseLock();
   await held;
-  // Wait for any queued rollback write on slower filesystems (e.g. Windows CI).
+  // Wait for pair()'s queued mutate() (and any rollback write) to finish before asserting.
+  await withFileLock(ctx.registry, async () => {});
   const deadline = Date.now() + 2_000;
   while (ctx.bridge.overview().devices.length > 0 && Date.now() < deadline) await sleep(20);
   assert.deepEqual(ctx.bridge.overview().devices, []);
   assert.equal(ctx.audit.some((entry) => entry.action === "browser.paired"), false);
+});
+
+test("a snapshot answered as the browser reconnects doesn't unlock acting on the new connection", async (t) => {
+  const ctx = await setup(t);
+  const device = await ctx.browser();
+  const lease = await ctx.open(device.extension);
+  const again = await ctx.connect();
+  const running = ctx.bridge.run(ADA, snap(lease));
+  const command = await device.extension.next("cmd");
+  let release!: () => void;
+  ctx.labs.gate = new Promise<void>((resolve) => { release = resolve; });
+  device.extension.answer(command, snapshotOf(lease), "page");
+  await device.extension.settled();
+  // Let the new hello()'s labOn() proceed while the answered snapshot stays paused on `release`.
+  ctx.labs.gate = Promise.resolve();
+  await ctx.hello(again, device, [snapshotOf(lease)]);
+  release();
+  await running;
+  assert.equal(code(await ctx.bridge.run(ADA, click(lease))), "snapshot_required");
+});
+
+test("a tab that left its group and came back needs a new snapshot", async (t) => {
+  const ctx = await setup(t);
+  const { extension } = await ctx.browser();
+  const tabs = tabList(1, 2);
+  const lease = await ctx.open(extension, ADA, tabs);
+  const both = snapshotOf(lease, { tabs });
+  assert.equal(code(await ctx.run(extension, { op: "snapshot", lease, tab: 1 }, both)), "ok");
+  extension.send({ type: "lease.update", lease: snapshotOf(lease, { tabs: tabList(2) }) });
+  extension.send({ type: "lease.update", lease: both });
+  await extension.settled();
+  assert.equal(code(await ctx.bridge.run(ADA, { op: "act", lease, tab: 1, action: { type: "press", key: "Enter" } })), "snapshot_required");
+});
+
+test("a tab that moved on to a blocked site while being read gives nothing back", async (t) => {
+  const ctx = await setup(t);
+  const { extension } = await ctx.browser();
+  await ctx.bridge.setBlockedHosts(["bank.example"]);
+  const lease = await ctx.open(extension);
+  let release!: () => void;
+  const running = ctx.bridge.run(ADA, snap(lease));
+  const command = await extension.next("cmd");
+  ctx.labs.gate = new Promise<void>((resolve) => { release = resolve; });
+  // Read on an allowed site; by the time it is looked at, the live tab is on a blocked one.
+  extension.answer(command, snapshotOf(lease), "BANK");
+  extension.send({ type: "lease.update", lease: snapshotOf(lease, { tabs: [{ tabId: 1, origin: "https://bank.example" }] }) });
+  await extension.settled();
+  release();
+  const result = await running;
+  assert.equal(code(result), "url_blocked");
+  assert.ok(!JSON.stringify(result).includes("BANK"));
+});
+
+test("the ts.net address stays Threebot's when only its serve status can't be read", async () => {
+  let at = 0, urls = ["https://box.t.ts.net", "https://gone.trycloudflare.com"];
+  const self = createSelfPolicy({ urls: () => [], ports: () => [3780], env: {}, now: () => at, remote: async () => ({ urls, names: ["box.t.ts.net"] }) });
+  const own = async (url: string) => !checkUrl(url, { blockedHosts: [], ...await self() }).ok;
+  assert.equal(await own("https://box.t.ts.net"), true);
+  urls = [];
+  at += 31_000;
+  assert.equal(await own("https://box.t.ts.net"), true);
+  assert.equal(await own("https://gone.trycloudflare.com"), false, "an address that is no longer a known name is dropped");
+});
+
+test("status shows only the Bot's own browsers and groups, and hides a blocked address", async (t) => {
+  const ctx = await setup(t);
+  const ada = await ctx.browser([ADA]);
+  const bobs = await ctx.browser([BOB]);
+  const lease = await ctx.open(ada.extension);
+  await ctx.open(bobs.extension, BOB);
+  const before = ctx.audit.length;
+  const status = await ctx.bridge.status(ADA);
+  assert.ok(status.ok);
+  assert.deepEqual(status.browsers, [{ device: ada.deviceId, label: "Brave · Linux", online: true }]);
+  assert.deepEqual(status.groups, [{ lease, device: ada.deviceId, control: "bot", tabs: [{ tab: 1, origin: "https://site.example" }] }]);
+  await ctx.bridge.setBlockedHosts(["site.example"]);
+  const hidden = await ctx.bridge.status(ADA);
+  assert.ok(hidden.ok && hidden.groups[0]!.tabs[0]!.origin === null);
+  assert.equal(ctx.audit.length, before + 1, "only the blocking is audited");
+  ctx.labs.on = false;
+  const off = await ctx.bridge.status(ADA);
+  assert.ok(!off.ok && off.error.code === "labs_off");
+});
+
+test("permissions change one Bot at a time: nothing is overwritten and only its leases end", async (t) => {
+  const ctx = await setup(t);
+  const device = await ctx.browser([]);
+  await Promise.all([ctx.bridge.setBotAllowed(device.deviceId, ADA, true), ctx.bridge.setBotAllowed(device.deviceId, BOB, true)]);
+  assert.deepEqual(ctx.bridge.overview().devices[0]!.allowedBots.map((bot) => bot.slug).sort(), ["ada", "bob"]);
+  const adas = await ctx.open(device.extension, ADA);
+  const bobs = await ctx.open(device.extension, BOB, [{ tabId: 2, origin: "https://site.example" }]);
+  await ctx.bridge.setBotAllowed(device.deviceId, ADA, false);
+  assert.equal((await device.extension.next("lease.close")).leaseId, adas);
+  assert.equal(code(await ctx.run(device.extension, snap(bobs), snapshotOf(bobs, { tabs: [{ tabId: 2, origin: "https://site.example" }] }), BOB)), "ok");
+  // A new Bot with an old slug replaces the old permission instead of adding to it.
+  await ctx.bridge.setBotAllowed(device.deviceId, { ...BOB, instance: "i9" }, true);
+  assert.deepEqual(ctx.bridge.overview().devices[0]!.allowedBots, [{ slug: "bob", instance: "i9" }]);
+  assert.equal(await ctx.bridge.setBotAllowed("dev_missing", ADA, true), false);
+});
+
+test("whether a Bot has a browser is unknown while the registry can't be read", async (t) => {
+  const ctx = await setup(t);
+  await ctx.browser([ADA]);
+  assert.equal(ctx.bridge.botAllowed(ADA), true);
+  assert.equal(ctx.bridge.botAllowed(BOB), false);
+  await sleep(30);
+  await writeFile(ctx.registry, "{ broken");
+  assert.equal(ctx.bridge.botAllowed(ADA), null);
+});
+
+test("removing a browser resyncs the tools of the Bots that could use it", async (t) => {
+  const ctx = await setup(t);
+  const { deviceId } = await ctx.browser([ADA]);
+  const synced: string[] = [];
+  const routes = createBrowserBridgeRoutes({
+    bridge: ctx.bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null,
+    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+  });
+  const target = `/api/browser-bridge/devices/${deviceId}`;
+  await routes.handle({ method: "DELETE" } as http.IncomingMessage, {} as http.ServerResponse, new URL(target, "http://localhost"));
+  assert.deepEqual(synced, [ADA.slug]);
+});
+
+test("a site name that would block nothing is refused", async (t) => {
+  const ctx = await setup(t);
+  for (const typed of [".bank.example", "bank.example,shop.example", "bank.example;", "bank..example", "%2A.bank.example"]) {
+    await assert.rejects(ctx.bridge.setBlockedHosts([typed]), { status: 400 }, typed);
+  }
+  await ctx.bridge.setBlockedHosts(["Bank.com.", "bank.example:80", "bänk.example", "[::1]", "10.0.0.1", "my_host"]);
+  assert.deepEqual(ctx.bridge.overview().blockedHosts, ["bank.com", "bank.example", "xn--bnk-qla.example", "::1", "10.0.0.1", "my_host"]);
+});
+
+test("status keeps two Bots on one browser apart", async (t) => {
+  const ctx = await setup(t);
+  const { extension } = await ctx.browser([ADA, BOB]);
+  const mine = await ctx.open(extension, ADA);
+  const running = ctx.bridge.run(BOB, { op: "open", url: "https://site.example" });
+  const command = await extension.next("lease.open");
+  extension.answer(command, snapshotOf(command.leaseId, { tabGroupId: 8, tabs: [{ tabId: 2, origin: "https://site.example" }] }));
+  assert.ok((await running).ok);
+  for (const [bot, lease] of [[ADA, mine], [BOB, command.leaseId]] as const) {
+    const status = await ctx.bridge.status(bot);
+    assert.ok(status.ok);
+    assert.deepEqual(status.groups.map((group) => group.lease), [lease]);
+  }
+});
+
+test("a new group that moved to a blocked address before the answer is read is given up", async (t) => {
+  const ctx = await setup(t);
+  const { extension } = await ctx.browser();
+  await ctx.bridge.setBlockedHosts(["blocked.example"]);
+  const running = ctx.bridge.run(ADA, { op: "open", url: "https://site.example" });
+  const command = await extension.next("lease.open");
+  let release!: () => void;
+  ctx.labs.gate = new Promise<void>((resolve) => { release = resolve; });
+  extension.answer(command, snapshotOf(command.leaseId), "data");
+  extension.send({ type: "lease.update", lease: snapshotOf(command.leaseId, { tabs: [{ tabId: 1, origin: "https://blocked.example" }] }) });
+  await extension.settled();
+  ctx.labs.gate = Promise.resolve();
+  release();
+  assert.equal(code(await running), "url_blocked");
+});
+
+test("changing a permission resyncs that Bot's tools", async (t) => {
+  const ctx = await setup(t);
+  const { deviceId } = await ctx.browser([]);
+  const synced: string[] = [];
+  const routes = createBrowserBridgeRoutes({
+    bridge: ctx.bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => ({ allowed: true }),
+    botRef: async () => ADA, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+  });
+  const target = `/api/browser-bridge/devices/${deviceId}/bots/${ADA.slug}`;
+  await routes.handle({ method: "PUT" } as http.IncomingMessage, {} as http.ServerResponse, new URL(target, "http://localhost"));
+  assert.deepEqual(synced, [ADA.slug]);
+});
+
+test("a browser whose removal can't be saved still resyncs its Bots", async () => {
+  const synced: string[] = [];
+  const bridge = {
+    overview: () => ({ devices: [{ id: "d1", allowedBots: [ADA] }], blockedHosts: [], pairing: null }),
+    revokeDevice: async () => { throw new Error("disk full"); },
+  } as unknown as Parameters<typeof createBrowserBridgeRoutes>[0]["bridge"];
+  const routes = createBrowserBridgeRoutes({
+    bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null,
+    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+  });
+  await routes.handle({ method: "DELETE" } as http.IncomingMessage, {} as http.ServerResponse, new URL("http://localhost/api/browser-bridge/devices/d1")).catch(() => {});
+  assert.deepEqual(synced, [ADA.slug]);
+});
+
+test("settings that can't be read are not Labs off", async () => {
+  const read = (myBrowser: boolean) => async () => ({ beta: { myBrowser } });
+  assert.equal(await browserToolsAllowed(async () => { throw new Error("unreadable"); }, () => true), null);
+  assert.equal(await browserToolsAllowed(read(false), () => true), false);
+  assert.equal(await browserToolsAllowed(read(true), () => true), true);
+  assert.equal(await browserToolsAllowed(read(true), () => null), null);
 });

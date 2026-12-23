@@ -9,6 +9,7 @@ Keep these exact spellings and capitalization in every language:
 | Term | Rule |
 |---|---|
 | `Threebot` | Product name. Always exact spelling, never translated or pluralized. |
+| `My Browser` | Feature name for Bots using the user's own browser. Keep in English in every locale. |
 | `T3 Code` / `T3` | Local agent runtime. Never translate (`T3 Code` stays `T3 Code`). |
 | `Petdex` | Animated sprite avatar catalog. Keep as `Petdex`. |
 | `Tailscale` | Private networking service (`tailnet` may stay `tailnet` or be adapted naturally if clear). |

@@ -111,6 +111,19 @@ export type BrowserResult =
   | { ok: true; lease: string; tab: number | null; origin: string | null; data?: unknown }
   | { ok: false; error: { code: BrowserErrorCode; message: string; retryable: boolean; reason?: LeaseEndReason; devices?: Array<{ id: string; label: string }> } };
 
+/** `data` of a `result` for openTab, lease.open, act and snapshot. `text` is required for a snapshot only. */
+export type PageData = { url?: string; title?: string; text?: string };
+/** `data` of a `result` for a screenshot. */
+export type ScreenshotData = { mimeType: "image/png" | "image/jpeg"; base64: string };
+
+/** What a Bot may use right now. Answered by the gateway alone: nothing crosses the wire. */
+export type BrowserStatus = {
+  ok: true;
+  browsers: Array<{ device: string; label: string; online: boolean }>;
+  /** `origin` is null while the tab is somewhere the Bot may not read. */
+  groups: Array<{ lease: string; device: string; control: LeaseControl; tabs: Array<{ tab: number; origin: string | null }> }>;
+};
+
 // ---------- URL policy (pure) ----------
 
 export type UrlPolicy = {

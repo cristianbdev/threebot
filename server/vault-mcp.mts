@@ -56,7 +56,7 @@ export interface BotToolsDeps {
   extra?: ExtraTools | null | (() => ExtraTools | null | Promise<ExtraTools | null>);
 }
 
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SECRET_FILE_TTL_MS = 60 * 60 * 1000;
 export const GENERATE_LOGIN_LIMIT = 5;
 export const GENERATE_LOGIN_WINDOW_MS = 60 * 60 * 1000;
@@ -574,7 +574,7 @@ export const MCP_MAX_BATCH = 16;
 export async function handleMcpHttp(
   req: IncomingMessage,
   res: ServerResponse,
-  { tools, resolveAuth, readBody }: { tools: Pick<BotTools, "handleRpc">; resolveAuth: (token: string) => Promise<McpAuth | null>; readBody: (req: IncomingMessage, limit: number) => Promise<unknown> },
+  { tools, resolveAuth, readBody, requireBot = false }: { tools: Pick<BotTools, "handleRpc">; resolveAuth: (token: string) => Promise<McpAuth | null>; readBody: (req: IncomingMessage, limit: number) => Promise<unknown>; /** Refuse the legacy shared bearer, which names no Bot. */ requireBot?: boolean },
 ) {
   const sendJson = (status: number, body: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
@@ -587,6 +587,7 @@ export async function handleMcpHttp(
   const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
   const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
   if (!auth) return sendJson(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+  if (requireBot && !auth.botSlug) return sendJson(403, { error: "This tool server needs the Bot's own token." });
   if (req.method !== "POST") return sendJson(405, { error: "Method not allowed" }, { allow: "POST" });
 
   let body: RpcMessage;

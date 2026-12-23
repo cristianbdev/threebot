@@ -120,7 +120,8 @@ import { createVault } from "./vault.mts";
 import { startLogRotation } from "./log-rotate.mts";
 import { handleMcpHttp } from "./vault-mcp.mts";
 import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
-import { createBrowserBridge, createSelfPolicy } from "./browser-bridge.mts";
+import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
+import { createBrowserTools } from "./browser-mcp.mts";
 import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -484,10 +485,43 @@ const routineHandoffs = createRoutineHandoffStore({
   dir: path.join(openTasksDir, "routine-handoffs"), log: (line) => console.log(line), onChange: () => events.emit("routine-handoffs"),
 });
 
+// ---------- My Browser (Labs) ----------
+// Before the Bot workspace, which asks it who has the tools; what it needs from later on it reads when used.
+async function browserLabOn(): Promise<boolean> {
+  try { return (await settingsStore.getSettings()).beta.myBrowser; } catch { return false; }
+}
+const otherProfiles = () => {
+  try { return readProfiles(profileRoot, profileRootPort); } catch { return []; }
+};
+const browserBridge = createBrowserBridge({
+  file: path.join(appDir, "browser-devices.json"), labOn: browserLabOn, recordAudit,
+  onChange: () => events.emit("browser", { action: "changed" }),
+  self: createSelfPolicy({
+    urls: () => [appUrl, cfg.t3Url, ...auth.originPolicy.allowed, ...otherProfiles().map((profile) => profile.t3Url)],
+    ports: () => {
+      const address = server.address();
+      const t3Ports = [cfg.t3Url, ...otherProfiles().map((profile) => profile.t3Url)].map((url) => Number(URL.parse(url)?.port));
+      return [...t3Ports, cfg.port, typeof address === "object" && address ? address.port : 0, auth.exposure.tailnetPort,
+        profileRootPort, ...otherProfiles().map((profile) => profile.port), 3773];
+    },
+    remote: async () => {
+      const { tailscale, tunnel } = await auth.remoteAccess.status();
+      return {
+        urls: [tailscale.url, tailscale.service.url, tunnel.url].filter((url): url is string => Boolean(url)),
+        names: tailscale.dnsName ? [tailscale.dnsName] : [],
+      };
+    },
+  }),
+});
 let provisioner: ReturnType<typeof startProvisioner> | null = null;
 const botWorkspace = createBotWorkspace({
   here, dataRoot, botsRoot: cfg.botsRoot, appDir, port: cfg.port, botMcpUrl: cfg.botMcpUrl, botMcpToken,
   vaultKeyFile: cfg.vaultKeyFile, openTasksDir, forgetRoutineHandoffs: routineHandoffs.forgetBot, db, events, executorConfig, executorLabOn, environmentPool, projectsClient,
+  browserAllowed: (slug) => browserToolsAllowed(
+    () => settingsStore.getSettings(),
+    () => browserBridge.botAllowed({ slug, instance: botWorkspace.openTasksInstanceId(slug) }),
+  ),
+  onBrowserTools: () => events.emit("browser", { action: "changed" }),
   fileSnapshots, mcpTokenBroker, requireLocalT3, localEnvironmentId,
   shellThreads: (omitIdleSubagents, environmentId) => botEnvs.shellThreads(omitIdleSubagents, environmentId, { fresh: true }),
   listMachines: (opts) => cluster.machines.list(opts),
@@ -1032,33 +1066,17 @@ const setupRoutes = createSetupRoutes({
   activateToken: activateLocalT3, emitEvent: (data) => events.emit("setup", data), send, getLocale: settingsStore.resolveLocale,
 });
 
-// ---------- My Browser (Labs) ----------
-async function browserLabOn(): Promise<boolean> {
-  try { return (await settingsStore.getSettings()).beta.myBrowser; } catch { return false; }
-}
-const otherProfiles = () => {
-  try { return readProfiles(profileRoot, profileRootPort); } catch { return []; }
+const browserBot = async (slug: string) => {
+  const bot = await botWorkspace.getBot(slug);
+  return bot ? { slug, instance: botWorkspace.openTasksInstanceId(slug), name: bot.name } : null;
 };
-const browserBridge = createBrowserBridge({
-  file: path.join(appDir, "browser-devices.json"), labOn: browserLabOn, recordAudit,
-  self: createSelfPolicy({
-    urls: () => [appUrl, cfg.t3Url, ...auth.originPolicy.allowed, ...otherProfiles().map((profile) => profile.t3Url)],
-    ports: () => {
-      const address = server.address();
-      const t3Ports = [cfg.t3Url, ...otherProfiles().map((profile) => profile.t3Url)].map((url) => Number(URL.parse(url)?.port));
-      return [...t3Ports, cfg.port, typeof address === "object" && address ? address.port : 0, auth.exposure.tailnetPort,
-        profileRootPort, ...otherProfiles().map((profile) => profile.port), 3773];
-    },
-    remote: async () => {
-      const { tailscale, tunnel } = await auth.remoteAccess.status();
-      return {
-        urls: [tailscale.url, tailscale.service.url, tunnel.url].filter((url): url is string => Boolean(url)),
-        names: tailscale.dnsName ? [tailscale.dnsName] : [],
-      };
-    },
-  }),
+const browserBridgeRoutes = createBrowserBridgeRoutes({
+  bridge: browserBridge, labOn: browserLabOn, canLogin: auth.canLogin, send, requireJson, readBody,
+  botRef: browserBot, instanceOf: botWorkspace.openTasksInstanceId, toolsState: botWorkspace.browserToolsState, syncTools: botWorkspace.syncBrowserTools,
 });
-const browserBridgeRoutes = createBrowserBridgeRoutes({ bridge: browserBridge, labOn: browserLabOn, canLogin: auth.canLogin, send, requireJson });
+const browserTools = createBrowserTools({ bridge: browserBridge, botRef: browserBot });
+const browserMcp = (req: http.IncomingMessage, res: http.ServerResponse) =>
+  handleMcpHttp(req, res, { tools: browserTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody, requireBot: true });
 
 // ---------- HTTP server & WebSocket upgrades ----------
 const authenticatedHandlers = [
@@ -1076,7 +1094,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
   try {
-    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })) {
+    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/browser" || p === "/mcp/executor" })) {
       return send(res, 403, { error: "This profile is only available on this device" });
     }
     if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p)) {
@@ -1090,6 +1108,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (auth.publicPortClosed(req)) {
       if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+      if (p === "/mcp/browser" && !req.headers["cf-ray"] && (await browserLabOn())) return await browserMcp(req, res);
       if ((p === "/mcp/executor" || p === "/mcp/executor/") && !req.headers["cf-ray"] && (await executorLabOn())) {
         if (await executorProxyRoutes.handle(req, res, url)) return;
       }
@@ -1105,6 +1124,10 @@ const server = http.createServer(async (req, res) => {
     if (await authRoutes.handle(req, res, url)) return;
     if (await webhookRoutes.handle(req, res, url)) return;
     if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+    if (p === "/mcp/browser") {
+      if (!(await browserLabOn())) return send(res, 404, { error: "My Browser is a Labs feature that is turned off." });
+      return await browserMcp(req, res);
+    }
     if (p === "/mcp/executor" || p === "/mcp/executor/") {
       if (!(await executorLabOn())) return send(res, 404, { error: "Executor is a Labs feature. Turn it on in Settings → Labs." });
       if (await executorProxyRoutes.handle(req, res, url)) return;

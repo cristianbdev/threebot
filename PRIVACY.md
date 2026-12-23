@@ -59,6 +59,14 @@ To `https://stats.swk.tools`, a small collector in this repository ([`telemetry/
 
 [threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`): per UTC day, tokens, output tokens and turns summed per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and the share of installs on each operating system and CPU architecture, as percentages. It never shows install IDs, install counts, model ids or versions. Only complete UTC days are published, and a day that fewer than 3 installs reported usage for is left out. Within a published day, a lab's sum can come from a single install, but it never says which one, and no model id or version is shown.
 
+## My Browser (Labs, opt-in)
+
+**Off by default.** Nothing here runs until **Settings → Labs → My Browser** is turned on, a browser extension is paired, and a Bot is explicitly allowed in that Bot's details.
+
+- **Where page content goes:** the text, addresses and titles of the pages a Bot reads in your browser, and the pictures it takes of them, travel from the extension to **your own Threebot** and, from there, to **the AI provider that Bot uses**, under that provider's terms. Nothing goes to the Threebot project.
+- **What is kept:** Threebot keeps the paired browsers, their allowed Bots, your blocked sites (in `.botapp/browser-devices.json`, `0600`, excluded from node sync) and an audit line per action (host and metadata only — never paths, queries, titles, typed values, or tokens).
+- **Cloudflare Access caveat:** MV3 extension service workers do not carry Cloudflare Access session cookies on WebSocket upgrades, so remote setups behind Cloudflare Access need a bypass or service-token rule for `/api/browser-bridge/ws` (Tailscale and direct HTTPS work without it).
+
 ## Site and MCP server icons
 
 To show logos, the Threebot gateway (not your browser) fetches a site's own icon from that site: for a login in your Vault, a connected app, an MCP server that T3 Code shows no icon for, and the few suggested connectors listed in Settings → MCP servers (their sites, such as tuyo.com, github.com and notion.so, are asked when that page opens, cached as below, whether or not you add one). No icon service is asked, so none learns which sites, apps or servers you use.
