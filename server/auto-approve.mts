@@ -187,10 +187,11 @@ export function createAutoApprover({
         answered.delete(oldest);
       }
       if (!accepted) continue;
-      const detail = { requestKind: card.requestKind ?? request.kind, requestId: request.id, rule: decision.rule };
-      try { audit?.({ botSlug: owner.slug, action: "approval.auto", target: maskText(decision.rule), status: "ok", threadId: thread.id, details: detail }); }
+      const maskedRule = maskText(decision.rule);
+      const detail = { requestKind: card.requestKind ?? request.kind, requestId: request.id, rule: maskedRule };
+      try { audit?.({ botSlug: owner.slug, action: "approval.auto", target: maskedRule, status: "ok", threadId: thread.id, details: detail }); }
       catch (error) { log(`auto-approve: couldn't record the audit entry: ${(error as Error).message}`); }
-      log(`auto-approve: ${owner.slug} ${thread.id} matched "${decision.rule}"`);
+      log(`auto-approve: ${owner.slug} ${thread.id} matched "${maskedRule}"`);
     }
   }
 

@@ -18,11 +18,12 @@ const approval = ({ requestId = "req-1", requestKind = "command", prompt = "MCP 
 
 type ScriptedBot = { slug: string; projectId: string; mainThreadId: string; adopted?: boolean };
 
-function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allowWithoutAsking: [] as string[] }, bots = [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }] as ScriptedBot[] } = {}) {
+function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allowWithoutAsking: [] as string[] }, bots = [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }] as ScriptedBot[], maskText = (text: string) => text } = {}) {
   let shellListener: ((event: unknown) => void) | null = null;
   const projections = new Map<string, unknown>();
   const dispatched: Record<string, any>[] = [];
   const audit: Record<string, unknown>[] = [];
+  const logs: string[] = [];
   const reads: string[] = [];
   const never = () => new Promise<void>(() => {});
   let failProjection: (threadId: string) => boolean = () => false;
@@ -43,11 +44,11 @@ function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allo
     },
   };
   const approver = createAutoApprover({
-    streams, rpc: async () => client, log: () => {}, bots: async () => bots,
+    streams, rpc: async () => client, log: (line) => { logs.push(line); }, bots: async () => bots, maskText,
     settings: async () => ({ autoReview, rules }), audit: (entry) => { audit.push(entry as Record<string, unknown>); },
   });
   return {
-    approver, projections, dispatched, audit, reads,
+    approver, projections, dispatched, audit, logs, reads,
     shell(event: unknown) { shellListener?.(event); },
     failProjectionsWhen(fn: (threadId: string) => boolean) { failProjection = fn; },
   };
@@ -132,6 +133,48 @@ test("the command Antigravity hides behind the approval's title is the line a ru
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
   assert.equal(t3.dispatched.length, 1);
+  t3.approver.stop();
+});
+
+test("an OpenCode tool approval matches its title, not a wildcard resource", async () => {
+  const rule = "command: mcp__files__read";
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [rule] } });
+  t3.projections.set("main", approval({ prompt: "*", title: "mcp__files__read" }));
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  assert.equal(t3.dispatched.length, 1);
+
+  const wildcard = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: *"] } });
+  wildcard.projections.set("main", approval({ prompt: "*", title: "mcp__files__read" }));
+  wildcard.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await wildcard.approver.idle("main");
+  assert.equal(wildcard.dispatched.length, 0, "a saved command: * never answers any tool");
+  t3.approver.stop();
+  wildcard.approver.stop();
+});
+
+test("a multiline command never matches a rule for its space-joined form", async () => {
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: echo clean rm -rf build"] } });
+  t3.projections.set("main", approval({ prompt: "echo clean\nrm -rf build" }));
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  assert.equal(t3.dispatched.length, 0);
+  t3.approver.stop();
+});
+
+test("the rule is masked in the audit target, audit details and log line", async () => {
+  const t3 = await harness({
+    rules: { alwaysAsk: [], allowWithoutAsking: ["command: echo vault-known-value"] },
+    maskText: (text) => text.replaceAll("vault-known-value", "[redacted]"),
+  });
+  t3.projections.set("main", approval({ prompt: "echo vault-known-value" }));
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  assert.equal(t3.dispatched.length, 1);
+  assert.equal(t3.audit[0]!.target, "command: echo [redacted]");
+  assert.equal((t3.audit[0]!.details as Record<string, unknown>).rule, "command: echo [redacted]");
+  assert.match(t3.logs.join("\n"), /matched "command: echo \[redacted\]"/);
+  assert.doesNotMatch(t3.logs.join("\n"), /vault-known-value/);
   t3.approver.stop();
 });
 
