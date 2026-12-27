@@ -1841,6 +1841,10 @@ export const catalog: MessageCatalog = {
   "settings.permissions.ruleHint": "“team@example.com으로 보내는 이메일”처럼 작업과 대상을 구체적으로 적어 주세요.",
   "settings.permissions.boundary": "「묻지 않고 허용」 규칙이 「command: 어떤 작업」 형태이면 대기 중인 승인과 정확히 일치할 때만 자동으로 허용해요. 「항상 물어보기」가 같은 줄에 해당하면 그대로 물어봐요. 나머지 규칙(「항상 물어보기」 포함)은 Bot에게 주는 안내이고, 그 밖의 결정은 공급자의 승인 정책을 따릅니다.",
   "settings.permissions.ruleSecret": "규칙에는 비밀번호, 키, 토큰이 들어간 링크를 저장할 수 없어요. 대신 어떤 작업인지 적어 주세요.",
+  "settings.permissions.ruleEmpty": "규칙에 일치시킬 작업이 필요합니다.",
+  "settings.permissions.ruleTooLong": "이 작업은 길어서 규칙으로 저장할 수 없어요. 더 짧게 적어 주세요.",
+  "settings.permissions.ruleMultiline": "줄바꿈이나 제어 문자가 있는 명령은 규칙에 저장할 수 없어요.",
+  "settings.permissions.ruleNonIdentifying": "이 작업은 일치시킬 대상이 없어요. 구체적인 대상이 있는 카드에서 규칙을 저장해 주세요.",
 
   "settings.permissions.autoReviewOnToast": "자동 검토를 켰어요",
   "settings.permissions.autoReviewOffToast": "자동 검토를 껐어요",

@@ -178,7 +178,7 @@ test("buildApprovalRulePayload constructs structured allow and deny rule payload
   const allow = buildApprovalRulePayload({
     policy: "allow",
     requestKind: "command",
-    prompt: "git   status\n--short",
+    prompt: "git   status --short",
     requestId: "req-1",
     now: fixedNow,
   });
@@ -281,8 +281,14 @@ test("buildApprovalRulePayload refuses a rule it would have to shorten or that c
   assert.equal(buildApprovalRulePayload({ ...base, prompt: 'curl -H "Authorization: Bearer sk-proj-abcdefghijklmnopqrstuvwx" https://api.example.com' }), null);
   assert.equal(buildApprovalRulePayload({ ...base, prompt: "open https://api.example.com/cb?access_token=abcdef1234567890" }), null);
   assert.equal(buildApprovalRulePayload({ ...base, prompt: "   " }), null, "an action with no text has no line to match");
+  assert.equal(buildApprovalRulePayload({ ...base, prompt: "*" }), null, "a wildcard names no action to allow");
+  assert.equal(buildApprovalRulePayload({ ...base, prompt: "Ran command" }), null, "a generic fallback title names no action");
+  assert.equal(buildApprovalRulePayload({ ...base, prompt: "echo clean\nrm -rf build" }), null, "a multiline command is never collapsed into a rule");
   const ok = buildApprovalRulePayload({ ...base, prompt: "MCP Tool browser_navigate" });
   assert.equal(ok?.pattern, "command: MCP Tool browser_navigate");
+  // OpenCode's wildcard prompt with T3's tool title keys the rule on the tool, not on "*".
+  const opencode = buildApprovalRulePayload({ ...base, prompt: "*", title: "mcp__files__read" });
+  assert.equal(opencode?.pattern, "command: mcp__files__read");
 });
 
 test("RuleActionMenu offers no rule when the action can't be stored as one, and says so in the active locale", async () => {
@@ -307,5 +313,33 @@ test("RuleActionMenu offers no rule when the action can't be stored as one, and 
     assert.equal(saved.length, 0, "nothing is saved, and nothing is silently shortened");
   } finally {
     await view.unmount();
+  }
+});
+
+test("RuleActionMenu names why a rule is refused instead of always blaming a secret", async () => {
+  const cases = [
+    ["x".repeat(161), /zu lang für eine Regel/],
+    ["   ", /braucht eine Aktion/],
+    ["*", /sagt nicht, was abgeglichen werden soll/],
+    ["echo clean\nrm -rf build", /Zeilenumbrüchen/],
+  ] as const;
+  for (const [prompt, expected] of cases) {
+    const view = await render(
+      h(I18nProvider, { initialLocale: "de", persist: false, syncDocument: false, loaders: { de: async () => ({ default: deCatalog }) } },
+        h(RuleActionMenu, {
+          requestKind: "command",
+          prompt,
+          onSaveRule: () => {},
+        })),
+    );
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']")!;
+      await act(async () => { trigger.click(); });
+      const text = view.container.textContent ?? "";
+      assert.match(text, expected, prompt);
+      assert.doesNotMatch(text, /darf kein Passwort/, prompt);
+    } finally {
+      await view.unmount();
+    }
   }
 });

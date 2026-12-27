@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { approvalRuleLine, approvalRuleRefusal, collapseText } from "../../../shared/approval-rules.mts";
+import { approvalRuleLine, approvalRuleRefusal, approvalTarget, collapseText } from "../../../shared/approval-rules.mts";
 import clsx from "clsx";
 import { Ban, Check, ChevronDown, Clock, KeyRound, MessageSquareCheck, ShieldBan, ShieldCheck, ShieldX, SlidersHorizontal } from "lucide-react";
 import { approvalDecision, questionAnswers, requestQuestions, requestStatus, secretLink, secretStatus, type ApprovalDecision, type RequestStatus } from "../lib/runtimeRequests";
@@ -380,19 +380,26 @@ export type BuildApprovalRuleInput = {
  * derives for a pending request, so a target that would have to be shortened, or that copies a
  * credential, a URL with a token, or a message body out of the card, is refused rather than stored.
  */
+/** The raw target a card would save: the explicit target, or the same prompt+title the gateway matches. */
+export function approvalRuleTarget(input: Pick<BuildApprovalRuleInput, "prompt" | "title" | "target">): string {
+  if (typeof input.target === "string" && input.target.trim()) return input.target;
+  return approvalTarget({ prompt: input.prompt ?? undefined, title: input.title ?? undefined });
+}
+
 export function buildApprovalRulePayload(input: BuildApprovalRuleInput): ApprovalRulePayload | null {
   const requestKind = cleanSingleLine(input.requestKind, 48) || "action";
-  const rawTarget = collapseText(input.target) || collapseText(input.prompt) || collapseText(input.title);
+  const rawTarget = approvalRuleTarget(input);
   if (approvalRuleRefusal(rawTarget)) return null;
   const pattern = approvalRuleLine(requestKind, rawTarget);
   if (!pattern) return null;
 
+  const target = collapseText(rawTarget);
   return {
     policy: input.policy,
     bucket: input.policy === "allow" ? "allowWithoutAsking" : "neverAllow",
     pattern,
     requestKind,
-    ...(rawTarget ? { target: rawTarget } : {}),
+    ...(target ? { target } : {}),
     ...(input.requestId ? { requestId: input.requestId } : {}),
     createdAt: (input.now ?? (() => new Date().toISOString()))(),
   };
@@ -459,9 +466,13 @@ export function RuleActionMenu({
     };
   }, [open]);
 
+  const refusal = useMemo(
+    () => approvalRuleRefusal(approvalRuleTarget({ title, prompt, target })),
+    [title, prompt, target],
+  );
   const previewPattern = useMemo(
-    () => buildApprovalRulePayload({ policy: "allow", requestKind, title, prompt, target, requestId })?.pattern ?? null,
-    [requestKind, title, prompt, target, requestId],
+    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", requestKind, title, prompt, target, requestId })?.pattern ?? null,
+    [refusal, requestKind, title, prompt, target, requestId],
   );
 
   const choose = async (policy: RulePolicy) => {
@@ -526,7 +537,13 @@ export function RuleActionMenu({
           <div className="px-2 py-1 text-[11px] leading-4 text-muted">
             {previewPattern
               ? <span className="block truncate font-mono text-fg/80" title={previewPattern}>{previewPattern}</span>
-              : <span className="block">{t("settings.permissions.ruleSecret")}</span>}
+              : <span className="block">
+                  {refusal === "too_long" ? t("settings.permissions.ruleTooLong")
+                    : refusal === "empty" ? t("settings.permissions.ruleEmpty")
+                    : refusal === "multiline" ? t("settings.permissions.ruleMultiline")
+                    : refusal === "non_identifying" ? t("settings.permissions.ruleNonIdentifying")
+                    : t("settings.permissions.ruleSecret")}
+                </span>}
           </div>
 
           <div className="my-1 h-px bg-line" />

@@ -36,22 +36,56 @@ export function isApprovalRequestKind(kind: unknown): boolean {
   return typeof kind === "string" && APPROVAL_KINDS.has(kind);
 }
 
-/** Text as one line with runs of whitespace collapsed, which is how a card writes a target. Never shortened. */
+/** Control characters, including line breaks, that never belong inside a one-line rule target. */
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+
+/** Text on one line with runs of whitespace collapsed, which is how a card writes a target. Never shortened. */
 export function collapseText(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+  return value.replace(/\s+/g, " ").trim();
 }
 
-/** A target a rule can hold: collapsed, and only when it fits. */
-function ruleTarget(value: unknown): string {
+/** Fallback titles that name no action: a rule keyed on one would match every action with that label. */
+const GENERIC_APPROVAL_TARGETS = new Set([
+  "ran command", "ran tool", "command", "tool", "tool call", "mcp tool", "mcp tool call",
+  "approval", "approval request", "permission request",
+]);
+
+/** Whether a target names one specific action rather than a wildcard or a generic fallback title. */
+export function isIdentifyingApprovalTarget(value: unknown): boolean {
+  if (typeof value !== "string" || CONTROL_CHARS.test(value)) return false;
   const text = collapseText(value);
-  return text && text.length <= MAX_APPROVAL_RULE_TARGET ? text : "";
+  if (!text || !/[a-z0-9]/i.test(text)) return false;
+  return !GENERIC_APPROVAL_TARGETS.has(text.toLowerCase());
 }
 
-/** The text a card shows for an approval: T3's prompt, or its title when there is no prompt. */
+/** A target a rule can hold: single-line, identifying, collapsed, and only when it fits. */
+function ruleTarget(value: unknown): string {
+  if (typeof value !== "string" || CONTROL_CHARS.test(value)) return "";
+  const text = collapseText(value);
+  return text && text.length <= MAX_APPROVAL_RULE_TARGET && isIdentifyingApprovalTarget(text) ? text : "";
+}
+
+/**
+ * The text a rule matches for an approval: T3's prompt and title together when both name the action
+ * and differ, T3's identifying title when the prompt is only a placeholder, or the prompt alone.
+ * A target with a newline or other control character is kept raw so matching refuses it rather than
+ * flattening two commands into one line.
+ */
 export type ApprovalTextItem = { requestKind?: unknown; title?: unknown; prompt?: unknown };
 export function approvalTarget(item: ApprovalTextItem): string {
-  return collapseText(item.prompt) || collapseText(item.title);
+  const rawPrompt = typeof item.prompt === "string" ? item.prompt : "";
+  const rawTitle = typeof item.title === "string" ? item.title : "";
+  if (CONTROL_CHARS.test(rawPrompt)) return rawPrompt;
+  if (CONTROL_CHARS.test(rawTitle)) return rawTitle;
+  const prompt = collapseText(rawPrompt);
+  const title = collapseText(rawTitle);
+  if (!prompt) return title;
+  if (!title || title === prompt) return prompt;
+  const promptNames = isIdentifyingApprovalTarget(prompt);
+  const titleNames = isIdentifyingApprovalTarget(title);
+  if (!promptNames) return titleNames ? title : title || prompt;
+  return titleNames ? `${prompt} ${title}` : prompt;
 }
 
 // ---------- the command text T3 doesn't send ----------
@@ -116,7 +150,7 @@ export function approvalRuleLine(requestKind: unknown, target: unknown): string 
  * structured rule. Only structured rules are ever matched.
  */
 export function parseApprovalRule(rule: unknown): { requestKind: string; target: string } | null {
-  if (typeof rule !== "string" || /[\r\n]/.test(rule)) return null;
+  if (typeof rule !== "string" || CONTROL_CHARS.test(rule)) return null;
   // A card writes one space after the colon; more of it is not a different rule.
   const match = /^([a-z][a-z0-9_-]{0,31}):\s+(\S(?:.*\S)?)$/.exec(rule.trim());
   if (!match) return null;
@@ -138,11 +172,15 @@ export function matchesApprovalRule(rule: unknown, requestKind: unknown, target:
  * matched exactly, so one that would have to be shortened, or that copies a credential, a URL with
  * a token, or a message body out of a card, is refused instead of stored.
  */
-export function approvalRuleRefusal(target: unknown): "empty" | "secret" | "too_long" | null {
-  const raw = typeof target === "string" ? target : "";
-  const text = collapseText(raw);
+export type ApprovalRuleRefusal = "empty" | "multiline" | "non_identifying" | "secret" | "too_long";
+
+export function approvalRuleRefusal(target: unknown): ApprovalRuleRefusal | null {
+  if (typeof target !== "string") return "empty";
+  if (CONTROL_CHARS.test(target)) return "multiline";
+  const text = collapseText(target);
   if (!text) return "empty";
-  if (approvalRuleHoldsSecret(raw)) return "secret";
+  if (!isIdentifyingApprovalTarget(text)) return "non_identifying";
+  if (approvalRuleHoldsSecret(target)) return "secret";
   if (text.length > MAX_APPROVAL_RULE_TARGET) return "too_long";
   return null;
 }

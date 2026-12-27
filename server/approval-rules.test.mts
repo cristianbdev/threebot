@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MAX_APPROVAL_RULE_TARGET, approvalRuleHoldsSecret, approvalRuleLine, approvalRuleRefusal, approvalTarget,
-  commandTexts, decideApprovalRule, matchesApprovalRule, parseApprovalRule, readRules, withCommandText,
+  commandTexts, decideApprovalRule, isIdentifyingApprovalTarget, matchesApprovalRule, parseApprovalRule, readRules, withCommandText,
 } from "../shared/approval-rules.mts";
 
 // The line an approval card saves from "Always", and the only thing the gateway matches against.
@@ -77,6 +77,27 @@ test("a target is refused rather than shortened when it can't be held", () => {
   assert.equal(approvalRuleRefusal("Ask before changing the password in the router"), null);
 });
 
+test("a wildcard or generic fallback title is refused and never matched", () => {
+  for (const target of ["*", "  *  ", "???", "Ran command", "ran command", "MCP Tool"]) {
+    assert.equal(isIdentifyingApprovalTarget(target), false, target);
+    assert.equal(approvalRuleRefusal(target), "non_identifying", target);
+    assert.equal(approvalRuleLine("command", target), null, target);
+  }
+  // A saved wildcard from an older version never answers a request, whatever the tool is called.
+  assert.equal(matchesApprovalRule("command: *", "command", "*"), false);
+  assert.equal(decideApprovalRule({ requestKind: "command", target: "mcp__files__read", allowWithoutAsking: ["command: *"] }), null);
+  assert.equal(decideApprovalRule({ requestKind: "command", target: "Ran command", allowWithoutAsking: ["command: Ran command"] }), null);
+});
+
+test("a multiline or control-character target is refused and never matches its flattened form", () => {
+  const twoLines = "echo clean\nrm -rf build";
+  assert.equal(approvalRuleRefusal(twoLines), "multiline");
+  assert.equal(approvalRuleLine("command", twoLines), null);
+  assert.equal(matchesApprovalRule("command: echo clean rm -rf build", "command", twoLines), false);
+  assert.equal(decideApprovalRule({ requestKind: "command", target: twoLines, allowWithoutAsking: ["command: echo clean rm -rf build"] }), null);
+  assert.equal(approvalRuleRefusal("echo clean\trm -rf build"), "multiline");
+});
+
 test("approvalRuleHoldsSecret keeps its hands off ordinary text", () => {
   assert.equal(approvalRuleHoldsSecret("npm run lint"), false);
   assert.equal(approvalRuleHoldsSecret(""), false);
@@ -85,9 +106,15 @@ test("approvalRuleHoldsSecret keeps its hands off ordinary text", () => {
 });
 
 test("the prompt a card shows is T3's, with Antigravity's hidden command when it has one", () => {
-  assert.equal(approvalTarget({ prompt: "  MCP Tool\nbrowser_navigate " }), "MCP Tool browser_navigate");
+  assert.equal(approvalTarget({ prompt: "  MCP Tool  browser_navigate " }), "MCP Tool browser_navigate");
+  // A newline is kept so the matcher refuses the target instead of flattening it into another command.
+  assert.equal(approvalTarget({ prompt: "echo clean\nrm -rf build" }), "echo clean\nrm -rf build");
   assert.equal(approvalTarget({ title: "Edit .env" }), "Edit .env");
   assert.equal(approvalTarget({ prompt: "", title: "Edit .env" }), "Edit .env");
+  // OpenCode sends "*" as the prompt and T3 puts the tool name in the title: the title names the rule.
+  assert.equal(approvalTarget({ prompt: "*", title: "mcp__files__read" }), "mcp__files__read");
+  // Two different identifying fields are both part of the target, so neither tool is lost.
+  assert.equal(approvalTarget({ prompt: "Run MCP tool", title: "browser_navigate" }), "Run MCP tool browser_navigate");
   const command = { type: "command_execution", runId: "r1", title: "Ran command", input: "git status --short", nativeItemRef: { driver: "antigravity", nativeId: "c1" } };
   const approval = { requestKind: "command", prompt: "Ran command", runId: "r1", nativeItemRef: { driver: "antigravity", nativeId: "c1" } };
   const commands = commandTexts([command]);

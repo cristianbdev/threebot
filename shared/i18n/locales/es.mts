@@ -1841,6 +1841,10 @@ export const catalog: MessageCatalog = {
   "settings.permissions.ruleHint": "Indica la acción y a quién o qué afecta, por ejemplo “Correos a team@example.com”.",
   "settings.permissions.boundary": "Una regla de “Permitir sin preguntar” con la forma “command: algo” se compara exactamente con la aprobación pendiente y se aprueba sola; si “Preguntar siempre” coincide con esa misma línea, se pregunta igual. Las demás reglas, incluidas todas las de Preguntar siempre, son instrucciones para tus Bots. Las políticas de aprobación del proveedor deciden el resto.",
   "settings.permissions.ruleSecret": "Una regla no puede contener una contraseña, una clave ni un enlace con un token. Describe la acción en su lugar.",
+  "settings.permissions.ruleEmpty": "Una regla necesita una acción que coincidir.",
+  "settings.permissions.ruleTooLong": "Esa acción es demasiado larga para guardarla como regla. Descríbela de forma más breve.",
+  "settings.permissions.ruleMultiline": "Una regla no puede contener un comando con saltos de línea ni caracteres de control.",
+  "settings.permissions.ruleNonIdentifying": "Esa acción no indica qué debe coincidir. Guarda la regla desde una tarjeta con un objetivo concreto.",
 
   "settings.permissions.autoReviewOnToast": "Revisión automática activada",
   "settings.permissions.autoReviewOffToast": "Revisión automática desactivada",

@@ -1841,6 +1841,10 @@ export const catalog: MessageCatalog = {
   "settings.permissions.ruleHint": "Nommez l’action et ce qu’elle concerne, par ex. «\u00A0E-mails à team@example.com\u00A0».",
   "settings.permissions.boundary": "Une règle « Autoriser sans demander » de la forme « command: quelque chose » est comparée exactement à l’approbation en attente et approuvée automatiquement ; si « Toujours demander » correspond à cette même ligne, la question est posée quand même. Les autres règles, y compris toutes celles de Toujours demander, servent d’instructions à vos Bots. Les politiques d’approbation du fournisseur décident du reste.",
   "settings.permissions.ruleSecret": "Une règle ne peut pas contenir un mot de passe, une clé ou un lien avec un jeton. Décrivez plutôt l’action.",
+  "settings.permissions.ruleEmpty": "Une règle doit désigner une action à faire correspondre.",
+  "settings.permissions.ruleTooLong": "Cette action est trop longue pour être enregistrée comme règle. Décrivez-la plus brièvement.",
+  "settings.permissions.ruleMultiline": "Une règle ne peut pas contenir une commande avec des retours à la ligne ou des caractères de contrôle.",
+  "settings.permissions.ruleNonIdentifying": "Cette action n’indique pas ce qu’il faut faire correspondre. Enregistrez la règle depuis une carte avec une cible précise.",
 
   "settings.permissions.autoReviewOnToast": "Vérification auto activée",
   "settings.permissions.autoReviewOffToast": "Vérification auto désactivée",
