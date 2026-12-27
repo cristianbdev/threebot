@@ -128,19 +128,20 @@ export const TOOLS = [
     name: "vault_save_login",
     title: "Save a login to the Vault",
     description:
-      "Save a password, API token or key the user gave you to the Vault, so every Bot can use it later. First ask for the secret with T3's request_secret tool, delivery \"file\" (it shows the user a secure card); then pass the file it returns here, without reading it. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.",
+      "Save a password, API token or key to the Vault, so every Bot can use it later. For a secret the user gave you, first ask with T3's request_secret tool, delivery \"file\" (it shows the user a secure card), then pass the file it returns as secretFile, without reading it. For a secret you generated yourself (a service password, an API token, or a JSON or PEM key file), write it to a file inside your Bot's folder with mode 600, pass that as botFile, and keep no other copy. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.",
     inputSchema: {
       type: "object",
       properties: {
         website: { type: "string", description: "The site or service address, e.g. https://github.com" },
         secretFile: { type: "string", description: "The file request_secret returned." },
+        botFile: { type: "string", description: "A text file you created inside your Bot's folder, mode 600 (a generated password, token or key). Pass this or secretFile, not both." },
         username: { type: "string", description: "The username or email, if the site has one (ask in chat; it isn't secret)." },
         title: { type: "string", description: "A short name, e.g. \"Home Assistant token\". Defaults to the site." },
         hints: { type: "string", description: "When to use it, e.g. \"Long-lived access token for the REST API\"." },
         apiToken: { type: "boolean", description: "true for an API token or key you need to read to call an API (vault_secret_file). Leave false for website passwords: those are only ever filled into pages." },
         threadId: threadIdProp,
       },
-      required: ["website", "secretFile", "threadId"],
+      required: ["website", "threadId"],
     },
   },
   {
@@ -275,6 +276,32 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
     return { value, path: real };
   }
 
+  /** A text secret file the Bot created inside its own folder; anything outside, readable by others, binary or too large is refused. */
+  async function readBotSecret(file: unknown, bot: BotRef) {
+    if (!bot.workspaceRoot) throw new Error("Saving files isn't set up for this Bot.");
+    let real: string, root: string;
+    try {
+      [real, root] = await Promise.all([fs.realpath(String(file ?? "")), fs.realpath(bot.workspaceRoot)]);
+    } catch {
+      throw new Error("That file doesn't exist. Write the secret to a file inside your Bot's folder and pass its path.");
+    }
+    const rel = path.relative(root, real);
+    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new Error("botFile must be a file inside your Bot's folder.");
+    const st = await fs.stat(real);
+    if (!st.isFile()) throw new Error("botFile must be a regular file.");
+    if (st.size === 0) throw new Error("That secret file is empty.");
+    if (st.size > MAX_SECRET_BYTES) throw new Error(`That secret file is too large (at most ${Math.round(MAX_SECRET_BYTES / 1024)} KB).`);
+    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) throw new Error("Set that file to owner-only (chmod 600) before saving it.");
+    const bytes = await fs.readFile(real);
+    const raw = bytes.toString("utf8");
+    const value = raw.replace(/\r?\n$/, "");
+    if (!value) throw new Error("That secret file is empty.");
+    if (bytes.includes(0) || !Buffer.from(raw, "utf8").equals(bytes)) {
+      throw new Error("That file isn't text. Save passwords, tokens and JSON or PEM keys as text; binary files aren't supported.");
+    }
+    return { value, path: real };
+  }
+
   async function botFor(threadId: unknown, auth: McpAuth = { botSlug: null, legacy: true }): Promise<BotRef> {
     if (typeof threadId !== "string" || !threadId) throw new Error("threadId is required: pass your main thread id from AGENTS.md.");
     const bot = await findBotByThread(threadId);
@@ -403,7 +430,7 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
                 ? { id: i.id, type: "login", title: i.title, website: i.website, websites: repeatedValues(i, "website"), fillsOn: repeatedValues(i, "website").map(siteDomain).filter(Boolean).map(domain => `${domain} and its subdomains`).join(", ") || null, username: i.username ?? "", hasPassword: i.hasPassword, apiToken: i.botCanRead === true, hints: i.hints ?? "" }
                 : (({ createdAt: _c, updatedAt: _u, ...c }) => c)(i),
             );
-          return toolJson({ items, note: items.length ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file." : "Nothing saved. Use vault_generate_login for an authorized new signup. For user-supplied secrets use request_secret (delivery \"file\"), then vault_save_login." });
+          return toolJson({ items, note: items.length ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file." : "Nothing saved. Use vault_generate_login for an authorized new signup. For user-supplied secrets use request_secret (delivery \"file\"), then vault_save_login. For secrets you generated, save them with vault_save_login's botFile." });
         }
         case "vault_fill_password":
           return await fill(args, "password", auth);
@@ -443,7 +470,10 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
           const bot = await botFor(args.threadId, auth);
           const website = String(args.website ?? "").trim();
           if (!siteDomain(website)) return toolError("website must be a site address like https://example.com");
-          const secret = await readT3Secret(args.secretFile);
+          const hasT3File = typeof args.secretFile === "string" && args.secretFile !== "";
+          const hasBotFile = typeof args.botFile === "string" && args.botFile !== "";
+          if (hasT3File === hasBotFile) return toolError("Pass either secretFile (the file request_secret returned) or botFile (a file you made inside your Bot's folder), not both.");
+          const secret = hasBotFile ? await readBotSecret(args.botFile, bot) : await readT3Secret(args.secretFile);
           const input: { website: string; username: string; password: string; botCanRead: boolean; title?: string; hints?: string } = { website, username: String(args.username ?? "").trim(), password: secret.value, botCanRead: args.apiToken === true };
           if (args.title) input.title = String(args.title);
           if (args.hints) input.hints = String(args.hints);
@@ -507,7 +537,7 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "bot", title: "Bot", version: "0.1.0" },
-          instructions: "The user's Vault: saved logins, API tokens and contact info. Fill website passwords without seeing them with vault_fill_password. For an authorized new signup, check vault_list before vault_generate_login. For user-supplied secrets, use T3's request_secret (delivery \"file\"), then vault_save_login." + (extra?.instructions ? ` ${extra.instructions}` : ""),
+          instructions: "The user's Vault: saved logins, API tokens and contact info. Fill website passwords without seeing them with vault_fill_password. For an authorized new signup, check vault_list before vault_generate_login. For user-supplied secrets, use T3's request_secret (delivery \"file\"), then vault_save_login. For secrets you generated, write them with mode 600 to a file in your Bot folder and save them with vault_save_login's botFile." + (extra?.instructions ? ` ${extra.instructions}` : ""),
         });
       }
       case "ping":

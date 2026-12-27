@@ -58,6 +58,12 @@ When nothing saved fits, the Bot saves a new login. This is the only way it asks
 
 The Bot doesn't ask again. It calls `request_secret` with `value` set to exactly what you pasted and `delivery: "file"` (no card is shown), saves the file it returns with `vault_save_login` as in step 3, and suggests you change the secret if it was sensitive. It never repeats it in a reply.
 
+### Secrets a Bot generated itself
+
+Sometimes a Bot creates the secret itself, such as an admin password for a service it just set up or a backup encryption key file. It writes the value with mode `600` to a file inside its own folder, then saves it with `vault_save_login` using `botFile` instead of `secretFile`. The Vault moves that file in and deletes it, and the Bot keeps no other copy.
+
+`botFile` must be a text file inside the Bot's own folder: passwords, tokens, and JSON or PEM keys up to 16 KiB. Binary files and files outside the Bot's folder are refused. On macOS and Linux the file must be owner-only (`chmod 600`).
+
 ## Contact info
 
 Names, emails, phone numbers and addresses in the Vault are there for Bots to type into forms. When a Bot needs details that aren't saved, it asks in chat, then saves them with `vault_save_contact`.

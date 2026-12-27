@@ -20,6 +20,8 @@ export const LOGIN_FIELDS = ["title", "website", "websites", "username", "passwo
 export const CONTACT_FIELDS = ["title", "label", "name", "email", "emails", "phone", "phones", "street", "apt", "city", "state", "zip", "country", "kind", "hints"];
 const CONTACT_KINDS = ["home", "work", "other"];
 const MAX_FIELD = 4000;
+/** A saved password, token or key file may be larger than a note: up to 16 KiB of text. */
+const MAX_PASSWORD = 16 * 1024;
 const MAX_ITEMS = 10000;
 
 export type VaultItemType = "login" | "contact";
@@ -227,7 +229,7 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   const out: VaultItem = existing ? { ...existing } : { id: randomUUID(), type, createdAt: new Date().toISOString() };
   for (const f of fields) {
     if (!(f in input) || f in REPEATED || (Object.values(REPEATED) as readonly string[]).includes(f)) continue;
-    if (f === "password") out.password = clean(input.password);
+    if (f === "password") out.password = clean(input.password, MAX_PASSWORD);
     else if (f === "botCanRead") out.botCanRead = input.botCanRead === true;
     else if (f === "kind") out.kind = CONTACT_KINDS.includes(input.kind) ? input.kind : "other";
     else out[f] = clean(input[f]).trim();

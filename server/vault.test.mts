@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, mkdir, readdir, readFile, writeFile, stat, rm, utimes } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readdir, readFile, writeFile, stat, rm, utimes, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import http from "node:http";
@@ -391,6 +391,82 @@ test("vault_save_login moves a request_secret file into the Vault", async () => 
     assert.equal((await tools.callTool("vault_save_login", { website: "x.com", secretFile: path.join(secrets, "..", "not-a-secret"), threadId: "thread-1" })).isError, true);
     assert.match(textOf(await tools.callTool("vault_save_login", { website: "x.com", secretFile: path.join(secrets, "gone"), threadId: "thread-1" })), /expired/);
     assert.equal((await tools.callTool("vault_save_login", { website: "x.com", secretFile: file, threadId: "nobody" })).isError, true);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("vault_save_login moves a Bot-generated file into the Vault", async () => {
+  const t = await tempVault();
+  try {
+    const workspace = path.join(t.dir, "bot-scout");
+    const tools = createBotTools({
+      vault: t.vault,
+      findBotByThread: async (id) => (id === "thread-1" ? { slug: "scout", workspaceRoot: workspace } : null),
+      listTabs: async () => [],
+      typeIntoTab: async () => {},
+      secretsDir: path.join(t.dir, "t3-secrets"),
+      tokenDir: path.join(t.dir, "bot-secrets"),
+    });
+    t.pending.push(tools.ready);
+    await mkdir(workspace, { recursive: true });
+    const file = path.join(workspace, "pbs.key");
+    const contents = JSON.stringify({ key: "c2VjcmV0", alg: "aes-256-gcm" });
+    await writeFile(file, `${contents}\n`, { mode: 0o600 });
+    if (process.platform !== "win32") await chmod(file, 0o600);
+
+    const result = await tools.callTool("vault_save_login", { website: "https://pbs.example.com", botFile: file, title: "PBS encryption key", apiToken: true, threadId: "thread-1" });
+    const text = textOf(result);
+    assert.ok(!text.includes("c2VjcmV0"));
+    const out = JSON.parse(text);
+    assert.equal(out.saved, true);
+    assert.equal(out.apiToken, true);
+    const item = await t.vault.get(out.loginId, { reveal: true });
+    assert.equal(item!.password, contents);
+    assert.equal(item!.botCanRead, true);
+    await assert.rejects(() => stat(file), "the Bot's file is deleted after saving");
+
+    // Same site and username updates instead of duplicating.
+    await writeFile(file, "rotated\n", { mode: 0o600 });
+    if (process.platform !== "win32") await chmod(file, 0o600);
+    const again = JSON.parse(textOf(await tools.callTool("vault_save_login", { website: "pbs.example.com", botFile: file, apiToken: true, threadId: "thread-1" })));
+    assert.equal(again.loginId, out.loginId);
+    assert.equal(again.updated, true);
+    assert.equal((await t.vault.get(out.loginId, { reveal: true }))!.password, "rotated");
+    assert.equal((await t.vault.list()).length, 1);
+
+    // Only text files inside the Bot's own folder, owner-only and small.
+    const outside = path.join(t.dir, "outside.txt");
+    await writeFile(outside, "x", { mode: 0o600 });
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: outside, threadId: "thread-1" })).isError, true);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: path.join(workspace, "..", "outside.txt"), threadId: "thread-1" })).isError, true);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: workspace, threadId: "thread-1" })).isError, true);
+    if (process.platform !== "win32") {
+      const link = path.join(workspace, "link.txt");
+      await symlink(outside, link);
+      assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: link, threadId: "thread-1" })).isError, true);
+      const open = path.join(workspace, "open.txt");
+      await writeFile(open, "value", { mode: 0o644 });
+      await chmod(open, 0o644);
+      assert.match(textOf(await tools.callTool("vault_save_login", { website: "x.com", botFile: open, threadId: "thread-1" })), /600/);
+    }
+    const bin = path.join(workspace, "key.bin");
+    await writeFile(bin, Buffer.from([0, 1, 2, 255]));
+    if (process.platform !== "win32") await chmod(bin, 0o600);
+    assert.match(textOf(await tools.callTool("vault_save_login", { website: "x.com", botFile: bin, threadId: "thread-1" })), /text|binary/i);
+    const big = path.join(workspace, "big.txt");
+    await writeFile(big, "a".repeat(16 * 1024 + 1), { mode: 0o600 });
+    if (process.platform !== "win32") await chmod(big, 0o600);
+    assert.match(textOf(await tools.callTool("vault_save_login", { website: "x.com", botFile: big, threadId: "thread-1" })), /too large/i);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: file, secretFile: file, threadId: "thread-1" })).isError, true);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", threadId: "thread-1" })).isError, true);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: path.join(workspace, "gone"), threadId: "thread-1" })).isError, true);
+    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", botFile: file, threadId: "nobody" })).isError, true);
+
+    // A saved password or key may be larger than the 4,000-character note limit.
+    const long = "k".repeat(12000);
+    const created = await t.vault.create({ type: "login", website: "key.example.com", password: long });
+    assert.equal((await t.vault.get(created.id, { reveal: true }))!.password, long);
   } finally {
     await t.cleanup();
   }
