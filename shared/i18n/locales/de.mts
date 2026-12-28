@@ -1883,7 +1883,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.noRulesYet": "Noch keine Regeln",
   "settings.permissions.appliesTo": "Gilt für",
   "settings.permissions.ruleHint": "Nenne die Aktion und wen oder was sie betrifft, z. B. „E-Mails an team@example.com“.",
-  "settings.permissions.boundary": "Eine Regel „Ohne Rückfrage erlauben“ der Form „command: etwas“ wird genau mit der wartenden Freigabe verglichen und automatisch erlaubt; passt „Immer fragen“ auf dieselbe Zeile, wird trotzdem gefragt. Alle anderen Regeln, auch die unter „Immer fragen“, sind Hinweise für deine Bots. Die Freigaberichtlinien des Anbieters entscheiden über alles Weitere.",
+  "settings.permissions.boundary": "Rules saved from an approval card answer exact matches for that Bot. Typed rules, including Always Ask, are guidance only. Provider approval policies decide everything else.",
   "settings.permissions.ruleSecret": "Eine Regel darf kein Passwort, keinen Schlüssel und keinen Link mit Token enthalten. Beschreibe stattdessen die Aktion.",
   "settings.permissions.ruleEmpty": "Eine Regel braucht eine Aktion, die sie abgleicht.",
   "settings.permissions.ruleTooLong": "Diese Aktion ist zu lang für eine Regel. Beschreibe sie kürzer.",

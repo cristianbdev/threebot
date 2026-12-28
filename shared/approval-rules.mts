@@ -83,6 +83,7 @@ export type ApprovalTextItem = {
   summary?: unknown;
   fullAccessOverride?: unknown;
   driver?: unknown;
+  bot?: unknown;
   nativeItemRef?: { driver?: unknown; nativeId?: unknown } | null;
 };
 
@@ -161,6 +162,7 @@ export type ApprovalRuleSubject = {
   summary?: string;
   fullAccessOverride?: string;
   driver?: string;
+  bot?: string;
 };
 
 function optionalString(value: unknown): string | undefined {
@@ -177,9 +179,10 @@ export function approvalRuleSubject(item: ApprovalTextItem): ApprovalRuleSubject
   if (!isApprovalRequestKind(kind)) return null;
   const driver = cardDriver(item);
   if (driver && !KNOWN_APPROVAL_DRIVERS.has(driver)) return null;
+  const bot = optionalString(item.bot)?.trim();
   const target = approvalTarget(item);
-  if (!target) return null;
-  const subject: ApprovalRuleSubject = { kind };
+  if (!target || !bot) return null;
+  const subject: ApprovalRuleSubject = { kind, bot };
   const fields: Array<[keyof ApprovalRuleSubject, unknown]> = [
     ["prompt", item.prompt], ["title", item.title], ["reason", item.reason], ["appName", item.appName],
     ["summary", item.summary], ["fullAccessOverride", item.fullAccessOverride], ["driver", driver],
@@ -202,7 +205,7 @@ export function approvalCardRule(item: ApprovalTextItem): string | null {
 
 function canonicalSubject(subject: ApprovalRuleSubject): string {
   const ordered: ApprovalRuleSubject = { kind: subject.kind };
-  const keys: Array<keyof ApprovalRuleSubject> = ["prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"];
+  const keys: Array<keyof ApprovalRuleSubject> = ["bot", "prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"];
   for (const key of keys) if (subject[key] !== undefined) ordered[key] = subject[key];
   return JSON.stringify(ordered);
 }
@@ -210,18 +213,18 @@ function canonicalSubject(subject: ApprovalRuleSubject): string {
 function parseSubject(value: unknown): ApprovalRuleSubject | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
-  const allowed = new Set(["kind", "prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"]);
+  const allowed = new Set(["kind", "bot", "prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"]);
   for (const key of Object.keys(source)) if (!allowed.has(key)) return null;
   const kind = typeof source.kind === "string" ? source.kind.trim() : "";
   if (!isApprovalRequestKind(kind)) return null;
   const subject: ApprovalRuleSubject = { kind };
-  for (const key of ["prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"] as const) {
+  for (const key of ["bot", "prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"] as const) {
     if (source[key] === undefined) continue;
     if (typeof source[key] !== "string" || CONTROL_CHARS.test(source[key])) return null;
     if (source[key].length > MAX_APPROVAL_RULE_TARGET || approvalRuleHoldsSecret(source[key])) return null;
     subject[key] = source[key];
   }
-  if (!approvalTarget(subject)) return null;
+  if (!approvalTarget(subject) || !subject.bot?.trim() || subject.bot.length > 64) return null;
   return subject;
 }
 
@@ -247,11 +250,11 @@ export function parseApprovalRule(rule: unknown): ParsedApprovalRule | null {
     if (!subject) return null;
     return { version: 2, requestKind: subject.kind, target: approvalTarget(subject), subject, rule: trimmed };
   }
-  const match = /^([a-z][a-z0-9_-]{0,31}):\s+(\S(?:.*\S)?)$/.exec(trimmed);
+  const match = /^([a-z][a-z0-9_-]{0,31}):\s*(\S(?:.*\S)?)$/i.exec(trimmed);
   if (!match) return null;
   const requestKind = match[1]!;
   const target = ruleTarget(match[2]!);
-  return target ? { version: 1, requestKind, target, rule: trimmed } : null;
+  return target ? { version: 1, requestKind: requestKind.toLowerCase(), target, rule: trimmed } : null;
 }
 
 /** Legacy plain line builder, kept for typed Always Ask rules. Card saves use approvalCardRule. */
@@ -299,14 +302,23 @@ export function approvalRuleRefusal(target: unknown): ApprovalRuleRefusal | null
 /** A credential, a URL carrying one, or a token-shaped value. */
 export function approvalRuleHoldsSecret(text: string): boolean {
   if (!text) return false;
+  // Rules are JSON-encoded on disk; test raw values so quotes/backslashes cannot beat the masker.
+  try {
+    const json = JSON.parse(text.startsWith(APPROVAL_RULE_PREFIX) ? text.slice(APPROVAL_RULE_PREFIX.length) : text);
+    if (json && typeof json === "object" && !Array.isArray(json)) {
+      return Object.values(json).some((value) => typeof value === "string" && approvalRuleHoldsSecret(value));
+    }
+  } catch {}
   if (redactSecrets(text).redacted) return true;
   // A URL with a user or password in it, including a bare token before @.
   if (/[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@/i.test(text)) return true;
   if (/https?:\/\/[^\s/@]+@/i.test(text)) return true;
   // Common command-line credential flags.
   if (/(?:^|\s)(?:-u|--user)\s+(?:['"])?[^\s:'"]+:[^\s'"]+/i.test(text)) return true;
-  if (/\bmysql\b[^\n]*\s-p\S+/i.test(text)) return true;
-  if (/\bPGPASSWORD\s*=\s*\S+/i.test(text)) return true;
+  if (/\b(?:mysql|mysqldump)\b[^\n]*\s-p(?:\s+)?\S+/i.test(text)) return true;
+  if (/\bdocker\s+login\b[^\n]*\s(?:-p(?:\s+|=)?|--password(?:\s+|=)?)\S+/i.test(text)) return true;
+  if (/\b(?:MYSQL_PWD|PGPASSWORD|GITHUB_TOKEN|GH_TOKEN|NPM_TOKEN|AWS_SECRET_ACCESS_KEY)\s*=\s*\S+/i.test(text)) return true;
+  if (/(?:^|\s)-u\s*[^\s:]+:[^\s]+/i.test(text)) return true;
   // A URL query or fragment carrying a credential.
   if (/[?&#](?:token|access_token|auth|key|api_key|apikey|secret|signature|sig|x-amz-signature)=[^\s&#]{8,}/i.test(text)) return true;
   return false;
@@ -314,9 +326,16 @@ export function approvalRuleHoldsSecret(text: string): boolean {
 
 function matchesAlwaysAsk(rule: unknown, item: ApprovalTextItem, subject: ApprovalRuleSubject): boolean {
   const parsed = parseApprovalRule(rule);
-  if (!parsed) return false;
-  if (parsed.version === 2) return subjectsEqual(parsed.subject, subject);
-  return parsed.requestKind === subject.kind && parsed.target === approvalTarget(item);
+  if (!parsed) {
+    // A plain typed command without a kind is still the action the person meant to always ask about.
+    const target = typeof rule === "string" && !CONTROL_CHARS.test(rule) ? normalizeAction(rule) : "";
+    return !!target && target === normalizeAction(approvalTarget(item));
+  }
+  return normalizeAction(parsed.target) === normalizeAction(approvalTarget(item));
+}
+
+function normalizeAction(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /**

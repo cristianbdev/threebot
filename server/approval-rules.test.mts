@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_APPROVAL_RULE_TARGET, approvalCardRefusal, approvalCardRule, approvalRuleHoldsSecret, approvalRuleLine,
-  approvalRuleRefusal, approvalTarget, commandTexts, decideApprovalRule, isIdentifyingApprovalTarget,
-  matchesApprovalRule, parseApprovalRule, readRules, withCommandText,
+  MAX_APPROVAL_RULE_TARGET, approvalCardRefusal, approvalCardRule as rawApprovalCardRule, approvalRuleHoldsSecret, approvalRuleLine,
+  approvalRuleRefusal, approvalTarget, commandTexts, isIdentifyingApprovalTarget,
+  matchesApprovalRule, parseApprovalRule, readRules, withCommandText, decideApprovalRule as rawDecideApprovalRule,
 } from "../shared/approval-rules.mts";
 
+const approvalCardRule = (card: any) => rawApprovalCardRule({ ...card, bot: card.bot ?? "alpha" });
+const decideApprovalRule = (args: any) => rawDecideApprovalRule({ ...args, item: { ...(args.item ?? { requestKind: args.requestKind, prompt: args.target }), bot: args.item?.bot ?? "alpha" } });
 // The versioned line an approval card saves from "Always", and the only thing the gateway matches against.
 
 test("a card rule carries its exact raw fields and only matches the same card", () => {
@@ -23,7 +25,7 @@ test("a card rule carries its exact raw fields and only matches the same card", 
 });
 
 test("only a structured rule is ever matched", () => {
-  for (const rule of ["Emails to my team at acme.com", "Ask before spending\nCheck the amount", "command", "command:", "Command: npm test", "command : npm test", "approval.v2 {not json", ""]) {
+  for (const rule of ["Emails to my team at acme.com", "Ask before spending\nCheck the amount", "command", "command:", "command : npm test", "approval.v2 {not json", ""]) {
     assert.equal(parseApprovalRule(rule), null, `${JSON.stringify(rule)} is not a structured rule`);
     assert.equal(matchesApprovalRule(rule, "command", "npm test"), false);
   }
@@ -188,4 +190,26 @@ test("saved rules are read defensively, whatever the settings file holds", () =>
   assert.deepEqual(readRules({ alwaysAsk: ["a", 3, null] }), { alwaysAsk: ["a"], allowWithoutAsking: [] });
   assert.deepEqual(readRules(null), { alwaysAsk: [], allowWithoutAsking: [] });
   assert.deepEqual(readRules("nonsense"), { alwaysAsk: [], allowWithoutAsking: [] });
+});
+
+test("rules are scoped to their Bot", () => {
+  const alpha = approvalCardRule({ bot: "alpha", requestKind: "command", prompt: "./deploy.sh" })!;
+  assert.equal(decideApprovalRule({ item: { bot: "beta", requestKind: "command", prompt: "./deploy.sh" }, allowWithoutAsking: [alpha] }), null);
+  assert.equal(decideApprovalRule({ item: { bot: "alpha", requestKind: "command", prompt: "./deploy.sh" }, allowWithoutAsking: [alpha] })?.rule, alpha);
+  assert.equal(rawApprovalCardRule({ requestKind: "command", prompt: "./deploy.sh" }), null);
+});
+
+test("Always Ask compares the action alone, ignoring formatting and card details", () => {
+  const card = { bot: "alpha", requestKind: "command", prompt: "npm publish", reason: "outside sandbox", nativeItemRef: { driver: "opencode" } };
+  for (const ask of ["command: npm publish", "Command:npm publish", "command: NPM   publish", "npm publish", approvalCardRule({ bot: "alpha", requestKind: "permission", prompt: "NPM publish" })!]) {
+    assert.equal(decideApprovalRule({ item: card, allowWithoutAsking: [approvalCardRule(card)!], alwaysAsk: [ask] }), null, ask);
+  }
+});
+
+test("command-line secrets and JSON-escaped secret fields are refused", () => {
+  for (const text of ["docker login -u me -p secret", "MYSQL_PWD=secret cargo test", "GITHUB_TOKEN=secret gh pr list", "curl -uuser:pass https://example.com", "mysqldump -psecret db"]) {
+    assert.equal(approvalRuleHoldsSecret(text), true, text);
+  }
+  const escaped = `approval.v2 ${JSON.stringify({ kind: "command", bot: "alpha", prompt: 'echo sk-proj-abcdefghijklmnopqrstuvwx "quoted" \\ path' })}`;
+  assert.equal(approvalRuleHoldsSecret(escaped), true);
 });
