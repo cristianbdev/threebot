@@ -35,6 +35,14 @@ export type SlashMenuMatch = {
   hasTrailingText: boolean;
 };
 
+export type GoalSupport = "supported" | "unsupported" | "unknown";
+
+export type GoalCapableProvider = {
+  driver?: string | null;
+  version?: string | null;
+  slashCommands?: ReadonlyArray<{ name?: string | null }> | null;
+};
+
 export type SlashMenuContext = {
   freshOn: boolean;
   sideChatsOn: boolean;
@@ -42,6 +50,8 @@ export type SlashMenuContext = {
   hasAttachments: boolean;
   /** Driver of the active provider/model (e.g. "codex", "claudeAgent", "opencode", "antigravity", "pi"), or null if unknown. */
   driver: string | null;
+  /** Native goal support of the active provider, when known. */
+  goalSupport?: GoalSupport;
   /** Active goal on the current thread, if any. */
   goal: WorkGoal | null;
   /** Driver owning the current goal, if known. */
@@ -56,17 +66,54 @@ export type SlashMenuResult = {
   noticeKey: MessageKey | null;
 };
 
-const GOAL_SUPPORTED_DRIVERS: ReadonlySet<string> = new Set([
+const GOAL_ALWAYS_SUPPORTED_DRIVERS: ReadonlySet<string> = new Set([
   "codex",
   "claudeAgent",
-  "opencode",
-  "antigravity",
 ]);
 
 const GOAL_SUBCOMMAND_NAMES = ["pause", "resume", "clear"] as const;
 
+function parseSemver(version: string | null | undefined): [number, number, number] | null {
+  if (typeof version !== "string") return null;
+  const match = version.trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function isAtLeastVersion(version: string | null | undefined, min: [number, number, number]): boolean | null {
+  const parsed = parseSemver(version);
+  if (!parsed) return null;
+  for (let i = 0; i < 3; i++) {
+    if (parsed[i] !== min[i]) return parsed[i] > min[i];
+  }
+  return true;
+}
+
+/**
+ * Matches T3 Code's native-goal capability rules:
+ * - codex and claudeAgent always support goals.
+ * - opencode requires CLI >= 2.2.5 (unknown when version is absent).
+ * - antigravity advertises "goal" in provider slashCommands (unknown when commands are not yet populated).
+ * - Other known drivers do not support goals; missing driver is unknown.
+ */
+export function resolveGoalSupport(provider: GoalCapableProvider | null | undefined): GoalSupport {
+  const driver = typeof provider?.driver === "string" && provider.driver.length > 0 ? provider.driver : null;
+  if (!driver) return "unknown";
+  if (GOAL_ALWAYS_SUPPORTED_DRIVERS.has(driver)) return "supported";
+  if (driver === "opencode") {
+    const ok = isAtLeastVersion(provider?.version, [2, 2, 5]);
+    return ok === null ? "unknown" : ok ? "supported" : "unsupported";
+  }
+  if (driver === "antigravity") {
+    const cmds = provider?.slashCommands;
+    if (!Array.isArray(cmds) || cmds.length === 0) return "unknown";
+    return cmds.some((c) => c?.name === "goal") ? "supported" : "unsupported";
+  }
+  return "unsupported";
+}
+
 export function isGoalSupportedDriver(driver: string | null | undefined): boolean {
-  return typeof driver === "string" && GOAL_SUPPORTED_DRIVERS.has(driver);
+  return resolveGoalSupport(driver ? { driver } : null) === "supported";
 }
 
 /**
@@ -116,20 +163,21 @@ export function activeSlashQuery(text: string, caret: number): SlashMenuMatch | 
 
   let end = caret;
   while (end < text.length && !/[\s/]/.test(text[end])) end++;
+  if (text[end] === "/") return null;
 
-  const trimmedRest = rest.trim();
+  const fullWord = text.slice(start + 1 + spaceIndex + 1, end).toLowerCase();
   const matchesSubcommand =
-    trimmedRest === "" ||
-    GOAL_SUBCOMMAND_NAMES.some((name) => name.startsWith(trimmedRest));
+    fullWord === "" ||
+    GOAL_SUBCOMMAND_NAMES.some((name) => name.startsWith(fullWord));
 
   if (!matchesSubcommand) return null;
 
   return {
     start,
     end,
-    query: `goal ${trimmedRest}`.trimEnd(),
+    query: fullWord ? `goal ${fullWord}` : "goal",
     explicitGoal: true,
-    goalSubquery: trimmedRest,
+    goalSubquery: fullWord,
     hasTrailingText: text.slice(end).trim().length > 0,
   };
 }
@@ -143,17 +191,19 @@ export function resolveSlashMenu(
     ? "chat.composer.slash.noAttachments"
     : null;
 
-  const driverKnown = typeof ctx.driver === "string" && ctx.driver.length > 0;
-  const goalSupported = isGoalSupportedDriver(ctx.driver);
+  const goalSupport: GoalSupport =
+    ctx.goalSupport ?? resolveGoalSupport(ctx.driver ? { driver: ctx.driver } : null);
+  const goalSupported = goalSupport === "supported";
 
-  // Explicit "/goal" or "/goal ..." on an unknown or unsupported harness (e.g. Pi): show contextual notice.
+  // Explicit "/goal" or "/goal ..." on an unknown or unsupported harness (e.g. Pi, old OpenCode): show contextual notice.
   if (match.explicitGoal && !goalSupported) {
     return {
       commands: [],
       disabledNoticeKey: null,
-      noticeKey: driverKnown
-        ? "chat.composer.slash.goalUnsupported"
-        : "chat.composer.slash.goalAvailabilityUnknown",
+      noticeKey:
+        goalSupport === "unsupported"
+          ? "chat.composer.slash.goalUnsupported"
+          : "chat.composer.slash.goalAvailabilityUnknown",
     };
   }
 

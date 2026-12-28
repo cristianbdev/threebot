@@ -80,6 +80,7 @@ const {
   activeSlashQuery,
   applySlashCommand,
   isGoalSupportedDriver,
+  resolveGoalSupport,
   resolveSlashMenu,
   SlashCommandMenu,
   ChatComposer,
@@ -162,6 +163,17 @@ test("activeSlashQuery detects start-of-draft commands, mid-word carets, trailin
     goalSubquery: "pa",
     hasTrailingText: false,
   });
+  // Mid-word caret inside a non-subcommand word (/goal c|leanup) must NOT offer /goal clear.
+  assert.equal(activeSlashQuery("/goal cleanup", 7), null);
+  assert.equal(activeSlashQuery("/goal cleanup", 6), null);
+  assert.deepEqual(activeSlashQuery("/goal clear", 7), {
+    start: 0,
+    end: 11,
+    query: "goal clear",
+    explicitGoal: true,
+    goalSubquery: "clear",
+    hasTrailingText: false,
+  });
   // Paths and multi-line text must never trigger the slash menu.
   assert.equal(activeSlashQuery("/home/user", 10), null);
   assert.equal(activeSlashQuery("/home/user", 3), null);
@@ -174,13 +186,41 @@ test("activeSlashQuery detects start-of-draft commands, mid-word carets, trailin
   assert.equal(activeSlashQuery("/goal Audit the folder", 22), null);
 });
 
-test("resolveSlashMenu adapts to drivers, /btw alias, trailing text, embedded mode, attachments, and goal subcommands", () => {
+test("resolveSlashMenu adapts to drivers, capabilities, /btw alias, trailing text, embedded mode, attachments, and goal subcommands", () => {
   assert.equal(isGoalSupportedDriver("codex"), true);
   assert.equal(isGoalSupportedDriver("claudeAgent"), true);
-  assert.equal(isGoalSupportedDriver("opencode"), true);
-  assert.equal(isGoalSupportedDriver("antigravity"), true);
   assert.equal(isGoalSupportedDriver("pi"), false);
   assert.equal(isGoalSupportedDriver(null), false);
+
+  assert.equal(resolveGoalSupport({ driver: "codex" }), "supported");
+  assert.equal(resolveGoalSupport({ driver: "claudeAgent" }), "supported");
+  assert.equal(resolveGoalSupport({ driver: "opencode", version: "2.2.5" }), "supported");
+  assert.equal(resolveGoalSupport({ driver: "opencode", version: "2.3.1" }), "supported");
+  assert.equal(resolveGoalSupport({ driver: "opencode", version: "2.2.4" }), "unsupported");
+  assert.equal(resolveGoalSupport({ driver: "opencode", version: null }), "unknown");
+  assert.equal(resolveGoalSupport({ driver: "antigravity", slashCommands: [{ name: "goal" }] }), "supported");
+  assert.equal(resolveGoalSupport({ driver: "antigravity", slashCommands: [{ name: "compact" }] }), "unsupported");
+  assert.equal(resolveGoalSupport({ driver: "antigravity", slashCommands: [] }), "unknown");
+  assert.equal(resolveGoalSupport({ driver: "pi" }), "unsupported");
+  assert.equal(resolveGoalSupport(null), "unknown");
+
+  // OpenCode with unknown version hides /goal in "/" and shows availability-unknown on explicit "/goal".
+  const unknownOpenCode = resolveSlashMenu(activeSlashQuery("/goal", 5), {
+    ...baseCtx,
+    driver: "opencode",
+    goalSupport: resolveGoalSupport({ driver: "opencode", version: null }),
+  });
+  assert.deepEqual(unknownOpenCode.commands, []);
+  assert.equal(unknownOpenCode.noticeKey, "chat.composer.slash.goalAvailabilityUnknown");
+
+  // Old OpenCode (< 2.2.5) shows goalUnsupported on explicit "/goal".
+  const oldOpenCode = resolveSlashMenu(activeSlashQuery("/goal", 5), {
+    ...baseCtx,
+    driver: "opencode",
+    goalSupport: resolveGoalSupport({ driver: "opencode", version: "2.2.4" }),
+  });
+  assert.deepEqual(oldOpenCode.commands, []);
+  assert.equal(oldOpenCode.noticeKey, "chat.composer.slash.goalUnsupported");
 
   const full = resolveSlashMenu(activeSlashQuery("/", 1), baseCtx);
   assert.deepEqual(full.commands.map((c: any) => c.id), ["clear", "side", "goal"]);
@@ -279,8 +319,15 @@ test("SlashCommandMenu renders listbox options, shared disabled banner, and stan
   assert.equal(options[1].getAttribute("id"), "slash-list-opt-1");
   assert.equal(options[1].getAttribute("aria-selected"), "true");
 
+  // mousedown preserves textarea focus without picking; click activates (works for mouse and assistive tech).
   await act(async () => {
-    options[2].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    options[2].dispatchEvent(down);
+    assert.equal(down.defaultPrevented, true);
+  });
+  assert.deepEqual(picked, []);
+  await act(async () => {
+    options[2].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.deepEqual(picked, ["goal"]);
 
@@ -417,6 +464,33 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
   await key("Enter");
   assert.equal(ta().value, "");
 
+  // 3b. Bare "/goal" + Enter sends immediately unless the user explicitly arrow-navigated the menu.
+  dispatches.length = 0;
+  await setVal("/goal");
+  assert.ok(host.querySelector('[role="listbox"]'));
+  await key("Enter");
+  assert.equal(ta().value, "");
+  assert.equal(
+    dispatches.filter((d) => d.method === "orchestration.dispatchCommand" && d.payload?.type === "message.dispatch" && d.payload?.text === "/goal").length,
+    1,
+  );
+
+  // 3c. Bare "/goal" + ArrowDown + Enter explicitly picks "/goal " instead of sending;
+  // transitioning from "/goal" to "/goal " resets navigated so a second Enter sends "/goal" instead of picking a subcommand (ARGUS-10).
+  dispatches.length = 0;
+  await setVal("/goal");
+  assert.ok(host.querySelector('[role="listbox"]'));
+  await key("ArrowDown");
+  await key("Enter");
+  assert.equal(ta().value, "/goal ");
+  assert.equal(dispatches.filter((d) => d.method === "orchestration.dispatchCommand" && d.payload?.type === "message.dispatch").length, 0);
+  await key("Enter");
+  assert.equal(ta().value, "");
+  assert.equal(
+    dispatches.filter((d) => d.method === "orchestration.dispatchCommand" && d.payload?.type === "message.dispatch" && d.payload?.text === "/goal").length,
+    1,
+  );
+
   // 4. Escape closes menu without clearing draft.
   await setVal("/go");
   assert.ok(host.querySelector('[role="listbox"]'));
@@ -438,7 +512,7 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
   assert.equal(opts.length, 1);
   assert.match(opts[0].textContent ?? "", /\/goal/);
   await act(async () => {
-    opts[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    opts[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(ta().value, "/goal ");
 });

@@ -66,6 +66,8 @@ export const SlashCommandMenu = memo(function SlashCommandMenu({
               }}
               onMouseDown={(e) => {
                 e.preventDefault();
+              }}
+              onClick={() => {
                 if (!disabled) onPick(cmd);
               }}
               className={clsx(

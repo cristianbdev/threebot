@@ -33,7 +33,7 @@ import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
-import { activeSlashQuery, applySlashCommand, isGoalSupportedDriver, resolveSlashMenu, type SlashCommand, type SlashMenuMatch } from "../lib/slashCommands";
+import { activeSlashQuery, applySlashCommand, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuMatch } from "../lib/slashCommands";
 import { matchingPromptSuggestion, watchPromptSuggestion, type PromptSuggestion } from "../lib/promptSuggestion";
 import "../mobile-chat.css";
 import { useT } from "../i18n";
@@ -94,6 +94,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const showChatLimits = useApp((s) => s.settings?.showChatLimits === true);
   const usageProvider = providers.find(p => p.instanceId === currentModel?.instanceId);
   const activeDriver = usageProvider?.driver ?? null;
+  const goalSupport = resolveGoalSupport(usageProvider);
   const visionGuard = useMemo(
     () => evaluateVisionGuard({ selection: currentModel, providers, attachments: atts }),
     [currentModel, providers, atts],
@@ -179,7 +180,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
       current.abort?.(reason);
     }
   }, []);
-  const hasSlashCommands = freshOn || (sideChatsOn && !embedded) || isGoalSupportedDriver(activeDriver);
+  const hasSlashCommands = freshOn || (sideChatsOn && !embedded) || goalSupport === "supported";
   const openSlashMenu = () => {
     slashDismissed.current = null;
     const cur = draft.getSnapshot().text;
@@ -239,7 +240,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const mentionListId = useId();
   const slashListId = useId();
   const [mention, setMention] = useState<{ start: number; query: string; index: number } | null>(null);
-  const [slash, setSlash] = useState<{ match: SlashMenuMatch; index: number } | null>(null);
+  const [slash, setSlash] = useState<{ match: SlashMenuMatch; index: number; navigated: boolean } | null>(null);
   const goalSource = useRuntimeGoal(slash?.match.goalSubquery !== null && slash ? threadId : null);
   /** The exact text the menu was dismissed for with Escape; cleared on the next edit. */
   const mentionDismissed = useRef<string | null>(null);
@@ -254,11 +255,12 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
             embedded,
             hasAttachments: atts.length > 0,
             driver: activeDriver,
+            goalSupport,
             goal: goalSource?.goal ?? null,
             goalDriver: goalSource?.driver ?? null,
           })
         : { commands: [], disabledNoticeKey: null, noticeKey: null },
-    [slash, freshOn, sideChatsOn, embedded, atts.length, activeDriver, goalSource],
+    [slash, freshOn, sideChatsOn, embedded, atts.length, activeDriver, goalSupport, goalSource],
   );
   const mentionOpen = !archived && Boolean(mention) && suggestions.length > 0;
   const slashOpen = !archived && !mentionOpen && Boolean(slash) && (slashResult.commands.length > 0 || slashResult.noticeKey !== null);
@@ -287,7 +289,13 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
       setSlash(null);
       return;
     }
-    setSlash((previous) => ({ match, index: previous && previous.match.query === match.query ? previous.index : 0 }));
+    setSlash((previous) =>
+      previous &&
+      previous.match.query === match.query &&
+      previous.match.goalSubquery === match.goalSubquery
+        ? { match, index: previous.index, navigated: previous.navigated }
+        : { match, index: 0, navigated: false },
+    );
   }, [archived]);
 
   useEffect(() => {
@@ -946,20 +954,24 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                     e.preventDefault();
                     const pos = selectableSlashIndices.indexOf(activeSlashIndex);
                     const nextIdx = selectableSlashIndices[(pos + 1) % selectableSlashIndices.length];
-                    setSlash((current) => current ? { ...current, index: nextIdx } : null);
+                    setSlash((current) => current ? { ...current, index: nextIdx, navigated: true } : null);
                     return;
                   }
                   if (e.key === "ArrowUp" && selectableSlashIndices.length > 0) {
                     e.preventDefault();
                     const pos = selectableSlashIndices.indexOf(activeSlashIndex);
                     const prevIdx = selectableSlashIndices[(pos - 1 + selectableSlashIndices.length) % selectableSlashIndices.length];
-                    setSlash((current) => current ? { ...current, index: prevIdx } : null);
+                    setSlash((current) => current ? { ...current, index: prevIdx, navigated: true } : null);
                     return;
                   }
                   if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && activeSlashIndex >= 0 && slash) {
                     const picked = slashResult.commands[activeSlashIndex];
                     const alreadyComplete = e.currentTarget.value.slice(slash.match.start, slash.match.end) === picked?.insertText;
-                    if (picked && !picked.disabled && !alreadyComplete) {
+                    const bareGoalUnnavigated =
+                      !slash.navigated &&
+                      e.currentTarget.value.trim() === "/goal" &&
+                      !slash.match.hasTrailingText;
+                    if (picked && !picked.disabled && !alreadyComplete && !bareGoalUnnavigated) {
                       e.preventDefault();
                       pickSlashCommand(picked);
                       return;
