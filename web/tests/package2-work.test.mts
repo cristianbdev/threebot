@@ -74,6 +74,7 @@ export { Chat } from ${JSON.stringify(src + "components/Chat.tsx")};
 export { QueuedWork } from ${JSON.stringify(src + "components/QueuedWork.tsx")};
 export { PlanMessage } from ${JSON.stringify(src + "components/PlanMessage.tsx")};
 export { GoalCard } from ${JSON.stringify(src + "components/GoalCard.tsx")};
+export { I18nProvider } from ${JSON.stringify(src + "i18n/index.tsx")};
 export { TaskChanges, PR_DONE_LINGER_MS } from ${JSON.stringify(src + "components/TaskChanges.tsx")};
 export { supplementSubagents, loadedRunFloor } from ${JSON.stringify(src + "lib/threadFamily.ts")};
 export { SubagentRow } from ${JSON.stringify(src + "components/ThreadFamily.tsx")};
@@ -112,6 +113,7 @@ const {
   QueuedWork,
   PlanMessage,
   GoalCard,
+  I18nProvider,
   TaskChanges,
   SubagentRow,
   Chat,
@@ -398,6 +400,119 @@ test("active provider wins; Claude only clears; goals dispatch a separate queued
     messageCommand("work", "/goal x", false).dispatchMode.type,
     "start_immediately",
   );
+});
+
+test("goalControls resumes non-active Codex/OpenCode goals and exposes OpenCode controls", async () => {
+  const mk = (status) => ({
+    objective: "Finish migration",
+    status,
+    tokensUsed: null,
+    tokenBudget: null,
+    timeUsedSeconds: null,
+    checks: null,
+    lastCheck: null,
+  });
+  for (const driver of ["codex", "opencode"]) {
+    assert.deepEqual(goalControls(driver, mk("active")), ["pause", "clear"]);
+    for (const status of ["paused", "blocked", "usage_limited", "budget_limited"]) {
+      assert.deepEqual(goalControls(driver, mk(status)), ["resume", "clear"]);
+    }
+    assert.deepEqual(goalControls(driver, mk("complete")), ["clear"]);
+  }
+  assert.deepEqual(goalControls("claudeAgent", mk("blocked")), ["clear"]);
+  assert.deepEqual(goalControls("antigravity", mk("active")), []);
+  assert.deepEqual(goalControls("codex", null), []);
+
+  const blockedState = decodeWorkProjection(
+    projection({
+      providerThreads: [
+        {
+          id: "provider",
+          driver: "opencode",
+          goal: {
+            objective: "Keep tests green",
+            status: "blocked",
+            tokensUsed: 1200,
+            tokenBudget: 5000,
+            timeUsedSeconds: 95,
+            checks: 3,
+            lastCheck: "  2 tests failed  ",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(currentGoal(blockedState).goal.checks, 3);
+  assert.equal(currentGoal(blockedState).goal.lastCheck, "2 tests failed");
+  await render(GoalCard, { threadId: "work", state: blockedState });
+  assert.match(host.textContent, /Blocked/);
+  assert.match(host.textContent, /3 checks/);
+  assert.match(host.textContent, /Last check: 2 tests failed/);
+  assert.equal(button("Pause"), undefined);
+  await click("Resume");
+  assert.equal(commands()[0].text, "/goal resume");
+});
+
+test("GoalCard tolerates unknown status, zero checks, and drivers without controls", async () => {
+  const state = decodeWorkProjection(
+    projection({
+      providerThreads: [
+        {
+          id: "provider",
+          driver: "antigravity",
+          goal: {
+            objective: "Explore repo",
+            status: "custom_waiting",
+            checks: 0,
+            lastCheck: "   ",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(currentGoal(state).goal.checks, 0);
+  assert.equal(currentGoal(state).goal.lastCheck, null);
+  await render(GoalCard, { threadId: "work", state });
+  assert.match(host.textContent, /custom waiting/);
+  assert.doesNotMatch(host.textContent, /0 checks|Last check:/);
+  assert.equal(host.querySelectorAll("button").length, 0);
+});
+
+test("GoalCard renders localized labels and wraps controls", async () => {
+  const state = decodeWorkProjection(
+    projection({
+      providerThreads: [
+        {
+          id: "provider",
+          driver: "opencode",
+          goal: {
+            objective: "Revisar cambios",
+            status: "paused",
+            checks: 1,
+            lastCheck: "Sin errores",
+          },
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    root.render(
+      h(
+        I18nProvider,
+        { initialLocale: "es", persist: false, syncDocument: false },
+        h(GoalCard, { threadId: "work", state }),
+      ),
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.match(host.textContent, /Objetivo/);
+  assert.match(host.textContent, /En pausa/);
+  assert.match(host.textContent, /1 comprobación/);
+  assert.match(host.textContent, /Última comprobación: Sin errores/);
+  assert.ok(button("Reanudar"));
+  assert.ok(button("Quitar objetivo"));
 });
 test("checkpoints and turn diffs render nothing and never read or restore workspace files", async () => {
   const state=decodeWorkProjection(projection({checkpoints:[{id:'cp',scopeId:'scope',appRunOrdinal:1,status:'ready',files:[{path:'earlier.txt',additions:2,deletions:0}]}]}));
@@ -809,6 +924,69 @@ test("an older projection read cannot overwrite a newer stream event", async () 
     source.getSnapshot().runs.find((run) => run.id === "a").status,
     "cancelled",
   );
+  unsubscribe();
+});
+
+test("goal runs refresh thread projection on completion (including trailing checkpoint retry) without polling normal turns", async () => {
+  const source = runtimeWork("goal-refresh-test");
+  const unsubscribe = source.subscribe(() => {});
+  const stream = streams.at(-1);
+  const baseProj = projection({
+    runs: [],
+    messages: [],
+    providerThreads: [{ id: "provider", driver: "opencode", providerInstanceId: "opencode", goal: null }],
+  });
+  stream.callback({ kind: "snapshot", projection: baseProj });
+
+  let projectionCalls = 0;
+  let nextProj = baseProj;
+  let holdFirst = null;
+  t3.call = (method) => {
+    if (method === "orchestration.getThreadProjection") {
+      projectionCalls++;
+      if (holdFirst) {
+        const defer = holdFirst;
+        holdFirst = null;
+        return new Promise((done) => defer(done));
+      }
+      return Promise.resolve(nextProj);
+    }
+    return Promise.resolve({});
+  };
+
+  // 1. Normal turn with no active goal: zero projection refreshes.
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m0", role: "user", text: "Hola" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r0", status: "completed", ordinal: 1, userMessageId: "m0" } } });
+  await settle();
+  assert.equal(projectionCalls, 0);
+
+  // 2. /goal run completes without provider-thread.updated -> refreshes and picks up new goal.
+  nextProj = projection({
+    runs: [{ id: "r1", status: "completed", ordinal: 2, userMessageId: "m1" }],
+    messages: [{ id: "m1", role: "user", text: "/goal Audit folder" }],
+    providerThreads: [{ id: "provider", driver: "opencode", providerInstanceId: "opencode", goal: { objective: "Audit folder", status: "complete" } }],
+  });
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m1", role: "user", text: "/goal Audit folder" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r1", status: "completed", ordinal: 2, userMessageId: "m1" } } });
+  await settle();
+  assert.equal(projectionCalls, 1);
+  assert.equal(currentGoal(source.getSnapshot()).goal.objective, "Audit folder");
+
+  // 3. /goal clear completes while a trailing checkpoint.captured lands mid-flight -> retries once and clears goal.
+  let resolveFirst;
+  holdFirst = (done) => { resolveFirst = done; };
+  nextProj = projection({
+    runs: [{ id: "r2", status: "completed", ordinal: 3, userMessageId: "m2" }],
+    messages: [{ id: "m2", role: "user", text: "/goal clear" }],
+    providerThreads: [{ id: "provider", driver: "opencode", providerInstanceId: "opencode", goal: null }],
+  });
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m2", role: "user", text: "/goal clear" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r2", status: "completed", ordinal: 3, userMessageId: "m2" } } });
+  stream.callback({ kind: "event", event: { type: "checkpoint.captured", payload: { id: "cp2", scopeId: "s", appRunOrdinal: 3, status: "ready", files: [] } } });
+  resolveFirst(nextProj);
+  await settle();
+  assert.equal(projectionCalls, 3);
+  assert.equal(currentGoal(source.getSnapshot()).goal, null);
   unsubscribe();
 });
 

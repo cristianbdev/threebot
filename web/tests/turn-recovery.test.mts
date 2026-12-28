@@ -194,6 +194,32 @@ test("EmptyTurnCard recovers on error and hides itself when turn prop is non-emp
   }
 });
 
+test("silent /goal control commands are not flagged as empty completed turns", () => {
+  for (const command of ["/goal", "/goal edit", "/goal clear", "/goal pause", "  /goal CLEAR  "]) {
+    assert.equal(
+      isEmptyCompletedTurn({ runId: "run-goal", status: "completed", assistantOutputs: [], promptText: command }),
+      false,
+    );
+    assert.equal(
+      detectEmptyTurnFromTranscript(
+        [{ id: "run-goal", status: "completed", ordinal: 1 }],
+        [{ id: "m1", runId: "run-goal", type: "user_message", text: command }],
+      ),
+      null,
+    );
+  }
+  // Commands that trigger an actual model turn (objectives or /goal resume) are still flagged if dropped.
+  for (const prompt of ["/goal Keep tests green", "/goal clear the backlog", "/goal resume"]) {
+    assert.deepEqual(
+      detectEmptyTurnFromTranscript(
+        [{ id: "run-obj", status: "completed", ordinal: 2 }],
+        [{ id: "m2", runId: "run-obj", type: "user_message", text: prompt }],
+      ),
+      { runId: "run-obj", promptText: prompt },
+    );
+  }
+});
+
 test("OutputVerificationBar shows verified files, flags missing files, and invokes Redo with missing paths", async () => {
   const opened: string[] = [];
   const redone: string[][] = [];

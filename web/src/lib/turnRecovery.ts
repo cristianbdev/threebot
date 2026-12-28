@@ -42,6 +42,8 @@ const VISIBLE_TURN_ITEM_TYPES: ReadonlySet<string> = new Set([
   "file_search",
 ]);
 
+const SILENT_GOAL_COMMAND = /^\/goal(?:\s+(?:edit|pause|clear))?\s*$/i;
+
 /**
  * Returns true when a turn completed with no visible assistant text, attachments, or cards.
  * Active, streaming, failed, or cancelled turns return false so they are not misclassified.
@@ -49,6 +51,9 @@ const VISIBLE_TURN_ITEM_TYPES: ReadonlySet<string> = new Set([
 export function isEmptyCompletedTurn(input: EmptyTurnCheckInput | null | undefined): boolean {
   if (!input || !input.runId || input.status !== "completed") return false;
   if (input.hasVisibleArtifacts) return false;
+  if (typeof input.promptText === "string" && SILENT_GOAL_COMMAND.test(input.promptText.trim())) {
+    return false;
+  }
   const outputs = input.assistantOutputs ?? [];
   for (const output of outputs) {
     if (output.streaming === true) return false;
@@ -95,7 +100,7 @@ export function detectEmptyTurnFromTranscript(
     }
   }
 
-  if (!isEmptyCompletedTurn({ runId: latest.id, status: latest.status, assistantOutputs, hasVisibleArtifacts })) {
+  if (!isEmptyCompletedTurn({ runId: latest.id, status: latest.status, assistantOutputs, hasVisibleArtifacts, promptText })) {
     return null;
   }
 
