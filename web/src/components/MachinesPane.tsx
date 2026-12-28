@@ -9,7 +9,7 @@ import { copyText } from "../lib/t3";
 import type { CodingMachine, CodingWork, Machine, PeerDiagnostic } from "../lib/types";
 import { Group, Row, Select } from "./SettingsParts";
 import { Pill, Spinner } from "./ui";
-import { MACHINE_STATUS, machineDot } from "./MachineBadge";
+import { machineDot, machineStatusLabel } from "./MachineBadge";
 import { HostResourcesBadge } from "./HostResourcesBadge";
 import { ConnectionTypes } from "./ConnectionTypes";
 import { HelpTip, TitleWithHelp } from "./HelpTip";
@@ -87,6 +87,7 @@ function MachineRow({ machine }: { machine: Machine }) {
     : machine.threebotStatus === "unknown" ? t("settings.machines.threebotStatusUnknown")
     : machine.threebotVersion ? t("settings.machines.threebotVersion", { version: machine.threebotVersion })
     : machine.local ? null : t("settings.machines.noThreebot");
+  const machineLabel = machine.local && machine.label === "This machine" ? t("bots.create.thisMachine") : machine.label;
   const details = [
     machine.local ? t("bots.create.thisMachine") : machine.status === "online" ? t("settings.machines.seenJustNow") : t("settings.machines.lastSeen", { when: ago(machine.lastSeenAt, t, format).toLowerCase() }),
     machine.t3Version ? t("settings.machines.t3Version", { version: machine.t3Version }) : t("settings.machines.t3VersionUnknown"),
@@ -98,14 +99,14 @@ function MachineRow({ machine }: { machine: Machine }) {
     <span className="mt-0.5 grid size-8 flex-none place-items-center rounded-[10px] border border-line text-muted"><Icon size={16} /></span>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2 text-[14.5px]">
-        <span className="font-medium">{machine.label}</span>
+        <span className="font-medium">{machineLabel}</span>
         <span className={clsx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px]", machine.status === "online" ? "bg-success/15 text-success" : machine.status === "asleep" ? "bg-attention/15 text-attention" : "bg-danger/15 text-danger")}>
-          <span aria-hidden="true" className={clsx("size-1.5 rounded-full", machineDot(machine.status))} />{MACHINE_STATUS[machine.status]}
+          <span aria-hidden="true" className={clsx("size-1.5 rounded-full", machineDot(machine.status))} />{machineStatusLabel(machine.status, t)}
         </span>
         {machine.local && <HostResourcesBadge />}
       </div>
       <div className="mt-0.5 text-[12.5px] text-muted">{details}</div>
-      {unreachable && <div className="mt-0.5 flex items-center text-[12px] text-muted">{t("settings.machines.unreachableHelp", { machine: machine.label })}<HelpTip topic="gateway" /></div>}
+      {unreachable && <div className="mt-0.5 flex items-center text-[12px] text-muted">{t("settings.machines.unreachableHelp", { machine: machineLabel })}<HelpTip topic="gateway" /></div>}
       {unreachable && machine.threebotError && <div className="mt-1 break-words text-[12px] leading-4 text-danger" data-machine-diagnostic>
         {machine.threebotError}
         <PeerDiagnosticMeta diagnostic={machine.threebotDiagnostic} />
@@ -195,7 +196,7 @@ function ClusterSyncGroup({ machines, cluster, joinCode, setJoinCode, reload, bu
 
   return <Group title={<TitleWithHelp topic="nodeSync">{t("settings.machines.nodeSyncTitle")}</TitleWithHelp>}>
     <div className="px-5 py-3.5 text-[12.5px] text-muted">
-      {t("settings.machines.nodeSyncDescBefore")} <strong>{t("settings.machines.joinAnotherNode")}</strong> {t("settings.machines.nodeSyncDescAfter")}
+      {t("settings.machines.nodeSyncDescBefore")}<strong>{t("settings.machines.joinAnotherNode")}</strong>{t("settings.machines.nodeSyncDescAfter")}
     </div>
     {cluster.peers.map((peer) => (
       <div key={peer.url} className="flex items-start gap-3 border-t border-line px-5 py-3 text-[13px]">
@@ -230,7 +231,7 @@ function ClusterSyncGroup({ machines, cluster, joinCode, setJoinCode, reload, bu
     {joining && (
       <form className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3" onSubmit={(e) => { e.preventDefault(); void submitJoin(); }}>
         <p className="w-full text-[12px] leading-5 text-muted">
-          {t("settings.machines.joiningHelpBefore")} <strong>{t("settings.machines.generateJoinCode")}</strong> {t("settings.machines.joiningHelpAfter")}
+          {t("settings.machines.joiningHelpBefore")}<strong>{t("settings.machines.generateJoinCode")}</strong>{t("settings.machines.joiningHelpAfter")}
         </p>
         {candidates.length > 0 && <div className="flex w-full flex-wrap gap-2">
           {candidates.map(({ machine, url }) => <Pill key={machine.environmentId} variant="soft" type="button" aria-pressed={peerUrl === url} onClick={() => setPeerUrl(url)}>

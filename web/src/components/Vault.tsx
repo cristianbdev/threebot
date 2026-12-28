@@ -497,7 +497,7 @@ function EditDialog({ item, type, onClose }: { item: VaultItem | null; type?: "l
         <fieldset disabled={busy} className="min-w-0 space-y-2.5">
           {kind === "login" ? (
             <>
-              <Field field="name" label={t("settings.vault.fieldName")}><input value={login.title ?? ""} onChange={(e) => setLogin({ ...login, title: e.target.value })} className={inputClass} /></Field>
+              <Field field="name" label={t("settings.vault.fieldLoginName")}><input value={login.title ?? ""} onChange={(e) => setLogin({ ...login, title: e.target.value })} className={inputClass} /></Field>
               <RepeatedFields kind="website" values={websites} single={generate} onChange={websites => setLogin({ ...login, websites, website: websites[0] ?? "" })} />
               <div className="vault-credentials">
               <Field field="username-or-email" label={t("settings.vault.fieldUsernameOrEmail")}>
