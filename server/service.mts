@@ -70,9 +70,11 @@ export function stableNode(execPath: string = process.execPath, pathEnv: string 
 }
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, scope = "user", nodeArgs = gatewayNodeArgs(), user, uid }: {
+export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, scope = "user", nodeArgs = gatewayNodeArgs(), port = 3780, user, uid }: {
   node?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string;
   scope?: ServiceScope; nodeArgs?: string[];
+  /** The port the gateway listens on, to find it on Windows when gateway.pid can't say which process it is. */
+  port?: number;
   /** For a system unit: the account it runs as and its uid (default: whoever runs this). */
   user?: string; uid?: number;
 }) {
@@ -92,7 +94,7 @@ export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.
     env.XDG_RUNTIME_DIR = `/run/user/${account.uid}`;
     env.THREEBOT_SERVICE_SCOPE = "system";
   }
-  return { node, nodeArgs: [...nodeArgs], cli, home, label, unit, scope, account, env, log: path.join(home, "logs", "gateway.log") };
+  return { node, nodeArgs: [...nodeArgs], cli, home, port, label, unit, scope, account, env, log: path.join(home, "logs", "gateway.log") };
 }
 
 function safeUserInfo(): { username: string; uid: number; homedir: string } {
@@ -478,13 +480,89 @@ async function openWindowsLog(file: string): Promise<number | "ignore"> {
   }
 }
 
-export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run): Promise<void> {
-  let pid = NaN;
-  try { pid = Number((await fs.readFile(windowsPidPath(spec), "utf8")).trim()); } catch { /* never started */ }
-  if (Number.isFinite(pid) && pid > 0) await exec("taskkill", ["/PID", String(pid), "/F"]).catch(() => {});
-  await fs.rm(windowsPidPath(spec), { force: true });
+/** A process as Windows reports it. `command` is empty for one Windows won't describe to this account. */
+type WindowsProcess = { pid: number; name: string; command: string };
+
+/** What runs as `pid` (when there is one), and what listens on this machine's `port`. */
+async function windowsProcesses(pid: number | null, port: number, exec: typeof run): Promise<{ recorded: WindowsProcess | null; listeners: WindowsProcess[] }> {
+  // Base64, because PowerShell writes its output in the console's code page, which loses characters in a path.
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `$listening = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { @('127.0.0.1', '0.0.0.0', '::') -contains $_.LocalAddress } | ForEach-Object { [int]$_.OwningProcess })`,
+    `$found = @(@($listening) + @(${pid ?? ""}) | Sort-Object -Unique | ForEach-Object { Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_) } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; command = [string]$_.CommandLine } })`,
+    "$json = ConvertTo-Json -Compress -Depth 4 -InputObject @{ listening = $listening; found = $found }",
+    "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))",
+  ].join("; ");
+  const out = await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 30_000 });
+  const { listening, found } = JSON.parse(Buffer.from(out.trim(), "base64").toString("utf8")) as { listening: number[]; found: WindowsProcess[] };
+  return {
+    recorded: found.find((p) => p.pid === pid) ?? null,
+    listeners: [...new Set(listening)].map((id) => found.find((p) => p.pid === id) ?? { pid: id, name: "", command: "" }),
+  };
 }
 
+/** Whether a command line runs a Threebot gateway (`cli.mjs serve` or `gateway.mjs`), not another command of the CLI. */
+const runsGateway = (command: string) => /(?:^|[\\/\s"])(?:cli\.m[jt]s"?\s+serve|gateway\.m[jt]s)(?=["\s]|$)/i.test(command);
+
+/** Whether a command line names this installation: something in its home folder, or the CLI its service runs. */
+function runsFrom(spec: ServiceSpec, command: string): boolean {
+  const plain = (value: string) => value.replace(/\//g, "\\").toLowerCase();
+  return plain(command).includes(`${plain(spec.home).replace(/\\+$/, "")}\\`) || plain(command).includes(plain(spec.cli));
+}
+
+const running = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+
+/**
+ * Stops the running gateway and resolves once it has exited. gateway.pid says which process it is, but the
+ * file can be missing, or left behind by a gateway that crashed and name a process that is something else
+ * by now. So the process has to be a gateway, and without a usable file it is whatever holds the port, as
+ * long as that is this installation's. Throws when the gateway can't be stopped: a new one couldn't take
+ * its port. Resolves to the process that holds the port when that isn't this installation's gateway.
+ */
+export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run): Promise<WindowsProcess | null> {
+  const pidFile = windowsPidPath(spec);
+  const readPidFile = () => fs.readFile(pidFile, "utf8").then((text) => text.trim(), () => null);
+  const written = await readPidFile();
+  const recorded = written && /^[1-9]\d*$/.test(written) ? Number(written) : null;
+
+  let pid: number | null = null;
+  let other: WindowsProcess | null = null;
+  try {
+    const found = await windowsProcesses(recorded, spec.port, exec);
+    // A gateway someone wrapped in a script of their own has another command line, but it does hold the port.
+    if (found.recorded && (runsGateway(found.recorded.command) || found.listeners.some((p) => p.pid === recorded))) pid = recorded;
+    else {
+      const own = found.listeners.find((p) => runsGateway(p.command) && runsFrom(spec, p.command));
+      pid = own?.pid ?? null;
+      if (!own) other = found.listeners[0] ?? null;
+    }
+  } catch (error) {
+    // Where Windows can't be asked, the file is all there is to go on.
+    if (!recorded) throw new Error(`Couldn't check whether Threebot is still running: ${error instanceof Error ? error.message : String(error)}`);
+    if (running(recorded)) pid = recorded;
+  }
+
+  if (pid) {
+    let failure = "";
+    await exec("taskkill", ["/PID", String(pid), "/F"]).catch((error) => { failure = error instanceof Error ? error.message : String(error); });
+    const end = Date.now() + (failure ? 1_000 : 10_000);
+    while (running(pid)) {
+      if (Date.now() > end) throw new Error(`Couldn't stop the running Threebot gateway (process ${pid}): ${failure || "it is still running"}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  // Only the file read above: a gateway that started meanwhile has written its own.
+  if (written !== null && await readPidFile() === written) await fs.rm(pidFile, { force: true });
+  return other;
+}
+
+/** Stops the gateway so that another can start, or throws when something else would keep its port. */
+async function replaceWindowsGateway(spec: ServiceSpec, exec: typeof run): Promise<void> {
+  const other = await stopWindowsGateway(spec, exec);
+  // Its name only: a command line can hold secrets, and this message ends up in update.log.
+  if (other) throw new Error(`Port ${spec.port} is in use by process ${other.pid}${other.name ? ` (${other.name})` : ""}, which doesn't look like this Threebot's gateway. Stop it, then try again.`);
+  await startWindowsGateway(spec);
+}
 
 export async function installService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<string> {
   if (!serviceSupported(platform)) throw new Error("Background services are supported on macOS and Linux.");
@@ -533,8 +611,7 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
       description: "Threebot gateway",
     }, exec);
     await fs.writeFile(file, "");
-    await stopWindowsGateway(spec, exec);
-    await startWindowsGateway(spec);
+    await replaceWindowsGateway(spec, exec);
   }
   return file;
 }
@@ -543,13 +620,16 @@ export async function uninstallService(spec: ServiceSpec, { platform = process.p
   const file = serviceFile(spec, platform);
   if (platform === "darwin") await exec("launchctl", ["bootout", `${domain()}/${spec.label}`]).catch(() => {});
   if (platform === "linux") await exec("systemctl", systemctl(spec, "disable", "--now", spec.unit)).catch(() => {});
+  // A gateway that won't stop is reported once the rest is gone, so it at least doesn't start again.
+  let stuck: { error: unknown } | null = null;
   if (platform === "win32") {
-    await stopWindowsGateway(spec, exec);
+    stuck = await stopWindowsGateway(spec, exec).then(() => null, (error: unknown) => ({ error }));
     await exec("schtasks", ["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"]).catch(() => {});
     await fs.rm(windowsStartupShortcut(spec), { force: true });
     await fs.rm(windowsRunnerPath(spec), { force: true });
   }
   if (file) await fs.rm(file, { force: true });
+  if (stuck) throw stuck.error;
   if (platform === "linux") await exec("systemctl", systemctl(spec, "daemon-reload")).catch(() => {});
 }
 
@@ -558,9 +638,7 @@ export async function restartService(spec: ServiceSpec, { platform = process.pla
   if (platform === "linux") return exec("systemctl", systemctl(spec, "restart", spec.unit));
   if (platform === "win32") {
     installedWindowsRunner(spec);
-    await stopWindowsGateway(spec, exec);
-    await new Promise((r) => setTimeout(r, 500));
-    await startWindowsGateway(spec);
+    await replaceWindowsGateway(spec, exec);
     return "Restarted";
   }
   throw new Error("Background services are not supported on this platform.");

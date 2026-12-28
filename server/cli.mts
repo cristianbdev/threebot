@@ -133,7 +133,7 @@ function serviceCli() {
 /** --system / --user, as asked on this command line. */
 const requestedScope = (): ServiceScope | null => (flags.system === true ? "system" : flags.user === true ? "user" : null);
 /** The service to install (`up`, `service install`) or to manage (everything else). */
-const spec = (purpose: "install" | "manage" = "manage") => serviceSpec({ cli: serviceCli(), home, scope: resolveServiceScope({ requested: requestedScope(), purpose }) });
+const spec = (purpose: "install" | "manage" = "manage") => serviceSpec({ cli: serviceCli(), home, port: portOf(), scope: resolveServiceScope({ requested: requestedScope(), purpose }) });
 /**
  * BOT_PASSWORD as the gateway sees it: from ~/.threebot/.env, or, where no background service is
  * installed (Docker, `threebot serve` under a supervisor), from this environment, which the gateway
