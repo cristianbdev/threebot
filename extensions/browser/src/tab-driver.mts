@@ -240,10 +240,10 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     const control = !!shape.control && !shape.editable && hit.dom.get(shape.controlId)!.name !== "SELECT";
     const names: string[] = [];
     for (const [element, id] of [[named, named.id], [hit, hit.id], [hit, shape.controlId]] as const) names.push(await axName(page, element.sessionId, id));
-    // Clickable elements without a role (e.g. a <div>, <a> without href, or slotted text in a web component)
-    // get no accessible name from what they say; include their visible text unless the target is an input field.
+    // Clickable elements without a role (e.g. a focusable <div>, <a> without href, or slotted custom element)
+    // get no accessible name from what they say; include their visible text.
     const controlTag = hit.dom.get(shape.controlId)!.name;
-    if (!shape.editable && !["INPUT", "TEXTAREA", "SELECT"].includes(controlTag)) {
+    if (control && !["INPUT", "TEXTAREA"].includes(controlTag)) {
       names.push(textOf(hit.dom, shape.controlId));
       if (hit.id !== shape.controlId) names.push(textOf(hit.dom, hit.id));
     }
@@ -459,6 +459,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
         const page = await prepare();
         const { point } = await locate(page, resolve(tabId, page, action.ref));
         run.guard();
+        await run.verifyTab?.();
         await page.conn.send(null, "Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
         return;
       }
@@ -512,6 +513,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
           await hitAt(page, point);
         }
         run.guard();
+        await run.verifyTab?.();
         command.sent = true;
         await page.conn.send(null, "Input.dispatchMouseEvent", { type: "mouseWheel", x: point.x, y: point.y, deltaX: action.deltaX ?? 0, deltaY: action.deltaY ?? 0 });
         await sleep(300);

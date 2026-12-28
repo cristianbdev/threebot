@@ -223,8 +223,22 @@ const SUBMIT_INPUTS = new Set([...TEXT_INPUTS, "checkbox", "radio", "range", "co
 const inputType = (node: DomNode) => (node.attrs.type ?? "").toLowerCase();
 
 function isControl(node: DomNode): boolean {
-  return ["BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"].includes(node.name) || (node.name === "A" && "href" in node.attrs)
-    || CONTROL_ROLES.has(node.attrs.role ?? "") || "onclick" in node.attrs || isEditableHost(node);
+  return ["BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY", "A"].includes(node.name)
+    || CONTROL_ROLES.has(node.attrs.role ?? "") || "onclick" in node.attrs
+    || ("tabindex" in node.attrs && node.attrs.tabindex.trim() !== "" && node.attrs.tabindex.trim() !== "-1")
+    || isEditableHost(node);
+}
+/** A custom element host whose shadow root contains a control (e.g. a slotted label inside `<my-btn>`). */
+function hasShadowControl(dom: Dom, host: DomNode): boolean {
+  if (!host.name.includes("-")) return false;
+  const stack = host.children.map((childId) => dom.get(childId)).filter((child): child is DomNode => child?.name === "#document-fragment");
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur.frameId !== host.frameId) continue;
+    if (isControl(cur)) return true;
+    for (const childId of cur.children) { const child = dom.get(childId); if (child) stack.push(child); }
+  }
+  return false;
 }
 const isSubmitter = (node: DomNode) => node.name === "BUTTON" ? !["button", "reset"].includes(inputType(node))
   : node.name === "INPUT" && ["submit", "image"].includes(inputType(node));
@@ -245,6 +259,8 @@ export function describeTarget(dom: Dom, id: number, frameUrl: string): Shape {
     control = label.attrs.for ? [...dom.values()].find((node) => node.frameId === label.frameId && node.attrs.id === label.attrs.for)
       : [...dom.values()].find((node) => isControl(node) && inside(dom, node.id, label.id));
   }
+  // A slotted node inside a custom element whose shadow root holds a control activates that control.
+  if (!control) control = chain.find((entry) => hasShadowControl(dom, entry));
   const node = control ?? dom.get(id)!;
   const textInput = node.name === "INPUT" && TEXT_INPUTS.has(inputType(node));
   const editable = textInput || node.name === "TEXTAREA" || chain.some(isEditableHost);

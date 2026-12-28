@@ -157,12 +157,14 @@ test("dialogs between commands are left alone, and confirm loops are capped", as
   assert.equal(asked, 3);
 });
 
-test("verifyTab aborts input immediately if a tab left its group", async (t) => {
+test("verifyTab aborts click, hover and scroll immediately if a tab left its group", async (t) => {
   const ctx = setup(t);
   const ref = ctx.ref(await ctx.snapshot(), "button");
-  await assert.rejects(
-    ctx.driver.act(ctx.tab.id, { type: "click", ref }, { ...run, verifyTab: async () => { throw new Refusal("tab_not_in_lease"); } }),
-    { code: "tab_not_in_lease" },
-  );
+  const gone = { ...run, verifyTab: async () => { throw new Refusal("tab_not_in_lease"); } };
+  await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "click", ref }, gone), { code: "tab_not_in_lease" });
   assert.deepEqual(ctx.input().map((call) => call.params.type), ["mouseMoved"]);
+  ctx.calls.length = 0;
+  await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "hover", ref }, gone), { code: "tab_not_in_lease" });
+  await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "scroll", ref, deltaY: 100 }, gone), { code: "tab_not_in_lease" });
+  assert.deepEqual(ctx.input(), []);
 });

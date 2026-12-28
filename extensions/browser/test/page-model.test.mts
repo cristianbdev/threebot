@@ -97,12 +97,22 @@ test("what a click is for: the nearest control, its form and whether it is a rea
   const slider = el("INPUT", { type: "range" });
   const formWithControls = el("FORM", { method: "POST" }, [check, radio, slider]);
   const label = el("LABEL", { for: "c" });
-  const dom = indexDom(el("#document", {}, [form, fake, real, formWithControls, label]), "f");
+  const anchorNoHref = el("A", {}, [el("#text")]);
+  const focusableDiv = el("DIV", { tabindex: "0" });
+  const plainP = el("P", {}, [el("#text")]);
+  const slottedText = el("#text");
+  const webComp = el("MY-BUTTON", {}, [el("SPAN", {}, [slottedText])], { shadowRoots: [el("#document-fragment", {}, [el("BUTTON")])] });
+  const dom = indexDom(el("#document", {}, [form, fake, real, formWithControls, label, anchorNoHref, focusableDiv, plainP, webComp]), "f");
   const shape = describeTarget(dom, text.backendNodeId, "https://site.example/");
   assert.deepEqual([shape.controlId, shape.submits, shape.form?.method, shape.form?.payment], [pay.backendNodeId, true, "post", true]);
   assert.equal(describeTarget(dom, fake.backendNodeId, "https://site.example/").link, false);
   assert.equal(describeTarget(dom, real.backendNodeId, "https://site.example/").link, true);
   assert.equal(describeTarget(dom, label.backendNodeId, "https://site.example/").controlId, check.backendNodeId);
+  assert.equal(describeTarget(dom, anchorNoHref.backendNodeId, "https://site.example/").control, true);
+  assert.equal(describeTarget(dom, focusableDiv.backendNodeId, "https://site.example/").control, true);
+  assert.equal(describeTarget(dom, plainP.backendNodeId, "https://site.example/").control, false);
+  const slottedShape = describeTarget(dom, slottedText.backendNodeId, "https://site.example/");
+  assert.deepEqual([slottedShape.control, slottedShape.controlId], [true, webComp.backendNodeId]);
   for (const [kind, input] of [["checkbox", check], ["radio", radio], ["range", slider]] as const) {
     assert.equal(describeTarget(dom, input.backendNodeId, "https://site.example/").submits, true, kind);
   }

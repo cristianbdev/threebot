@@ -70,11 +70,10 @@ export function kindOfName(names: readonly string[], whole = false): ActionKind 
 /** A click, or Enter or Space on a control. */
 export function classifyActivation(target: Target): ActionKind | null {
   // Putting the caret in an editable field does not submit or trigger a button; Enter there is handled by `classifyKey`.
-  if (target.editable) return null;
-  if (target.form?.payment && target.submits && target.control) return "pay";
+  if (target.editable || !target.control) return null;
+  if (target.form?.payment && target.submits) return "pay";
   const named = kindOfName(target.names, target.link);
   if (named) return named;
-  if (!target.control) return null;
   if (!target.names.some((name) => name.trim())) return "unnamed";
   return target.submits && target.form?.method === "post" ? "submit" : null;
 }
@@ -85,7 +84,7 @@ export function classifyKey(key: string, modifiers: readonly string[], target: T
   if (key === "Enter") {
     if (!target) return "keyboard";
     if (command) return "send"; // Control+Enter sends in most mail and chat apps.
-    if (!target.editable) {
+    if (target.control && !target.editable) {
       const act = classifyActivation(target);
       if (act) return act;
       // Checkboxes, radios and sliders submit their owning form on Enter in Chrome.
@@ -93,14 +92,14 @@ export function classifyKey(key: string, modifiers: readonly string[], target: T
         if (target.form.payment) return "pay";
         return kindOfName(target.form.submitNames) ?? (target.form.method === "post" ? "submit" : null);
       }
-      if (target.control) return null;
+      return null;
     }
     if (target.multiline) return modifiers.includes("Shift") ? null : "send"; // Enter sends in most chats.
     if (target.search || !target.form) return target.search ? null : "submit";
     if (target.form.payment) return "pay";
     return kindOfName(target.form.submitNames) ?? (target.form.method === "post" ? "submit" : null);
   }
-  if (key === "Space" && target && !target.editable) return classifyActivation(target);
+  if (key === "Space" && target?.control && !target.editable) return classifyActivation(target);
   if (target?.editable) return null;
   // Outside a field, one letter or Delete can be the site's own shortcut (# deletes in Gmail).
   if (key === "Delete" || key === "Backspace") return "delete";
