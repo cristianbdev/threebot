@@ -65,11 +65,16 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
 
   function runFor(leaseId: string, epoch: number, deadlineMs: number, ticket: { cancelled: boolean }, tabId?: number): Run {
     let deadline = Date.now() + deadlineMs;
+    const guard = () => {
+      if (ticket.cancelled) throw new Refusal("device_offline");
+      leases.guard(leaseId, epoch, tabId);
+      if (Date.now() > deadline) throw new Refusal("timeout");
+    };
     return {
-      guard() {
-        if (ticket.cancelled) throw new Refusal("device_offline");
-        leases.guard(leaseId, epoch, tabId);
-        if (Date.now() > deadline) throw new Refusal("timeout");
+      guard,
+      verifyTab: tabId === undefined ? undefined : async () => {
+        guard();
+        await leases.verifyTab(leaseId, epoch, tabId);
       },
       policy() {
         const policy = link.policy();
@@ -196,21 +201,29 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   });
 
   // Chrome only wakes a worker for listeners registered while it starts; each one waits for the stored state.
+  // Group-membership events sync at once (never debounced); URL-only noise is throttled so it can't starve sync.
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => void leases.sync(), SYNC_DELAY_MS);
+    if (syncTimer !== undefined) return;
+    syncTimer = setTimeout(() => { syncTimer = undefined; void leases.sync(); }, SYNC_DELAY_MS);
+  };
+  const syncNow = () => {
+    if (syncTimer !== undefined) { clearTimeout(syncTimer); syncTimer = undefined; }
+    void leases.sync();
   };
   chrome.tabs.onCreated.addListener((tab) => {
     if (tab.id !== undefined && tab.openerTabId !== undefined) void leases.opened(tab.id, tab.openerTabId);
     changed();
   });
-  chrome.tabs.onUpdated.addListener((_, change) => { if (change.url !== undefined || change.groupId !== undefined) changed(); });
-  chrome.tabs.onRemoved.addListener((tabId) => { driver.forget(tabId); changed(); });
+  chrome.tabs.onUpdated.addListener((_, change) => {
+    if (change.groupId !== undefined) syncNow();
+    else if (change.url !== undefined) changed();
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => { driver.forget(tabId); syncNow(); });
   chrome.tabs.onReplaced.addListener((added, removed) => { driver.forget(removed); void leases.replaced(added, removed); });
-  chrome.tabs.onAttached.addListener(changed);
-  chrome.tabs.onDetached.addListener(changed);
-  chrome.tabGroups.onRemoved.addListener(changed);
+  chrome.tabs.onAttached.addListener(syncNow);
+  chrome.tabs.onDetached.addListener(syncNow);
+  chrome.tabGroups.onRemoved.addListener(syncNow);
   chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === RETRY_ALARM) void link.ensure(); });
   chrome.runtime.onStartup.addListener(() => void link.ensure());
   chrome.runtime.onInstalled.addListener(() => void link.ensure());

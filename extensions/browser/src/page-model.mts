@@ -218,6 +218,8 @@ export function renderSnapshot(input: {
 
 const CONTROL_ROLES = new Set(["button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "checkbox", "radio", "switch", "option"]);
 const TEXT_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "time", "week"]);
+/** Inputs whose Enter submits their owning form in Chrome (beyond text inputs). */
+const SUBMIT_INPUTS = new Set([...TEXT_INPUTS, "checkbox", "radio", "range", "color"]);
 const inputType = (node: DomNode) => (node.attrs.type ?? "").toLowerCase();
 
 function isControl(node: DomNode): boolean {
@@ -256,7 +258,7 @@ export function describeTarget(dom: Dom, id: number, frameUrl: string): Shape {
     ? [...dom.values()].find((entry) => entry.name === "FORM" && entry.frameId === node.frameId && entry.attrs.id === node.attrs.form)
     : [...ancestors(dom, node.id)].find((entry) => entry.name === "FORM" && entry.frameId === node.frameId);
   let form: Shape["form"] = null;
-  const submits = !!owner && (isSubmitter(node) || textInput);
+  const submits = !!owner && (isSubmitter(node) || (node.name === "INPUT" && SUBMIT_INPUTS.has(inputType(node))));
   if (owner) {
     const fields = [...dom.values()].filter((entry) => entry.frameId === owner.frameId
       && (entry.attrs.form ? entry.attrs.form === owner.attrs.id : inside(dom, entry.id, owner.id)));

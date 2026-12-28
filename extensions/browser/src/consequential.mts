@@ -57,20 +57,24 @@ const MATCHERS = WORDS.map(([kind, words]) => {
   return [kind, new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "iu"), new RegExp(`^\\s*(?:${any})\\s*$`, "imu")] as const;
 });
 
+/** On navigation links, pay/delete words always match inside the label ("Buy now", "Delete repository"); softer verbs require the whole label so "Release notes" stays quiet. */
+const ALWAYS_INSIDE_KINDS = new Set<ActionKind>(["pay", "delete"]);
+
 export function kindOfName(names: readonly string[], whole = false): ActionKind | null {
   const text = names.join(" \n ").normalize("NFC");
-  for (const [kind, inside, alone] of MATCHERS) if ((whole ? alone : inside).test(text)) return kind;
+  for (const [kind, inside, alone] of MATCHERS) if ((whole && !ALWAYS_INSIDE_KINDS.has(kind) ? alone : inside).test(text)) return kind;
   for (const [kind, parts] of PARTS) if (parts.some((part) => text.includes(part))) return kind;
   return null;
 }
 
 /** A click, or Enter or Space on a control. */
 export function classifyActivation(target: Target): ActionKind | null {
-  // A field submits its form with Enter, not with a click: `classifyKey` asks then.
+  // Putting the caret in an editable field does not submit or trigger a button; Enter there is handled by `classifyKey`.
+  if (target.editable) return null;
   if (target.form?.payment && target.submits && target.control) return "pay";
-  if (!target.control) return null; // Putting the caret in a field or clicking plain text.
   const named = kindOfName(target.names, target.link);
   if (named) return named;
+  if (!target.control) return null;
   if (!target.names.some((name) => name.trim())) return "unnamed";
   return target.submits && target.form?.method === "post" ? "submit" : null;
 }
@@ -81,13 +85,22 @@ export function classifyKey(key: string, modifiers: readonly string[], target: T
   if (key === "Enter") {
     if (!target) return "keyboard";
     if (command) return "send"; // Control+Enter sends in most mail and chat apps.
-    if (target.control && !target.editable) return classifyActivation(target);
+    if (!target.editable) {
+      const act = classifyActivation(target);
+      if (act) return act;
+      // Checkboxes, radios and sliders submit their owning form on Enter in Chrome.
+      if (target.submits && target.form) {
+        if (target.form.payment) return "pay";
+        return kindOfName(target.form.submitNames) ?? (target.form.method === "post" ? "submit" : null);
+      }
+      if (target.control) return null;
+    }
     if (target.multiline) return modifiers.includes("Shift") ? null : "send"; // Enter sends in most chats.
     if (target.search || !target.form) return target.search ? null : "submit";
     if (target.form.payment) return "pay";
     return kindOfName(target.form.submitNames) ?? (target.form.method === "post" ? "submit" : null);
   }
-  if (key === "Space" && target?.control && !target.editable) return classifyActivation(target);
+  if (key === "Space" && target && !target.editable) return classifyActivation(target);
   if (target?.editable) return null;
   // Outside a field, one letter or Delete can be the site's own shortcut (# deletes in Gmail).
   if (key === "Delete" || key === "Backspace") return "delete";

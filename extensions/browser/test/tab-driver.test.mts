@@ -4,7 +4,7 @@ import { test, type TestContext } from "node:test";
 import { fromWirePolicy } from "../../../shared/browser-protocol.mts";
 import type { RawDomNode, RawFrameTree } from "../src/page-model.mts";
 import { createTabDriver } from "../src/tab-driver.mts";
-import type { Run } from "../src/types.mts";
+import { Refusal, type Run } from "../src/types.mts";
 import { fakeChrome, tick } from "./fake-chrome.mts";
 
 const SITE = "https://site.example/", BLOCKED = "https://bank.example/";
@@ -129,4 +129,40 @@ test("a dialog of a page the Bot may not use is cancelled", async (t) => {
   };
   assert.equal(await leave(SITE), true);
   assert.equal(await leave(BLOCKED), false);
+});
+
+test("dialogs between commands are left alone, and confirm loops are capped", async (t) => {
+  const ctx = setup(t);
+  await ctx.snapshot();
+  // Between commands (no active handler), a page's own confirm() is not cancelled silently.
+  ctx.calls.length = 0;
+  ctx.emit("Page.javascriptDialogOpening", { type: "confirm", url: SITE, message: "Stay?" });
+  await tick();
+  assert.equal(ctx.calls.some((call) => call.method === "Page.handleJavaScriptDialog"), false);
+
+  // During a command, a confirm() loop stops asking after refusal/cap.
+  let asked = 0;
+  const loopingRun = {
+    ...run,
+    async ask() { asked++; throw new Refusal("refused_by_user"); },
+  };
+  const ref = ctx.ref(await ctx.snapshot(), "button");
+  let fired = false;
+  ctx.page.on["Input.dispatchMouseEvent"] = () => {
+    if (fired || ctx.calls.at(-1)?.params?.type !== "mousePressed") return;
+    fired = true;
+    for (let i = 0; i < 6; i++) ctx.emit("Page.javascriptDialogOpening", { type: "confirm", url: SITE, message: `Loop ${i}` });
+  };
+  await ctx.driver.act(ctx.tab.id, { type: "click", ref }, loopingRun);
+  assert.equal(asked, 3);
+});
+
+test("verifyTab aborts input immediately if a tab left its group", async (t) => {
+  const ctx = setup(t);
+  const ref = ctx.ref(await ctx.snapshot(), "button");
+  await assert.rejects(
+    ctx.driver.act(ctx.tab.id, { type: "click", ref }, { ...run, verifyTab: async () => { throw new Refusal("tab_not_in_lease"); } }),
+    { code: "tab_not_in_lease" },
+  );
+  assert.deepEqual(ctx.input().map((call) => call.params.type), ["mouseMoved"]);
 });

@@ -93,11 +93,17 @@ test("what a click is for: the nearest control, its form and whether it is a rea
   const fake = el("A", { href: "#" });
   const real = el("A", { href: "/notes" });
   const check = el("INPUT", { type: "checkbox", id: "c" });
+  const radio = el("INPUT", { type: "radio" });
+  const slider = el("INPUT", { type: "range" });
+  const formWithControls = el("FORM", { method: "POST" }, [check, radio, slider]);
   const label = el("LABEL", { for: "c" });
-  const dom = indexDom(el("#document", {}, [form, fake, real, check, label]), "f");
+  const dom = indexDom(el("#document", {}, [form, fake, real, formWithControls, label]), "f");
   const shape = describeTarget(dom, text.backendNodeId, "https://site.example/");
   assert.deepEqual([shape.controlId, shape.submits, shape.form?.method, shape.form?.payment], [pay.backendNodeId, true, "post", true]);
   assert.equal(describeTarget(dom, fake.backendNodeId, "https://site.example/").link, false);
   assert.equal(describeTarget(dom, real.backendNodeId, "https://site.example/").link, true);
   assert.equal(describeTarget(dom, label.backendNodeId, "https://site.example/").controlId, check.backendNodeId);
+  for (const [kind, input] of [["checkbox", check], ["radio", radio], ["range", slider]] as const) {
+    assert.equal(describeTarget(dom, input.backendNodeId, "https://site.example/").submits, true, kind);
+  }
 });

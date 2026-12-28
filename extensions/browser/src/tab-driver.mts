@@ -16,7 +16,8 @@ type Page = { conn: Connection; root: string; frames: Map<string, Frame>; dom: M
 type Element = { sessionId: string | null; dom: Dom; id: number; frame: Frame };
 type TabState = { refs: Map<string, Ref>; memory: Set<string>; typedAt: number; restored?: Promise<void> };
 /** What one command has done: once `sent`, a failure can't promise that nothing happened. */
-type Command = { sent: boolean; notes: string[]; dialogs: Promise<boolean>[] };
+type Command = { sent: boolean; notes: string[]; dialogs: Promise<boolean>[]; dialogAsks?: number; dialogCapped?: boolean };
+const MAX_DIALOG_ASKS = 3;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Page text shown to the person: quoted, no control or bidi characters, short. */
@@ -239,8 +240,13 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     const control = !!shape.control && !shape.editable && hit.dom.get(shape.controlId)!.name !== "SELECT";
     const names: string[] = [];
     for (const [element, id] of [[named, named.id], [hit, hit.id], [hit, shape.controlId]] as const) names.push(await axName(page, element.sessionId, id));
-    // A clickable element without a role gets no accessible name from what it says.
-    if (control && !["INPUT", "TEXTAREA"].includes(hit.dom.get(shape.controlId)!.name)) names.push(textOf(hit.dom, shape.controlId));
+    // Clickable elements without a role (e.g. a <div>, <a> without href, or slotted text in a web component)
+    // get no accessible name from what they say; include their visible text unless the target is an input field.
+    const controlTag = hit.dom.get(shape.controlId)!.name;
+    if (!shape.editable && !["INPUT", "TEXTAREA", "SELECT"].includes(controlTag)) {
+      names.push(textOf(hit.dom, shape.controlId));
+      if (hit.id !== shape.controlId) names.push(textOf(hit.dom, hit.id));
+    }
     const submitNames: string[] = [];
     for (const id of shape.form?.submitIds ?? []) submitNames.push(await axName(page, hit.sessionId, id) || textOf(hit.dom, id) || hit.dom.get(id)!.attrs.value || "");
     const form = shape.form ? { method: shape.form.method, payment: shape.form.payment, submitNames } : null;
@@ -294,6 +300,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     if (moved(await framesNow(page.conn, run), page.frames)) throw new Refusal("stale_ref");
     if (!isAncestor(page, await hitAt(page, point), target)) throw new Refusal("obscured");
     run.guard();
+    await run.verifyTab?.();
     command.sent = true;
     try { await page.conn.send(null, "Input.dispatchMouseEvent", { ...at, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 }); }
     // Always as a pair, so the page is never left with a button held.
@@ -311,6 +318,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     const base = { key: value, code, windowsVirtualKeyCode: vk, modifiers: bits };
     const typed = plain ? text : undefined;
     run.guard();
+    await run.verifyTab?.();
     command.sent = true;
     await page.conn.send(sessionId, "Input.dispatchKeyEvent", {
       ...base, type: typed ? "keyDown" : "rawKeyDown", ...(typed ? { text: typed, unmodifiedText: typed } : {}),
@@ -361,7 +369,18 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
         if (dialog.type === "beforeunload") return leaving;
         if (dialog.type === "prompt") { command.notes.push(`The page asked for text: ${said}. It was cancelled.`); return false; }
         // Accepting is acting: the tab may have left the group, or control changed hands, while the person was asked.
+        // Cap confirm() prompts per command (and stop after a refusal) so a confirm() loop can't flood the user.
+        const asks = (command.dialogAsks ?? 0) + 1;
+        command.dialogAsks = asks;
+        if (command.dialogCapped || asks > MAX_DIALOG_ASKS) {
+          if (!command.dialogCapped) {
+            command.dialogCapped = true;
+            command.notes.push("The page opened too many confirmation dialogs; the rest were cancelled.");
+          }
+          return false;
+        }
         const yes = await run.ask({ type: "dialog", text: quote(dialog.message), host: hostOf(dialog.url) }).then(() => run.guard()).then(() => true, () => false);
+        if (!yes) command.dialogCapped = true;
         command.notes.push(`The page asked to confirm: ${said}. ${yes ? "The user accepted." : "It was cancelled: the user didn't accept."}`);
         return yes;
       })();
@@ -457,6 +476,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
         if (!action.text) return;
         await confirmFocus(page, element);
         run.guard();
+        await run.verifyTab?.();
         command.sent = true;
         await page.conn.send(element.sessionId, "Input.insertText", { text: action.text });
         return;
@@ -544,6 +564,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     await sleep(Math.max(0, tab.typedAt + 1100 - Date.now()));
     for (const char of target.label) {
       run.guard();
+      await run.verifyTab?.();
       command.sent = true;
       await page.conn.send(element.sessionId, "Input.dispatchKeyEvent", { type: "char", text: char });
     }

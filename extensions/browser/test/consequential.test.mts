@@ -11,6 +11,13 @@ test("clicks", () => {
   assert.equal(classifyActivation({ ...base, link: true, names: ["Release notes"] }), null);
   assert.equal(classifyActivation({ ...base, link: true, names: ["Delete"] }), "delete");
   assert.equal(classifyActivation({ ...base, link: true, names: ["Delete account"] }), "delete");
+  assert.equal(classifyActivation({ ...base, link: true, names: ["Buy now"] }), "pay");
+  assert.equal(classifyActivation({ ...base, link: true, names: ["Pay $50"] }), "pay");
+  assert.equal(classifyActivation({ ...base, link: true, names: ["Delete repository"] }), "delete");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay $50"] }), "pay");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Delete"] }), "delete");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Plain text"] }), null);
+  assert.equal(classifyActivation({ ...base, control: false, names: [""] }), null);
   assert.equal(classifyActivation(base), null);
   assert.equal(classifyActivation({ ...base, names: ["", " "] }), "unnamed");
   assert.equal(classifyActivation({ ...base, names: ["wrapper", "Delete"] }), "delete");
@@ -32,7 +39,11 @@ test("keys", () => {
   assert.equal(classifyKey("Enter", [], field), "submit");
   assert.equal(classifyKey("Enter", [], { ...field, form: { method: "get", payment: false, submitNames: ["Buscar"] } }), null);
   assert.equal(classifyKey("Enter", [], { ...field, form: { method: "get", payment: false, submitNames: ["Delete"] } }), "delete");
+  // Enter on a checkbox, radio or slider submits its owning form in Chrome.
+  assert.equal(classifyKey("Enter", [], { ...base, names: ["I agree"], submits: true, form: { method: "post", payment: true, submitNames: [] } }), "pay");
+  assert.equal(classifyKey("Enter", [], { ...base, names: ["I agree"], submits: true, form: { method: "get", payment: false, submitNames: ["Delete account"] } }), "delete");
   assert.equal(classifyKey("Space", [], { ...base, names: ["Pay"] }), "pay");
+  assert.equal(classifyKey("Space", [], { ...base, control: false, names: ["Send"] }), "send");
   assert.equal(classifyKey("a", ["Control"], field), null);
   assert.equal(classifyKey("#", [], null), "keyboard");
   assert.equal(classifyKey("Delete", [], null), "delete");

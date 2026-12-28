@@ -46,6 +46,8 @@ export type AskedQuestion = Question & { id: string; bot: Bot; leaseId: string; 
 export type Run = {
   /** Throws human_in_control, lease_ended or stale_epoch, and once the deadline has passed. Right before each input. */
   guard(): void;
+  /** Checks live Chrome tab membership (e.g. tab dragged out of the group) right before sending input. */
+  verifyTab?(): Promise<void>;
   /** Null until the gateway sends it on this connection: with null, nothing runs. */
   policy(): UrlPolicy;
   /** Resolves only on yes; otherwise throws refused_by_user or confirmation_timeout. Restarts the deadline. */

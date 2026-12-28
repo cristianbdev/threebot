@@ -134,9 +134,11 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
     else if (method === "Page.screencastVisibilityChanged") tab.seen?.(params.visible);
     else if (method === "Page.screencastFrame") void raw(tab, sessionId, "Page.screencastFrameAck", { sessionId: params.sessionId }, 5000).catch(() => {});
     else if (method === "Page.javascriptDialogOpening") {
+      // Between commands (no active handler) leave the page's own dialog alone for the human.
+      if (!tab.onDialog) return;
       tab.dialogs++;
       const dialog: Dialog = { type: params.type, message: String(params.message ?? ""), url: String(params.url ?? "") };
-      void Promise.resolve(tab.onDialog?.(dialog) ?? false).catch(() => false)
+      void Promise.resolve(tab.onDialog(dialog)).catch(() => false)
         .then((accept) => raw(tab, sessionId, "Page.handleJavaScriptDialog", { accept }, 5000)).catch(() => {})
         .finally(() => { tab.dialogs--; });
     }

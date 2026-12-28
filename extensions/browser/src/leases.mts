@@ -315,6 +315,18 @@ export function createLeases(deps: LeaseDeps) {
       if (lease.epoch !== epoch) throw new Refusal("stale_epoch");
       if (tabId !== undefined && (emptied.has(leaseId) || !lease.tabs.some((tab) => tab.tabId === tabId))) throw new Refusal("tab_not_in_lease");
     },
+    /** Live group-membership check right before input, so a dragged-out tab stops at once even before listeners run. */
+    async verifyTab(leaseId: string, epoch: number, tabId: number) {
+      const lease = held(leaseId);
+      if (lease.control === "human") throw new Refusal("human_in_control");
+      if (lease.epoch !== epoch) throw new Refusal("stale_epoch");
+      if (emptied.has(leaseId) || !lease.tabs.some((tab) => tab.tabId === tabId)) throw new Refusal("tab_not_in_lease");
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab || tab.groupId !== lease.tabGroupId) {
+        void sync();
+        throw new Refusal("tab_not_in_lease");
+      }
+    },
   };
 }
 export type Leases = ReturnType<typeof createLeases>;
