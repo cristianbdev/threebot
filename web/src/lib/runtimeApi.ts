@@ -807,6 +807,13 @@ const pickInstance = (state: WorkState) => state.instance;
 export const useRuntimeCheckpoints = (threadId: string | null): Checkpoint[] => useWorkValue(threadId, pickCheckpoints, NO_CHECKPOINTS);
 /** The provider instance the conversation runs on, from T3's thread model selection. Null reads nothing. */
 export const useRuntimeInstance = (threadId: string | null): string => useWorkValue(threadId, pickInstance, "");
+/** Reads the current goal source from an already-viewed work stream without opening a new one. */
+export function useRuntimeGoal(threadId: string | null): GoalSource | null {
+  const existing = threadId ? work.get(threadId) : undefined;
+  const active = existing?.viewed ? existing : null;
+  const get = useCallback(() => (active ? currentGoal(active.getSnapshot()) : null), [active]);
+  return useSyncExternalStore(active ? active.subscribe : noSubscription, get, get);
+}
 export function useRuntimePlan(threadId: string, planId: string) {
   const source = useMemo(() => runtimeWork(threadId), [threadId]);
   const getPlan = useCallback(
