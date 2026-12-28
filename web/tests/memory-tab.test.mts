@@ -26,6 +26,8 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { MemoryTab } from ${JSON.stringify(`${src}components/Memory.tsx`)};
+      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
+      export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { environmentT3, t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:memory-tab-tests", write: false },
@@ -33,7 +35,7 @@ const bundle = await buildOnce({
 const testDir = await mkdtemp(join(tmpdir(), "bot-memory-tab-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, MemoryTab, useApp, environmentT3, t3 } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, MemoryTab, I18nProvider, zhCN, useApp, environmentT3, t3 } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 
 const bot = { slug: "alpha", name: "Alpha", mainThreadId: "t-alpha" };
@@ -679,4 +681,22 @@ test("the Memory tab names what a 24 KB cut drops from the instructions file", a
   await settle();
   assert.equal(warning()?.getAttribute("role"), "alert");
   assert.match(warning()?.textContent ?? "", /your standing instructions, Threebot’s guide to its tools and Alpha’s memory\./u);
+});
+
+test("the Memory tab and its editor render in zh-CN", async () => {
+  await act(async () => {
+    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(MemoryTab, { bot })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settle();
+  assert.match(host.textContent ?? "", /记忆/);
+  assert.match(section("Alpha")?.textContent ?? "", /新会话自动加载/);
+  assert.match(host.textContent ?? "", /自动整理/);
+  assert.match(host.textContent ?? "", /让 Alpha 整理/);
+  await click(button("编辑", section("Alpha")!));
+  const editor = section("Alpha")!.querySelector("textarea") as HTMLTextAreaElement;
+  assert.equal(editor.getAttribute("aria-label"), "编辑 Alpha 的记忆");
+  assert.match(section("Alpha")?.textContent ?? "", /草稿 · 新会话自动加载/);
+  assert.ok(button("保存", section("Alpha")!));
+  assert.ok(button("取消", section("Alpha")!));
 });

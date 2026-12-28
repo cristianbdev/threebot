@@ -8,9 +8,18 @@ import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
 import { draftSize, INSTRUCTIONS_EXAMPLE, instructionsApi, type InstructionFile } from "../lib/instructions";
 import type { Bot } from "../lib/types";
+import { useFormat, useT } from "../i18n";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
+
+const PERM_TOKEN = "\u0000PERMS\u0000";
+
+function renderWithClear(text: string) {
+  const parts = text.split("/clear");
+  if (parts.length === 1) return text;
+  return parts.flatMap((part, i) => (i === 0 ? [part] : [<span key={i} className="font-mono">/clear</span>, part]));
+}
 
 const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
@@ -21,6 +30,8 @@ const words = (text: string) => {
 
 /** Details › Instructions: the owner's part of AGENTS.md, as Markdown that both of you edit. */
 export function InstructionsTab({ bot }: { bot: Bot }) {
+  const t = useT();
+  const format = useFormat();
   const [file, setFile] = useState<InstructionFile | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
@@ -53,9 +64,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         setBase(next.revision);
       }
     } catch (cause) {
-      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : "Couldn't load instructions");
+      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : t("bots.instructions.loadError"));
     }
-  }, [bot.slug]);
+  }, [bot.slug, t]);
 
   useEffect(() => {
     requestId.current++;
@@ -134,7 +145,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
       }
       toast(result.message);
     } catch (cause) {
-      if (shownSlug.current === slug && id === requestId.current) toast(cause instanceof Error ? cause.message : "Couldn't save instructions");
+      if (shownSlug.current === slug && id === requestId.current) toast(cause instanceof Error ? cause.message : t("bots.instructions.saveError"));
     } finally {
       if (id === requestId.current) setSaving(false);
     }
@@ -149,7 +160,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   };
 
   if (!file && !error) return <div className="grid h-32 place-items-center text-muted"><Spinner /></div>;
-  if (!file) return <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't load instructions: {error} <button className="ml-2 underline" onClick={() => void load()}>Retry</button></div>;
+  if (!file) return <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">{t("bots.instructions.loadErrorInline", { error })} <button className="ml-2 underline" onClick={() => void load()}>{t("common.retry")}</button></div>;
 
   // The same arithmetic the gateway uses when it saves, separator and section heading included.
   const { totalBytes, overBy, rulesOverBy } = draftSize(file, draft);
@@ -161,56 +172,57 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   const overWarn = totalBytes > file.warnAt;
   const unchanged = draft === file.text && !conflict;
   const lengthError = tooManyChars
-    ? `Too long. Shorten it to ${file.maxChars.toLocaleString()} characters or fewer.`
+    ? t("bots.instructions.tooLongChars", { max: format.formatNumber(file.maxChars) })
     : rulesOverBy > 0
-      ? `Too long: this would push Threebot’s safety rules past the first ${cutAt} of ${file.totalFile ?? "the file"}, which is all some AI providers read. Shorten it by ${rulesOverBy.toLocaleString()} bytes.`
+      ? t("bots.instructions.tooLongRules", { cut: cutAt, file: file.totalFile ?? t("bots.instructions.theFile"), bytes: format.formatNumber(rulesOverBy) })
       : tooManyBytes
-        ? `The file would be ${formatBytes(totalBytes)}; the limit is ${formatBytes(maxTotalBytes)}.`
+        ? t("bots.instructions.tooLongBytes", { size: formatBytes(totalBytes), limit: formatBytes(maxTotalBytes!) })
         : "";
   // An older, longer text may still be saved shorter; it goes after the rules, where a cut reaches it.
   const sizeNote = overBy > 0
-    ? `Instructions this long go after Threebot’s safety rules, so providers that read only the first ${cutAt} (Antigravity) miss part of them. Shorten them by ${overBy.toLocaleString()} bytes to put them first again.`
+    ? t("bots.instructions.rulesAfterNote", { cut: cutAt, bytes: format.formatNumber(overBy) })
     : overWarn
-      ? `At ${formatBytes(totalBytes)}, some AI providers may cut the end of this file (Antigravity reads 24 KB, Codex 32 KB). Your instructions and the safety rules stay in the part they read; what goes is the end: Threebot’s guide to its tools, then ${bot.name}’s memory. Consider tightening it, or trim memory.`
+      ? t("bots.instructions.overWarnNote", { size: formatBytes(totalBytes), bot: bot.name })
       : "";
   const hasInstructions = file.text.trim().length > 0;
+  const [beforePerms, afterPerms = ""] = t("bots.instructions.boundaryNoteFull", { permissions: PERM_TOKEN }).split(PERM_TOKEN);
 
   return (
     <>
       <div className="instructions-pane">
         <div className="mb-1 flex items-center gap-2">
-          <h2 className="pane-title instructions-title text-[18px] font-medium">Instructions</h2>
+          <h2 className="pane-title instructions-title text-[18px] font-medium">{t("bots.instructions.title")}</h2>
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
-            <Pencil size={13} /> {hasInstructions ? "Edit" : "Write"}
+            <Pencil size={13} /> {hasInstructions ? t("common.edit") : t("bots.instructions.write")}
           </Pill>
-          <Pill variant="soft" className="instructions-refresh h-8" onClick={() => void load()} aria-label="Refresh instructions" title="Refresh"><RefreshCw size={13} /></Pill>
+          <Pill variant="soft" className="instructions-refresh h-8" onClick={() => void load()} aria-label={t("bots.instructions.refreshAria")} title={t("common.refresh")}><RefreshCw size={13} /></Pill>
         </div>
-        <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">How {bot.name} should work, in your words. Every new session reads this.</p>
+        <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">{t("bots.instructions.intro", { bot: bot.name })}</p>
 
-        <section className="instructions-section" aria-label="Standing instructions">
+        <section className="instructions-section" aria-label={t("bots.instructions.sectionAria")}>
 
-          {error && <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't refresh instructions: {error} <button className="ml-2 underline" onClick={() => void load()}>Retry</button></div>}
+          {error && <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">{t("bots.instructions.refreshErrorInline", { error })} <button className="ml-2 underline" onClick={() => void load()}>{t("common.retry")}</button></div>}
           {projectDocWarning && <p role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-attention">
-            Codex may not read all your rules. {projectDocWarning.file} is {projectDocWarning.bytes.toLocaleString()} bytes, above Codex’s default limit of {projectDocWarning.limitBytes.toLocaleString()} bytes. Shorten your instructions or check your Codex settings.
+            {t("bots.instructions.codexWarning", { file: projectDocWarning.file, bytes: format.formatNumber(projectDocWarning.bytes), limit: format.formatNumber(projectDocWarning.limitBytes) })}
           </p>}
-          <InstructionsSizeWarning botName={bot.name} file={file.totalFile ?? "AGENTS.md"} bytes={file.totalBytes} warnAt={file.warnAt} cutAt={file.cutAt} clipped={file.clipped} fix={`Trim ${bot.name}’s memory in the Memory tab, or shorten these instructions.`} />
+          <InstructionsSizeWarning botName={bot.name} file={file.totalFile ?? "AGENTS.md"} bytes={file.totalBytes} warnAt={file.warnAt} cutAt={file.cutAt} clipped={file.clipped} fix={t("bots.instructions.sizeWarning.fixInstructions", { bot: bot.name })} />
 
           {hasInstructions ? (
             <div className="instructions-preview memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div>
           ) : (
             <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
-              <p className="text-fg">No instructions yet.</p>
-              <p className="mt-1 mb-3">Say what {bot.name} is for, what it shouldn't do, and how it talks. For example:</p>
+              <p className="text-fg">{t("bots.instructions.emptyTitle")}</p>
+              <p className="mt-1 mb-3">{t("bots.instructions.emptyBody", { bot: bot.name })} {t("bots.instructions.emptyExampleSuffix")}</p>
               <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">{INSTRUCTIONS_EXAMPLE}</pre>
             </div>
           )}
 
-          <p className="instructions-section-meta mt-2">{file.path} · {words(file.text).toLocaleString()} words</p>
-          {saved && <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">{projectDocWarning ? "Saved." : "Saved. The next session will read it."}</p>}
+          <p className="instructions-section-meta mt-2">{file.path} · {t("bots.instructions.wordCount", { count: words(file.text) })}</p>
+          {saved && <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">{projectDocWarning ? t("bots.instructions.savedShort") : t("bots.instructions.saved")}</p>}
         </section>
 
         <p className="instructions-how text-[12px] leading-relaxed text-muted">
-          This adds to what Threebot already tells every Bot. It can't turn off the Vault or the rules in <button type="button" className="text-fg underline underline-offset-2" onClick={() => { useApp.setState({ settingsPane: "permissions" }); openDialog("settings"); }}>Settings › Permissions</button>. To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys here; use the Vault.
+          {renderWithClear(beforePerms)}<button type="button" className="text-fg underline underline-offset-2" onClick={() => { useApp.setState({ settingsPane: "permissions" }); openDialog("settings"); }}>{t("bots.instructions.permissionsLink")}</button>{renderWithClear(afterPerms)}
         </p>
       </div>
 

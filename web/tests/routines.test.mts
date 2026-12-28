@@ -12,9 +12,9 @@ const window = domWindow(new Window({ url: 'http://routines.test' }));
 for (const key of ['window','document','navigator','HTMLElement','Element','Node','Event','MouseEvent','localStorage','requestAnimationFrame','cancelAnimationFrame','IntersectionObserver']) Object.defineProperty(globalThis,key,{configurable:true,value:window[key]});
 globalThis.getComputedStyle = window.getComputedStyle.bind(window); globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL('../src/',import.meta.url));
-const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, DetailsRoutinesTab, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {modelWithDetail} from ${JSON.stringify(src+'components/ModelPicker.tsx')}; export {useApp} from ${JSON.stringify(src+'store.ts')}; export {refreshRoutineRuns} from ${JSON.stringify(src+'store/routineRuns.ts')}; export {t3, T3RpcError, environmentT3} from ${JSON.stringify(src+'lib/t3.ts')}; export {resetT3Features} from ${JSON.stringify(src+'lib/t3Extensions.ts')};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
+const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, DetailsRoutinesTab, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {modelWithDetail} from ${JSON.stringify(src+'components/ModelPicker.tsx')}; export {useApp} from ${JSON.stringify(src+'store.ts')}; export {refreshRoutineRuns} from ${JSON.stringify(src+'store/routineRuns.ts')}; export {t3, T3RpcError, environmentT3} from ${JSON.stringify(src+'lib/t3.ts')}; export {resetT3Features} from ${JSON.stringify(src+'lib/t3Extensions.ts')}; export {I18nProvider} from ${JSON.stringify(src+'i18n/index.tsx')}; export {catalog as zhCN} from ${JSON.stringify(fileURLToPath(new URL('../../shared/i18n/locales/zh-CN.mts', import.meta.url)))};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
 const temp = await mkdtemp(join(tmpdir(),'bot-routine-tests-')); const file=join(temp,'test.mjs'); await writeFile(file,entryChunk(bundle).code);
-const {createElement:h,act,createRoot,chatDraft,Details,DetailsRoutinesTab,RoutineDetail,RoutineRow,modelWithDetail,useApp,t3,T3RpcError,resetT3Features,...r} = await import(pathToFileURL(file).href);
+const {createElement:h,act,createRoot,chatDraft,Details,DetailsRoutinesTab,RoutineDetail,RoutineRow,modelWithDetail,useApp,t3,T3RpcError,resetT3Features,I18nProvider,zhCN,...r} = await import(pathToFileURL(file).href);
 after(async()=>{for(const c of channels){c.port1.close();c.port2.close();}await window.happyDOM.close();await rm(temp,{recursive:true,force:true});});
 const model={instanceId:'provider',model:'example',options:[{id:'effort',value:'high'}]};
 const bot={slug:'lab',name:'Lab',projectId:'project',mainThreadId:'thread',model};
@@ -1858,4 +1858,19 @@ test('DetailsRoutinesTab collapses completed one-shots, keeps actionable items v
   await click(confirmBtn);
   assert.deepEqual(deleted, ['once-done-a', 'once-done-b']);
   assert.deepEqual(useApp.getState().tasks.map((task: any) => task.id), ['rec-paused', 'once-failed', 'once-attn']);
+});
+
+test('routine detail and row render in zh-CN', async () => {
+  await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineDetail, { bot, task: original, onBack() {}, onEdit() {} })));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const text = host.textContent ?? '';
+  assert.match(text, /指令/);
+  assert.match(text, /运行时间/);
+  assert.match(text, /运行位置/);
+  assert.match(text, /通知/);
+  assert.match(text, /历史记录/);
+  assert.ok(button('恢复'));
+  await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineRow, { task: { ...original, enabled: true, lastRunStatus: 'failed' }, onOpen() {} })));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.match(host.textContent ?? '', /失败 · /);
 });

@@ -24,13 +24,15 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { InstructionsTab } from ${JSON.stringify(`${src}components/Instructions.tsx`)};
+      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
+      export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:instructions-tab-tests", write: false },
 });
 const testDir = await mkdtemp(join(tmpdir(), "bot-instructions-tab-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, InstructionsTab, useApp } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, InstructionsTab, I18nProvider, zhCN, useApp } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 
 const bot = { slug: "alpha", name: "Alpha", label: "Code reviewer" } as any;
@@ -407,4 +409,26 @@ test("the size warning names what a 24 KB cut drops, and is an alert when it is 
   disk.clipped = ["rules", "memory"];
   await click(host.querySelector('button[aria-label="Refresh instructions"]')!);
   assert.match(host.querySelector(".instructions-size-warning")?.textContent ?? "", /Threebot’s safety rules and Alpha’s memory/u);
+});
+
+test("the Instructions tab and editor render in zh-CN", async () => {
+  disk.text = "";
+  await act(async () => {
+    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(InstructionsTab, { bot })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settle();
+  assert.match(host.textContent ?? "", /还没有指令/);
+  assert.match(host.textContent ?? "", /设置 › 权限/);
+  assert.match(host.textContent ?? "", /保险库/);
+  assert.ok(button("编写"));
+  await click(button("编写"));
+  const modal = dialog();
+  assert.ok(modal);
+  assert.match(modal.textContent ?? "", /编辑指令/);
+  assert.equal(modal.querySelector("textarea")?.getAttribute("aria-label"), "编辑指令");
+  assert.match(modal.textContent ?? "", /预览/);
+  assert.match(modal.textContent ?? "", /字符/);
+  assert.ok(button("保存", modal));
+  assert.ok(button("取消", modal));
 });
