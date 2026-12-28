@@ -289,7 +289,6 @@ export function createSettingsRoutes({
   settingsStore,
   auth,
   botsRoot,
-  sandboxMode,
   remoteOnly,
   hasLocalToken,
   executorPublicUrl,
@@ -319,7 +318,6 @@ export function createSettingsRoutes({
   settingsStore: SettingsStore;
   auth: GatewayAuth;
   botsRoot: string;
-  sandboxMode: string;
   remoteOnly: boolean;
   hasLocalToken: () => boolean;
   executorPublicUrl: () => Promise<string | null>;
@@ -368,7 +366,8 @@ export function createSettingsRoutes({
       accessLogout: Boolean(process.env.CF_ACCESS_TEAM_DOMAIN) && !onTailnet(req, auth.exposure),
       executorUrl: await executorPublicUrl(),
       executorConfigured,
-      sandbox: sandboxMode,
+      // Bots are never sandboxed by Threebot, whatever THREEBOT_SANDBOX_MODE says (sandbox.mts).
+      sandbox: "none",
       needsT3Setup: !remoteOnly && !hasLocalToken(),
     });
   });
@@ -487,7 +486,7 @@ export function createSettingsRoutes({
       if (next.beta.settleBotThreads && !current.beta.settleBotThreads) onSettleBotsEnabled();
       if (next.beta.profiles !== current.beta.profiles) await onProfilesToggled();
       if (next.githubFeedback !== current.githubFeedback) onGithubFeedbackChanged?.(next.githubFeedback);
-      if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects || next.beta.executor !== current.beta.executor || next.githubFeedback !== current.githubFeedback) {
+      if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects || next.beta.executor !== current.beta.executor || next.beta.myBrowser !== current.beta.myBrowser || next.githubFeedback !== current.githubFeedback) {
         await onAgentsMdChanged();
       }
       return send(res, 200, next);

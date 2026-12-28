@@ -56,7 +56,7 @@ export function hostPathKey(path: string): string {
  * (`C:\...` or `C:/...`) either separator works, and the drive and names match case-insensitively.
  */
 export function hostWorkspacePath(path: string, workspaceRoot: string): string | null {
-  if (/[\x00-\x1f\x7f]/.test(path)) return null;
+  if (UNSAFE_PATH_CHARACTERS.test(path)) return null;
   const windows = WINDOWS_DRIVE.test(workspaceRoot);
   let parts: string[] | null;
   if (path.startsWith("/") || /^[a-z]:/i.test(path) || (windows && path.startsWith("\\"))) {
@@ -183,6 +183,20 @@ export function workspaceFileKind(path: string): "image" | "video" | "audio" | "
   if (/\.docx$/i.test(path)) return "doc";
   if (/\.(md|txt|csv|json|ya?ml|xml|log|[cm]?[jt]sx?|css|sh|py|sql)$/i.test(path) || /(^|\/)(README|LICENSE)$/i.test(path)) return "text";
   return "file";
+}
+
+/**
+ * The image file a tool names: workspace-relative inside the workspace, else by absolute or `~/` path for
+ * T3's media-file grant, as a Markdown image is. Null when it isn't an image or no such path.
+ * Literal filesystem paths preserve `#`, `?`, and `%`; only actual `file:` URLs go through URL link parsing.
+ */
+export function imageFile(path: string, workspaceRoot: string): { kind: "workspace" | "host"; path: string } | null {
+  const normalized = path.trim();
+  if (!normalized) return null;
+  const url = /^file:/i.test(normalized);
+  const rel = isHomePath(normalized) ? null : url ? workspaceLinkPath(normalized, workspaceRoot) : hostWorkspacePath(normalized, workspaceRoot);
+  const file = rel ?? (url ? localMediaPath(normalized) : hostMediaPath(normalized));
+  return file && workspaceFileKind(file) === "image" ? { kind: rel ? "workspace" : "host", path: file } : null;
 }
 
 export type WorkspaceResource = { _tag: "workspace-file"; threadId: string; path: string };

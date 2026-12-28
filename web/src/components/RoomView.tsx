@@ -21,15 +21,15 @@ import { ComposerFileDrop } from "./ComposerFileDrop";
 import { usePendingAttachments } from "../lib/pendingAttachments";
 import { metadata } from "../lib/attachmentMetadata";
 import { UserMessageText } from "./UserMessageText";
-import { ensureRoom, loadRoom, machineOf, resetRoom, sendRoomMessage, stopRoom, stopRoomPoll, toast, useApp, watchThread } from "../store";
+import { ensureRoom, loadRoom, machineOf, resetRoom, sendRoomMessage, signsFiles, stopRoom, stopRoomPoll, toast, useApp, watchThread } from "../store";
 import { botScopedKey } from "../lib/botThreads";
-import { threadTarget } from "../lib/t3";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
 import { composerFocusBehavior, replaceText, transcriptDismissBehavior } from "../lib/chatBehavior";
 import { botTextColor } from "../lib/character";
 import { roomCards, type RoomCard } from "../lib/roomCards";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
+import { useComposerStack } from "../lib/composerStack";
 import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
 import { mentionsInText } from "../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn } from "../lib/rooms";
@@ -63,7 +63,7 @@ const openNoFile = () => {};
  */
 export function RoomReplyMarkdown({ roomId, member, bots, children }: { roomId: string; member: MemberView; bots: { slug: string; name: string }[]; children: string }) {
   const workspaceRoot = useApp((s) => (s.bots[member.slug] ?? Object.values(s.historicalBots).find((bot) => bot.slug === member.slug))?.workspaceRoot ?? "");
-  const signs = useApp((s) => !!member.threadId && (!threadTarget(member.threadId).environmentId || machineOf(member.threadId, s.machines)?.route === "direct"));
+  const signs = useApp((s) => signsFiles(member.threadId, s.machines));
   const workspace = useMemo(() => ({ workspaceRoot, threadId: member.threadId, assetOwner: `room:${roomId}`, canSign: signs, openFile: openNoFile }), [workspaceRoot, member.threadId, roomId, signs]);
   // Only an image's source is kept as written; links are drawn by RoomLink.
   const urlTransform = useCallback<UrlTransform>((url, key, node) =>
@@ -500,6 +500,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   );
 }
 
+/** Sends still on their way, by room: a composer that was left and reopened must not offer the same message again. */
+type RoomSend = { text: string; files: string[]; done: Promise<string | null> };
+const roomSends = new Map<string, RoomSend>();
+
 function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, running, stopping, onStop }: {
   roomId: string;
   members: MemberView[];
@@ -521,8 +525,12 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
   const attachments = usePendingAttachments(initialDraft.attachments);
   const [mention, setMention] = useState<{ start: number; query: string; index: number } | null>(null);
   const [focused, setFocused] = useState(false);
-  const [sending, setSending] = useState(false);
-  const sendPending = useRef(false);
+  const [adoptedSend] = useState<{ roomId: string; send: RoomSend } | null>(() => {
+    const active = roomSends.get(roomId);
+    return active ? { roomId, send: active } : null;
+  });
+  const [sending, setSending] = useState(() => adoptedSend !== null);
+  const sendPending = useRef(sending);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState("");
@@ -532,6 +540,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
   const isComposing = useRef(false);
   const composingData = useRef("");
   const ta = useRef<HTMLTextAreaElement>(null);
+  const stacked = useComposerStack(ta, text, roomId);
   const listId = useId();
 
   const candidates = useMemo<MentionBot[]>(() => [
@@ -572,6 +581,29 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
   useEffect(() => {
     focus.onEntry(ta.current, { blocked: true });
   }, [focus, roomId]);
+
+  // Take over a send started before this composer was mounted, once it lands.
+  useEffect(() => {
+    const send = (adoptedSend?.roomId === roomId ? adoptedSend.send : undefined) ?? roomSends.get(roomId);
+    if (!send) {
+      sendPending.current = false;
+      setSending(false);
+      return;
+    }
+    sendPending.current = true;
+    setSending(true);
+    let current = true;
+    void send.done.then((failure) => {
+      if (!current) return;
+      sendPending.current = false;
+      setSending(false);
+      if (failure !== null) { setError(failure); return; }
+      setText((value) => value === send.text ? "" : value);
+      for (const id of send.files) attachments.remove(id);
+    });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
 
   const removeMention = (token: string) => {
     const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -624,14 +656,6 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     setMention(null);
   };
 
-  useEffect(() => {
-    const element = ta.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
-    element.style.overflowY = element.scrollHeight > 120 ? "auto" : "hidden";
-  }, [text]);
-
   const submit = async () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline || savedCopy || sendPending.current) return;
@@ -648,6 +672,10 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     sendPending.current = true;
     setSending(true);
     setError("");
+    let settle!: (failure: string | null) => void;
+    const send: RoomSend = { text, files: attachments.ready.map((file) => file.id), done: new Promise((resolve) => { settle = resolve; }) };
+    roomSends.set(roomId, send);
+    let failure: string | null = null;
     try {
       await sendRoomMessage(roomId, trimmed, mentions, null, attachments.ready);
       // Only acknowledge the submitted selection. The user can keep writing while we wait.
@@ -663,8 +691,11 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
       dismissed.current = null;
       requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("rooms.composer.sendError"));
+      failure = cause instanceof Error ? cause.message : t("rooms.composer.sendError");
+      setError(failure);
     } finally {
+      roomSends.delete(roomId);
+      settle(failure);
       sendPending.current = false;
       setSending(false);
     }
@@ -754,7 +785,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
           {offline && (
             <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("chat.composer.offlineDraftNotice")}</p>
           )}
-          <div className="composer-controls flex items-end gap-1.5 p-1.5">
+          <div className="composer-controls flex items-end gap-1.5 p-1.5" data-stacked={stacked}>
             <ComposerActions
               mobile={mobile}
               onFiles={attachments.addFiles}

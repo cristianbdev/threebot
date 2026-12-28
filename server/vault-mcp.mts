@@ -8,7 +8,9 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
+import { isIP, SocketAddress } from "node:net";
+import { fromProxy } from "./auth-limiter.mts";
+import { CONTACT_FIELDS, fillScope, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
 
 /** Tool arguments as an MCP client sent them; each tool checks the fields it uses. */
 type ToolArgs = Record<string, any>;
@@ -37,7 +39,8 @@ export interface BotToolsDeps {
   mainThreadOf?: (slug: string) => Promise<string | null>;
   /** The server-browser tabs a thread owns. `via` is the Bot's main thread, which says which machine to ask. */
   listTabs: (threadId: string, via?: string) => Promise<BrowserTab[]>;
-  typeIntoTab: (input: { threadId: string; tabId: string; text: string; via?: string }) => Promise<unknown>;
+  /** `confirmPage` is asked once the tab is under control, right before the text goes in: false types nothing. */
+  typeIntoTab: (input: { threadId: string; tabId: string; text: string; via?: string; confirmPage?: () => Promise<boolean> }) => Promise<unknown>;
   /**
    * A thread's lineage as T3 reports it, or null when T3 doesn't know the thread. Without it, only
    * a Bot's main thread can fill (its delegated threads can't prove they belong to it).
@@ -56,7 +59,7 @@ export interface BotToolsDeps {
   extra?: ExtraTools | null | (() => ExtraTools | null | Promise<ExtraTools | null>);
 }
 
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SECRET_FILE_TTL_MS = 60 * 60 * 1000;
 export const GENERATE_LOGIN_LIMIT = 5;
 export const GENERATE_LOGIN_WINDOW_MS = 60 * 60 * 1000;
@@ -71,15 +74,15 @@ const ownerTag = (slug: string) => slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-
 const MAX_LINEAGE_STEPS = 8;
 const MAX_SECRET_BYTES = 16 * 1024;
 
-const threadIdProp = { type: "string", description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json)." };
-const tabThreadIdProp = { type: "string", description: "Only when the browser tab was opened in a thread your main conversation started (a delegated task or side chat): that thread's id. It must descend from your main thread." };
+const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
+const tabThreadIdProp = { type: "string", description: "Only for a tab opened in a thread your main one started (delegated task, side chat): that thread's id. It must descend from your main thread." };
 
 export const TOOLS = [
   {
     name: "vault_list",
     title: "List Vault items",
     description:
-      "List the user's saved logins (id, title, website, username, hints; never passwords) and contact info (name, email, phone, address). Check this first whenever a site needs signing in or a form needs the user's details.",
+      "The user's saved logins (id, title, website, username, hints; never passwords) and contact info. Check this first when a site needs signing in or a form needs the user's details.",
     inputSchema: { type: "object", properties: { type: { type: "string", enum: ["login", "contact"], description: "Only this kind of item." }, search: { type: "string", description: "Filter by site, title, username or name." } } },
     annotations: { readOnlyHint: true },
   },
@@ -87,7 +90,7 @@ export const TOOLS = [
     name: "vault_fill_password",
     title: "Fill a Vault password",
     description:
-      "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field with your browser tools. Only works when the tab is on the login's website or one of its subdomains. Returns only whether it was filled; you never see the password. Take a fresh snapshot afterwards.",
+      "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field. Only works on the login's website or its subdomains. Returns only whether it was filled, never the password. Take a fresh snapshot afterwards.",
     inputSchema: {
       type: "object",
       properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp, tabId: { type: "string", description: "Your browser tab id, if you have more than one open." }, tabThreadId: tabThreadIdProp },
@@ -97,10 +100,10 @@ export const TOOLS = [
   {
     name: "vault_fill_username",
     title: "Fill a Vault username",
-    description: "Type a saved login's username into the focused field of your browser tab (same rules as vault_fill_password). You can also type the username yourself; vault_list shows it.",
+    description: "Type a saved login's username into the focused field (same rules as vault_fill_password), or type it yourself from vault_list.",
     inputSchema: {
       type: "object",
-      properties: { loginId: { type: "string" }, threadId: threadIdProp, tabId: { type: "string" }, tabThreadId: tabThreadIdProp },
+      properties: { loginId: { type: "string" }, threadId: threadIdProp, tabId: { type: "string" }, tabThreadId: { type: "string", description: "As in vault_fill_password." } },
       required: ["loginId", "threadId"],
     },
   },
@@ -119,7 +122,7 @@ export const TOOLS = [
         title: { type: "string", description: "A short account name. Defaults to the site." },
         hints: { type: "string", description: "When to use this login." },
         length: { type: "integer", minimum: 12, maximum: 64, description: "Password length. Defaults to 20." },
-        symbols: { type: "string", maxLength: 32, description: "Allowed ASCII punctuation. Defaults to !@#$%*-_? . Use an empty string for letters and digits only." },
+        symbols: { type: "string", maxLength: 32, description: "Allowed ASCII punctuation. Defaults to !@#$%*-_? . Empty: letters and digits only." },
       },
       required: ["website", "username", "threadId"],
     },
@@ -128,16 +131,16 @@ export const TOOLS = [
     name: "vault_save_login",
     title: "Save a login to the Vault",
     description:
-      "Save a password, API token or key the user gave you to the Vault, so every Bot can use it later. First ask for the secret with T3's request_secret tool, delivery \"file\" (it shows the user a secure card); then pass the file it returns here, without reading it. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.",
+      "Save the user's password, API token or key to the Vault for every Bot. First ask for it with T3's request_secret, delivery \"file\"; then pass the file it returns here, without reading it. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.",
     inputSchema: {
       type: "object",
       properties: {
         website: { type: "string", description: "The site or service address, e.g. https://github.com" },
         secretFile: { type: "string", description: "The file request_secret returned." },
-        username: { type: "string", description: "The username or email, if the site has one (ask in chat; it isn't secret)." },
+        username: { type: "string", description: "The username or email, if any (ask in chat; it isn't secret)." },
         title: { type: "string", description: "A short name, e.g. \"Home Assistant token\". Defaults to the site." },
-        hints: { type: "string", description: "When to use it, e.g. \"Long-lived access token for the REST API\"." },
-        apiToken: { type: "boolean", description: "true for an API token or key you need to read to call an API (vault_secret_file). Leave false for website passwords: those are only ever filled into pages." },
+        hints: { type: "string", description: "When to use it." },
+        apiToken: { type: "boolean", description: "true for an API token or key you read to call an API (vault_secret_file). false for website passwords: those are only filled into pages." },
         threadId: threadIdProp,
       },
       required: ["website", "secretFile", "threadId"],
@@ -147,7 +150,7 @@ export const TOOLS = [
     name: "vault_secret_file",
     title: "Use a Vault API token",
     description:
-      "Write a saved API token or key (a login saved with apiToken) to a private file for an API call, e.g. TOKEN=\"$(cat <file>)\" curl -H \"Authorization: Bearer $TOKEN\" …. Never print it. The file is deleted after an hour; call again whenever you need it. Website passwords can't be read; fill them with vault_fill_password.",
+      "Write a saved API token or key (apiToken) to a private file for an API call, e.g. TOKEN=\"$(cat <file>)\" curl -H \"Authorization: Bearer $TOKEN\" …. Never print it. The file is deleted after an hour; call again when needed. Website passwords can't be read; use vault_fill_password.",
     inputSchema: {
       type: "object",
       properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp },
@@ -157,7 +160,7 @@ export const TOOLS = [
   {
     name: "vault_save_contact",
     title: "Save contact info to the Vault",
-    description: "Save the user's contact info (name, email, phone, address) to the Vault after they give it to you in chat, so every Bot can use it for forms. Check vault_list first so you don't save a duplicate.",
+    description: "Save contact info the user gave you in chat to the Vault, so every Bot can use it for forms. Check vault_list first to avoid a duplicate.",
     inputSchema: {
       type: "object",
       properties: {
@@ -380,11 +383,16 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
     if (!websites.some(site => matchesSite(tab.url, site))) {
       log(`vault: refused ${field} fill for login ${login.id} on ${hostOf(tab.url)} (saved for ${domain}), bot ${bot.slug}`);
       return toolError(
-        `Refused: your tab is on ${hostOf(tab.url) || "an unknown page"}, but this login is saved for ${domain} (and its subdomains). ` +
+        `Refused: your tab is on ${hostOf(tab.url) || "an unknown page"}, but this login is saved for ${websites.map(siteDomain).filter(Boolean).map(fillScope).join(", ")}. ` +
           `A lookalike site could take the password. If this really is the same service, ask the user (question tool) to confirm and add this site to the login in Settings › Vault, or to sign in themselves with Take over.`,
       );
     }
-    await typeIntoTab({ threadId: tabThread, tabId: tab.tabId, text: value, via: main });
+    // The page can move on between the check above and the typing, so the tab is looked up again at that point.
+    const confirmPage = async () => {
+      const current = (await listTabs(tabThread, main)).find((t) => t.tabId === tab.tabId);
+      return Boolean(current && websites.some((site) => matchesSite(current.url, site)));
+    };
+    await typeIntoTab({ threadId: tabThread, tabId: tab.tabId, text: value, via: main, confirmPage });
     log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`);
     return toolJson({ filled: true, field, site: siteDomain(websites.find(site => matchesSite(tab.url, site))), tabId: tab.tabId });
   }
@@ -400,7 +408,7 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
             .filter((i) => !q || JSON.stringify(i).toLowerCase().includes(q))
             .map((i) =>
               i.type === "login"
-                ? { id: i.id, type: "login", title: i.title, website: i.website, websites: repeatedValues(i, "website"), fillsOn: repeatedValues(i, "website").map(siteDomain).filter(Boolean).map(domain => `${domain} and its subdomains`).join(", ") || null, username: i.username ?? "", hasPassword: i.hasPassword, apiToken: i.botCanRead === true, hints: i.hints ?? "" }
+                ? { id: i.id, type: "login", title: i.title, website: i.website, websites: repeatedValues(i, "website"), fillsOn: repeatedValues(i, "website").map(siteDomain).filter(Boolean).map(fillScope).join(", ") || null, username: i.username ?? "", hasPassword: i.hasPassword, apiToken: i.botCanRead === true, hints: i.hints ?? "" }
                 : (({ createdAt: _c, updatedAt: _u, ...c }) => c)(i),
             );
           return toolJson({ items, note: items.length ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file." : "Nothing saved. Use vault_generate_login for an authorized new signup. For user-supplied secrets use request_secret (delivery \"file\"), then vault_save_login." });
@@ -567,26 +575,47 @@ export function bearerMatches(header: unknown, expected: string | null | undefin
 /** JSON-RPC messages one /mcp/bot request may batch; each runs after the one before it. */
 export const MCP_MAX_BATCH = 16;
 
+/** One spelling per address, IPv4-mapped ones as IPv4; "" for anything else, an address with a zone included. */
+function normalizeIp(address: string): string {
+  if (address.includes("%")) return "";
+  switch (isIP(address)) {
+    case 4: return address;
+    case 6: return new SocketAddress({ address, family: "ipv6" }).address.replace(/^::ffff:(?=\d+\.)/, "");
+    default: return "";
+  }
+}
+
+/**
+ * THREEBOT_BOT_MCP_ALLOWED_IPS: exact addresses, besides loopback, that may call /mcp/bot (T3 Code on a
+ * container's host, say). No ranges and no wildcards; `ignored` holds the entries that aren't an address.
+ */
+export function parseMcpAllowedIps(value = ""): { ips: ReadonlySet<string>; ignored: string[] } {
+  const entries = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  const usable = (entry: string) => !["", "0.0.0.0", "::"].includes(normalizeIp(entry));
+  return { ips: new Set(entries.filter(usable).map(normalizeIp)), ignored: entries.filter((entry) => !usable(entry)) };
+}
+
 /**
  * HTTP handler for /mcp/bot. Only local processes with the bearer may call it; requests that came
- * through the Cloudflare tunnel (which also arrive from 127.0.0.1) carry forwarding headers and are refused.
+ * through a proxy or tunnel (which also arrive from 127.0.0.1) carry forwarding headers and are refused.
+ * An address in `allowedIps` may call it too, but only with a Bot's own token, never the shared one.
  */
 export async function handleMcpHttp(
   req: IncomingMessage,
   res: ServerResponse,
-  { tools, resolveAuth, readBody }: { tools: Pick<BotTools, "handleRpc">; resolveAuth: (token: string) => Promise<McpAuth | null>; readBody: (req: IncomingMessage, limit: number) => Promise<unknown> },
+  { tools, resolveAuth, readBody, requireBot = false, allowedIps }: { tools: Pick<BotTools, "handleRpc">; resolveAuth: (token: string) => Promise<McpAuth | null>; readBody: (req: IncomingMessage, limit: number) => Promise<unknown>; /** Refuse the legacy shared bearer, which names no Bot. */ requireBot?: boolean; allowedIps?: ReadonlySet<string> },
 ) {
   const sendJson = (status: number, body: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
     res.end(body === undefined ? "" : JSON.stringify(body));
   };
-  const viaTunnel = req.headers["cf-ray"] || req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.headers["cf-access-jwt-assertion"];
   const remote = req.socket.remoteAddress ?? "";
   const local = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
-  if (viaTunnel || !local) return sendJson(403, { error: "The Bot tool server only accepts local requests." });
+  if (fromProxy(req.headers) || (!local && !allowedIps?.has(normalizeIp(remote)))) return sendJson(403, { error: "The Bot tool server only accepts local requests." });
   const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
   const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
-  if (!auth) return sendJson(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+  if (!auth || (!local && (auth.legacy || !auth.botSlug))) return sendJson(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+  if (requireBot && !auth.botSlug) return sendJson(403, { error: "This tool server needs the Bot's own token." });
   if (req.method !== "POST") return sendJson(405, { error: "Method not allowed" }, { allow: "POST" });
 
   let body: RpcMessage;

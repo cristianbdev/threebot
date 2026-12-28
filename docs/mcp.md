@@ -111,7 +111,7 @@ For an HTTPS server T3 shows no icon for, the gateway looks one up from the prod
 
 ## Built-in `bot` MCP server & `threebot_docs`
 
-Every Bot automatically receives Threebot's own local `bot` MCP server (`POST /mcp/bot`, Streamable HTTP, loopback-only, forwarding headers refused). Since v0.2, each Bot authenticates with a scoped, revocable bearer token (`server/mcp-token-broker.mts` / per-Bot HMAC bearer) instead of sharing a single master secret — see [SANDBOX.md](SANDBOX.md).
+Every Bot automatically receives Threebot's own local `bot` MCP server (`POST /mcp/bot`, Streamable HTTP, loopback-only, forwarding headers refused). Since v0.2, each Bot authenticates with a scoped, revocable bearer token (a per-Bot HMAC of the shared secret, `server/bot-token.mts`) instead of sharing a single master secret — see [SANDBOX.md](SANDBOX.md).
 
 The `bot` server exposes:
 
@@ -121,7 +121,25 @@ The `bot` server exposes:
 - **Routine handoffs (`routine_handoff_send`, `routine_handoff_list`, `routine_handoff_reply`):** Ask or update another Bot on the same machine from one of your routines without waking it again for evidence it was already woken for (`wake_if_changed`, `record_only`, `force_wake`), and record answers to a wake's `requestId`. See [Routines → Bot Handoffs Across Runs](routines.md#bot-handoffs-across-runs).
 - **Projects board (`projects_*`):** Available when **Settings → Beta → Projects board** is enabled.
 - **Local docs (`threebot_docs`):** Read-only tool (`{ action: "list" | "search" | "read", query?: string, slug?: string }`) serving the exact bundled offline docs for the running Threebot version (iOS/Android setup, remote access, routines, gate scripts, themes, troubleshooting, and MCP guides) with bounded output and strict slug validation.
-- **Usage limits (`usage_limits`):** Read-only tool (`{ lab?: "all" | "anthropic" | "openai" | "google" | "xai" | "other", refresh?: boolean }`) serving the provider limits shown in **Settings → Usage**: percent used and remaining, reset times and the last check for each connected account, with every time in UTC. It needs the Bot's own bearer, like memory and open tasks. `warnings` says when part of the data could not be read, and when nothing could be read the tool answers with an error instead of an empty list. A Bot can check how much of a plan is left before it starts long work. Answers are cached for 15 seconds, and account links, emails and saved secrets are left out.
+- **Usage limits (`usage_limits`):** Read-only tool (`{ lab?: "all" | "anthropic" | "openai" | "google" | "xai" | "other", refresh?: boolean }`) serving the provider limits shown in **Settings → Usage**: percent used and remaining, reset times and the last check for each connected account, with every time in UTC. It needs the Bot's own bearer, like memory and open tasks. `warnings` says when T3 Code's live limits or its provider config could not be read, and when nothing could be read the tool answers with an error instead of an empty list. CLIProxyAPI hub accounts and OpenCode Go limits are extras: when one of them fails or takes longer than about 2 seconds, it is left out **without** a `warnings` entry, so a missing account or window does not mean it has no limit. `unavailableReason`, when there is one, is `unsupported`, `probeFailed` or `unknown`, which stands in for any other text so that no address or host name gets through. A Bot can check how much of a plan is left before it starts long work. Answers are cached for 15 seconds. `refresh: true` skips that cache and asks T3 Code again, but a refresh within 3 seconds of the end of the last one repeats that refresh's result, whether it worked or failed, with its original `updatedAt`, `warnings` or error. Calls without `refresh` never reuse a failed read: they ask again for the part that failed. A new T3 Code token clears the cache and the 3-second wait at once. Account links, emails and saved secrets are left out.
+
+## `my-browser` server (Labs)
+
+A Bot allowed to use one of the user's own browsers ([My Browser](architecture.md#my-browser-labs); **the extension isn't published yet**) gets a second server, `my-browser` (`POST /mcp/browser`, loopback-only, forwarding headers refused). It needs the Bot's own bearer: the shared one gets 403. While Labs is off the route answers 404.
+
+| Tool | Does |
+|---|---|
+| `browser_status` | The browsers this Bot may use, whether each is connected, and its open tab groups. |
+| `browser_open` | Opens a page in the Bot's tab group, or starts one. |
+| `browser_snapshot` | Reads a tab as text, with a ref for each element. Required before acting. |
+| `browser_act` | `click`, `type`, `hover`, `select`, `press`, `scroll` or `navigate`. |
+| `browser_screenshot` | A picture of the visible part of a tab. |
+| `browser_close` | Closes a tab or the whole group. |
+
+The list is the same for every Bot; permission is checked on each call.
+
+- **Who gets it:** only Bots allowed on a browser, registered in the Bot's T3 Code project next to `bot`. It is never written to `.mcp.json`, `.codex/config.toml` or `.pi/mcp.json`, and it doesn't show in **Settings → Apps**. Threebot only replaces or removes an entry that is its own (loopback, path `/mcp/browser`); a `my-browser` of yours is left alone and reported as a conflict.
+- **Limits:** it needs a T3 Code with per-project MCP servers, so Bots on an older T3 Code don't get it, and neither does a Bot running on another machine. Harnesses that don't take T3 Code's MCP servers, such as Pi, don't get it either. A change applies when the Bot starts its next session.
 
 ## T3 Labs MCP Gateway & Curated MCP Store
 

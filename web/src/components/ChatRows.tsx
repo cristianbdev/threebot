@@ -1,11 +1,11 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { Clock, ExternalLink, FileText, KeyRound, Monitor, Pencil, Send, Sparkles, Square } from "lucide-react";
+import { CircleAlert, Clock, ExternalLink, FileText, KeyRound, Monitor, Pencil, Send, Sparkles, Square } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { SubagentRow } from "./SubagentRow";
 import { sameTaskBot } from "../lib/threadFamily";
 import { Spinner } from "./ui";
-import { assetUrl, openDialog, selectThread, useApp } from "../store";
+import { assetUrl, openDialog, selectThread, signsFiles, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
 import { botMainThreadKey } from "../lib/botThreads";
 import { threadTarget } from "../lib/t3";
@@ -127,14 +127,23 @@ export function ToolImage({ entry, threadId, botName }: { entry: Extract<Entry, 
     if (!bot || s.settings?.desktop || s.threadData[threadId]?.stale) return null;
     return (s.selectedThreadId ?? botMainThreadKey(bot)) === threadId ? bot.slug : null;
   });
+  const signs = useApp((s) => signsFiles(threadId, s.machines));
   const [url, setUrl] = useState<string | null>(null);
+  /** The screenshot on screen: its machine starting or ceasing to sign leaves it as it is. */
+  const loaded = useRef<string | null>(null);
+  const loadKey = JSON.stringify([threadId, entry.item.id, entry.index]);
   useEffect(() => {
+    if (loaded.current === loadKey) return;
+    loaded.current = null;
+    setUrl(null);
+    let live = true;
     assetSource(
       () => assetUrl({ _tag: "tool-output-image", threadId, itemId: entry.item.id, index: entry.index }),
       assetKey({ _tag: "tool-output-image", threadId, itemId: entry.item.id, index: entry.index }),
-      { owner: `view:${threadId}` },
-    ).then(setUrl).catch(() => setUrl(null));
-  }, [threadId, entry.item.id, entry.index]);
+      { owner: `view:${threadId}`, allowed: () => live && signsFiles(threadId) },
+    ).then((source) => { if (live) { loaded.current = loadKey; setUrl(source); } }).catch(() => {});
+    return () => { live = false; };
+  }, [loadKey, signs]);
   if (!url) return null;
   // Signed on every open: the URL behind the thumbnail may have expired, or be this device's copy.
   const openOriginal = () => {
@@ -151,16 +160,21 @@ export function ToolImage({ entry, threadId, botName }: { entry: Extract<Entry, 
       ) : t("common.done")} />
       {/* The picture may be this device's copy; the original opens from a URL signed now. */}
       <button type="button" aria-label={t("chat.screen.openAria", { bot: botName })} className="block w-full cursor-pointer overflow-hidden rounded-[13px] bg-card-inner p-0" onClick={openOriginal} onAuxClick={(event) => { if (event.button === 1) openOriginal(); }}>
-        <img src={url} alt={t("chat.screen.alt", { bot: botName })} className="w-full" />
+        {/* One that didn't arrive is asked for again once its machine signs. */}
+        <img src={url} alt={t("chat.screen.alt", { bot: botName })} className="w-full" onError={() => { loaded.current = null; }} />
       </button>
     </CardShell>
   );
 }
 
 export function ErrorLine({ message, detail, link }: { message: string; detail?: string; link?: { href: string; label: string } }) {
-  return <div className="fade-up my-1 max-w-[560px] rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger [overflow-wrap:anywhere]">
-    {message}
-    {detail && <div className="mt-1 text-[12.5px] text-muted">{detail}</div>}
+  const t = useT();
+  return <div className="notice my-1 max-w-[560px]" role="group" aria-label={t("chat.status.failed")}>
+    <CircleAlert size={17} aria-hidden="true" className="notice-icon mt-0.5 self-start" />
+    <div className="min-w-0 flex-1">
+      <p className="font-medium">{message}</p>
+      {detail && <p className="mt-1 text-[12.5px]">{detail}</p>}
+    </div>
     {link && <a href={link.href} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-[12.5px] font-medium text-fg underline">{link.label}<ExternalLink size={12} /></a>}
   </div>;
 }
@@ -197,7 +211,7 @@ export function RetryableCard({
     </div>
   );
   const failed = (
-    <div role="status" className="my-1.5 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-[18px] border border-line bg-card px-3.5 py-2.5 text-[13px] text-muted">
+    <div role="status" className="notice my-1.5 w-full max-w-[560px] justify-between">
       <span>{navigator.onLine === false ? t("chat.needsConnection") : "Couldn't load this card. Try again or reload."}</span>
       <button
         type="button"

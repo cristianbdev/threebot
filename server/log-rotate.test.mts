@@ -63,26 +63,35 @@ test("older copies shift up and only `keep` of them stay", async (t) => {
   assert.equal(existsSync(`${file}.4`), false);
 });
 
-test("a symlinked log is never followed or truncated", { skip: !posix }, async (t) => {
+/** Links a file. Windows needs a privilege for that (CI has it); without it, a junction to the folder stands in. */
+async function linkFile(target: string, at: string) {
+  try { await symlink(target, at, "file"); } catch (error) {
+    if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    await symlink(path.dirname(target), at, "junction");
+  }
+}
+
+test("a linked log is never followed or truncated", async (t) => {
   const root = await dir(t);
   const victim = path.join(root, "important.txt");
   const body = "do not touch ".repeat(1000);
   await writeFile(victim, body);
   const file = path.join(root, "gateway.log");
-  await symlink(victim, file);
+  await linkFile(victim, file);
   assert.equal(await rotateLogIfNeeded(file, { maxBytes: 10 }), false);
+  assert.equal((await lstat(file)).isSymbolicLink(), true);
   assert.equal(await readFile(victim, "utf8"), body);
   assert.equal(existsSync(`${file}.1`), false);
 });
 
-test("a symlink planted at a rotated copy's path is replaced, not written through", { skip: !posix }, async (t) => {
+test("a link planted at a rotated copy's path is replaced, not written through", async (t) => {
   const root = await dir(t);
   const victim = path.join(root, "victim.txt");
   await writeFile(victim, "keep me");
   const file = path.join(root, "gateway.log");
   await writeFile(file, "y".repeat(1000));
   // keep: 1 means file.1 is dropped first; a link there is removed, its target is not.
-  await symlink(victim, `${file}.1`);
+  await linkFile(victim, `${file}.1`);
   assert.equal(await rotateLogIfNeeded(file, { maxBytes: 10, keep: 1 }), true);
   assert.equal(await readFile(victim, "utf8"), "keep me");
   assert.equal((await lstat(`${file}.1`)).isSymbolicLink(), false);

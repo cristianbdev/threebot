@@ -270,6 +270,7 @@ test("actual app build precaches core shell on install and caches optional asset
   const katexFonts = app.manifest.entries.filter((entry) => /\/KaTeX_[^/]+\.woff2$/.test(entry.url));
   assert.ok(katexFonts.length > 0, "the build still ships KaTeX's fonts");
   assert.deepEqual(katexFonts.filter((entry) => !entry.optional), [], "KaTeX fonts are optional, not core");
+  assert.deepEqual([...app.files.keys()].filter((name) => /KaTeX_.*\.(woff|ttf)$/.test(name)), [], "only the woff2 copy of each font ships");
   assert.equal(app.manifest.entries.filter((entry) => /\/katex-[^/]+\.js$/.test(entry.url)).length, 1, "one KaTeX chunk, shared by math and diagrams");
   const cssOf = (entry) => app.files.get(decodeURIComponent(entry.url.slice(1))).toString();
   assert.equal(core.filter((entry) => entry.url.endsWith(".css")).some((entry) => cssOf(entry).includes("KaTeX_Main")), false, "the core stylesheets leave KaTeX's out");
@@ -286,6 +287,27 @@ test("actual app build precaches core shell on install and caches optional asset
     assert.equal(chunks.length, 1, `${view} has its own chunk`);
     assert.equal(chunks[0].optional, true, `${view} is optional`);
   }
+  // The chat has its own chunk, so the Bot list and the sign-in page don't wait for the transcript, the
+  // composer and the Markdown parser. It still installs with the shell: a chat must open offline.
+  const modulesOf = (url: string) => app.chunkModules.get(decodeURIComponent(url.slice(1))) ?? [];
+  const chat = app.manifest.entries.filter((entry) => modulesOf(entry.url).includes("src/components/Chat.tsx"));
+  assert.equal(chat.length, 1, "the chat has its own chunk");
+  assert.equal(chat[0].optional, undefined, "the chat installs with the shell");
+  const page = app.files.get("index.html").toString();
+  const startup = js.filter((entry) => page.includes(entry.url));
+  assert.ok(startup.some((entry) => modulesOf(entry.url).includes("src/main.tsx")), "the page names its entry chunk");
+  for (const late of ["src/components/Chat.tsx", "src/components/ChatComposer.tsx", "src/components/RunControls.tsx", "src/components/RichMarkdown.tsx"]) {
+    assert.equal(startup.some((entry) => modulesOf(entry.url).includes(late)), false, `${late} stays out of the startup scripts`);
+  }
+  assert.equal(startup.some((entry) => page.includes(entry.url) && app.files.get(decodeURIComponent(entry.url.slice(1))).toString().includes(`import"./${chat[0].url.split("/").pop()}"`)), false, "no startup script imports the chat statically");
+  // What the chat imports statically has to install too, or an offline chat would fail on its first import.
+  const coreUrls = new Set(core.map((entry) => entry.url));
+  const missing = [...app.files.get(decodeURIComponent(chat[0].url.slice(1))).toString().matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)].map((match) => `/assets/${match[1]}`).filter((url) => !coreUrls.has(url));
+  assert.deepEqual(missing, [], "every chunk the chat imports is part of the core shell");
+  // Moving the chat's stylesheets out of the shell would let them override threebot.css and the themes.
+  const shellCss = core.filter((entry) => entry.url.endsWith(".css"));
+  assert.equal(shellCss.length, 1, "one stylesheet, loaded with the page");
+  assert.ok(page.includes(shellCss[0].url));
   const markdownExporter = optional.find((entry) => /\/conversationMarkdown-[^/]+\.js$/.test(entry.url));
   assert.ok(markdownExporter, "conversation Markdown exporter is a lazy chunk");
   assert.ok(app.files.get(decodeURIComponent(markdownExporter.url.slice(1))).toString().includes("text/markdown;charset=utf-8"), "Markdown download implementation lives in the lazy chunk");
@@ -929,4 +951,26 @@ test("a nested app scope stores a share under its own base", async () => {
   const read = await readShare(runtime.caches, shareBase(location.href), id);
   assert.equal(read.state, "ready");
   assert.equal(read.payload.text, "Nested");
+});
+
+test("libraries keep their file names when only the app changes, so an update doesn't download them again", () => {
+  // A chunk's name covers what it imports, so a library chunk that imports app code is renamed by every app change.
+  const chunks = ([...app.chunkModules.keys()] as string[]).filter((name) => app.files.has(name));
+  const imports = new Map(chunks.map((name) => [name, [...app.files.get(name).toString().matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)].map((match) => `assets/${match[1]}`)]));
+  const reaches = (name: string, seen = new Set<string>()): Set<string> => {
+    if (!seen.has(name)) { seen.add(name); for (const next of imports.get(name) ?? []) reaches(next, seen); }
+    return seen;
+  };
+  const isApp = (id: string) => !id.includes("node_modules/") && !id.startsWith("\0") && !id.includes("rolldown/runtime");
+  const holding = (pattern: RegExp) => {
+    const found = chunks.filter((name) => app.chunkModules.get(name).some((id) => pattern.test(id)));
+    assert.ok(found.length > 0, `a chunk holds ${pattern}`);
+    return found;
+  };
+  for (const library of [/node_modules\/react-dom\//, /node_modules\/micromark\//, /node_modules\/mermaid\//, /node_modules\/katex\//, /node_modules\/pdfjs-dist\/.*pdf\.mjs$/]) {
+    for (const chunk of holding(library)) for (const reached of reaches(chunk)) {
+      assert.deepEqual(app.chunkModules.get(reached).filter(isApp), [], `${chunk} depends on app code in ${reached}`);
+    }
+  }
+  assert.equal(chunks.some((name) => app.chunkModules.get(name).some((id) => id.includes("/mdast-util-to-markdown/"))), false, "the unused Markdown writer stays out");
 });

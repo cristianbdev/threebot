@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { isPermanentAssetError, workspaceAssetUrl } from "../lib/workspaceAssets";
@@ -8,7 +8,8 @@ import { workspaceFileSnapshot } from "../lib/fileSnapshots";
 import type { LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import type { ViewerImage } from "./ImageViewer";
-import { WorkspaceFileContext } from "./WorkspaceResource";
+import { ArtifactAction } from "./ArtifactAction";
+import { useCanSign } from "./WorkspaceResource";
 import "./ImageViewer.css";
 
 type View = { scale: number; x: number; y: number };
@@ -51,12 +52,12 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
   const [index, setIndex] = useState(() => Math.min(Math.max(initialIndex, 0), images.length - 1));
   const image = images[index];
   const scopeThreadId = image.scopeThreadId ?? galleryThreadId;
-  const canSign = useContext(WorkspaceFileContext)?.canSign ?? true;
+  const canSign = useCanSign(image.resource?._tag === "attachment" ? scopeThreadId : image.resource?.threadId);
   const canSignRef = useRef(canSign);
   canSignRef.current = canSign;
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [state, setState] = useState<{ kind: "loading" } | { kind: "error" } | { kind: "unavailable" } | { kind: "missing" } | { kind: "ready"; url: string }>({ kind: "loading" });
+  const [state, setState] = useState<{ kind: "loading" } | { kind: "error" } | { kind: "unavailable" } | { kind: "missing" } | { kind: "ready"; url: string; load: string }>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<View>(REST);
   const [gesturing, setGesturing] = useState(false);
@@ -130,14 +131,15 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
   const resourceKey = JSON.stringify(image.resource ?? null);
   const snapshotKey = image.snapshot ? `${image.snapshot.workspaceRoot}\0${image.snapshot.threadId}\0${image.snapshot.itemId}` : "";
   const loadKey = JSON.stringify([resourceKey, snapshotKey, image.src, attempt, scopeThreadId]);
-  /** The load on screen, if it succeeded: the machine ceasing to sign leaves it as it is. */
+  /** The load on screen, if it succeeded: its machine starting or ceasing to sign leaves it as it is, except that a copy this device kept gives way to a freshly signed picture once there is one. */
   const loaded = useRef<string | null>(null);
   useEffect(() => {
-    if (!canSign && loaded.current === loadKey) return;
-    loaded.current = null;
-    if (!image.resource) { setState(image.src ? { kind: "ready", url: image.src } : { kind: "error" }); return; }
+    const shown = loaded.current === loadKey && state.kind === "ready" ? state.url : null;
+    if (shown && (!canSign || !shown.startsWith("blob:"))) return;
+    if (!shown) loaded.current = null;
+    if (!image.resource) { setState(image.src ? { kind: "ready", url: image.src, load: loadKey } : { kind: "error" }); return; }
     let live = true;
-    setState({ kind: "loading" });
+    if (!shown) setState({ kind: "loading" });
     const resource = image.resource;
     promptly(() => resourceUrl(image, resource, scopeThreadId, () => live && canSignRef.current))
       // Offline, or while its machine can't sign, the picture this device kept is drawn instead; opening or downloading the original still signs.
@@ -147,8 +149,8 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
         const copy = key ? await localAssetUrl(key) : null;
         if (copy) return copy; throw error;
       })
-      .then((url) => { if (live) { loaded.current = loadKey; setState({ kind: "ready", url }); } })
-      .catch((error) => { if (live) setState(error instanceof SnapshotUnavailableError ? { kind: "unavailable" } : resource._tag === "media-file" && isPermanentAssetError(error) ? { kind: "missing" } : { kind: "error" }); });
+      .then((url) => { if (live) { loaded.current = loadKey; setState({ kind: "ready", url, load: loadKey }); } })
+      .catch((error) => { if (live && !shown) setState(error instanceof SnapshotUnavailableError ? { kind: "unavailable" } : resource._tag === "media-file" && isPermanentAssetError(error) ? { kind: "missing" } : { kind: "error" }); });
     return () => { live = false; };
   }, [loadKey, canSign]);
 
@@ -352,6 +354,7 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
     }
   };
 
+  const { resource, snapshot } = image;
   const label = image.alt || image.name || "Image";
   return createPortal(
     <div ref={panel} data-bot-modal role="dialog" aria-modal="true" aria-label={`Image viewer: ${label}`} tabIndex={-1} className="image-viewer">
@@ -365,6 +368,11 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
         <button type="button" className="image-viewer-button" onClick={() => void copyShown()} aria-label="Copy image" title="Copy image" disabled={state.kind !== "ready" || copyState === "copying"}><Copy size={18} aria-hidden="true" /></button>
         <button type="button" className="image-viewer-button" onClick={() => void act("open")} aria-label="Open original" title="Open original"><ExternalLink size={18} aria-hidden="true" /></button>
         {image.resource && <button type="button" className="image-viewer-button" onClick={() => void act("download")} aria-label="Download" title="Download"><Download size={18} aria-hidden="true" /></button>}
+        {image.resource && <ArtifactAction className="image-viewer-button" size={18} onOpen={requestClose} artifact={{
+          title: image.name || label, resource: image.resource, scopeThreadId, fileKind: "image",
+          loadSnapshot: snapshot && resource?._tag === "workspace-file" && !resource.threadId.startsWith("environment:")
+            ? () => workspaceFileSnapshot(snapshot.workspaceRoot, snapshot.threadId, snapshot.itemId, resource.path) : undefined,
+        }} />}
         <button type="button" data-viewer-close className="image-viewer-button" onClick={requestClose} aria-label="Close" title="Close"><X size={20} aria-hidden="true" /></button>
       </div>
       {(copyState !== "idle" || copyError) && <p className="image-viewer-status" data-copy={copyState} role={copyState === "error" ? "alert" : "status"}>
@@ -375,15 +383,15 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
         {state.kind === "error" && <div role="alert" className="image-viewer-note"><p>Couldn't open this image. It may be unavailable or access may have expired.</p><button type="button" className="image-viewer-retry" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
         {state.kind === "unavailable" && <div role="alert" className="image-viewer-note"><p>This file's saved snapshot is no longer available.</p></div>}
         {state.kind === "missing" && <div role="alert" className="image-viewer-note"><p>This image isn't available: its computer can't find or show it.</p></div>}
-        {state.kind === "ready" && <img ref={picture} key={state.url} src={state.url} alt={image.alt} draggable={false} className="image-viewer-image" data-gesturing={gesturing ? "" : undefined}
+        {state.kind === "ready" && <img ref={picture} key={state.load} src={state.url} alt={image.alt} draggable={false} className="image-viewer-image" data-gesturing={gesturing ? "" : undefined}
           style={{ transform: `translate3d(${view.x + swipe}px, ${view.y}px, 0) scale(${view.scale})` }} onError={() => {
             // A signed picture that will not load (offline, expired) is drawn from this device's copy once.
             const key = image.resource && state.url.startsWith("/t3/") ? assetKey(image.resource as unknown as Record<string, unknown>, scopeThreadId ?? undefined) : null;
-            const failed = state.url;
+            const { url: failed, load } = state;
             const stillShowing = (current: { kind: string; url?: string }) => current.kind === "ready" && current.url === failed;
             if (!key) return setState((current) => stillShowing(current) ? { kind: "error" } : current);
             // Applied only if this image is still the one on screen: the user may have moved on meanwhile.
-            void localAssetUrl(key).then((copy) => setState((current) => stillShowing(current) ? (copy ? { kind: "ready", url: copy } : { kind: "error" }) : current));
+            void localAssetUrl(key).then((copy) => setState((current) => stillShowing(current) ? (copy ? { kind: "ready", url: copy, load } : { kind: "error" }) : current));
           }} />}
         {many && <>
           <button type="button" className="image-viewer-button image-viewer-nav" data-side="prev" onClick={() => go(-1)} aria-label="Previous image" title="Previous image"><ChevronLeft size={22} aria-hidden="true" /></button>

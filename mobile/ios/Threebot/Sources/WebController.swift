@@ -39,6 +39,8 @@ final class WebController: NSObject {
     /// The page's open alert, confirm or prompt. Weak: only its alert's buttons keep it, so an alert
     /// that goes away without a tap takes the dialog with it, which answers WebKit.
     @ObservationIgnored private weak var activeDialog: ScriptDialog?
+    /// The alert that shows `activeDialog`: the only thing cancelling takes off screen.
+    @ObservationIgnored private weak var activeAlert: UIAlertController?
     /// The person tapped a link or sent a form; the page's next navigations may leave the app.
     @ObservationIgnored private var userNavigation = false
     /// The page went to Cloudflare Access's sign-in and has not come back to the gateway yet.
@@ -105,6 +107,8 @@ final class WebController: NSObject {
     func load(_ url: URL) {
         guard origin.matches(url) else { return }
         failure = nil
+        // An open alert, confirm or prompt holds the page's process until it is answered, and the load with it.
+        cancelActiveDialog()
         webView.load(URLRequest(url: url))
     }
 
@@ -207,7 +211,7 @@ final class WebController: NSObject {
     /// presentation while the presenter is mid-transition or already presenting.
     private func present(_ alert: UIAlertController, for dialog: ScriptDialog, from frame: WKFrameInfo, in view: WKWebView) {
         // One already answered, or whose alert is off screen, no longer holds its place.
-        if activeDialog?.alert?.presentingViewController == nil { cancelActiveDialog() }
+        if activeAlert?.presentingViewController == nil { cancelActiveDialog() }
         guard allowsDialogs(frame, in: view), activeDialog == nil,
               let presenter, presenter.viewIfLoaded?.window != nil,
               presenter.presentedViewController == nil,
@@ -216,52 +220,25 @@ final class WebController: NSObject {
             dialog.cancel()
             return
         }
-        dialog.alert = alert
         activeDialog = dialog
-        presenter.present(alert, animated: true)
+        activeAlert = alert
+        dialog.willPresent()
+        presenter.present(alert, animated: true) { [weak dialog] in dialog?.didPresent() }
         if alert.presentingViewController == nil { cancelActiveDialog() }
     }
 
-    /// Takes down the open dialog, if any, and answers it as cancelled.
+    /// Answers the open dialog, if any, as cancelled, and takes its alert down once it is fully on screen.
     private func cancelActiveDialog() {
         guard let dialog = activeDialog else { return }
+        let alert = activeAlert
         activeDialog = nil
-        if let alert = dialog.alert, alert.presentingViewController != nil, !alert.isBeingDismissed {
-            alert.dismiss(animated: false)
-        }
+        activeAlert = nil
         dialog.cancel()
-    }
-}
-
-/// One JavaScript dialog's answer, given exactly once. WebKit raises an exception when it lets go of
-/// a completion handler nobody called, so a dialog that goes away without a tap answers as cancelled.
-@MainActor
-private final class ScriptDialog {
-    weak var alert: UIAlertController?
-    private var onCancel: (@MainActor () -> Void)?
-
-    init(onCancel: @escaping @MainActor () -> Void) {
-        self.onCancel = onCancel
-    }
-
-    func answer(_ reply: () -> Void) {
-        guard onCancel != nil else { return }
-        onCancel = nil
-        reply()
-    }
-
-    func cancel() {
-        let current = onCancel
-        onCancel = nil
-        current?()
-    }
-
-    deinit {
-        guard let current = onCancel else { return }
-        if Thread.isMainThread {
-            MainActor.assumeIsolated { current() }
-        } else {
-            Task { @MainActor in current() }
+        dialog.whenPresented { [weak alert] in
+            // With something presented over it, `dismiss` would take that down instead of the alert.
+            guard let alert, alert.presentingViewController != nil, alert.presentedViewController == nil,
+                  !alert.isBeingDismissed else { return }
+            alert.dismiss(animated: false)
         }
     }
 }

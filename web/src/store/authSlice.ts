@@ -13,7 +13,7 @@ import { get, keepBoot, set, storeShared } from "./context";
 import { notifyFeedbackChange, resumeGatewayEvents, startGatewayEvents, watchDrafts } from "./events";
 import { loadPendingDrafts } from "./pendingDrafts";
 import { notifyMcpChange } from "../lib/mcp";
-import { botMainThreadKey, refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
+import { botMainThreadKey, refreshBots, refreshBotsAfterEvent, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { parseAppRoute } from "../../../shared/deep-link.mts";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom, showRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -390,7 +390,7 @@ function startRuntime() {
   void loadPendingDrafts();
   // Event-driven updates via /api/events SSE (replaces 5s bot poll, 2s room poll, and 60s machine poll).
   startGatewayEvents({
-    onBots: () => { if (navigator.onLine !== false) void refreshBots(); },
+    onBots: () => { if (navigator.onLine !== false) refreshBotsAfterEvent(); },
     onRooms: resyncRooms,
     onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
     onMcp: notifyMcpChange,
@@ -508,6 +508,17 @@ export function loadMachines(fresh = false): Promise<MachinesLoadResult> {
 export function machineOf(threadId: string | null | undefined, machines = get().machines): Machine | undefined {
   const environmentId = threadId ? threadTarget(threadId).environmentId : undefined;
   return environmentId ? machines?.find((machine) => machine.environmentId === environmentId) : undefined;
+}
+
+/** Whether a machine signs files: this one, or one paired directly. T3's link (or no route) signs none. */
+export function machineSigns(environmentId: string | undefined, machines = get().machines) {
+  const route = environmentId ? machines?.find((machine) => machine.environmentId === environmentId)?.route : "local";
+  return route === "local" || route === "direct";
+}
+
+/** Whether a thread's machine signs its files (see `machineSigns`). */
+export function signsFiles(threadId: string | null | undefined, machines = get().machines) {
+  return !!threadId && machineSigns(threadTarget(threadId).environmentId, machines);
 }
 
 export function linkedOnly(threadId: string | null | undefined) {

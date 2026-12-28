@@ -185,6 +185,7 @@ beforeEach(() => {
     selectedThreadId: null,
     detailsOpen: false,
     sidebarCompact: false,
+    focusMode: false,
     settingsPane: "general",
     settings: {
       userName: "Person",
@@ -555,4 +556,103 @@ test("shortcut help updates its inactive hint and links directly to General", as
   await act(async () => dialog.querySelector<HTMLButtonElement>("p button")!.click());
   assert.equal(useApp.getState().dialog, "settings");
   assert.equal(useApp.getState().settingsPane, "general");
+});
+
+test("Focus persists, respects dialogs and restores the original panels", () => {
+  setKeyboardShortcutsMode("always");
+  useApp.setState({ detailsOpen: true, sidebarCompact: true });
+  const toggle = () => dispatchShortcut("F", { ctrlKey: true, shiftKey: true });
+  assert.ok(toggle().event.defaultPrevented);
+  assert.equal(localStorage.getItem("bot.focus"), "1");
+  assert.equal(useApp.getState().detailsOpen, false);
+  useApp.setState({ dialog: "search" });
+  assert.equal(dispatchShortcut("Escape", {}).handled, false);
+  useApp.setState({ dialog: null });
+  setKeyboardShortcutsMode("off");
+  assert.ok(dispatchShortcut("Escape", {}).handled);
+  assert.equal(useApp.getState().detailsOpen, true);
+  assert.equal(useApp.getState().sidebarCompact, true);
+  assert.equal(localStorage.getItem("bot.focus"), "0");
+  assert.equal(toggle().handled, false);
+});
+
+test("Focus shortcut leaves fields, IME composition and local dialogs alone", () => {
+  setKeyboardShortcutsMode("always");
+  const press = (target: EventTarget, init: KeyboardEventInit = {}) => {
+    const event = new window.KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, composed: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const listen = (event: Event) => { handleGlobalShortcutKeydown(event as KeyboardEvent); };
+  window.addEventListener("keydown", listen);
+  const box = document.createElement("div");
+  document.body.append(box);
+  const untouched = (label: string, event: KeyboardEvent) => {
+    assert.equal(event.defaultPrevented, false, `${label} keeps the key`);
+    assert.equal(useApp.getState().focusMode, false, `${label} does not toggle Focus`);
+  };
+  try {
+    for (const markup of ["<input>", '<input type="password">', '<input type="search">', "<textarea></textarea>", "<select></select>",
+      '<div contenteditable="true"></div>', "<div contenteditable></div>", '<div contenteditable="plaintext-only"></div>', '<div contenteditable="true"><b>nested</b></div>']) {
+      box.innerHTML = markup;
+      untouched(markup, press(box.querySelector("b") ?? box.firstElementChild!));
+    }
+    box.innerHTML = "<span></span>";
+    const shadow = box.firstElementChild!.attachShadow({ mode: "open" });
+    shadow.append(document.createElement("input"));
+    untouched("a field in a shadow root", press(shadow.firstElementChild!));
+    box.innerHTML = "";
+    untouched("composition", press(box, { isComposing: true }));
+    untouched("keyCode 229", press(box, { keyCode: 229 }));
+    // Dialogs a component opens on its own never reach the store's `dialog`.
+    for (const markup of ['<div role="dialog"><button></button></div>', '<div role="alertdialog"><button></button></div>', "<dialog open><button></button></dialog>",
+      "<div data-bot-modal><button></button></div>", '<div role="menu"><button></button></div>', "<div data-popover><button></button></div>"]) {
+      box.innerHTML = markup;
+      untouched(markup, press(box.querySelector("button")!));
+      untouched(`${markup} elsewhere`, press(document.body));
+    }
+    box.innerHTML = "<button></button>";
+    assert.equal(press(box.firstElementChild!).defaultPrevented, true, "outside a field it still works");
+    assert.equal(useApp.getState().focusMode, true);
+  } finally {
+    window.removeEventListener("keydown", listen);
+    box.remove();
+  }
+});
+
+test("Focus shortcut stays in chat and leaves a closed drawer closed", () => {
+  setKeyboardShortcutsMode("always");
+  const toggle = () => dispatchShortcut("f", { metaKey: true, shiftKey: true });
+  useApp.setState({ page: "work" });
+  assert.equal(toggle().handled, false);
+  useApp.setState({ page: null });
+  assert.ok(toggle().handled);
+  assert.equal(useApp.getState().focusMode, true);
+  assert.ok(toggle().handled);
+  assert.equal(useApp.getState().focusMode, false);
+  assert.equal(useApp.getState().detailsOpen, false);
+  toggle();
+  dispatchShortcut("b", { metaKey: true, altKey: true });
+  assert.equal(useApp.getState().focusMode, false);
+  assert.equal(useApp.getState().detailsOpen, true);
+});
+
+test("Escape stays with an open menu, and Cmd+B in Focus restores the sidebar unchanged", () => {
+  setKeyboardShortcutsMode("always");
+  useApp.setState({ sidebarCompact: false });
+  dispatchShortcut("f", { metaKey: true, shiftKey: true });
+  assert.equal(useApp.getState().focusMode, true);
+  const menu = document.createElement("div");
+  menu.setAttribute("role", "menu");
+  document.body.append(menu);
+  try {
+    assert.equal(dispatchShortcut("Escape", {}).handled, false);
+    assert.equal(useApp.getState().focusMode, true);
+  } finally {
+    menu.remove();
+  }
+  assert.equal(dispatchShortcut("Escape", { repeat: true }).handled, false);
+  dispatchShortcut("b", { metaKey: true });
+  assert.equal(useApp.getState().focusMode, false);
+  assert.equal(useApp.getState().sidebarCompact, false);
 });

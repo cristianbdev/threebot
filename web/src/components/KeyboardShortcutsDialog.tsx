@@ -47,6 +47,7 @@ export function KeyboardShortcutsDialog() {
           [t("nav.newBot"), "mod+n"],
           [t("nav.commandPalette.actionToggleSidebar"), "mod+b"],
           [t("shortcuts.details"), "mod+alt+b"],
+          [t("shortcuts.focus"), "mod+shift+f"],
           [t("shortcuts.jump"), "mod+1–9"],
           [t("settings.general.keyboardShortcuts"), "mod+/"],
         ]} />

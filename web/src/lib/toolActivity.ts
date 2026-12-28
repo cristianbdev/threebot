@@ -3,7 +3,7 @@ import { installChunkRetry } from "./chunkRetry";
 
 installChunkRetry();
 
-/** The tool activity view and its parser: one optional chunk, loaded only while Settings shows tool activity. */
+/** The tool activity view and its parser: one optional chunk, loaded while Settings shows tool activity or a chat has read pictures to show. */
 export type ToolActivity = typeof import("../components/ToolCallGroup");
 
 export type ToolActivityState = {

@@ -18,7 +18,7 @@ type ToolArgs = Record<string, unknown>;
 
 const threadIdProp = {
   type: "string",
-  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+  description: "Your main T3 thread id (in your instructions).",
 };
 
 /** The open-tasks tools, listed beside Vault, Projects, and Routine Progress on the `bot` MCP server. */
@@ -27,7 +27,7 @@ export const OPEN_TASKS_TOOLS = [
     name: "open_tasks_list",
     title: "List open tasks",
     description:
-      "List your active and paused open tasks (active then paused, newest first). Check this after finishing a detour or topic change so an earlier paused task is not dropped.",
+      "Your active, then paused, open tasks, newest first. Check it after a detour or topic change so a paused task isn't dropped.",
     inputSchema: {
       type: "object",
       properties: {
@@ -45,14 +45,14 @@ export const OPEN_TASKS_TOOLS = [
     name: "open_tasks_save",
     title: "Save or update an open task",
     description:
-      `Create or update a task in your open-tasks list (at most ${OPEN_TASKS_MAX_OPEN} active/paused tasks). Record the concise title, status (active, paused, done, cancelled), lastVerified checkpoint, and exact nextStep to resume from. Pass id to update an existing task; omit id to create a new one. Closed (done/cancelled) tasks cannot be reopened unless reopen: true is explicitly passed. Never include passwords, keys, or tokens.`,
+      `Create or update a task in your open-tasks list (at most ${OPEN_TASKS_MAX_OPEN} active/paused tasks). Pass id to update a task; omit it to create one. A closed (done/cancelled) task reopens only with reopen: true. Never include passwords, keys, or tokens.`,
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
         id: {
           type: "string",
-          description: "Existing task id to update, or a short lowercase slug (letters, digits, - and _). Omit to generate one.",
+          description: "The task to update, or a short lowercase slug (letters, digits, - and _) for a new one. Omit to generate one.",
         },
         title: {
           type: "string",
@@ -61,19 +61,19 @@ export const OPEN_TASKS_TOOLS = [
         status: {
           type: "string",
           enum: [...OPEN_TASK_STATUSES],
-          description: 'Task status: "active", "paused", "done", or "cancelled". Defaults to "active" on create, or keeps the current status on update.',
+          description: 'Defaults to "active" on create, or the current status on update.',
         },
         lastVerified: {
           type: "string",
-          description: `Short description of the last verified result or checkpoint (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
+          description: `The last verified result or checkpoint (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
         },
         nextStep: {
           type: "string",
-          description: `Short description of the exact next step to resume from (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
+          description: `The exact next step to resume from (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
         },
         reopen: {
           type: "boolean",
-          description: "Set true only when explicitly reopening a task that was already marked done or cancelled.",
+          description: "true only to explicitly reopen a done or cancelled task.",
         },
       },
       required: ["threadId", "title"],

@@ -5,6 +5,7 @@ import http from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isAvatarColor } from "../shared/avatar-color.mts";
 import { normalizeIosStatusBarStyle } from "../shared/ios-status-bar.mts";
@@ -32,7 +33,7 @@ import { withFileLock } from "./file-lock.mts";
 import { writeInside } from "./fs-safe.mts";
 import { createGatewayAuth, isHttps } from "./gateway-auth.mts";
 import { createGatewayCluster, createGatewayNodeSync } from "./gateway-cluster.mts";
-import { createStaticServer, errorBody, readBody, readIfExists, readRaw, requireJson, send, sendBotImage, sendRequestError, writeJson } from "./gateway-http.mts";
+import { createStaticServer, readBody, readIfExists, readRaw, requireJson, send, sendBotImage, sendRequestError, writeJson } from "./gateway-http.mts";
 import { createGatewayMcpServices, createGatewayMonitors } from "./gateway-services.mts";
 import { createFeedbackService, createFeedbackTools } from "./github-feedback.mts";
 import { createShippedIssuesSource } from "./shipped-issues.mts";
@@ -49,7 +50,7 @@ import { listMemoryNotes, readMemoryFiles, readMemoryNote } from "./memory.mts";
 import { commitProposalToMemory, createMemoryGuardRoutes, createPendingMemoryStore } from "./memory-guard.mts";
 import { memoryTidyPrompt, setMemoryTidy } from "./memory-tidy.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createProfileT3Guard, isLocalProfileRequest, readProfileStartupToken } from "./profiles.mts";
+import { createProfileT3Guard, isLocalProfileRequest, readProfileStartupToken, readProfiles } from "./profiles.mts";
 import { setGlobalDispatcher } from "undici";
 import { createVerifiedT3Agent, createVerifiedT3Dispatcher } from "./verified-t3-connection.mts";
 import { createProjects } from "./projects.mts";
@@ -104,7 +105,7 @@ import { createUsageDashboardRoutes } from "./routes/usage-dashboard.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createVoiceRoutes } from "./routes/voice.mts";
 import { createWebhookRoutes } from "./routes/webhooks.mts";
-import { sandboxConfig } from "./sandbox.mts";
+import { sandboxWarning } from "./sandbox.mts";
 import { createGatewaySecretMasker, createServerRevealStore } from "./secret-mask.mts";
 import { createSiteIcons } from "./site-icons.mts";
 import { createT3Adapter } from "./t3-adapter.mts";
@@ -119,7 +120,11 @@ import { withTimeout } from "./timeout.mts";
 import { createUsageLimitsExtraTools } from "./usage-limits-mcp.mts";
 import { createVault } from "./vault.mts";
 import { startLogRotation } from "./log-rotate.mts";
-import { handleMcpHttp } from "./vault-mcp.mts";
+import { handleMcpHttp, parseMcpAllowedIps } from "./vault-mcp.mts";
+import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
+import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
+import { createBrowserTools } from "./browser-mcp.mts";
+import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
@@ -350,7 +355,8 @@ db.migrateFromJson(appDir);
 const recordAudit = (entry: AuditInput) => {
   try { db.recordAudit(entry); } catch (error) { console.error("audit log", (error as Error).message); }
 };
-const sandbox = sandboxConfig();
+const sandboxIgnored = sandboxWarning();
+if (sandboxIgnored) console.warn(sandboxIgnored);
 const projectsFile = path.join(appDir, "projects.json");
 
 let lastKnownLocalEnvId: string | null = null;
@@ -482,10 +488,43 @@ const routineHandoffs = createRoutineHandoffStore({
   dir: path.join(openTasksDir, "routine-handoffs"), log: (line) => console.log(line), onChange: () => events.emit("routine-handoffs"),
 });
 
+// ---------- My Browser (Labs) ----------
+// Before the Bot workspace, which asks it who has the tools; what it needs from later on it reads when used.
+async function browserLabOn(): Promise<boolean> {
+  try { return (await settingsStore.getSettings()).beta.myBrowser; } catch { return false; }
+}
+const otherProfiles = () => {
+  try { return readProfiles(profileRoot, profileRootPort); } catch { return []; }
+};
+const browserBridge = createBrowserBridge({
+  file: path.join(appDir, "browser-devices.json"), labOn: browserLabOn, recordAudit,
+  onChange: () => events.emit("browser", { action: "changed" }),
+  self: createSelfPolicy({
+    urls: () => [appUrl, cfg.t3Url, ...auth.originPolicy.allowed, ...otherProfiles().map((profile) => profile.t3Url)],
+    ports: () => {
+      const address = server.address();
+      const t3Ports = [cfg.t3Url, ...otherProfiles().map((profile) => profile.t3Url)].map((url) => Number(URL.parse(url)?.port));
+      return [...t3Ports, cfg.port, typeof address === "object" && address ? address.port : 0, auth.exposure.tailnetPort,
+        profileRootPort, ...otherProfiles().map((profile) => profile.port), 3773];
+    },
+    remote: async () => {
+      const { tailscale, tunnel } = await auth.remoteAccess.status();
+      return {
+        urls: [tailscale.url, tailscale.service.url, tunnel.url].filter((url): url is string => Boolean(url)),
+        names: tailscale.dnsName ? [tailscale.dnsName] : [],
+      };
+    },
+  }),
+});
 let provisioner: ReturnType<typeof startProvisioner> | null = null;
 const botWorkspace = createBotWorkspace({
   here, dataRoot, botsRoot: cfg.botsRoot, appDir, port: cfg.port, botMcpUrl: cfg.botMcpUrl, botMcpToken,
   vaultKeyFile: cfg.vaultKeyFile, openTasksDir, forgetRoutineHandoffs: routineHandoffs.forgetBot, db, events, executorConfig, executorLabOn, environmentPool, projectsClient,
+  browserAllowed: (slug) => browserToolsAllowed(
+    () => settingsStore.getSettings(),
+    () => browserBridge.botAllowed({ slug, instance: botWorkspace.openTasksInstanceId(slug) }),
+  ),
+  onBrowserTools: () => events.emit("browser", { action: "changed" }),
   fileSnapshots, mcpTokenBroker, requireLocalT3, localEnvironmentId,
   shellThreads: (omitIdleSubagents, environmentId) => botEnvs.shellThreads(omitIdleSubagents, environmentId, { fresh: true }),
   listMachines: (opts) => cluster.machines.list(opts),
@@ -966,7 +1005,7 @@ const settleBots = () => {
   void botEnvs.settleBotThreads().catch((error) => console.error("[settle]", (error as Error).message ?? error)).finally(() => { settling = false; });
 };
 const settingsRoutes = createSettingsRoutes({
-  settingsStore, auth, botsRoot: cfg.botsRoot, sandboxMode: sandbox.mode, remoteOnly,
+  settingsStore, auth, botsRoot: cfg.botsRoot, remoteOnly,
   hasLocalToken: () => Boolean(localToken),
   executorPublicUrl: async () => (executorConfig.profile?.credential && (await executorLabOn()) ? executorConfig.profile.publicUrl : null),
   executorConfigured: Boolean(executorConfig.profile),
@@ -1035,6 +1074,24 @@ const setupRoutes = createSetupRoutes({
   activateToken: activateLocalT3, emitEvent: (data) => events.emit("setup", data), send, getLocale: settingsStore.resolveLocale,
 });
 
+const browserBot = async (slug: string) => {
+  const bot = await botWorkspace.getBot(slug);
+  return bot ? { slug, instance: botWorkspace.openTasksInstanceId(slug), name: bot.name } : null;
+};
+const browserBridgeRoutes = createBrowserBridgeRoutes({
+  bridge: browserBridge, labOn: browserLabOn, canLogin: auth.canLogin, send, requireJson, readBody,
+  botRef: browserBot, instanceOf: botWorkspace.openTasksInstanceId, toolsState: botWorkspace.browserToolsState, syncTools: botWorkspace.syncBrowserTools,
+});
+const browserTools = createBrowserTools({ bridge: browserBridge, botRef: browserBot });
+const browserMcp = (req: http.IncomingMessage, res: http.ServerResponse) =>
+  handleMcpHttp(req, res, { tools: browserTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody, requireBot: true });
+
+// Opt-in, for T3 Code on a container's host: exact addresses, besides loopback, that may call /mcp/bot. My Browser stays loopback-only.
+const botMcpAllowed = parseMcpAllowedIps(process.env.THREEBOT_BOT_MCP_ALLOWED_IPS);
+if (botMcpAllowed.ignored.length) console.warn(`THREEBOT_BOT_MCP_ALLOWED_IPS takes exact IP addresses; ignored ${botMcpAllowed.ignored.length} other entr${botMcpAllowed.ignored.length === 1 ? "y" : "ies"}`);
+const botMcp = (req: http.IncomingMessage, res: http.ServerResponse) =>
+  handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody, allowedIps: botMcpAllowed.ips });
+
 // ---------- HTTP server & WebSocket upgrades ----------
 const authenticatedHandlers = [
   machineRoutes.handle, tailscaleServiceRoutes.handle, mcpRoutes.handle, setupRoutes.handle, feedbackRoutes.handle,
@@ -1044,14 +1101,16 @@ const authenticatedHandlers = [
   settingsRoutes.handle, vaultRoutes.handle, pushRoutes.handle, routineHistoryRoutes.handle, externalMemoryRoutes.handle,
   routineAlertRoutes.handle, routineFallbackRoutes.handle, modelFailoverRoutes.handle, routineProgressRoutes.handle, routineGateTestRoutes.handle, routineHandoffRoutes.handle, openTasksRoutes.handle, projectRoutes.handle, gatewayRooms.handle,
   catalogRoutes.handle, themeRoutes.handle, docsRoutes.handle, oauthProxyRoutes.handle,
-  memoryGuardRoutes.handle, fileSnapshotRoutes.handle, botSkillsRoutes.handle, botRoutes.handle,
+  memoryGuardRoutes.handle, fileSnapshotRoutes.handle, botSkillsRoutes.handle, botRoutes.handle, browserBridgeRoutes.handle,
 ];
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url!, "http://x");
+  // Not `new URL`: it throws on a path such as `//`, and a rejection here would stop the gateway for everyone.
+  const url = URL.parse(req.url!, "http://x");
+  if (!url) return send(res, 400, "bad request");
   const p = url.pathname;
   try {
-    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })) {
+    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/browser" || p === "/mcp/executor" })) {
       return send(res, 403, { error: "This profile is only available on this device" });
     }
     if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p)) {
@@ -1064,7 +1123,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, version, ...(secondaryProfile ? { profile: profileId } : {}) });
     }
     if (auth.publicPortClosed(req)) {
-      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await botMcp(req, res);
+      if (p === "/mcp/browser" && !req.headers["cf-ray"] && (await browserLabOn())) return await browserMcp(req, res);
       if ((p === "/mcp/executor" || p === "/mcp/executor/") && !req.headers["cf-ray"] && (await executorLabOn())) {
         if (await executorProxyRoutes.handle(req, res, url)) return;
       }
@@ -1079,7 +1139,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (await authRoutes.handle(req, res, url)) return;
     if (await webhookRoutes.handle(req, res, url)) return;
-    if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+    if (p === "/mcp/bot") return await botMcp(req, res);
+    if (p === "/mcp/browser") {
+      if (!(await browserLabOn())) return send(res, 404, { error: "My Browser is a Labs feature that is turned off." });
+      return await browserMcp(req, res);
+    }
     if (p === "/mcp/executor" || p === "/mcp/executor/") {
       if (!(await executorLabOn())) return send(res, 404, { error: "Executor is a Labs feature. Turn it on in Settings → Labs." });
       if (await executorProxyRoutes.handle(req, res, url)) return;
@@ -1103,21 +1167,34 @@ const server = http.createServer(async (req, res) => {
 });
 auth.attachServer(server);
 
-server.on("upgrade", async (req, socket, head) => {
+async function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
+  // Node takes its own error listener off an upgraded socket. Without one, a phone that drops its connection while
+  // the checks below are awaited would stop the gateway.
+  socket.on("error", () => socket.destroy());
   auth.upgraded.add(socket as Socket);
   socket.once("close", () => auth.upgraded.delete(socket as Socket));
   if (auth.publicPortClosed(req) || (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port))) {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
+  const url = URL.parse(req.url!, "http://x");
+  if (!url) {
+    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
+  // Ahead of the same-origin check: the extension's origin is never this app's, and it carries its own token.
+  if (url.pathname === BROWSER_WS_PATH) return browserBridgeRoutes.upgrade(req, socket, head);
   if (!checkOrigin(req)) {
     console.warn(`refused cross-site WebSocket from ${String(req.headers.origin ?? "unknown").slice(0, 120)}`);
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
-  const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return voiceRoutes.liveDictationUpgrade(req, socket, head, url);
   return upgradeT3(req, socket, head, url, { authed: auth.authed, resolveEnvironment });
+}
+// Nothing awaits an event listener: a rejection that got out of here would stop the gateway.
+server.on("upgrade", (req, socket, head) => {
+  handleUpgrade(req, socket, head).catch((error) => { console.error("WebSocket upgrade failed", error); socket.destroy(); });
 });
 
 // ---------- startup & shutdown ----------
@@ -1162,6 +1239,7 @@ function stopGateway() {
   if (stopping) return;
   stopping = true;
   closeMacWiFi?.();
+  browserBridge.close();
   server.close();
   server.closeAllConnections();
   for (const socket of auth.upgraded) socket.destroy();

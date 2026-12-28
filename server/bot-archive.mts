@@ -161,7 +161,18 @@ export async function exportBotArchive(bot: Bot, { managed = [], sharedSkills: e
     files.set(name, Buffer.from(cleaned.text));
     if (cleaned.redacted) report.redacted.push(name);
   };
-  addText(".bot/bot.json", JSON.stringify(portableBot(bot), null, 2));
+  // Each value on its own, so masking one can't break the JSON around it.
+  let identityRedacted = false;
+  files.set(".bot/bot.json", Buffer.from(JSON.stringify(portableBot(bot), (key, value: unknown) => {
+    if (typeof value !== "string") return value;
+    const cleaned = redactArchiveText(value);
+    if (cleaned.redacted) { identityRedacted = true; return cleaned.text; }
+    // Its name can be what gives a value away (`"password": "…"`).
+    if (!redactArchiveText(JSON.stringify({ [key]: value })).redacted) return value;
+    identityRedacted = true;
+    return "[REDACTED]";
+  }, 2)));
+  if (identityRedacted) report.redacted.push(".bot/bot.json");
   const instructionPath = bot.adopted ? ".bot/INSTRUCTIONS.md" : "AGENTS.md";
   const sourceInstructions = (await readLocalFile(bot.workspaceRoot, instructionPath))?.toString("utf8") ?? "";
   // A Bot's own AGENTS.md: only the owner's text, above the block (or below it in an older file).
@@ -283,13 +294,3 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
   return { preview: { name: bot.name.trim(), label: bot.label, shape: appearance.shape as string, color: appearance.color, ...(bot.material !== undefined ? { material: avatarMaterial(bot.material) } : {}), avatarDefinition: appearance.avatarDefinition, avatarImage, ...(avatarAnimation ? { avatarAnimation } : {}), instructions, memory, skills, report }, files };
 }
 
-/** Retry transient Windows sharing violations when installing an imported file. */
-export async function archiveRename(from: string, to: string) {
-  for (let attempt = 0; ; attempt++) {
-    try { await fs.rename(from, to); return; }
-    catch (e) {
-      if (process.platform !== "win32" || attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
-      await new Promise(resolve => setTimeout(resolve, 20 * (attempt + 1)));
-    }
-  }
-}

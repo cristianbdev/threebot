@@ -85,3 +85,18 @@ export function saveVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings 
   } catch { /* Storage may be unavailable */ }
   return next;
 }
+
+type VoiceLike = { voiceURI: string; lang: string; default: boolean };
+/** The saved voice, else the browser's default voice when it speaks the language, else one for the
+ * same region (en-GB, not the first English voice listed), else any for the same language. */
+export function pickVoice<T extends VoiceLike>(voices: readonly T[], saved: string | null, lang: string): T | null {
+  const tag = (value: string) => value.replace("_", "-").toLowerCase();
+  const want = tag(lang);
+  const base = want.split("-")[0];
+  const sameBase = (voice: T) => tag(voice.lang).split("-")[0] === base;
+  return voices.find((voice) => voice.voiceURI === saved)
+    ?? voices.find((voice) => voice.default && sameBase(voice) && (tag(voice.lang) === want || !want.includes("-")))
+    ?? voices.find((voice) => tag(voice.lang) === want)
+    ?? voices.find(sameBase)
+    ?? null;
+}

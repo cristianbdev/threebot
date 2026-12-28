@@ -1,6 +1,8 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { CircleAlert, Info, X } from "lucide-react";
 import { Avatar } from "./components/Avatar";
-import { Chat } from "./components/Chat";
+import { LazyChat, preloadChat } from "./components/LazyChat";
+import { ArtifactHost } from "./components/ArtifactHost";
 import { ComputerDock } from "./components/ComputerDock";
 import { LazyDetails, preloadDetails } from "./components/LazyDetails";
 import { Sidebar } from "./components/Sidebar";
@@ -10,7 +12,7 @@ import { useAutoUpdateNotice, watchSystem } from "./components/updates";
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Pill, Spinner } from "./components/ui";
-import { boot, botMainThreadKey, botStatus, invalidatingExchange, leavingThread, mainThread, machineOf, openApps, openDialog, openImportedBot, openSettingsPane, openWork, refreshBots, saveSettings, select, setDetailsOpen, setSidebarCompact, projectsEnabled, useApp, useExecutorOn, useProjectsOn } from "./store";
+import { boot, botMainThreadKey, botStatus, invalidatingExchange, leavingThread, mainThread, machineOf, openApps, openDialog, openImportedBot, openSettingsPane, openWork, refreshBots, saveSettings, select, setDetailsOpen, setSidebarCompact, toggleFocusMode, projectsEnabled, useApp, useExecutorOn, useProjectsOn } from "./store";
 import { localEnvironment, t3 } from "./lib/t3";
 import { appendPrompt } from "./lib/chatDrafts";
 import { firstRunDone, rememberFirstRunDone } from "./lib/firstRun";
@@ -27,7 +29,8 @@ import "./home-avatar.css";
 import { DEFAULT_PALETTE } from "./lib/themes";
 import { resolveThemePreferences, watchThemePreferences } from "./lib/themeEngine";
 import { globalShortcutsActive } from "./lib/shortcuts";
-import { readStoredLocale, useLocale } from "./i18n";
+import { hasOpenOverlay, isStopEscape, stopEscapeOwned } from "./lib/doubleEsc";
+import { readStoredLocale, useLocale, useT } from "./i18n";
 import { whatsNewOnLaunch, writeLastSeenVersion } from "./lib/whatsNew";
 import { optionalView } from "./components/optionalView";
 import { completedReplies, hasOwnRoutine, recordValueSignals } from "./lib/valueSignals";
@@ -64,6 +67,9 @@ const ImportWorkspaceDialog = lazyView(() => import("./components/ImportWorkspac
 const TemplateStoreDialog = lazyView(() => import("./components/TemplateStore").then((module) => ({ default: module.TemplateStoreDialog })));
 const MainBotDialog = lazyView(() => import("./components/MainBotDialog").then((module) => ({ default: module.MainBotDialog })));
 
+// A wide window always opens a chat, so it loads while the app signs in. A phone may stop at the Bot list,
+// which paints first (Shell).
+if (typeof matchMedia === "function" && !matchMedia(MOBILE_LAYOUT_QUERY).matches) preloadChat();
 // Open at startup (the desktop default): fetch the column alongside the chat, not after it.
 if (useApp.getState().detailsOpen) preloadDetails();
 
@@ -131,14 +137,44 @@ function useLocaleSync() {
   }, [serverLocale, locale, setLocale]);
 }
 
+/** Escape leaves Focus mode only when nothing else owns it: a field other than the composer, the Computer, an overlay, or a running turn (double-Esc Stop). */
+function escapeLeavesFocus(e: KeyboardEvent) {
+  if (!isStopEscape(e) || stopEscapeOwned() || hasOpenOverlay(document)) return false;
+  if (!(e.target instanceof Element) || e.target.closest(".chat-composer")) return true;
+  return !e.target.closest("input, textarea, select, [contenteditable='true'], .computer-dock, .computer-view");
+}
+
+/** A field that takes typing, including one inside a shadow root. Ctrl/Cmd+Shift combinations can mean something to it or its input method. */
+function typingInto(e: KeyboardEvent) {
+  const target = e.composedPath()[0] ?? e.target;
+  if (!(target instanceof Element)) return false;
+  return (target instanceof HTMLElement && target.isContentEditable) || target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
+}
+
 export function handleGlobalShortcutKeydown(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || !globalShortcutsActive()) return false;
+  if (e.defaultPrevented) return false;
+  const state = useApp.getState();
+  const inChat = !!state.selected && !state.page && !state.dialog && !state.sideChat && !state.exchangeBotSlug;
+  const wide = !(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches);
+  // The way out works even with global shortcuts off.
+  if (inChat && wide && state.focusMode && escapeLeavesFocus(e)) {
+    e.preventDefault();
+    toggleFocusMode();
+    return true;
+  }
+  if (!globalShortcutsActive()) return false;
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) return false;
   const key = e.key.toLowerCase();
   if (key === "/" && !e.altKey && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     if (!e.repeat) openDialog("shortcuts");
+    return true;
+  }
+  if (inChat && wide && key === "f" && e.shiftKey && !e.altKey
+    && !e.isComposing && e.keyCode !== 229 && !typingInto(e) && !hasOpenOverlay(document)) {
+    e.preventDefault();
+    if (!e.repeat) toggleFocusMode();
     return true;
   }
   if (key === "k" && !e.altKey && !e.shiftKey) {
@@ -207,7 +243,17 @@ export default function App() {
     boot();
   }, []);
   if (auth === "unknown" || auth === "loading") return <div className="grid h-full place-items-center bg-app"><div role="status" className="flex items-center gap-2 text-[14px] text-muted"><Spinner size={16} />Loading Bot…</div></div>;
-  if (auth === "error") return <div className="grid h-full place-items-center bg-app"><div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center"><h1 className="text-[22px] font-medium">Couldn't load Bot</h1><p role="alert" className="mt-2 text-[13.5px] text-muted">Check your connection and try again.</p><Pill className="mt-5 h-10 w-full text-[14px]" onClick={() => { void boot(); }}>Try again</Pill><a href={`${location.pathname}${location.search}`} className="mt-3 text-[13.5px] text-muted underline">Reload page</a></div></div>;
+  if (auth === "error") return (
+    <div className="grid h-full place-items-center bg-app">
+      <div className="notice w-[calc(100%-32px)] max-w-[340px] flex-col text-center">
+        <CircleAlert className="notice-icon mt-3" aria-hidden="true" />
+        <h1 className="text-[22px] font-medium leading-7">Couldn't load Bot</h1>
+        <p role="alert" className="mt-2 text-[13.5px]">Check your connection and try again.</p>
+        <Pill className="mt-5 h-10 w-full text-[14px]" onClick={() => { void boot(); }}>Try again</Pill>
+        <a href={`${location.pathname}${location.search}`} className="mt-1 text-[13.5px] underline">Reload page</a>
+      </div>
+    </div>
+  );
   if (auth === "access") return <AccessLogin />;
   if (auth === "password") return <Login />;
   return (
@@ -234,9 +280,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     const stale = isStaleChunkError(this.state.error);
     return (
       <div className="grid flex-1 place-items-center bg-chat p-8 text-center">
-        <div>
-          <div className="text-[15px] font-medium">{stale ? "Threebot was updated" : "Something went wrong"}</div>
-          <div className="mt-2 max-w-[420px] font-mono text-[12px] text-muted">{stale ? "This page belongs to an older version. Reload to continue." : this.state.error.message}</div>
+        <div className="notice min-w-0 flex-col">
+          <CircleAlert className="notice-icon" aria-hidden="true" />
+          <div role="alert" className="text-[15px] font-medium">{stale ? "Threebot was updated" : "Something went wrong"}</div>
+          <div className="mt-2 max-w-[420px] font-mono text-[12px]">{stale ? "This page belongs to an older version. Reload to continue." : this.state.error.message}</div>
           <Pill className="mt-4" onClick={() => stale ? window.location.reload() : this.setState({ error: null })}>{stale ? "Reload" : "Try again"}</Pill>
         </div>
       </div>
@@ -291,6 +338,7 @@ function Shell() {
   const remoteLinked = useApp((s) => { const route = machineOf(activeThreadId, s.machines)?.route; return route === "linked" || route === "none"; });
   const narrow = useNarrow();
   useNavigationHistory(narrow);
+  useEffect(preloadChat, []);
   const shell = useEdgeNavigation(narrow);
 
   // Only once the gateway has confirmed the settings: a Projects link opened on a saved copy waits for them.
@@ -306,6 +354,8 @@ function Shell() {
     }
   }, [bot, bots, narrow, page]);
 
+  // A phone already shows one screen at a time, so Focus mode changes nothing there.
+  const focused = useApp((s) => s.focusMode) && !!bot && !page && !narrow;
   const showSetup = (needsT3Setup || setupFlowActive) && !bot && !page;
   const noBots = Object.keys(bots).length === 0;
   const waitingForProviders = providersLoaded && providers.length === 0;
@@ -321,10 +371,10 @@ function Shell() {
     <div className="flex h-full flex-col bg-app">
       <T3HealthBanner suppressed={wizardOpen || showSetup} />
       <StaleUpdateBanner suppressed={wizardOpen} />
-      <div ref={shell} className="app-shell flex min-h-0 flex-1 bg-app">
+      <div ref={shell} data-focus-mode={focused || undefined} className="app-shell flex min-h-0 flex-1 bg-app">
       {/* On a phone the list stays mounted under an open screen, for the back swipe to reveal. */}
-      <div className={narrow && (bot || page || showSetup) ? "edge-underlay" : "contents"}><Sidebar wide={narrow} quiet={wizardOpen} /></div>
-      {!narrow && !sidebarCompact && <ColumnDivider column="sidebar" />}
+      <div className={focused ? "hidden" : narrow && (bot || page || showSetup) ? "edge-underlay" : "contents"}><Sidebar wide={narrow} quiet={wizardOpen} /></div>
+      {!narrow && !focused && !sidebarCompact && <ColumnDivider column="sidebar" />}
       <main className={narrow ? bot || page || showSetup ? "flex min-w-0 flex-1 overflow-hidden" : "hidden" : "app-main flex min-w-0 flex-1 overflow-hidden rounded-tl-[14px] border-t border-l border-line"}>
         <Suspense fallback={<div className="grid flex-1 place-items-center bg-chat text-muted"><Spinner size={18} /></div>}>
           {showSetup ? (
@@ -339,14 +389,16 @@ function Shell() {
             <ErrorBoundary key={`room:${selectedRoom}`}><RoomView roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
           ) : bot ? (
             <ErrorBoundary key={bot.slug}>
+              <ArtifactHost narrow={narrow} threadId={activeThreadId}>
               {remoteLinked && activeThreadId
                 ? <RemoteThread bot={bot} threadId={activeThreadId} onBack={narrow ? () => history.back() : undefined} />
-                : <Chat bot={bot} threadId={activeThreadId} onBack={narrow ? () => history.back() : undefined} />}
+                : <LazyChat bot={bot} threadId={activeThreadId} onBack={narrow ? () => history.back() : undefined} />}
               {!narrow && <ComputerDock bot={bot} threadId={activeThreadId} />}
               {detailsOpen && <div data-popover={narrow || undefined} className={narrow ? "absolute inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents"} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
                 {!narrow && <ColumnDivider key="divider" column="details" />}
                 <LazyDetails key="details" bot={bot} threadId={remoteLinked ? botMainThreadKey(bot) : activeThreadId} />
               </div>}
+              </ArtifactHost>
             </ErrorBoundary>
           ) : settings ? (
             <Welcome onOpenWizard={() => { setWizardDismissed(false); setWizardOpen(true); }} />
@@ -505,6 +557,7 @@ function useNarrow() {
 }
 
 function Dialogs() {
+  const t = useT();
   // A hosted app's link from chat opens its sheet only while Executor is on; off, it shows nothing.
   const executorOn = useExecutorOn();
   const dialog = useApp((s) => s.dialog);
@@ -539,7 +592,28 @@ function Dialogs() {
       </Suspense>
       <WhatsNewHost />
       <ValueSignalsRecorder />
-      {toastMsg && <div className="pop-in fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl bg-pill px-4 py-2 text-[13px] text-pill-fg shadow-[var(--shadow-pop)]" role="status">{toastMsg}{toastLink && <> <a href={toastLink.href} target="_blank" rel="noopener noreferrer" onClick={toastLink.open && ((e) => { e.preventDefault(); toastLink.open!(); useApp.setState({ toast: null, toastLink: null }); })} className="font-medium underline underline-offset-2">{toastLink.label}</a></>}</div>}
+      <div role="status" aria-atomic="true">
+        {toastMsg && (
+          <div data-tone="info" className="notice notice-floating bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-[70]">
+            <Info className="notice-icon" size={17} aria-hidden="true" />
+            <span className="min-w-0 flex-1">{toastMsg}</span>
+            {toastLink && (
+              <a href={toastLink.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2"
+                onClick={toastLink.open && ((e) => {
+                  e.preventDefault();
+                  toastLink.open!();
+                  useApp.setState({ toast: null, toastLink: null });
+                })}>
+                {toastLink.label}
+              </a>
+            )}
+            <button type="button" aria-label={t("common.dismiss")} className="rounded-full hover:bg-hover"
+              onClick={() => useApp.setState({ toast: null, toastLink: null })}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

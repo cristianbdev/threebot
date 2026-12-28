@@ -54,9 +54,9 @@ export type HandoffAudit = {
 /** At most this many handoffs, and about this many bytes, in one routine_handoff_list page. */
 export const HANDOFF_LIST_LIMITS = { defaultLimit: 20, maxLimit: 100, maxBytes: 48 * 1024 } as const;
 
-const threadIdProp = { type: "string", description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json)." };
-const routineIdProp = { type: "string", description: "The id of the routine this run belongs to, from T3's list_scheduled_tasks. It must be one of your own routines." };
-const keyProp = { type: "string", description: "A stable id for the item this handoff is about, the same every run (for example \"invoice-1042\" or \"pr/418\"). Letters, digits and . _ : / # @ + -." };
+const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
+const routineIdProp = { type: "string", description: "This run's routine id, from T3's list_scheduled_tasks. It must be one of your own routines." };
+const keyProp = { type: "string", description: "A stable id for the item, the same every run (e.g. \"invoice-1042\" or \"pr/418\"). Letters, digits and . _ : / # @ + -." };
 const SAME_GATEWAY = "Both Bots must run on this machine (the same Threebot gateway); for a Bot on another machine, use t3_thread_send.";
 
 /** The handoff tools, listed beside Routine Progress and Open Tasks on the same server. */
@@ -65,11 +65,11 @@ export const ROUTINE_HANDOFF_TOOLS = [
     name: "routine_handoff_send",
     title: "Send a routine handoff to another Bot",
     description:
-      "From one of your routines, ask or update another Bot about one item, without waking it again for evidence it has already been woken for. "
-      + "mode \"wake_if_changed\" (default) delivers message to the other Bot's main thread only when evidenceRev differs from the last one it was woken for (for this routine, key and Bot); otherwise it wakes no one and returns the last request and answer. "
-      + "\"record_only\" logs an update the other Bot can read with routine_handoff_list, without waking it; it never counts as a wake. "
+      "From one of your routines, ask or update another Bot about one item, without waking it twice for the same evidence. "
+      + "mode \"wake_if_changed\" (default) delivers message to that Bot's main thread only when evidenceRev differs from the last one it was woken for (per routine, key and Bot); otherwise it returns the last request and answer. "
+      + "\"record_only\" logs an update that Bot can read with routine_handoff_list; it never counts as a wake. "
       + "\"force_wake\" always delivers: only for an explicit request from the user, due monitoring, or verifying an uncertain write. "
-      + "A delivered message carries a requestId and what was asked and answered last time. An unconfirmed delivery is retried by sending again with the same evidence (no duplicate). "
+      + "Retry an unconfirmed delivery by sending again with the same evidence (no duplicate). "
       + `${SAME_GATEWAY} Never put passwords, keys or tokens in it. For anything outside a routine, use t3_thread_send.`,
     inputSchema: {
       type: "object",
@@ -78,10 +78,10 @@ export const ROUTINE_HANDOFF_TOOLS = [
         routineId: routineIdProp,
         toBot: { type: "string", description: "The other Bot's slug (its folder name) or exact name." },
         key: keyProp,
-        evidenceRev: { type: "string", description: "A token that changes whenever the evidence behind this request changes: a content hash, an updatedAt time, a version or a last event id. The same evidence must give the same value every run." },
+        evidenceRev: { type: "string", description: "Changes only when the evidence behind this request changes: a content hash, updatedAt time, version or last event id. The same evidence must give the same value every run." },
         message: { type: "string", description: `The request or update, at most ${HANDOFF_LIMITS.message} characters. Write it so it stands on its own.` },
         changeSummary: { type: "string", description: `What changed since the last handoff for this item, in one line (at most ${HANDOFF_LIMITS.changeSummary} characters).` },
-        mode: { type: "string", enum: [...HANDOFF_MODES], description: "wake_if_changed (default), record_only or force_wake." },
+        mode: { type: "string", enum: [...HANDOFF_MODES], description: "Defaults to wake_if_changed." },
         routineTitle: { type: "string", description: "The routine's name, used only if T3 doesn't give one." },
       },
       required: ["threadId", "routineId", "toBot", "key", "evidenceRev", "message"],
@@ -91,7 +91,7 @@ export const ROUTINE_HANDOFF_TOOLS = [
     name: "routine_handoff_list",
     title: "List routine handoffs",
     description:
-      "List routine handoffs you sent or received, newest first: what was asked last, the latest requestId and whether it was answered, the last answer, the evidence it woke for, record-only updates, and counts. "
+      "Routine handoffs you sent or received, newest first: the last request, its requestId and answer, the evidence it woke for, record-only updates, and counts. "
       + "As a sender, check it before asking again; as a recipient, it shows record-only updates that didn't wake you. Paged: pass nextCursor back as cursor for more.",
     inputSchema: {
       type: "object",
@@ -112,9 +112,9 @@ export const ROUTINE_HANDOFF_TOOLS = [
     name: "routine_handoff_reply",
     title: "Record your answer to a routine handoff",
     description:
-      "Record your concise answer to a routine handoff that woke you, so the sender's later runs see it instead of asking again. "
-      + "Pass threadId (your own main thread), the handoffId and requestId from the handoff message (requestId defaults to the latest request that woke you), or fromBot with routineId and key. "
-      + "Only the Bot a handoff was sent to can answer it; record-only updates need no answer. This records the answer; it doesn't message the sender.",
+      "Record your concise answer to a routine handoff that woke you, for the sender's later runs. "
+      + "Pass the handoffId and requestId from the handoff message, or fromBot with routineId and key. "
+      + "Only the Bot a handoff was sent to can answer it; record-only updates need no answer. It doesn't message the sender.",
     inputSchema: {
       type: "object",
       properties: {

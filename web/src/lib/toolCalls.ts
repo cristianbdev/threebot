@@ -1,6 +1,6 @@
 import { shortToolName } from "./botMessages";
 import type { TurnItem } from "./types";
-import { hostMediaPath, hostPathKey, hostWorkspacePath, isHomePath, localMediaPath, workspaceFileKind, workspaceLinkPath } from "./workspaceLinks";
+import { hostPathKey, imageFile, workspaceFileKind } from "./workspaceLinks";
 
 export type ToolCallCategory = "read" | "edit" | "command" | "search" | "tool";
 
@@ -913,9 +913,6 @@ export function formatRawToolItem(source: unknown, limit = RAW_LOG_LIMIT): strin
   return text;
 }
 
-/** Alias for `formatRawToolItem`. */
-export const rawToolLog = formatRawToolItem;
-
 // ---------- images ----------
 
 const IMAGE_LIMIT = 8;
@@ -933,20 +930,6 @@ export function safeImageSrc(value: unknown): string | null {
   if (!src || !/^data:/i.test(src)) return null;
   const compact = src.replace(/\s+/g, "");
   return DATA_IMAGE_RE.test(compact) ? compact : null;
-}
-
-/**
- * The image file a tool names: workspace-relative inside the workspace, else by absolute or `~/` path for
- * T3's media-file grant, as a Markdown image is. Null when it isn't an image or no such path.
- * Literal filesystem paths preserve `#`, `?`, and `%`; only actual `file:` URLs go through URL link parsing.
- */
-function imageFile(path: string, workspaceRoot: string): { kind: "workspace" | "host"; path: string } | null {
-  const normalized = path.trim();
-  if (!normalized) return null;
-  const url = /^file:/i.test(normalized);
-  const rel = isHomePath(normalized) ? null : url ? workspaceLinkPath(normalized, workspaceRoot) : hostWorkspacePath(normalized, workspaceRoot);
-  const file = rel ?? (url ? localMediaPath(normalized) : hostMediaPath(normalized));
-  return file && workspaceFileKind(file) === "image" ? { kind: rel ? "workspace" : "host", path: file } : null;
 }
 
 function imageAlt(name: string, index: number, total: number): string {

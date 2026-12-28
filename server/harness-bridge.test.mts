@@ -743,3 +743,91 @@ test("writeMcpConfig for a remote Bot does not touch local T3 Antigravity profil
   assert.deepEqual(await read(localProfile), initial);
   assert.equal(existsSync(path.join(botDir, T3_MANAGED_MCP_FILE)), false);
 });
+
+test("My Browser lives only in T3, and a Bot's tools state says whether they got there", async (t) => {
+  const { root, t3StateDir, userHome } = await t3Fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { env } = process;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, HOME: userHome, USERPROFILE: userHome, T3_STATE_DIR: t3StateDir, THREEBOT_ALLOW_GLOBAL_CONFIG: "0" };
+
+  let allowed: boolean | null = true;
+  let changes = 0;
+  const settings: Record<string, any> = { mcpServers: {}, projectSettingsOverrides: {} };
+  let pool = fakeMcpPool(settings);
+  const botsRoot = path.join(root, "bots");
+  const workspace = createBotWorkspace({
+    here: root, dataRoot: root, appDir: root, botsRoot, vaultKeyFile: path.join(root, "vault.key"),
+    botMcpUrl: "http://127.0.0.1:3780/mcp/bot", botMcpToken: "test-token",
+    db: { getMeta: (_key: string): string | null => null },
+    scheduleSync: () => {},
+    getSettings: async () => ({}),
+    executorLabOn: async () => false,
+    executorConfig: { active: "cloud", profile: null, profiles: { cloud: null, "self-hosted": null } },
+    browserAllowed: async () => allowed,
+    onBrowserTools: () => { changes++; },
+    environmentPool: { call: (environment: string | null | undefined, tag: string, payload?: object) => pool.pool.call(environment, tag, payload) },
+    localEnvironmentId: async () => "env-local",
+  } as unknown as BotWorkspaceDeps);
+  const botDir = path.join(botsRoot, "alpha");
+  await mkdir(path.join(botDir, ".bot"), { recursive: true });
+  await writeFile(path.join(botDir, ".bot", "bot.json"), JSON.stringify({ name: "Alpha" }));
+  const write = (projectId: string | null, environmentId = "local") =>
+    workspace.writeMcpConfig(botDir, "alpha", undefined, undefined, { environmentId, projectId });
+  const state = () => workspace.browserToolsState("alpha");
+  const inT3 = (projectId: string) => (pool.settings() as any).projectSettingsOverrides[projectId]?.mcpServers?.["my-browser"];
+
+  await write(null);
+  assert.equal(state(), "pending");
+  await write("p1");
+  assert.equal(state(), "ready");
+  assert.equal(inT3("p1").transport.url, "http://127.0.0.1:3780/mcp/browser");
+  for (const file of [".mcp.json", path.join(".codex", "config.toml"), path.join(".pi", "mcp.json")]) {
+    assert.ok(!(await readFile(path.join(botDir, file), "utf8")).includes("my-browser"), file);
+  }
+  const before = changes;
+  await write("p1");
+  assert.equal(changes, before, "an unchanged state isn't announced again");
+
+  // Permission that can't be read keeps what T3 has; taking it away removes it.
+  allowed = null;
+  await write("p1");
+  assert.ok(inT3("p1"));
+  assert.equal(state(), "ready");
+  await write("p2", "env-nas");
+  allowed = true;
+  await write("p2", "env-nas");
+  assert.equal(state(), "remote");
+  assert.equal(inT3("p2"), undefined);
+  allowed = false;
+  await write("p1");
+  assert.equal(inT3("p1"), undefined);
+  assert.equal(state(), null);
+
+  allowed = true;
+  (pool.settings() as any).projectSettingsOverrides.p3 = { mcpServers: { "my-browser": { enabled: true, transport: { type: "http", url: "http://127.0.0.1:3792/mcp", headers: [] } } } };
+  await write("p3");
+  assert.equal(state(), "conflict");
+  pool = fakeMcpPool(settings, { failUpdate: true });
+  await write("p4");
+  assert.equal(state(), "failed");
+  pool = fakeMcpPool({});
+  await write("p5");
+  assert.equal(state(), "unsupported");
+
+  // Turning Labs on or off rewrites every Bot, and removing a browser resyncs the ones that had it.
+  pool = fakeMcpPool(settings);
+  await writeFile(path.join(botDir, ".bot", "bot.json"), JSON.stringify({ name: "Alpha", projectId: "p6" }));
+  await workspace.refreshAllAgentsMd();
+  assert.ok(inT3("p6"), "Labs on registers");
+  allowed = false;
+  await workspace.refreshAllAgentsMd();
+  assert.equal(inT3("p6"), undefined, "Labs off removes");
+  allowed = true;
+  await workspace.syncBrowserTools("alpha");
+  assert.ok(inT3("p6"));
+  allowed = false;
+  await workspace.syncBrowserTools("alpha");
+  assert.equal(inT3("p6"), undefined);
+  assert.equal(state(), null);
+});

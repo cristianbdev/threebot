@@ -6,7 +6,7 @@ import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { appendPrompt } from "../lib/chatDrafts";
 import { memoryApi, type MemoryFile, type MemoryFiles, type TidyFrequency } from "../lib/memory";
 import { measureMemorySnapshot, type MemoryProximity, type MemoryScope, type MemorySnapshotStats, type MemoryTruncation } from "../../../shared/memory-snapshot.mts";
-import { findTidyTask, tidyScheduleText, tidyState } from "../lib/memoryTidy";
+import { findTidyTask, tidyScheduleText, tidyScheduleTime, tidyState } from "../lib/memoryTidy";
 import { saveRoutineModel, setRoutineModel } from "../lib/routines";
 import { modelSelectionsEqual } from "../lib/botModel";
 import { threadKey } from "../lib/t3";
@@ -100,8 +100,15 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     if (tidyBusy || modelBusy) return;
     setTidyBusy(next);
     try {
-      await memoryApi.tidy(bot.slug, next);
-      toast(next === "off" ? "Automatic tidy off" : next === "weekly" ? "Tidying every Monday at 03:30" : "Tidying every night at 03:30");
+      const result = await memoryApi.tidy(bot.slug, next);
+      const time = tidyScheduleTime(result.task?.schedule);
+      toast(
+        next === "off"
+          ? "Automatic tidy off"
+          : next === "weekly"
+            ? (time ? `Tidying every Monday at ${time}` : "Tidying every Monday")
+            : (time ? `Tidying every night at ${time}` : "Tidying every night"),
+      );
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : "Couldn't change the tidy schedule");
     } finally { setTidyBusy(null); }
@@ -168,7 +175,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           <div className="min-w-0 flex-1">
             <div className="text-[13px]">Tidy automatically</div>
-            <div className="text-[12px] text-muted">{tidyScheduleText(frequency)}{frequency !== "off" && frequency !== "custom" && " · in its own conversation"}</div>
+            <div className="text-[12px] text-muted">{tidyScheduleText(frequency, routine)}{frequency !== "off" && frequency !== "custom" && " · in its own conversation"}</div>
           </div>
           <div role="radiogroup" aria-label="Tidy frequency" className="flex items-center gap-1.5">
             {(["off", "weekly", "nightly"] as const).map((value) => (
@@ -289,6 +296,7 @@ function MemoryFileCard({ title, file, empty, editing, locked, scope, onEdit, on
         aria-describedby={stats.truncated || stats.nearLimit !== "none" ? `${meterId} ${noticeId}` : meterId}
         className="memory-editor block w-full resize-y rounded-lg bg-transparent p-2 font-mono text-[12.5px] leading-[20px] outline-none"
         value={draft}
+        readOnly={saving}
         rows={rows}
         autoFocus
         spellCheck
@@ -301,7 +309,7 @@ function MemoryFileCard({ title, file, empty, editing, locked, scope, onEdit, on
         {botName} changed this file while you were editing.
         <div className="mt-2 flex flex-wrap gap-2">
           <Pill variant="soft" className="h-7 text-[12px]" disabled={saving} onClick={() => void save(conflict.revision)}>Save mine over it</Pill>
-          <Pill variant="soft" className="h-7 text-[12px]" onClick={useTheirs}>Load theirs</Pill>
+          <Pill variant="soft" className="h-7 text-[12px]" disabled={saving} onClick={useTheirs}>Load theirs</Pill>
         </div>
       </div>}
       <p id={meterId} className="mt-2 px-1 text-[12px] leading-relaxed text-muted">{meterText(stats, true)}</p>
@@ -311,7 +319,7 @@ function MemoryFileCard({ title, file, empty, editing, locked, scope, onEdit, on
       <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="mt-2 flex items-center gap-2 px-1">
         <span className="mr-auto text-[11.5px] text-muted">Markdown · ⌘S to save</span>
-        <Pill variant="soft" className="h-7 text-[12px]" onClick={cancel}>Cancel</Pill>
+        <Pill variant="soft" className="h-7 text-[12px]" disabled={saving} onClick={cancel}>Cancel</Pill>
         <Pill className="h-7 text-[12px]" disabled={saving || draft === file.text && !conflict} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Pill>
       </div>
     </div> : <>

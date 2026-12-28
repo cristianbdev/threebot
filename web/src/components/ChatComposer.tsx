@@ -23,6 +23,7 @@ import { canStartSideChat, parseSideCommand } from "../lib/sideChats";
 import type { Bot, Run } from "../lib/types";
 import { composerFocusBehavior, isClearCommand, listNewline, replaceText } from "../lib/chatBehavior";
 import { useMobileChat } from "../lib/useMobileChat";
+import { useComposerStack } from "../lib/composerStack";
 import { chatDraft } from "../lib/chatDrafts";
 import { botMainThreadKey } from "../lib/botThreads";
 import { citation, parseReply, replyLabel, replyText } from "../lib/reply";
@@ -297,13 +298,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     focusRef.current.onPointerDown(ta.current);
     ta.current.focus({ preventScroll: true });
   }, [replying]);
-  useEffect(() => {
-    const el = ta.current;
-    if (el) {
-      el.style.height = "0px";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
-    }
-  }, [text, draft]);
+  const stacked = useComposerStack(ta, text, draft);
 
   // T3 Code's suggested next message. Nothing subscribes unless T3's own setting is on.
   const promptSuggestionsOn = useApp((s) => s.promptSuggestions && !embedded && !offline);
@@ -520,6 +515,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     let endReason: DictationEndReason = "user-stop";
     const startedAt = Date.now();
     let session: LiveDictation | null = null;
+    let unwatchDraft: (() => void) | undefined;
     const handle = {
       // The second tap stops the microphone; the last phrase still arrives, so wait for it.
       stop: () => { endReason = "user-stop"; setTranscribing(true); session?.stop(); },
@@ -531,8 +527,8 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
         signal,
         onText: (spoken) => {
           if (!isSessionCurrent(sessionToken)) { session?.cancel(); return; }
-          // Typing or sending while dictating wins: stop rather than overwrite the draft.
-          if (target.getSnapshot().text !== written) { endReason = "draft-changed"; session?.stop(); return; }
+          // Typing or sending while dictating wins: end it now rather than overwrite the draft or wait for words nobody will see.
+          if (target.getSnapshot().text !== written) { endReason = "draft-changed"; session?.cancel(); return; }
           hadText = true;
           written = appendDictation(baseText, spoken, currentLang);
           target.setText(written);
@@ -546,6 +542,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
         onLimit: () => { if (isSessionCurrent(sessionToken)) toast("Dictation stopped after 5 minutes."); },
         onEnd: () => {
           sessionEnded = true;
+          unwatchDraft?.();
           logDictation("end", { engine, lang: currentLang, reason: endReason, durationMs: Math.max(0, Date.now() - startedAt), restartCount: 0, hadText });
           if (activeRec.current === handle) activeRec.current = null;
           if (mounted.current) { setListening(false); setTranscribing(false); }
@@ -559,6 +556,9 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     }
     if (!isSessionCurrent(sessionToken)) { endReason = "unmount"; session.cancel(); return; }
     if (sessionEnded || session.active === false) return;
+    unwatchDraft = target.subscribe(() => {
+      if (target.getSnapshot().text !== written) { endReason = "draft-changed"; session?.cancel(); }
+    });
     logDictation("start", { engine, lang: currentLang });
     activeRec.current = handle;
     setListening(true);
@@ -629,6 +629,10 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     setListening(true);
   };
 
+  const placeholder = question && !atts.length && !replyTo && !fresh
+    ? t("cards.question.yourAnswer")
+    : !mobile && shownSuggestion ? shownSuggestion
+    : embedded ? t("chat.composer.sidePlaceholder") : t("chat.composer.placeholder", { bot: bot.name });
   return (
     <div className="chat-composer shrink-0 px-5 pb-5">
       {!archived && <ComposerFileDrop textarea={ta} onFiles={addFiles} activate={focus.onPointerDown}
@@ -650,16 +654,16 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
           )}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
           {threadId && <Outbox threadId={threadId} offline={offline} />}
-          {sending && <p role="status" className="px-3 text-[12px] text-muted">{t("chat.composer.sending")}</p>}
+          {sending && <p role="status" className="px-3 pt-2 text-[12px] text-fg">{t("chat.composer.sending")}</p>}
           {failed.map((message) => (
-            <div key={message.id} role="group" aria-label={t("chat.composer.unsentGroupAria")} className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]">
-              <p className="text-danger">{t("chat.composer.deliveryNotConfirmed")}</p>
-              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{parseReply(message.text).text}</p>
+            <div key={message.id} role="group" aria-label={t("chat.composer.unsentGroupAria")} className="notice m-1 min-w-0">
+              <p role="alert" className="flex w-full items-center gap-2 font-medium"><TriangleAlert className="notice-icon" size={16} aria-hidden="true" />{t("chat.composer.deliveryNotConfirmed")}</p>
+              <p className="w-full max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{parseReply(message.text).text}</p>
               {message.attachments.map((attachment) => <p key={attachment.id} className="truncate">{attachment.name}</p>)}
-              <div className="flex flex-wrap gap-3 pt-1">
-                <button disabled={sending} onClick={() => draft.retry(message.id)} aria-label={t("chat.composer.retryMessageAria")} className="hover:underline disabled:opacity-50">{t("common.retry")}</button>
+              <div className="flex w-full flex-wrap gap-3 pt-1">
+                <button disabled={sending} onClick={() => draft.retry(message.id)} aria-label={t("chat.composer.retryMessageAria")} className="rounded-full bg-pill px-4 text-pill-fg hover:opacity-90 disabled:opacity-50">{t("common.retry")}</button>
                 <button disabled={sending || !!text || atts.length > 0} onClick={() => draft.restore(message.id)} aria-label={t("chat.composer.editMessageAria")} className="hover:underline disabled:opacity-50">{(text || atts.length > 0) ? t("chat.composer.editClearDraftFirst") : t("common.edit")}</button>
-                <button onClick={() => draft.discard(message.id)} aria-label={t("chat.composer.discardMessageAria")} className="text-muted hover:underline">{t("common.discard")}</button>
+                <button onClick={() => draft.discard(message.id)} aria-label={t("chat.composer.discardMessageAria")} className="hover:underline">{t("common.discard")}</button>
               </div>
             </div>
           ))}
@@ -701,7 +705,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
           {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>{t("chat.composer.startFreshNotice", { bot: bot.name })}</span><button type="button" aria-label={t("chat.composer.keepCurrentSession")} title={t("chat.composer.keepCurrentSession")} onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
           {replyTo && <div className="composer-reply"><span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span><button type="button" aria-label={t("chat.composer.cancelReply")} onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
           {offline && (
-            <div className="composer-offline flex flex-wrap items-center justify-between gap-x-2 px-3 pt-1.5 text-[11.5px] text-muted">
+            <div className="composer-offline flex flex-wrap items-center justify-between gap-x-2 px-3 pt-1.5 text-[12px] text-fg">
               <span>{t("chat.composer.offlineDraftNotice")}</span>
               {canQueue && <button type="button" className="min-h-8 font-medium text-fg underline" onClick={() => draft.submit({ asMessage: true })}>{t("chat.outbox.queue")}</button>}
             </div>
@@ -713,7 +717,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
               <span>{shownSuggestion}</span>
             </button>
           )}
-          <div className="composer-controls flex items-end gap-1.5 p-1.5" data-expanded={replying}>
+          <div className="composer-controls flex items-end gap-1.5 p-1.5" data-expanded={replying} data-stacked={stacked}>
             <ComposerActions mobile={mobile} onFiles={addFiles} actions={composerActions} resetKey={`${bot.slug}:${threadId ?? ""}`} />
             <textarea
               ref={ta}
@@ -816,10 +820,11 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                   submit();
                 }
               }}
-              placeholder={question && !atts.length && !replyTo && !fresh ? t("cards.question.yourAnswer") : !mobile && shownSuggestion ? shownSuggestion : embedded ? t("chat.composer.sidePlaceholder") : t("chat.composer.placeholder", { bot: bot.name })}
-              className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
+              placeholder={placeholder}
+              aria-label={placeholder}
+              className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none"
             />
-            {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening || pendingStart} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? t("chat.voice.transcribing") : t("chat.voice.startInput")} aria-label={transcribing ? "Transcribing" : t("chat.voice.startInputWithLang", { lang: voiceLang(settings) })}>
+            {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening || pendingStart} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg" : "bg-hover text-muted")} title={transcribing ? t("chat.voice.transcribing") : t("chat.voice.startInput")} aria-label={transcribing ? "Transcribing" : t("chat.voice.startInputWithLang", { lang: voiceLang(settings) })}>
               {transcribing ? <Spinner /> : <Mic size={16} />}
             </IconButton>}
             {threadId && running && <StopAllButton threadId={threadId} working={working} />}

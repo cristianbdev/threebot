@@ -559,7 +559,7 @@ export function RuleActionMenu({
           role="menu"
           aria-label="Save recurring approval rule"
           onKeyDown={onMenuKeyDown}
-          className="pop-in absolute right-0 bottom-full z-40 mb-1.5 w-[240px] rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
+          className="pop-in absolute right-0 bottom-full z-40 mb-1.5 w-[240px] max-w-[calc(100vw-32px)] rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
         >
           <div className="px-2 py-1 text-[11px] leading-4 text-muted">
             {previewPattern
@@ -598,7 +598,7 @@ export function RuleActionMenu({
             data-rule-policy="deny"
             disabled={actionsDisabled}
             onClick={() => void choose("deny")}
-            className="mt-0.5 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-danger transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+            className="mt-0.5 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-danger-text transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
           >
             <span aria-hidden="true" className="mt-0.5 shrink-0">{saving === "deny" ? <Ban size={14} /> : <ShieldBan size={14} />}</span>
             <span className="min-w-0 flex-1">
@@ -608,7 +608,7 @@ export function RuleActionMenu({
           </button>
 
           {error && (
-            <p role="alert" className="mt-1 px-2 py-1 text-[11.5px] text-danger">
+            <p role="alert" className="mt-1 px-2 py-1 text-[11.5px] text-danger-text">
               {error}
             </p>
           )}

@@ -37,7 +37,7 @@ beforeEach(() => {
   useApp.setState({
     searchSession: { query: '', filter: 'All', index: 0, scrollTop: 0 }, dialog: 'search', bots: { sample: bot, quiet }, historicalBots: {}, rooms: {},
     threads: { main: shell('main', '2026-01-02T00:00:00Z'), 'quiet-main': shell('quiet-main', '2026-01-01T00:00:00Z') }, previews: {}, projects: {}, providers, providerModelPreferences: {},
-    selected: null, selectedThreadId: null, page: null, routineAlerts: {}, machines: null, searchResultRevision: 0, detailsOpen: false, detailsTab: 'details', sidebarCompact: false, settings: { sections: [] }, tasks: [], toast: null,
+    selected: null, selectedThreadId: null, page: null, routineAlerts: {}, machines: null, searchResultRevision: 0, focusMode: false, detailsOpen: false, detailsTab: 'details', sidebarCompact: false, settings: { sections: [] }, tasks: [], toast: null,
     runtimeFeatures: { ...useApp.getState().runtimeFeatures, sideChats: false },
   });
   t3.call = async (tag, payload) => {
@@ -133,7 +133,7 @@ test('searching and opening a file stay on its Bot machine even when thread IDs 
     return { relativeUrl: '/files/report.txt' };
   };
   const pending = { ...linked, slug: 'pending', mainThreadId: null, workspaceRoot: '/unplaced' };
-  useApp.setState({ bots: { sample: bot, quiet: linked, pending }, searchSession: { query: 'report', filter: 'Files', index: 0, scrollTop: 0 } });
+  useApp.setState({ machines: [{ environmentId: 'desk', route: 'direct' }], bots: { sample: bot, quiet: linked, pending }, searchSession: { query: 'report', filter: 'Files', index: 0, scrollTop: 0 } });
   await open();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 270)); });
   assert.deepEqual(calls.filter(c => c.tag === 'projects.searchEntries').map(c => c.payload.cwd), ['/fixture']);
@@ -181,6 +181,16 @@ test('Open Projects appears only when the Projects beta is on', async () => {
   assert.equal(titles()[0], 'Open Projects');
   await key('Enter');
   assert.equal(useApp.getState().page, 'projects');
+});
+
+test('Focus is available from the palette without keyboard shortcuts', async () => {
+  useApp.setState({ selected: 'sample', detailsOpen: true });
+  await open();
+  await type('>focus');
+  assert.equal(titles()[0], 'Enter Focus mode');
+  await key('Enter');
+  const state = useApp.getState();
+  assert.deepEqual([state.dialog, state.focusMode, state.detailsOpen], [null, true, false]);
 });
 
 test('Bot actions appear only while a Bot is open and act on that Bot', async () => {

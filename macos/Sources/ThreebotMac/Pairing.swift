@@ -26,14 +26,18 @@ extension AppDelegate {
     }
 
     func installStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "Threebot")
-        item.button?.toolTip = "Threebot"
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        // No menu on the item itself: a left click opens quick compose, a right click this menu.
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         let menu = NSMenu()
+        installQuickCompose(menu: menu)
         addHostMenu(to: menu)
         menu.addItem(withTitle: "Quit Threebot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        item.menu = menu
+        statusMenu = menu
         statusItem = item
+        showUnread(0)
     }
 
     @objc func openApp() {
@@ -61,8 +65,16 @@ extension AppDelegate {
         prompt.addButton(withTitle: "Cancel")
         prompt.addButton(withTitle: "Stop Hosting")
         if prompt.runModal() == .alertSecondButtonReturn {
+            if remote == nil {
+                // First, while the page can still be asked: lets go of its chat watch, drops the
+                // drafts and Bots, and frees the controller; the next open makes a new one.
+                quickCompose?.tearDown()
+                quickCompose = nil
+            }
             host.stop()
             if remote == nil {
+                hostingStopped = true
+                menuBarLeft()
                 webView.stopLoading()
                 let label = NSTextField(labelWithString: "Hosting stopped. Choose Threebot → Choose Server to start again.")
                 label.alignment = .center
@@ -120,6 +132,9 @@ extension AppDelegate {
     func launch(_ server: GatewayOrigin?) async {
         guard !busy else { return }
         busy = true
+        // Before anything can fail: a server that does not come up leaves the old page on screen, and its
+        // count is nobody's from here on.
+        menuBarLeft()
         let target = server?.url ?? gatewayURL()
         let label = NSTextField(labelWithString: server == nil ? "Starting Threebot and checking T3 Code…" : "Connecting to \(target.host ?? "server")…")
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -145,7 +160,15 @@ extension AppDelegate {
             question.informativeText = "Stopping the local host disconnects phones and interrupts local routines. You can start it again from Choose Server."
             question.addButton(withTitle: "Keep Running")
             question.addButton(withTitle: "Stop Hosting")
-            if question.runModal() == .alertSecondButtonReturn { host.stop() }
+            if question.runModal() == .alertSecondButtonReturn {
+                // As in stopHosting: quick compose lets go of the local page's chat watch while
+                // that page can still be asked, then the host stops.
+                if remote == nil {
+                    quickCompose?.tearDown()
+                    quickCompose = nil
+                }
+                host.stop()
+            }
         }
         if gatewayReady && target != gateway {
             webView.stopLoading()
@@ -159,12 +182,21 @@ extension AppDelegate {
                 center.removeAllDeliveredNotifications()
             }
         }
+        // Before the address changes: only the page of the app's own gateway can be asked to let go of
+        // quick compose's chat watch.
+        quickCompose?.gatewayWillChange(to: target)
+        // Again, should the old page have loaded afresh meanwhile.
+        menuBarLeft()
+        let sameServer = gatewayReady && !hostingStopped && NotificationParity.originHash(for: gateway) == NotificationParity.originHash(for: target)
         remote = server
         gateway = target
         gatewayReady = true
+        hostingStopped = false
         signingIn = false
         // The desktop flag names the gateway's origin, so it follows a server switch before the load.
         installUserScripts()
+        // A different server dropped quick compose's Bots, avatars and draft above; it takes the new one.
+        quickCompose?.gatewayChanged()
         UserDefaults.standard.set(server?.url.absoluteString ?? "local", forKey: "serverChoice")
         show(webView)
         busy = false
@@ -182,6 +214,8 @@ extension AppDelegate {
         } else {
             initialURL = target
         }
+        // The same server again is a reload to quick compose, which keeps unsent drafts, not a sign-out.
+        mainLoad.launching(initialURL, sameServer: sameServer)
         webView.load(URLRequest(url: initialURL))
     }
 
@@ -278,6 +312,9 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(pairPhone), #selector(chooseServer): return !busy
         case #selector(openSettings): return gatewayReady && !busy
         case #selector(showLog): return FileManager.default.fileExists(atPath: host.log.path)
+        case #selector(chooseShortcut(_:)):
+            let active = QuickComposeShortcutSetting.storedValue(for: activeShortcut)
+            item.state = item.representedObject as? String == active ? .on : .off
         default: break
         }
         return true

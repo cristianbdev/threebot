@@ -238,33 +238,42 @@ function TaskRow({
 }) {
   const t = useT();
   return (
-    <div data-open-task-id={task.id} className="flex flex-wrap items-start justify-between gap-2.5">
-      <div className="min-w-0 flex-1">
+    <div
+      data-open-task-id={task.id}
+      className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"
+    >
+      <div className="min-w-[min(100%,14rem)] flex-[1_1_14rem]">
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge status={task.status} />
-          <span className="min-w-0 truncate text-[13px] font-medium text-fg" title={task.title}>
+          <span
+            data-open-task-title=""
+            className="min-w-0 break-words text-[13px] font-medium leading-snug text-fg"
+          >
             {task.title}
           </span>
         </div>
         {task.lastVerified && (
-          <p className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted">
-            <span className="font-medium text-fg/70">{t("chat.openTasks.lastVerified")}</span> {task.lastVerified}
+          <p className="mt-1 line-clamp-2 break-words text-[12px] leading-snug text-muted">
+            <span className="font-medium text-fg/75">{t("chat.openTasks.lastVerified")}</span> {task.lastVerified}
           </p>
         )}
         {task.nextStep && (
-          <p className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-fg/85">
+          <p className="mt-0.5 line-clamp-2 break-words text-[12px] leading-snug text-fg/85">
             <span className="font-medium text-muted">{t("chat.openTasks.nextStep")}</span> {task.nextStep}
           </p>
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div
+        data-open-task-actions=""
+        className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5"
+      >
         <Pill
           variant="primary"
           disabled={resumeDisabled || disabled}
           aria-busy={busyAction === "resume" || undefined}
           onClick={() => onResume(task)}
-          className="h-7 px-2.5 text-[12px]"
+          className="h-7 min-h-7 px-2.5 text-[12px]"
         >
           {busyAction === "resume" ? <Spinner size={11} /> : <Play size={11} aria-hidden="true" />}
           {t("chat.openTasks.resume")}
@@ -274,7 +283,7 @@ function TaskRow({
           disabled={disabled}
           aria-busy={busyAction === "done" || undefined}
           onClick={() => onDone(task)}
-          className="h-7 px-2.5 text-[12px]"
+          className="h-7 min-h-7 px-2.5 text-[12px]"
         >
           {busyAction === "done" ? <Spinner size={11} /> : <Check size={12} aria-hidden="true" />}
           {t("chat.openTasks.done")}
@@ -284,7 +293,7 @@ function TaskRow({
           disabled={disabled}
           aria-busy={busyAction === "dismiss" || undefined}
           onClick={() => onDismiss(task)}
-          className="h-7 px-2 text-[12px] text-muted hover:text-fg"
+          className="h-7 min-h-7 px-2 text-[12px] text-muted hover:text-fg"
         >
           {busyAction === "dismiss" ? <Spinner size={11} /> : <X size={12} aria-hidden="true" />}
           {t("chat.openTasks.dismiss")}
@@ -641,10 +650,32 @@ export function OpenTasksBar({
         className="mx-auto w-full max-w-[820px] rounded-2xl border border-line bg-elevated px-3.5 py-2.5"
       >
         {collapsed ? (
-          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+          <div className="flex flex-col gap-1 text-[12.5px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted">
+                <ListTodo size={12} aria-hidden="true" className="shrink-0" />
+                <span data-open-tasks-heading="" className="truncate">
+                  {t("chat.openTasks.regionLabel")}
+                </span>
+                {openTasks.length > 1 && (
+                  <span className="shrink-0 rounded-full bg-pill-soft px-1.5 py-px text-[10.5px] font-medium text-fg/75 tabular-nums">
+                    {openTasks.length}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPeekWhileWorking(true)}
+                aria-expanded={false}
+                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+              >
+                {t("chat.openTasks.show")}
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+            </div>
             <div className="flex min-w-0 items-center gap-2">
               <StatusBadge status={top.status} />
-              <span className="truncate font-medium text-fg" title={top.title}>
+              <span className="min-w-0 truncate font-medium text-fg" title={top.title}>
                 {top.title}
               </span>
               {rest.length > 0 && (
@@ -653,18 +684,33 @@ export function OpenTasksBar({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setPeekWhileWorking(true)}
-              aria-expanded={false}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
-            >
-              {t("chat.openTasks.show")}
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted">
+                <ListTodo size={12} aria-hidden="true" className="shrink-0" />
+                <span data-open-tasks-heading="" className="truncate">
+                  {t("chat.openTasks.regionLabel")}
+                </span>
+                {openTasks.length > 1 && (
+                  <span className="shrink-0 rounded-full bg-pill-soft px-1.5 py-px text-[10.5px] font-medium text-fg/75 tabular-nums">
+                    {openTasks.length}
+                  </span>
+                )}
+              </div>
+              {working && (
+                <button
+                  type="button"
+                  aria-expanded={true}
+                  onClick={() => setPeekWhileWorking(false)}
+                  className="inline-flex min-h-7 shrink-0 items-center rounded-md px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+                >
+                  {t("chat.openTasks.collapse")}
+                </button>
+              )}
+            </div>
+
             <TaskRow
               task={top}
               busyAction={busy?.id === top.id ? busy.action : null}
@@ -679,29 +725,30 @@ export function OpenTasksBar({
               <>
                 {listExpanded && (
                   <div
-                    className="scroll-thin flex max-h-[40vh] flex-col gap-2 overflow-y-auto border-t border-line pt-2 pr-0.5"
+                    className="scroll-thin flex max-h-[40vh] flex-col divide-y divide-line/60 overflow-y-auto border-t border-line pt-2 pr-0.5"
                     data-open-tasks-extra=""
                   >
                     {rest.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        busyAction={busy?.id === task.id ? busy.action : null}
-                        disabled={busy !== null}
-                        resumeDisabled={resumeDisabled}
-                        onResume={(item) => void handleResume(item)}
-                        onDone={(item) => void updateStatus(item, "done", "done")}
-                        onDismiss={(item) => void updateStatus(item, "cancelled", "dismiss")}
-                      />
+                      <div key={task.id} className="py-2 first:pt-0 last:pb-0">
+                        <TaskRow
+                          task={task}
+                          busyAction={busy?.id === task.id ? busy.action : null}
+                          disabled={busy !== null}
+                          resumeDisabled={resumeDisabled}
+                          onResume={(item) => void handleResume(item)}
+                          onDone={(item) => void updateStatus(item, "done", "done")}
+                          onDismiss={(item) => void updateStatus(item, "cancelled", "dismiss")}
+                        />
+                      </div>
                     ))}
                   </div>
                 )}
-                <div className="flex items-center justify-between border-t border-line/60 pt-1.5">
+                <div className="flex items-center justify-between border-t border-line/60 pt-1">
                   <button
                     type="button"
                     aria-expanded={listExpanded}
                     onClick={() => setListExpanded((open) => !open)}
-                    className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted hover:text-fg"
+                    className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg"
                   >
                     <ChevronDown
                       size={13}
@@ -712,29 +759,8 @@ export function OpenTasksBar({
                       ? t("chat.openTasks.showFewer")
                       : t("chat.openTasks.showMore", { count: rest.length })}
                   </button>
-                  {working && (
-                    <button
-                      type="button"
-                      onClick={() => setPeekWhileWorking(false)}
-                      className="rounded-md px-1.5 py-0.5 text-[11.5px] text-muted hover:text-fg"
-                    >
-                      {t("chat.openTasks.collapse")}
-                    </button>
-                  )}
                 </div>
               </>
-            )}
-
-            {rest.length === 0 && working && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setPeekWhileWorking(false)}
-                  className="rounded-md px-1.5 py-0.5 text-[11.5px] text-muted hover:text-fg"
-                >
-                  {t("chat.openTasks.collapse")}
-                </button>
-              </div>
             )}
 
             {error && (

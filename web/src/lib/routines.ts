@@ -26,6 +26,17 @@ export function isCompletedOneShotRoutine(
   return true;
 }
 
+export const FREQUENT_CONTINUE_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * True when a routine continues its conversation on a short interval (<= 6h), where each run
+ * re-reads a growing history and can quietly accumulate token usage over time.
+ */
+export function isFrequentContinueRoutine(task: Pick<ScheduledTask, "threadId" | "threadMode" | "schedule">): boolean {
+  if (threadMode(task) !== "continue" || task.schedule.type !== "interval") return false;
+  return typeof task.schedule.everyMs === "number" && Number.isFinite(task.schedule.everyMs) && task.schedule.everyMs > 0 && task.schedule.everyMs <= FREQUENT_CONTINUE_MAX_MS;
+}
+
 export type WorkspaceStrategy = { type: "root"; branch?: string } | { type: "existing_worktree"; worktreePath: string; branch?: string } | { type: "worktree"; baseRef: string; branch?: string; startFromOrigin?: boolean };
 export type WebhookFilter = { path: string; op: "exists" } | { path: string; op: "equals" | "notEquals" | "startsWith"; value: string } | { path: string; op: "in"; value: string[] };
 export type WebhookSchedule = { type: "webhook"; signature: { header: string; encoding: "hex" | "base64"; prefix: string; secret?: string } | null; maxDeliveryAgeMinutes?: number | null; dedupe?: { replayKey?: string; coalesceKey?: string; coalesceWindowSeconds?: number }; filters?: WebhookFilter[] };

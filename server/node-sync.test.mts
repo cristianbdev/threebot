@@ -45,6 +45,7 @@ test("isAllowedSyncPath allows portable Bot/state files and blocks secrets and t
   assert.equal(isAllowedSyncPath("scout/.bot/skills/my-skill/foo "), false);
   assert.equal(isAllowedSyncPath(".vault-key"), false);
   assert.equal(isAllowedSyncPath(".botapp/session-secret"), false);
+  assert.equal(isAllowedSyncPath(".botapp/browser-devices.json"), false, "paired browsers stay on the machine they paired with");
   assert.equal(isAllowedSyncPath(".botapp/machines/environments.json"), false);
   assert.equal(isAllowedSyncPath("../etc/passwd"), false);
   assert.equal(isAllowedSyncPath("scout/memory/../secrets.md"), false);

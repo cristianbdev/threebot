@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import clsx from "clsx";
-import { Brain, BriefcaseBusiness, ChevronLeft, Clock, CornerUpLeft, FileText, FolderKanban, Info, Keyboard, LayoutGrid, Library, Link2, Monitor, Map as MapIcon, MessageCircle, MessageSquareText, Moon, PanelLeft, PanelRight, Play, Plus, Search, Settings, ShieldCheck, Sparkles, Sun, Users, Vault, X } from "lucide-react";
+import { Brain, BriefcaseBusiness, ChevronLeft, Clock, CornerUpLeft, FileText, Focus, FolderKanban, Info, Keyboard, LayoutGrid, Library, Link2, Monitor, Map as MapIcon, MessageCircle, MessageSquareText, Moon, PanelLeft, PanelRight, Play, Plus, Search, Settings, ShieldCheck, Sparkles, Sun, Users, Vault, X } from "lucide-react";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
-import { botMainThreadKey, botReferenceKey, navigateSearchHit, openApps, openBotMap, openDialog, openProjects, openWork, projectsEnabled, saveSettings, selectThread, setBotModel, setDetailsOpen, setSidebarCompact, showRoom, startSideChat, toast, topicsOf, useApp, useExecutorOn, useProjectsOn, type SearchFilter } from "../store";
+import { botMainThreadKey, botReferenceKey, navigateSearchHit, openApps, openBotMap, openDialog, openProjects, openWork, projectsEnabled, saveSettings, selectThread, setBotModel, setDetailsOpen, setSidebarCompact, toggleFocusMode, showRoom, startSideChat, toast, topicsOf, useApp, useExecutorOn, useProjectsOn, type SearchFilter } from "../store";
 import { appendPrompt } from "../lib/chatDrafts";
 import { botScopedKey } from "../lib/botThreads";
 import { workspaceClient } from "../lib/workspaceTransport";
@@ -25,6 +25,7 @@ import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot, DetailsTab, ModelSelection, Provider } from "../lib/types";
 import type { RoomSummary } from "../lib/rooms";
 import { useT, type MessageKey } from "../i18n";
+import { EmptyState } from "./EmptyState";
 
 type Filter = SearchFilter;
 const FILTERS: Filter[] = ["All", "Actions", "Bots", "Rooms", "Messages", "Routines", "Files", "Apps"];
@@ -97,6 +98,7 @@ export function SearchDialog() {
   const localPreferences = useApp((s) => s.providerModelPreferences);
   const selected = useApp((s) => s.selected);
   const selectedThreadId = useApp((s) => s.selectedThreadId);
+  const focusMode = useApp((s) => s.focusMode);
   const detailsOpen = useApp((s) => s.detailsOpen);
   const sidebarCompact = useApp((s) => s.sidebarCompact);
   const autoReview = useApp((s) => s.settings?.autoReview !== false);
@@ -210,6 +212,7 @@ export function SearchDialog() {
     if (bot) {
       const hasModels = providers.some((provider) => provider.models.length > 0);
       if (hasModels) add("model", { title: t("nav.commandPalette.actionSwitchModel"), detail: `${bot.name} · ${currentModelName(currentModel, providers, t("bots.details.defaultModel"))}`, icon: Sparkles, keywords: "change model ai llm", quick: true, run: enterModels }, "bot");
+      if (!(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches)) add("focus", { title: t(focusMode ? "chat.exitFocus" : "chat.enterFocus"), detail: bot.name, icon: Focus, shortcut: "mod+shift+f", keywords: "focus mode concentrate distraction", quick: true, run: () => { close(); toggleFocusMode(); } }, "bot");
       add("details-toggle", { title: detailsOpen ? t("nav.commandPalette.actionHideDetails") : t("nav.commandPalette.actionShowDetails"), detail: `${bot.name} · ${t("bots.tabs.details")}`, icon: PanelRight, shortcut: "mod+alt+b", keywords: "toggle details drawer panel", quick: true, run: () => { closeForward(); setDetailsOpen(!detailsOpen); } }, "bot");
       add("details", { title: t("nav.commandPalette.actionOpenDetails"), detail: bot.name, icon: Info, keywords: "profile settings routines", run: openTab("details") }, "bot");
       add("memory", { title: t("nav.commandPalette.actionOpenMemory"), detail: bot.name, icon: Brain, keywords: "remember notes", run: openTab("memory") }, "bot");
@@ -250,7 +253,7 @@ export function SearchDialog() {
       add(`run:${task.id}`, { title: t("nav.commandPalette.actionRunRoutineTitle", { title: task.title }), detail: t("nav.commandPalette.actionRunRoutineDetail", { bot: owner.name }), icon: Play, keywords: `run now routine test ${owner.name}`, confirm: true, run: () => { close(); testRoutine(task).then(() => toast(t("bots.routines.startedToast", { title: task.title })), (error: Error) => toast(error.message || t("bots.routines.runError"))); } }, "routine");
     }
     return list;
-  }, [t, bot, threadId, selectedThreadId, threads, providers, currentModel, detailsOpen, sidebarCompact, autoReview, sideChats, projectsOn, executorOn, needs, tasks, bots, routineAlerts]);
+  }, [t, bot, threadId, selectedThreadId, threads, providers, currentModel, focusMode, detailsOpen, sidebarCompact, autoReview, sideChats, projectsOn, executorOn, needs, tasks, bots, routineAlerts]);
 
   const sections = useMemo((): Section[] => {
     const ranked = (label: string, item: Result, searchable: Searchable): Entry | null => {
@@ -360,7 +363,7 @@ export function SearchDialog() {
     if (result.kind === "app") { openApps(); return; }
     if (result.kind === "room") { showRoom(result.room.id); return; }
     if (result.kind === "message") void navigateSearchHit(result.bot, { threadId: result.threadId, messageId: result.messageId, query: needle }).catch((error: Error) => toast(error.message));
-    else if (result.bot.mainThreadId) { selectThread(result.bot, result.bot.mainThreadId, true); if (result.kind === "routine") useApp.setState({ detailsOpen: true, detailsTab: "details" }); }
+    else if (result.bot.mainThreadId) { selectThread(result.bot, result.bot.mainThreadId, true); if (result.kind === "routine") { setDetailsOpen(true); useApp.setState({ detailsTab: "details" }); } }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     const count = flat.length;
@@ -412,7 +415,11 @@ export function SearchDialog() {
       <div ref={resultsRef} id={listId} onScroll={(event) => { if (!models) useApp.setState({ searchSession: { ...useApp.getState().searchSession, scrollTop: event.currentTarget.scrollTop } }); }} style={{ order: 2 }} role="listbox" aria-label={models ? t("settings.pane.models") : t("nav.commandPalette.resultsAria")} className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5">
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">{t("nav.commandPalette.searching")}</p>}
         {errors.length > 0 && <p role="alert" className="px-3 py-2 text-[12px] text-muted">{errors.slice(0, 3).join(" ")}</p>}
-        {!loading && flat.length === 0 && <div className="grid h-full min-h-[120px] place-content-center justify-items-center gap-3 py-8 text-center text-[15px] text-muted"><Search size={28} aria-hidden="true" />{(view === "Messages" || view === "Files" || view === "Apps") && needle.length < MIN_MESSAGE_QUERY ? t("nav.commandPalette.typeToSearch") : t("common.noMatches")}</div>}
+        {!loading && flat.length === 0 && (
+          <EmptyState role="status" icon={Search} className="h-full min-h-[120px] justify-center py-8">
+            {(view === "Messages" || view === "Files" || view === "Apps") && needle.length < MIN_MESSAGE_QUERY ? t("nav.commandPalette.typeToSearch") : t("common.noMatches")}
+          </EmptyState>
+        )}
         {sections.map((section) => [
           // Each option names its kind, so the header is for sighted scanning only.
           <div key={`section:${section.label}`} aria-hidden="true" className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-medium text-faint">{section.label}</div>,

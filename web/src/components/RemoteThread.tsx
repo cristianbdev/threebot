@@ -17,6 +17,7 @@ import { UserMessageText } from "./UserMessageText";
 import { WorkspaceMessageImage } from "./WorkspaceResource";
 import { MessageImages } from "./ImageViewer";
 import { MachineBadge } from "./MachineBadge";
+import { FocusExit } from "./FocusExit";
 import { IconButton, Pill, Spinner } from "./ui";
 import { loadMachines, machineOf, openDialog, backToThread, selectThread, toast, useApp } from "../store";
 
@@ -45,6 +46,7 @@ function RemoteMessageLink({ href, children }: ComponentPropsWithoutRef<"a">) {
 const REMOTE_COMPONENTS = { a: RemoteMessageLink, img: WorkspaceMessageImage };
 
 export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: string; onBack?: () => void }) {
+  const focusMode = useApp((s) => s.focusMode);
   const target = threadTarget(threadId);
   const environmentId = target.environmentId!;
   const machine = useApp((s) => machineOf(threadId, s.machines));
@@ -58,8 +60,13 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
   const requestItemsRef = useRef<Record<string, Record<string, unknown>>>({});
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+  // One view shows every linked thread in turn, so what is written or on its way belongs to a thread.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendingTo, setSendingTo] = useState<readonly string[]>([]);
+  const draft = drafts[threadId] ?? "";
+  const sending = sendingTo.includes(threadId);
+  const shownThread = useRef(threadId);
+  shownThread.current = threadId;
   const [pairing, setPairing] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [streamRetry, setStreamRetry] = useState(0);
@@ -313,10 +320,16 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
   const send = async () => {
     const text = draft.trim();
     if (!text || sending) return;
-    setSending(true);
-    try { await api.sendRemote(environmentId, target.threadId, text); setDraft(""); setRefresh((n) => n + 1); }
-    catch (e) { setError(e instanceof Error ? e.message : "Couldn't send"); }
-    finally { setSending(false); }
+    setSendingTo((current) => [...current, threadId]);
+    try {
+      await api.sendRemote(environmentId, target.threadId, text);
+      setDrafts((current) => (current[threadId] ?? "").trim() === text ? { ...current, [threadId]: "" } : current);
+      if (shownThread.current === threadId) setRefresh((n) => n + 1);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "Couldn't send";
+      if (shownThread.current === threadId) setError(reason);
+      else toast(reason);
+    } finally { setSendingTo((current) => current.filter((id) => id !== threadId)); }
   };
   const autoConnect = async () => {
     setPairing(true);
@@ -341,6 +354,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         <IconButton onClick={back} className="chat-back absolute left-2" aria-label="Back"><ChevronLeft size={24} /></IconButton>
         <span className="min-w-0 truncate text-[13.5px] font-medium">{thread?.title ?? "Thread"}</span>
         <MachineBadge environmentId={environmentId} />
+        {focusMode && !onBack && <FocusExit className="absolute right-2" />}
       </header>
       <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className="mx-auto flex max-w-[760px] flex-col">
@@ -375,7 +389,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         </div>
       </div>
       <form className="mx-auto mb-3 flex w-full max-w-[760px] items-end gap-2 px-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label={`Message this thread on ${machine?.label ?? "the other machine"}`} value={draft} onChange={(e) => setDraft(e.target.value)} rows={1} placeholder={`Message on ${machine?.label ?? "the other machine"}`}
+        <textarea aria-label={`Message this thread on ${machine?.label ?? "the other machine"}`} value={draft} onChange={(e) => setDrafts((current) => ({ ...current, [threadId]: e.target.value }))} rows={1} placeholder={`Message on ${machine?.label ?? "the other machine"}`}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
           className="min-h-10 flex-1 resize-none rounded-[20px] border border-line bg-elevated px-3.5 py-2 text-[14px] outline-none" />
         <IconButton type="submit" aria-label="Send" disabled={!draft.trim() || sending} className={clsx("size-10", sending && "opacity-50")}><Send size={16} /></IconButton>

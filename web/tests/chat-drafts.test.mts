@@ -457,6 +457,7 @@ test("remote file upload, reloaded thumbnail and delivery stay on the selected m
     remote.call = runtime.t3.call;
     remote.dispatch = runtime.t3.dispatch;
     runtime.t3.call = runtime.t3.dispatch = () => { throw new Error("used local transport"); };
+    runtime.useApp.setState({ machines: [{ environmentId: "nas/one", route: "direct" }] });
   }
   connectRemote();
   const key = runtime.threadKey({ environmentId: "nas/one", threadId: "remote:chat" });
@@ -484,6 +485,7 @@ test("failure recovery cannot replace a newer upload or an intentionally cleared
   await render(); await type("Old message"); await click(send()); await choose(file("new.txt")); await rejectSend();
   assert.equal(textarea().value, ""); assert.equal(attachments().length, 1);
   const recovery = host.querySelector('[aria-label="Unsent message"]'); assert.ok(recovery);
+  assert.equal(recovery.querySelector('[role="alert"]').textContent, "Delivery not confirmed");
   assert.equal(recovery.querySelector('[aria-label="Edit failed message"]').disabled, true);
   await finishUpload(); await click(remove(attachments()[0]));
   await click(recovery.querySelector('[aria-label="Edit failed message"]'));

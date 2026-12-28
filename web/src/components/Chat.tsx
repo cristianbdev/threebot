@@ -1,17 +1,13 @@
 import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef } from "react";
 import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps, type UrlTransform } from "react-markdown";
-import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Copy, Download, Globe, Monitor, Ellipsis, Hash, Share2, Sparkles } from "lucide-react";
+import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Copy, Download, Globe, Monitor, Ellipsis, Focus, Hash, Share2, Sparkles } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { WatchdogNotice } from "./WatchdogNotice";
 import { DateSep, ErrorLine, EventLine, FileCard, MessageTime, RetryableCard, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread } from "./ChatRows";
-import { useToolActivity, type ToolActivity } from "../lib/toolActivity";
-import type { ToolImageResolver } from "./ToolCallGroup";
-import { assetKey, assetSource } from "../lib/assetCopies";
-import { workspaceAssetUrl } from "../lib/workspaceAssets";
-import { workspaceClient } from "../lib/workspaceTransport";
+import { loadToolActivity, useToolActivity, type ToolActivity } from "../lib/toolActivity";
 import { DevServerPill } from "./DevServers";
 import { ComputerReturnButton } from "./ComputerDock";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
@@ -39,7 +35,8 @@ import { isExecutorUrl } from "../lib/executor";
 import { IconButton, Menu, Spinner, type MenuItem } from "./ui";
 import { copyText } from "../lib/t3";
 import { ActivityAvatar } from "./ActivityAvatar";
-import { assetUrl, botMainThreadKey, botReferenceKey, cancelSideChatOpen, canStartFresh, dropInvalidExchange, openDialog, openExchange, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, markVisibleThreadRead, backToThread, selectThread, sendMessage, setDetailsOpen, toast, topicsOf, useApp, useProjectsOn, watchThread } from "../store";
+import { FocusExit } from "./FocusExit";
+import { botMainThreadKey, botReferenceKey, cancelSideChatOpen, canStartFresh, dropInvalidExchange, openDialog, openExchange, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, machineSigns, markVisibleThreadRead, backToThread, selectThread, sendMessage, setDetailsOpen, toggleFocusMode, signsFiles, toast, topicsOf, useApp, useProjectsOn, watchThread } from "../store";
 import { localEnvironment, threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
@@ -115,6 +112,7 @@ const WorkflowList = optionalView(() => loadWorkflows().then((module) => module.
 const loadTurnRecovery = () => import("./TurnRecovery");
 const EmptyTurnCard = optionalView(() => loadTurnRecovery().then((module) => module.EmptyTurnCard));
 const OutputVerificationBar = optionalView(() => loadTurnRecovery().then((module) => module.OutputVerificationBar));
+const ReadImageStrip = optionalView(() => loadToolActivity().then((module) => module.ReadImageStrip));
 const loadPlanMessage = () => import("./PlanMessage");
 const PlanMessage = optionalView(() => loadPlanMessage().then((module) => module.PlanMessage));
 const PlanItemMessage = optionalView(() => loadPlanMessage().then((module) => module.PlanItemMessage));
@@ -148,12 +146,16 @@ function ChatActions({ bot, threadId, topics, archived, offline, entries }: { bo
   const [guestOpen, setGuestOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const focusMode = useApp((s) => s.focusMode);
   const items: MenuItem[] = [
     // Where the header has no room for the Topics button.
     ...(menuPos && topics.length && matchMedia(MOBILE_LAYOUT_QUERY).matches
       ? [{ label: t("chat.topics.buttonLabel", { count: topics.length }), icon: <Hash size={14} />, onSelect: () => setTopicsOpen(true) }]
       : []),
     { label: t("chat.openComputer"), icon: <Monitor size={14} />, onSelect: () => openDialog({ kind: "computer", slug: bot.slug }) },
+    ...(menuPos && !(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches)
+      ? [{ label: t(focusMode ? "chat.exitFocus" : "chat.enterFocus"), icon: <Focus size={14} />, onSelect: toggleFocusMode }]
+      : []),
     "divider",
     ...(guestShareSupported && threadId && !archived && !offline
       ? [{ label: t("chat.share.guest"), icon: <Share2 size={14} />, onSelect: () => setGuestOpen(true) }]
@@ -292,6 +294,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const timer = window.setTimeout(() => setRoutineRetry((count) => count + 1), 6_000);
     return () => window.clearTimeout(timer);
   }, [laggingRoutineReport, routineRetry, ownRoutineKey]);
+  const focusMode = useApp((s) => s.focusMode);
   const detailsOpen = useApp((s) => s.detailsOpen);
   const dialog = useApp((s) => s.dialog);
   const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
@@ -375,6 +378,9 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const showToolActivity = settings?.showToolActivity === true;
+  // With tool activity off, the pictures a Bot read still show. Not before settings say so, or a chat with
+  // it on would flash them.
+  const readImages = !!settings && !showToolActivity;
   // Tool rows and their parser load on demand: most people never turn tool activity on.
   // When enabled with tool items in the thread, hold the first populated paint until the chunk settles
   // (or fails offline) so tool groups never flash in between already-painted messages.
@@ -408,6 +414,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle, localEnvironmentId,
       ...(threadId ? threadTarget(threadId) : {}),
       toolCallSummary,
+      readImages,
       ...(pendingToolGroups ? { pendingToolGroups } : {}),
     });
     // Hold the brief first-paint window ONLY when the initial visible history window actually
@@ -419,7 +426,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const next = previous.calendar === calendar ? stableEntries(previous.entries, built) : built;
     previousEntries.current = { calendar, entries: next };
     return { entries: next, builtEntries: next, waitingForToolActivity: false };
-  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, calendar, threadId, activeThreadKey, showToolActivity, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
+  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, calendar, threadId, activeThreadKey, showToolActivity, readImages, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
   const transcriptLoaded = data?.loaded === true && !waitingForToolActivity;
   useLayoutEffect(() => {
     if (entries.length > 0) {
@@ -540,6 +547,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   const hasEarlier = hiddenCount > 0 || (!!data?.hasMoreHistory && !offline && !data.stale);
   useHistoryPrefetch({
     container: scroller,
+    view: threadId,
     hasMore: hiddenCount === 0 && !!data?.hasMoreHistory && !offline && !data.stale && stuckThread !== threadId,
     loadOlder: loadOlderPage,
     enabled: showJump && !offline && data?.stale !== true,
@@ -661,6 +669,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       <span className="sr-only" role="status">{jumpStatus}</span>
       {!embedded && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center gap-2 bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         <div className="chat-header-start flex min-w-max flex-1 items-center">
+          {focusMode && !onBack && <FocusExit />}
           {(onBack || isChild) && (
             <IconButton onClick={isChild ? () => backToThread(bot, isTopic ? null : shell?.lineage.parentThreadId ?? null) : onBack} className="chat-back pointer-events-auto shrink-0" aria-label={isChild && !isTopic ? t("chat.backToParentThread") : t("common.back")}>
               <ChevronLeft size={24} />
@@ -797,7 +806,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           onNotify={toast}
         />
       )}
-      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">{t("chat.archivedReadOnly")}</div> : <ChatComposer key={threadId ?? bot.slug} bot={bot} threadId={threadId} latestRun={latestRun ?? null} citeTo={citeTo} restoreTo={restoreTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat || startingVoiceChat} suppressEntryFocus={suppressEntryFocus} onVoiceChat={async () => {
+      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-fg">{t("chat.archivedReadOnly")}</div> : <ChatComposer key={threadId ?? bot.slug} bot={bot} threadId={threadId} latestRun={latestRun ?? null} citeTo={citeTo} restoreTo={restoreTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat || startingVoiceChat} suppressEntryFocus={suppressEntryFocus} onVoiceChat={async () => {
         if (!threadId || voiceChat || startingVoiceChat || !voiceChatSupported()) return;
         const token = ++voiceChatToken.current;
         setStartingVoiceChat(true);
@@ -896,9 +905,10 @@ const openNoReportFile = () => {};
 function ReportScope({ sender, children }: { sender: { threadId: string; environmentId: string | null } | null; children: React.ReactNode }) {
   // What it keeps belongs to the conversation showing it, so deleting that takes the copies too.
   const viewer = useContext(WorkspaceFileContext)?.threadId;
-  // Only a machine paired directly signs files: through T3's link (or none) its pictures are alt text.
-  const signs = useApp((s) => !!sender?.environmentId && s.machines?.find((machine) => machine.environmentId === sender.environmentId)?.route === "direct");
-  const scope = useMemo(() => sender ? { workspaceRoot: "", threadId: signs ? threadKey({ threadId: sender.threadId, environmentId: sender.environmentId ?? undefined }) : null, ...(viewer ? { assetOwner: `view:${viewer}` } : {}), openFile: openNoReportFile } : null, [sender?.threadId, sender?.environmentId, viewer, signs]);
+  // Only a machine paired directly signs files: through T3's link (or none) its pictures are the copies this
+  // device kept, or alt text. The thread stays named, so what is on screen outlives the route.
+  const signs = useApp((s) => !!sender?.environmentId && machineSigns(sender.environmentId, s.machines));
+  const scope = useMemo(() => sender ? { workspaceRoot: "", threadId: sender.environmentId ? threadKey({ threadId: sender.threadId, environmentId: sender.environmentId }) : null, canSign: signs, ...(viewer ? { assetOwner: `view:${viewer}` } : {}), openFile: openNoReportFile } : null, [sender?.threadId, sender?.environmentId, viewer, signs]);
   return scope ? <WorkspaceFileContext value={scope}>{children}</WorkspaceFileContext> : <>{children}</>;
 }
 
@@ -1014,6 +1024,8 @@ const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOp
       return <UnknownItemLine entry={entry} threadId={threadId} />;
     case "tool-group":
       return toolActivity ? <ChatToolCallGroup view={toolActivity} entry={entry} threadId={threadId} onOpenFile={onOpenFile} hydrated={hydratedToolGroup} /> : null;
+    case "read-images":
+      return <ReadImageStrip images={entry.images} threadId={threadId} loading={<ReadImagesLoading threadId={threadId} />} />;
     case "tool-group-pending":
       return (
         <div
@@ -1029,6 +1041,11 @@ const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOp
   }
 });
 
+/** An empty square holds the row's height until the view loads, unless its machine can't sign: there may be nothing to show. */
+function ReadImagesLoading({ threadId }: { threadId: string }) {
+  return useApp((s) => signsFiles(threadId, s.machines)) ? <div className="my-1.5 grid w-full max-w-[440px] grid-cols-4 gap-1.5"><span className="aspect-square" /></div> : null;
+}
+
 const ChatToolCallGroup = memo(function ChatToolCallGroup({
   view,
   entry,
@@ -1042,34 +1059,7 @@ const ChatToolCallGroup = memo(function ChatToolCallGroup({
   onOpenFile: (path: string) => void;
   hydrated?: boolean;
 }) {
-  const resolveImage = useCallback<ToolImageResolver>(
-    async (image) => {
-      if (image.kind !== "tool-output") {
-        const resource = { _tag: image.kind === "host" ? "media-file" : "workspace-file", threadId, path: image.path } as const;
-        return assetSource(
-          async () => {
-            workspaceClient(threadId);
-            const signed = await workspaceAssetUrl(resource);
-            if (!view.isCanonicalAssetUrl(signed)) throw new Error("Non-canonical asset URL rejected");
-            return signed;
-          },
-          assetKey(resource, threadId),
-          { owner: `view:${threadId}` },
-        );
-      }
-      const resource = { _tag: "tool-output-image", threadId, itemId: image.itemId, index: image.index } as const;
-      return assetSource(
-        async () => {
-          const signed = await assetUrl(resource);
-          if (!view.isCanonicalAssetUrl(signed)) throw new Error("Non-canonical asset URL rejected");
-          return signed;
-        },
-        assetKey(resource, threadId),
-        { owner: `view:${threadId}` },
-      );
-    },
-    [threadId, view],
-  );
+  const resolveImage = useMemo(() => view.toolImageResolver(threadId), [view, threadId]);
   return <view.ToolCallGroup entry={entry} threadId={threadId} onOpenFile={onOpenFile} resolveImage={resolveImage} hydrated={hydrated} />;
 });
 
@@ -1103,7 +1093,7 @@ function BotReplyRow({
             onReply={onReply}
             onCite={onCite}
             streaming={entry.streaming}
-            activeParagraph={speechHighlight?.paragraph}
+            spokenBubble={speechHighlight?.bubble}
           />
         )}
         <div className="mt-0.5 flex items-center gap-1 px-1">
@@ -1115,27 +1105,30 @@ function BotReplyRow({
   );
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, streaming = false, activeParagraph }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; streaming?: boolean; activeParagraph?: number }) {
+export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, streaming = false, spokenBubble }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; streaming?: boolean; spokenBubble?: number }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // Files linked here open as this message saw them. A message still streaming shows the live file: the Bot
   // may still be writing it, and the snapshot is taken once the message is complete.
   const bubbleWorkspace = useMemo(() => (workspace && itemId && !streaming ? { ...workspace, itemId } : workspace), [workspace, itemId, streaming]);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
-  const parts = splitBubbles(text).filter((part) => !workspace || !soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)));
-  const stackPaths = useMemo(() => workspace ? new Set(messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)).map((link) => link.path)) : null, [text, workspace]);
+  const stackPaths = useMemo(() => workspace ? new Set(messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath), streaming).map((link) => link.path)) : null, [text, workspace, streaming]);
+  const parts = splitBubbles(text).map((part, bubble) => ({ part, bubble })).filter(({ part }) => {
+    const solo = workspace && soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath));
+    return !solo || !stackPaths?.has(solo.path);
+  });
   return (
     <ChatMessageActions text={text} at={at} threadId={threadId} itemId={itemId} runId={runId} onReply={onReply} onCite={onCite} side="bot">
       <WorkspaceFileContext value={bubbleWorkspace}>
         <MessageImages>
           <FileStackContext.Provider value={stackPaths}>
           <div data-message-body="markdown" className="stack-left flex flex-col items-start gap-1">
-            {parts.map((p, i) => {
+            {parts.map(({ part: p, bubble }, i) => {
               // Keep the same block split during and after streaming so tables, diagrams,
               // and highlighted code blocks stay mounted and preserve interactive state across completion.
               const blocks = parts.length === 1 ? markdownBlocks(p) : [p];
               const activeBubble = streaming && i === parts.length - 1;
-              const spoken = activeParagraph !== undefined && activeParagraph >= 0 && (parts.length === 1 || activeParagraph === i);
+              const spoken = spokenBubble === bubble;
               return (
                 <div
                   key={i}
@@ -1148,7 +1141,7 @@ export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, 
                 </div>
               );
             })}
-            <MessageFileStack text={text} />
+            <MessageFileStack text={text} streaming={streaming} />
           </div>
           </FileStackContext.Provider>
         </MessageImages>

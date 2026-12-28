@@ -131,7 +131,7 @@ export function AudioFileCard({ link }: { link: MessageFileLink }) {
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => { setPlaying(false); setElapsed(seconds ?? 0); }}
-          onError={() => { setPlaying(false); setPhase("error"); }} />
+          onError={() => { setPlaying(false); setPhase("error"); asset.onError(); }} />
       )}
     </div>
   );
@@ -163,9 +163,9 @@ function MediaTile({ file, overlay, onExpand }: { file: MessageFileLink; overlay
         title={onExpand ? undefined : name}
         className={`relative h-[102px] overflow-hidden rounded-[12px] bg-card ${image ? "w-[204px]" : "w-[136px]"} ${tileUnavailable ? "cursor-default border border-dashed border-fg/30 disabled:pointer-events-none" : ""}`}>
         {image
-          ? url && <img src={url} alt={name} draggable={false} className="h-full w-full object-cover" />
+          ? url && <img src={url} alt={name} draggable={false} className="h-full w-full object-cover" onError={asset.onError} />
           : url ? <>
-            <video src={url} preload="metadata" muted playsInline className="h-full w-full object-cover"
+            <video src={url} preload="metadata" muted playsInline className="h-full w-full object-cover" onError={asset.onError}
               onLoadedMetadata={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : null)} />
             <span className="absolute inset-0 grid place-items-center">
               <span className="grid size-12 place-items-center rounded-full bg-black/55 text-white"><Play size={20} fill="currentColor" className="ml-0.5" /></span>
@@ -199,11 +199,11 @@ function StackCard({ link }: { link: MessageFileLink }) {
 }
 
 /** The file cards of one bot message: every workspace-file link it contains, in order, under the text. */
-export const MessageFileStack = memo(function MessageFileStack({ text }: { text: string }) {
+export const MessageFileStack = memo(function MessageFileStack({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const workspace = useContext(WorkspaceFileContext);
   const [expanded, setExpanded] = useState(false);
   const resolve = useCallback((href: string) => (workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null), [workspace]);
-  const links = useMemo(() => messageFileLinks(text, resolve), [text, resolve]);
+  const links = useMemo(() => messageFileLinks(text, resolve, streaming), [text, resolve, streaming]);
   const files = links;
   // A finished message keeps every file it linked, including ones folded under "more" or not yet scrolled
   // to: capture them all now, or opening one later would capture whatever the file has become.

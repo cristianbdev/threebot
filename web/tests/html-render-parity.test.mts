@@ -139,6 +139,8 @@ const {
   buildStandaloneDownloadHtml,
   renderHtmlToPngBlob,
   themedWorkspacePage,
+  PAGE_THEME_BRIDGE,
+  postWorkspacePageTheme,
   readActiveHtmlRenderTheme,
   buildHtmlPreviewThemePayload,
   setKeyboardShortcutsMode,
@@ -312,6 +314,12 @@ test("WCAG 3:1 graphicColorOn contrast solver handles hex, rgb, hsl, oklch, and 
     [false, "ember"],
     [true, "iris"],
     [false, "iris"],
+    [true, "warm-parchment"],
+    [false, "warm-parchment"],
+    [true, "studio-slate"],
+    [false, "studio-slate"],
+    [true, "midnight-glass"],
+    [false, "midnight-glass"],
   ];
 
   for (const [dark, palette] of cases) {
@@ -2382,6 +2390,27 @@ test("review hardening: expired pointercancel ages out on pointerup, inert JSON 
       "replacement request sent before prompt left the DOM must be dropped, never replacing the old Open button",
     );
   });
+});
+
+test("an open workspace page follows a theme switch in place, and only from its owner", async () => {
+  const dom = new JSDOM(themedWorkspacePage('<input id="name">', false, PAGE_THEME_BRIDGE), { runScripts: "dangerously" });
+  const page = dom.window;
+  try {
+    const field = page.document.querySelector<HTMLInputElement>("#name")!;
+    field.value = "typed";
+    const theme = () => page.document.getElementById("bot-workspace-theme")!.textContent!;
+    let message: unknown;
+    postWorkspacePageTheme({ contentWindow: { postMessage: (data: unknown) => { message = data; } } } as unknown as HTMLIFrameElement, true);
+    page.dispatchEvent(new page.MessageEvent("message", { data: message, source: null }));
+    assert.match(theme(), /color-scheme:light/, "another window can't restyle it");
+    page.dispatchEvent(new page.MessageEvent("message", { data: message, source: page.parent }));
+    assert.match(theme(), /color-scheme:dark/);
+    assert.equal(page.document.querySelector("#name"), field);
+    assert.equal(field.value, "typed");
+    assert.equal(page.document.head.firstElementChild?.getAttribute("content"), BOT_PAGE_CSP, "the CSP stays first");
+  } finally {
+    page.close();
+  }
 });
 
 test("a workspace page that paints its own colours keeps them, and a plain page gets the theme", () => {

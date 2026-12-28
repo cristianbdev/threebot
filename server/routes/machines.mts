@@ -1,7 +1,7 @@
 // Machine, remote thread, T3 ThreadHandoff, Bot failover, and Threebot cluster routes:
 // /api/machines*, /api/thread-link, /api/handoff/*, /api/bots/:slug/(failover|snapshot), /api/cluster/*.
 import { randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage } from "node:http";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import type { EnvironmentTarget } from "../environment-routes.mts";
@@ -98,29 +98,34 @@ export function createMachineRoutes({
   // Live SSE stream for a linked thread via T3's native `peerLinks.subscribeThread` (`linkThreadStream`).
   router.get(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:.-]{1,256})\/stream$/, async ({ req, res, match }) => {
     const [, environmentId, threadId] = match!;
-    const machine = await machineFor(environmentId);
-    if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
-    if (!streamLinkedThread) return send(res, 409, { error: "Live linked thread streaming is not available on this T3 Code." });
-    let closed = false;
+    let closed = res.destroyed || res.writableEnded;
     let handle: T3StreamHandle | null = null;
-    try {
-      handle = await streamLinkedThread(environmentId, threadId, (item) => {
-        if (!closed) res.write(`event: item\ndata: ${JSON.stringify(item)}\n\n`);
-      });
-    } catch (error) {
-      return send(res, machine.status === "online" ? 502 : 503, { error: (error as Error).message || "Couldn't open linked thread stream." });
-    }
-    if (!handle) return send(res, 409, { error: "Live linked thread streaming is not supported by this T3 Code." });
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
-    res.write(`event: hello\ndata: ${JSON.stringify({ environmentId, threadId, machine })}\n\n`);
-    const heartbeat = setInterval(() => { if (!closed) res.write(": keepalive\n\n"); }, 20_000);
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
     const cleanup = () => {
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
       try { handle?.cancel(); } catch {}
     };
-    req.on("close", cleanup);
+    // Before any await: someone who leaves while resolving the machine or opening the stream must end it.
+    res.on("close", cleanup);
+    const machine = await machineFor(environmentId);
+    if (closed || res.destroyed) return;
+    if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
+    if (!streamLinkedThread) return send(res, 409, { error: "Live linked thread streaming is not available on this T3 Code." });
+    try {
+      handle = await streamLinkedThread(environmentId, threadId, (item) => {
+        if (!closed) res.write(`event: item\ndata: ${JSON.stringify(item)}\n\n`);
+      });
+    } catch (error) {
+      if (closed || res.destroyed) return;
+      return send(res, machine.status === "online" ? 502 : 503, { error: (error as Error).message || "Couldn't open linked thread stream." });
+    }
+    if (closed || res.destroyed) { try { handle?.cancel(); } catch {} return; }
+    if (!handle) return send(res, 409, { error: "Live linked thread streaming is not supported by this T3 Code." });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
+    res.write(`event: hello\ndata: ${JSON.stringify({ environmentId, threadId, machine })}\n\n`);
+    heartbeat = setInterval(() => { if (!closed) res.write(": keepalive\n\n"); }, 20_000);
     handle.done.then(() => { if (!closed) { res.write("event: end\ndata: {}\n\n"); res.end(); cleanup(); } })
       .catch((error) => { if (!closed) { res.write(`event: error\ndata: ${JSON.stringify({ error: (error as Error)?.message ?? "Stream ended" })}\n\n`); res.end(); cleanup(); } });
   });

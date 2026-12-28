@@ -247,10 +247,13 @@ describe("chat data from T3 is compressed on its way to the browser", () => {
 
   test("a chat opens over a compressed WebSocket", async () => {
     const client = new WebSocket(`ws://127.0.0.1:${gateway.tailnet}/t3/ws`, { headers: me });
-    await once(client, "open");
+    // A socket that closes early fails here with its code, instead of leaving the test to wait for a message until it times out.
+    const closed = once(client, "close").then(([code]) => { throw new Error(`the chat socket closed (${code}) before its message arrived`); });
+    closed.catch(() => {});
+    await Promise.race([once(client, "open"), closed]);
     const socket = (client as unknown as { _socket: net.Socket })._socket, start = socket.bytesRead;
     client.send("open");
-    const [data] = await once(client, "message");
+    const [data] = await Promise.race([once(client, "message"), closed]);
     assert.equal(String(data), history);
     assert.ok(socket.bytesRead - start < history.length / 7);
     client.close();

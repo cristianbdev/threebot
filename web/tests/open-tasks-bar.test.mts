@@ -717,8 +717,41 @@ test("supports multiple open tasks with paused-first priority, bounded scroll co
   // Verify i18n wiring renders localized labels via useT()
   await render({ working: false }, { i18n: { locale: "es", catalog: esCatalog } });
   assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("aria-label"), "Tareas abiertas");
+  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Tareas abiertas");
   assert.match(host.textContent ?? "", /En pausa/);
   assert.equal(buttons("Reanudar").length, 1);
   assert.equal(buttons("Hecho").length, 1);
   assert.equal(buttons("Descartar").length, 1);
+});
+
+test("uses responsive wrapping layout, visible heading in collapsed/expanded states, and wrap-friendly titles", async () => {
+  serverTasks = [samplePaused, sampleActive];
+  await render({ working: false });
+
+  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Open tasks");
+
+  const row = host.querySelector("[data-open-task-id='migrate-auth']");
+  assert.ok(row, "expected top task row");
+  const infoCol = row!.firstElementChild;
+  assert.ok(infoCol, "expected info column");
+  assert.match(infoCol!.className, /min-w-\[min\(100%,14rem\)\]/);
+  assert.match(infoCol!.className, /flex-\[1_1_14rem\]/);
+
+  const title = row!.querySelector("[data-open-task-title]");
+  assert.ok(title, "expected task title element");
+  assert.doesNotMatch(title!.className, /\btruncate\b/);
+  assert.match(title!.className, /\bbreak-words\b/);
+
+  const actions = row!.querySelector("[data-open-task-actions]");
+  assert.ok(actions, "expected actions group");
+  assert.match(actions!.className, /\bflex-wrap\b/);
+  assert.match(actions!.className, /\bmax-w-full\b/);
+
+  // Collapsed state keeps the visible heading and provides a >=28px target for Show
+  await render({ working: true });
+  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "collapsed");
+  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Open tasks");
+  const showBtn = buttons("Show")[0];
+  assert.ok(showBtn, "expected Show toggle while collapsed");
+  assert.match(showBtn!.className, /\bmin-h-7\b/);
 });
