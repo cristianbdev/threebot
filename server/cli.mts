@@ -123,6 +123,7 @@ async function setEnv(values: Record<string, string | number>) {
 }
 const settings = () => ({ ...readEnvFile(), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|T3_URL|T3_TOKEN|T3_TOKEN_FILE|HOST)$/.test(k))) });
 const portOf = () => Number(settings().PORT || 3780);
+const hostOf = () => settings().HOST || "127.0.0.1";
 const appDirOf = () => path.join(settings().BOTS_ROOT || path.join(home, "bots"), ".botapp");
 const accessStore = () => createAccessStore(path.join(appDirOf(), "access.json"));
 
@@ -133,7 +134,7 @@ function serviceCli() {
 /** --system / --user, as asked on this command line. */
 const requestedScope = (): ServiceScope | null => (flags.system === true ? "system" : flags.user === true ? "user" : null);
 /** The service to install (`up`, `service install`) or to manage (everything else). */
-const spec = (purpose: "install" | "manage" = "manage") => serviceSpec({ cli: serviceCli(), home, port: portOf(), scope: resolveServiceScope({ requested: requestedScope(), purpose }) });
+const spec = (purpose: "install" | "manage" = "manage") => serviceSpec({ cli: serviceCli(), home, port: portOf(), host: hostOf(), scope: resolveServiceScope({ requested: requestedScope(), purpose }) });
 /**
  * BOT_PASSWORD as the gateway sees it: from ~/.threebot/.env, or, where no background service is
  * installed (Docker, `threebot serve` under a supervisor), from this environment, which the gateway
@@ -685,7 +686,7 @@ async function doctorCommand() {
     home,
     port: portOf(),
     t3Url: settings().T3_URL || "http://127.0.0.1:3773",
-    host: settings().HOST || "127.0.0.1",
+    host: hostOf(),
     spec: spec(),
     appDir: appDirOf(),
     bridgePath: path.join(here, BRIDGE_FILE),

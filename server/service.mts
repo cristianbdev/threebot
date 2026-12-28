@@ -5,6 +5,7 @@ import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, existsSync, openSync, realpathSync } from "node:fs";
 import { promises as fs } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, totalmem, userInfo } from "node:os";
 import path from "node:path";
 import { run } from "./release.mts";
@@ -70,11 +71,11 @@ export function stableNode(execPath: string = process.execPath, pathEnv: string 
 }
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, scope = "user", nodeArgs = gatewayNodeArgs(), port = 3780, user, uid }: {
+export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, scope = "user", nodeArgs = gatewayNodeArgs(), port = 3780, host = "127.0.0.1", user, uid }: {
   node?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string;
   scope?: ServiceScope; nodeArgs?: string[];
-  /** The port the gateway listens on, to find it on Windows when gateway.pid can't say which process it is. */
-  port?: number;
+  /** Where the gateway listens, to find it on Windows when gateway.pid can't say which process it is. */
+  port?: number; host?: string;
   /** For a system unit: the account it runs as and its uid (default: whoever runs this). */
   user?: string; uid?: number;
 }) {
@@ -94,7 +95,7 @@ export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.
     env.XDG_RUNTIME_DIR = `/run/user/${account.uid}`;
     env.THREEBOT_SERVICE_SCOPE = "system";
   }
-  return { node, nodeArgs: [...nodeArgs], cli, home, port, label, unit, scope, account, env, log: path.join(home, "logs", "gateway.log") };
+  return { node, nodeArgs: [...nodeArgs], cli, home, port, host, label, unit, scope, account, env, log: path.join(home, "logs", "gateway.log") };
 }
 
 function safeUserInfo(): { username: string; uid: number; homedir: string } {
@@ -480,16 +481,17 @@ async function openWindowsLog(file: string): Promise<number | "ignore"> {
   }
 }
 
-/** A process as Windows reports it. `command` is empty for one Windows won't describe to this account. */
-type WindowsProcess = { pid: number; name: string; command: string };
+/** A process as Windows reports it. `command` is empty for one Windows won't describe to this account, `started` is in milliseconds. */
+type WindowsProcess = { pid: number; name: string; command: string; started: number | null };
 
-/** What runs as `pid` (when there is one), and what listens on this machine's `port`. */
+/** What runs as `pid` (when there is one), and what listens on `port`, on any address. Throws when Windows can't say. */
 async function windowsProcesses(pid: number | null, port: number, exec: typeof run): Promise<{ recorded: WindowsProcess | null; listeners: WindowsProcess[] }> {
   // Base64, because PowerShell writes its output in the console's code page, which loses characters in a path.
   const script = [
     "$ErrorActionPreference = 'Stop'",
-    `$listening = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { @('127.0.0.1', '0.0.0.0', '::') -contains $_.LocalAddress } | ForEach-Object { [int]$_.OwningProcess })`,
-    `$found = @(@($listening) + @(${pid ?? ""}) | Sort-Object -Unique | ForEach-Object { Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_) } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; command = [string]$_.CommandLine } })`,
+    // Not -LocalPort: that fails when nothing listens there, which would look like any other failure.
+    `$listening = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq ${port} } | ForEach-Object { [int]$_.OwningProcess })`,
+    `$found = @(@($listening) + @(${pid ?? ""}) | Sort-Object -Unique | ForEach-Object { Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_) } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; command = [string]$_.CommandLine; started = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }) } })`,
     "$json = ConvertTo-Json -Compress -Depth 4 -InputObject @{ listening = $listening; found = $found }",
     "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))",
   ].join("; ");
@@ -497,17 +499,27 @@ async function windowsProcesses(pid: number | null, port: number, exec: typeof r
   const { listening, found } = JSON.parse(Buffer.from(out.trim(), "base64").toString("utf8")) as { listening: number[]; found: WindowsProcess[] };
   return {
     recorded: found.find((p) => p.pid === pid) ?? null,
-    listeners: [...new Set(listening)].map((id) => found.find((p) => p.pid === id) ?? { pid: id, name: "", command: "" }),
+    listeners: [...new Set(listening)].map((id) => found.find((p) => p.pid === id) ?? { pid: id, name: "", command: "", started: null }),
   };
 }
 
-/** Whether a command line runs a Threebot gateway (`cli.mjs serve` or `gateway.mjs`), not another command of the CLI. */
-const runsGateway = (command: string) => /(?:^|[\\/\s"])(?:cli\.m[jt]s"?\s+serve|gateway\.m[jt]s)(?=["\s]|$)/i.test(command);
+/** What runs a Threebot gateway (`cli.mjs serve` or `gateway.mjs`), not another command of the CLI. */
+const GATEWAY_COMMAND = String.raw`(?:cli\.m[jt]s"?\s+serve|gateway\.m[jt]s)(?=["\s]|$)`;
+const runsGateway = (command: string) => new RegExp(String.raw`(?:^|[\\/\s"])${GATEWAY_COMMAND}`, "i").test(command);
 
-/** Whether a command line names this installation: something in its home folder, or the CLI its service runs. */
-function runsFrom(spec: ServiceSpec, command: string): boolean {
-  const plain = (value: string) => value.replace(/\//g, "\\").toLowerCase();
-  return plain(command).includes(`${plain(spec.home).replace(/\\+$/, "")}\\`) || plain(command).includes(plain(spec.cli));
+/**
+ * Tells this installation's gateway by its command line: it runs from the folder of the CLI this service or
+ * its installed runner starts, or from an installed version. Not from just anywhere in the home folder,
+ * where a Bot can have a gateway.mjs of its own.
+ */
+async function ownGateway(spec: ServiceSpec): Promise<(command: string) => boolean> {
+  const plain = (value: string) => value.replace(/\//g, "\\");
+  const exactly = (value: string) => plain(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const runner = await fs.readFile(windowsRunnerPath(spec), "utf8").then((text) => parseWindowsRunner(text, windowsEnv(process.env, spec.env)), () => null);
+  const folders = [spec.cli, runner?.args.at(-2)].flatMap((cli) => (cli ? [exactly(path.dirname(cli))] : []));
+  folders.push(String.raw`${exactly(path.join(spec.home, "runtime"))}\\(?:current|previous|versions\\[^\\"]+)\\server`);
+  const own = new RegExp(String.raw`(?:^|[\s"])(?:${folders.join("|")})\\${GATEWAY_COMMAND}`, "i");
+  return (command) => own.test(plain(command));
 }
 
 const running = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
@@ -515,27 +527,29 @@ const running = (pid: number) => { try { process.kill(pid, 0); return true; } ca
 /**
  * Stops the running gateway and resolves once it has exited. gateway.pid says which process it is, but the
  * file can be missing, or left behind by a gateway that crashed and name a process that is something else
- * by now. So the process has to be a gateway, and without a usable file it is whatever holds the port, as
- * long as that is this installation's. Throws when the gateway can't be stopped: a new one couldn't take
- * its port. Resolves to the process that holds the port when that isn't this installation's gateway.
+ * by now. So the process has to be a gateway that can have written the file, and without a usable file it is
+ * whatever holds the port, as long as that is this installation's. Throws when the gateway can't be stopped:
+ * a new one couldn't take its port. Resolves to the other processes that listen on the port, on any address.
  */
-export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run): Promise<WindowsProcess | null> {
+export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run): Promise<WindowsProcess[]> {
   const pidFile = windowsPidPath(spec);
   const readPidFile = () => fs.readFile(pidFile, "utf8").then((text) => text.trim(), () => null);
   const written = await readPidFile();
+  const writtenAt = await fs.stat(pidFile).then((stat) => stat.mtimeMs, () => 0);
   const recorded = written && /^[1-9]\d*$/.test(written) ? Number(written) : null;
 
   let pid: number | null = null;
-  let other: WindowsProcess | null = null;
+  let others: WindowsProcess[] = [];
   try {
-    const found = await windowsProcesses(recorded, spec.port, exec);
-    // A gateway someone wrapped in a script of their own has another command line, but it does hold the port.
-    if (found.recorded && (runsGateway(found.recorded.command) || found.listeners.some((p) => p.pid === recorded))) pid = recorded;
-    else {
-      const own = found.listeners.find((p) => runsGateway(p.command) && runsFrom(spec, p.command));
-      pid = own?.pid ?? null;
-      if (!own) other = found.listeners[0] ?? null;
-    }
+    const { recorded: named, listeners } = await windowsProcesses(recorded, spec.port, exec);
+    const isOwn = await ownGateway(spec);
+    // One that runs from another folder (the Windows bundle, a checkout) can be this home's gateway too, unless
+    // it started after the file was written: then it only got the number of the gateway that wrote it. One that
+    // someone wrapped in a script of their own has another command line, but it does hold the port.
+    const canHaveWritten = !!named && (named.started ?? 0) <= writtenAt;
+    if (named && (isOwn(named.command) || (canHaveWritten && (runsGateway(named.command) || listeners.some((p) => p.pid === recorded))))) pid = recorded;
+    else pid = listeners.find((p) => isOwn(p.command))?.pid ?? null;
+    others = listeners.filter((p) => p.pid !== pid);
   } catch (error) {
     // Where Windows can't be asked, the file is all there is to go on.
     if (!recorded) throw new Error(`Couldn't check whether Threebot is still running: ${error instanceof Error ? error.message : String(error)}`);
@@ -553,14 +567,36 @@ export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = r
   }
   // Only the file read above: a gateway that started meanwhile has written its own.
   if (written !== null && await readPidFile() === written) await fs.rm(pidFile, { force: true });
-  return other;
+  return others;
 }
 
-/** Stops the gateway so that another can start, or throws when something else would keep its port. */
+/**
+ * Why the gateway couldn't listen now, or null when it could. Tried rather than read from the list of
+ * listeners: Windows lets it have 127.0.0.1 while another program listens on every address. It tries for a
+ * moment, as the port of a process that has just exited can take a little longer to come free.
+ */
+async function portTaken({ port, host }: ServiceSpec): Promise<Error | null> {
+  for (const end = Date.now() + 2_000; ; await new Promise((r) => setTimeout(r, 100))) {
+    const server = createServer();
+    const error = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
+      server.once("error", resolve);
+      server.listen(port, host, () => server.close(() => resolve(null)));
+    });
+    // Anything else (a HOST this machine doesn't have) is for the gateway itself to report.
+    if (!error || !["EADDRINUSE", "EACCES"].includes(error.code ?? "")) return null;
+    if (Date.now() > end) return error;
+  }
+}
+
+/** Stops the gateway so that another can start, or throws when something else keeps its port. */
 async function replaceWindowsGateway(spec: ServiceSpec, exec: typeof run): Promise<void> {
-  const other = await stopWindowsGateway(spec, exec);
-  // Its name only: a command line can hold secrets, and this message ends up in update.log.
-  if (other) throw new Error(`Port ${spec.port} is in use by process ${other.pid}${other.name ? ` (${other.name})` : ""}, which doesn't look like this Threebot's gateway. Stop it, then try again.`);
+  const others = await stopWindowsGateway(spec, exec);
+  const taken = await portTaken(spec);
+  if (taken) {
+    // Names only: a command line can hold secrets, and this message ends up in update.log.
+    const by = others.map((p) => `process ${p.pid}${p.name ? ` (${p.name})` : ""}`).join(" and ");
+    throw new Error(by ? `Port ${spec.port} is in use by ${by}. Stop it, then try again.` : `Threebot can't use port ${spec.port}: ${taken.message}`);
+  }
   await startWindowsGateway(spec);
 }
 

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { run } from "./release.mts";
 import { ensureLinger, gatewayNodeArgs, launchdPlist, lingerState, quoteUnit, resolveServiceScope, parseWindowsRunner, restartService, serviceActiveState, serviceFile, serviceSpec, stableNode, startWindowsGateway, stopWindowsGateway, systemdUnit, uninstallService, windowsPidPath, windowsRunnerPath, windowsEnv, windowsRunnerScript, type ServiceSpec } from "./service.mts";
 
 const spec = serviceSpec({ node: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin", nodeArgs: [] });
@@ -47,14 +48,29 @@ test("the service uses the PATH entry for node, not the versioned folder it poin
 });
 
 
-type Listed = { pid: number; name?: string; command?: string };
+/** Listens on `host` until the test ends; resolves to the port. */
+async function occupy(t: TestContext, host = "127.0.0.1", port = 0) {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
+  t.after(() => { server.close(); });
+  return (server.address() as { port: number }).port;
+}
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+type Listed = { pid: number; name?: string; command?: string; started?: number };
 /** Answers stopWindowsGateway's question as PowerShell does, and ends processes the way taskkill does. */
 function fakeWindows({ listening = [], found = [], lookup, kill = (pid) => { process.kill(pid); } }: { listening?: number[]; found?: Listed[]; lookup?: () => string; kill?: (pid: number) => void }) {
   const kills: string[][] = [];
   const exec = async (command: string, args: string[]) => {
     if (command === "powershell") {
       if (lookup) return lookup();
-      return `${Buffer.from(JSON.stringify({ listening, found: found.map((p) => ({ name: "node.exe", command: "", ...p })) })).toString("base64")}\r\n`;
+      return `${Buffer.from(JSON.stringify({ listening, found: found.map((p) => ({ name: "node.exe", command: "", started: 0, ...p })) })).toString("base64")}\r\n`;
     }
     assert.equal(command, "taskkill");
     kills.push(args);
@@ -65,9 +81,9 @@ function fakeWindows({ listening = [], found = [], lookup, kill = (pid) => { pro
 }
 
 /** An installation in a temporary home with an installed runner, and `sleeper()` for processes standing in for gateways. */
-function windowsInstall(t: TestContext) {
+function windowsInstall(t: TestContext, port?: number) {
   const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
-  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "runtime", "current", "server", "cli.mjs"), home });
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "runtime", "current", "server", "cli.mjs"), home, pathEnv: "C:\\bin", nodeArgs: [], port });
   writeFileSync(windowsRunnerPath(service), windowsRunnerScript(service));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const sleeper = () => {
@@ -83,7 +99,7 @@ test("Windows restart stops only the gateway, preserving its updater child", asy
   const gateway = sleeper();
   writeFileSync(pidFile, String(gateway));
   const { exec, kills } = fakeWindows({ listening: [gateway], found: [{ pid: gateway, command: serve }] });
-  assert.equal(await stopWindowsGateway(service, exec), null);
+  assert.deepEqual(await stopWindowsGateway(service, exec), []);
   assert.deepEqual(kills, [["/PID", String(gateway), "/F"]]);
   assert.equal(alive(gateway), false, "it has exited by the time a new one may start");
   assert.equal(existsSync(pidFile), false);
@@ -97,9 +113,41 @@ test("a Windows gateway whose gateway.pid is missing or stale is found by its po
     const bystander = sleeper();
     if (written) writeFileSync(pidFile, written === "stale" ? String(bystander) : written);
     const { exec, kills } = fakeWindows({ listening: [gateway], found: [{ pid: gateway, command: serve.toUpperCase().replaceAll("\\", "/") }, { pid: bystander, command: "notepad.exe" }] });
-    assert.equal(await stopWindowsGateway(service, exec), null);
+    assert.deepEqual(await stopWindowsGateway(service, exec), []);
     assert.deepEqual(kills, [["/PID", String(gateway), "/F"]], String(written));
     assert.ok(alive(bystander));
+    assert.equal(existsSync(pidFile), false);
+  }
+});
+
+test("a Windows gateway found by its port is this installation's when it runs from its folders", async (t) => {
+  const { service, sleeper } = windowsInstall(t);
+  const checkout = serviceSpec({ node: process.execPath, cli: path.join(service.home, "..", "checkout", "server", "cli.mts"), home: service.home });
+  for (const [by, command] of [
+    [service, `node "${path.join(service.home, "runtime", "versions", "v1.2.3", "server", "gateway.mjs")}"`],
+    [service, `node ${path.join(path.dirname(service.cli), "gateway.mjs")}`],
+    // Asked for by another CLI: the installed runner says what is installed.
+    [checkout, `node "${service.cli}" serve`],
+    [checkout, `node --max-old-space-size=256 "${checkout.cli}" serve`],
+  ] as const) {
+    const gateway = sleeper();
+    const { exec, kills } = fakeWindows({ listening: [gateway], found: [{ pid: gateway, command }] });
+    assert.deepEqual(await stopWindowsGateway(by, exec), [], command);
+    assert.deepEqual(kills, [["/PID", String(gateway), "/F"]], command);
+  }
+});
+
+test("gateway.pid names this home's gateway only if that process was there when the file was written", async (t) => {
+  // From another folder, as the Windows bundle or a checkout with the same home runs it.
+  const command = "\"D:\\Threebot\\runtime\\node.exe\" \"D:\\Threebot\\app\\server\\cli.mjs\" serve";
+  for (const stale of [false, true]) {
+    const { service, sleeper, pidFile } = windowsInstall(t);
+    const gateway = sleeper();
+    writeFileSync(pidFile, String(gateway));
+    const { exec, kills } = fakeWindows({ listening: [gateway], found: [{ pid: gateway, command, started: Date.now() + (stale ? 60_000 : -60_000) }] });
+    const others = await stopWindowsGateway(service, exec);
+    assert.deepEqual(others.map((p) => p.pid), stale ? [gateway] : []);
+    assert.equal(kills.length, stale ? 0 : 1);
     assert.equal(existsSync(pidFile), false);
   }
 });
@@ -114,19 +162,33 @@ test("a gateway started by a script of the user's own is stopped when gateway.pi
 });
 
 test("a Windows restart never stops another program on the port, and says which one it is", async (t) => {
-  const { service, sleeper } = windowsInstall(t);
+  const { service, sleeper } = windowsInstall(t, await occupy(t));
   const other = sleeper();
-  // Another program, another installation's gateway, this installation's updater, and one Windows won't describe.
-  for (const command of ["C:\\tools\\server.exe --token hunter2", "node D:\\other\\server\\cli.mjs serve", `node "${service.cli}" update --yes`, ""]) {
-    const { exec, kills } = fakeWindows({ listening: [other], found: [{ pid: other, name: "server.exe", command }] });
-    await assert.rejects(restartService(service, { platform: "win32", exec }), (error: Error) => {
-      assert.match(error.message, new RegExp(`^Port 3780 is in use by process ${other} \\(server\\.exe\\)`));
-      assert.doesNotMatch(error.message, /hunter2/);
-      return true;
-    });
+  const listed = (command: string) => fakeWindows({ listening: [other], found: [{ pid: other, name: "server.exe", command }] });
+  // Another program, another installation's gateway, a Bot's own script, this installation's updater, and one Windows won't describe.
+  for (const command of ["C:\\tools\\server.exe --token hunter2", "node D:\\other\\server\\cli.mjs serve", `node "${path.join(service.home, "bots", "demo", "gateway.mjs")}"`, `node "${service.cli}" update --yes`, ""]) {
+    const { exec, kills } = listed(command);
+    assert.deepEqual((await stopWindowsGateway(service, exec)).map((p) => p.pid), [other], command);
     assert.deepEqual(kills, [], command);
   }
+  await assert.rejects(restartService(service, { platform: "win32", exec: listed("server.exe --token hunter2").exec }), (error: Error) => {
+    assert.equal(error.message, `Port ${service.port} is in use by process ${other} (server.exe). Stop it, then try again.`);
+    return true;
+  });
+  // Nobody to name, but the gateway couldn't start either.
+  await assert.rejects(restartService(service, { platform: "win32", exec: fakeWindows({}).exec }), new RegExp(`Threebot can't use port ${service.port}: .*EADDRINUSE`));
   assert.ok(alive(other));
+});
+
+test("a Windows restart goes ahead when another program has the port on an address the gateway doesn't need", async (t) => {
+  const { service, sleeper } = windowsInstall(t, await freePort());
+  mkdirSync(path.dirname(service.cli), { recursive: true });
+  writeFileSync(service.cli, `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.THREEBOT_HOME + "/started", "1");\n`);
+  const other = sleeper();
+  const { exec, kills } = fakeWindows({ listening: [other], found: [{ pid: other, name: "server.exe", command: "server.exe" }] });
+  assert.equal(await restartService(service, { platform: "win32", exec }), "Restarted");
+  await waitFor("the gateway to start", () => existsSync(path.join(service.home, "started")));
+  assert.deepEqual(kills, []);
 });
 
 test("a Windows gateway that can't be stopped fails the restart and keeps its gateway.pid", async (t) => {
@@ -226,7 +288,7 @@ test("the Windows runner is read back as the launch it installs, and anything el
  * background updater through startUpdater (as Settings > Updates does) and records its pid where
  * stopWindowsGateway looks. Every process it leaves behind, and its folder, go when the test ends.
  */
-function fakeWindowsGateway(t: TestContext, port = 0) {
+function fakeWindowsGateway(t: TestContext, port = 0, host = "127.0.0.1") {
   const home = mkdtempSync(path.join(tmpdir(), "tb-wingw-"));
   const cli = path.join(home, "gateway.mjs");
   const updater = path.join(home, "updater.mjs");
@@ -241,12 +303,12 @@ function fakeWindowsGateway(t: TestContext, port = 0) {
     `console.error("gateway " + process.pid + " wrote to stderr");`,
     `const updater = startUpdater("0.0.0", { cli: ${JSON.stringify(updater)}, platform: "win32" });`,
     `writeFileSync(home + "/updater-" + process.pid + ".pid", String(updater.pid));`,
-    ...(port ? [`await new Promise((resolve) => createServer().listen(${port}, "127.0.0.1", resolve));`] : []),
+    ...(port ? [`await new Promise((resolve) => createServer().listen(${port}, ${JSON.stringify(host)}, resolve));`] : []),
     `writeFileSync(home + "/gateway.pid", String(process.pid));`,
     `setTimeout(() => {}, 60000);`,
     "",
   ].join("\n"));
-  const service = serviceSpec({ node: process.execPath, cli, home, pathEnv: `${installedPathDir};${quotedPathEntry};%THREEBOT_HOME%\\expanded;C:\\Windows\\System32`, nodeArgs: [installedFlag], ...(port ? { port } : {}) });
+  const service = serviceSpec({ node: process.execPath, cli, home, pathEnv: `${installedPathDir};${quotedPathEntry};%THREEBOT_HOME%\\expanded;C:\\Windows\\System32`, nodeArgs: [installedFlag], ...(port ? { port, host } : {}) });
   // What `threebot up` leaves behind: the logs folder, and the script the Startup shortcut runs at logon.
   mkdirSync(path.dirname(service.log), { recursive: true });
   writeFileSync(windowsRunnerPath(service), windowsRunnerScript(service));
@@ -294,10 +356,11 @@ test("a Windows restart works while the updater the stopped gateway started is s
 });
 
 test("a Windows restart runs the installed gateway, whichever CLI asks for it", windowsOnly, async (t) => {
-  const { service, start, seen } = fakeWindowsGateway(t);
+  const port = await freePort();
+  const { service, start, seen } = fakeWindowsGateway(t, port);
   const first = await start();
   // Another CLI (a source checkout, a shell without the heap flag) asks for the restart.
-  const invoker = serviceSpec({ node: path.join(service.home, "missing", "node.exe"), cli: path.join(service.home, "other-cli.mjs"), home: service.home, pathEnv: "C:\\tb-invoker-path", nodeArgs: [] });
+  const invoker = serviceSpec({ port, node: path.join(service.home, "missing", "node.exe"), cli: path.join(service.home, "other-cli.mjs"), home: service.home, pathEnv: "C:\\tb-invoker-path", nodeArgs: [] });
   const second = await start(invoker, "restart");
   assert.notEqual(second, first);
   const got = seen(second);
@@ -317,18 +380,50 @@ test("a Windows restart runs the installed gateway, whichever CLI asks for it", 
   assert.ok(!seen(third).path.includes("tb-invoker-path"));
 });
 
-test("a Windows restart replaces a running gateway whose gateway.pid is gone", windowsOnly, async (t) => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as { port: number };
-  await new Promise((resolve) => probe.close(resolve));
+test("a Windows restart replaces a running gateway whose gateway.pid is gone, on any address", windowsOnly, async (t) => {
+  for (const host of ["127.0.0.1", "::1"]) {
+    const { service, start } = fakeWindowsGateway(t, await freePort(), host);
+    const first = await start();
+    rmSync(windowsPidPath(service));
+    // The second gateway writes gateway.pid only once it has the port, so the first must have let go of it.
+    const second = await start(service, "restart");
+    assert.notEqual(second, first, host);
+    assert.equal(alive(first), false, host);
+  }
+});
+
+test("a Windows restart starts the gateway while another program listens on every address", windowsOnly, async (t) => {
+  const port = await freePort();
+  await occupy(t, "::", port);
   const { service, start } = fakeWindowsGateway(t, port);
-  const first = await start();
-  rmSync(windowsPidPath(service));
-  // The second gateway writes gateway.pid only once it has the port, so the first must have let go of it.
-  const second = await start(service, "restart");
-  assert.notEqual(second, first);
-  assert.equal(alive(first), false);
+  assert.deepEqual((await stopWindowsGateway(service)).map((p) => p.pid), [process.pid]);
+  assert.ok(alive(await start(service, "restart")));
+});
+
+test("Windows tells a gateway.pid left behind from the one a running gateway wrote", windowsOnly, async (t) => {
+  const { service } = windowsInstall(t, await freePort());
+  const folder = mkdtempSync(path.join(tmpdir(), "tb-bundle-"));
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  writeFileSync(path.join(folder, "gateway.mjs"), "console.log(1); setTimeout(() => {}, 60000);\n");
+  const child = spawn(process.execPath, [path.join(folder, "gateway.mjs")], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => { child.kill("SIGKILL"); });
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  const pidFile = windowsPidPath(service);
+  writeFileSync(pidFile, String(child.pid));
+  const before = new Date(Date.now() - 60_000);
+  utimesSync(pidFile, before, before);
+  await stopWindowsGateway(service);
+  assert.ok(alive(child.pid!), "it started after the file was written");
+  writeFileSync(pidFile, String(child.pid));
+  await stopWindowsGateway(service);
+  assert.equal(alive(child.pid!), false);
+});
+
+test("nothing on the port is not the same as Windows failing to say what is", windowsOnly, async (t) => {
+  const { service } = windowsInstall(t, await freePort());
+  assert.deepEqual(await stopWindowsGateway(service), []);
+  const failing: typeof run = (command, args, options) => run(command, args.map((arg) => arg.replace("-State Listen", "-State Listen -CimSession tb-no-such-host.invalid")), options);
+  await assert.rejects(stopWindowsGateway(service, failing), /Couldn't check whether Threebot is still running/);
 });
 
 test("a relative log path in the Windows runner is relative to the home folder, as it was for cmd.exe", windowsOnly, async (t) => {
