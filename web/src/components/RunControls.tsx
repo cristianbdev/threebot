@@ -63,7 +63,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
     <button onClick={() => selectThread(bot, child.id)} className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline">From {name}</button>
     {approvals.map((entry) => (
       <RetryableCard key={entry.id}>
-        {({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={child.id} />}
+        {({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={child.id} bot={bot.slug} />}
       </RetryableCard>
     ))}
   </div>;
@@ -101,7 +101,7 @@ export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; thr
         return <RetryableCard key={entry.id}>{({ key, loading, failed }) => <RequestCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} />}</RetryableCard>;
       }
       if (entry.kind === "approval") {
-        return <RetryableCard key={entry.id}>{({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} />}</RetryableCard>;
+        return <RetryableCard key={entry.id}>{({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} bot={bot.slug} />}</RetryableCard>;
       }
       return <RetryableCard key={entry.id}>{({ key, loading, failed }) => <QuestionCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} />}</RetryableCard>;
     });

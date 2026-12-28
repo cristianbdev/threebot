@@ -376,6 +376,7 @@ export type BuildApprovalRuleInput = {
   driver?: string | null;
   target?: string | null;
   requestId?: string;
+  bot?: string;
   now?: () => string;
 };
 
@@ -394,6 +395,7 @@ export function approvalRuleTarget(input: Pick<BuildApprovalRuleInput, "prompt" 
 function approvalCardInput(input: BuildApprovalRuleInput) {
   return {
     requestKind: cleanSingleLine(input.requestKind, 48) || "action",
+    ...(input.bot ? { bot: cleanSingleLine(input.bot, 64) } : {}),
     title: input.title ?? undefined,
     prompt: input.target ?? input.prompt ?? undefined,
     reason: input.reason ?? undefined,
@@ -433,6 +435,7 @@ export type RuleActionMenuProps = {
   driver?: string | null;
   target?: string | null;
   requestId?: string;
+  bot?: string;
   /** Emits the structured rule payload for gateway persistence. */
   onSaveRule: (payload: ApprovalRulePayload) => void | Promise<void>;
   disabled?: boolean;
@@ -456,6 +459,7 @@ export function RuleActionMenu({
   driver,
   target,
   requestId,
+  bot,
   onSaveRule,
   disabled = false,
   label = "Rules",
@@ -493,18 +497,18 @@ export function RuleActionMenu({
   }, [open]);
 
   const card = useMemo(
-    () => ({ requestKind, title, prompt: target ?? prompt, reason, appName, summary, fullAccessOverride, driver }),
-    [requestKind, title, prompt, target, reason, appName, summary, fullAccessOverride, driver],
+    () => ({ requestKind, title, prompt: target ?? prompt, reason, appName, summary, fullAccessOverride, driver, bot }),
+    [requestKind, title, prompt, target, reason, appName, summary, fullAccessOverride, driver, bot],
   );
   const refusal = useMemo(() => approvalCardRefusal(card), [card]);
   const previewPattern = useMemo(
-    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", ...card, requestId })?.pattern ?? null,
+    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", ...card, requestId, bot })?.pattern ?? null,
     [refusal, card, requestId],
   );
 
   const choose = async (policy: RulePolicy) => {
     if (disabled || lockRef.current) return;
-    const payload = buildApprovalRulePayload({ policy, ...card, requestId });
+    const payload = buildApprovalRulePayload({ policy, ...card, requestId, bot });
     // Nothing to store: the menu says why, and these actions stay per-card.
     if (!payload) return;
     lockRef.current = true;

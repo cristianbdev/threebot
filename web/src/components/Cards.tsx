@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { Check, Clock, ExternalLink, Eye, EyeOff, KeyRound, Lock, Monitor, ShieldAlert, X } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { Pill, Spinner } from "./ui";
-import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, saveSettings, toast, useApp } from "../store";
+import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, toast, useApp } from "../store";
 import type { Entry } from "../lib/transcript";
 import { approvalDecision, approvalOptions, asksForTakeover, canSubmitSecret, customQuestionAnswer, questionAnswers, requestQuestions, requestStatus, secretInputs, secretLink, secretStatus, secretValuesToSubmit, type ApprovalDecision, type SecretInput, type Question, type QuestionAnswers } from "../lib/runtimeRequests";
 import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
@@ -30,6 +30,7 @@ import {
 } from "./RequestReceipt";
 import { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread } from "./ChatRows";
 import { useT } from "../i18n";
+import { saveApprovalRule } from "../lib/api";
 
 export { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread };
 
@@ -95,12 +96,12 @@ export function ResponseFeedback({ pending, state }: { pending: boolean; state: 
 }
 
 // ---------- approval ----------
-type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string };
+type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string; bot: string };
 export function ApprovalCard(props: ApprovalProps) {
   return <ApprovalRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />;
 }
 
-function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
+function ApprovalRequestCard({ entry, threadId, bot }: ApprovalProps) {
   const t = useT();
   const { item, request } = entry;
   const status = requestStatus(item, request);
@@ -130,21 +131,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
               : t("cards.status.resolved");
   const act = (decision: ApprovalDecision) => response.send(() => respondRequest(threadId, request?.id ?? item.requestId, decision));
   const saveRule = async (payload: ApprovalRulePayload) => {
-    const current = useApp.getState().settings?.rules ?? { alwaysAsk: [], allowWithoutAsking: [] };
-    const next = payload.policy === "allow"
-      ? {
-          ...current,
-          allowWithoutAsking: current.allowWithoutAsking.includes(payload.pattern)
-            ? current.allowWithoutAsking
-            : [...current.allowWithoutAsking, payload.pattern],
-        }
-      : {
-          ...current,
-          alwaysAsk: current.alwaysAsk.includes(payload.pattern)
-            ? current.alwaysAsk
-            : [...current.alwaysAsk, payload.pattern],
-        };
-    await saveSettings({ rules: next });
+    await saveApprovalRule({ policy: payload.policy, bot, requestKind: item.requestKind, title: item.title ?? undefined, prompt: item.prompt ?? undefined, reason: item.reason ?? undefined, appName: item.appName ?? undefined, summary: item.summary ?? undefined, fullAccessOverride: item.fullAccessOverride ?? undefined, driver: item.nativeItemRef?.driver ?? item.driver ?? undefined });
     toast(payload.policy === "allow" ? t("cards.approval.savedAlwaysRule") : t("cards.approval.savedNeverRule"));
   };
   const body = (
@@ -187,6 +174,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
           fullAccessOverride={item.fullAccessOverride}
           driver={item.nativeItemRef?.driver ?? item.driver}
           requestId={request?.id ?? item.requestId}
+          bot={bot}
           disabled={response.disabled}
           onSaveRule={saveRule}
         />

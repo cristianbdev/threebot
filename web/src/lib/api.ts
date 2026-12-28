@@ -367,3 +367,7 @@ export { req as apiRequest };
 export async function signOutTarget() {
   try { return (await api.config()).accessLogout ? "/cdn-cgi/access/logout" : "/"; } catch { return "/"; }
 }
+
+export function saveApprovalRule(input: { policy: "allow" | "deny"; bot: string; requestKind?: string; title?: string; prompt?: string; reason?: string; appName?: string; summary?: string; fullAccessOverride?: string; driver?: string }) {
+  return req<Settings>("/api/settings/approval-rule", { method: "POST", body: JSON.stringify(input) });
+}

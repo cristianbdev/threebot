@@ -22,6 +22,7 @@ import { localeFromRequest, tr } from "../i18n.mts";
 import { normalizeReleaseChannel, parseReleaseChannel, type ReleaseChannel } from "../release.mts";
 import { sameOriginRequest } from "../request-origin.mts";
 import type { GatewaySecretMasker } from "../secret-mask.mts";
+import { APPROVAL_RULE_PREFIX, approvalCardRefusal, approvalCardRule } from "../../shared/approval-rules.mts";
 import { normalizeDomain, type createSiteIcons } from "../site-icons.mts";
 import type { createThreadMeta } from "../thread-meta.mts";
 import type { WatchdogSignal } from "../watchdog.mts";
@@ -447,6 +448,23 @@ export function createSettingsRoutes({
     return send(res, answer.status, answer.body, answer.status === 200 ? { "cache-control": "no-store" } : {});
   });
 
+  router.post("/api/settings/approval-rule", async ({ req, res }) => {
+    const input = await readBody(req);
+    if (!input || typeof input !== "object" || (input.policy !== "allow" && input.policy !== "deny")) return send(res, 400, { error: "Invalid approval rule" });
+    const card = { ...input, requestKind: typeof input.requestKind === "string" ? input.requestKind : "" };
+    if (approvalCardRefusal(card)) return send(res, 400, { error: "This action cannot be saved as a rule" });
+    const rule = approvalCardRule(card);
+    if (!rule) return send(res, 400, { error: "This action cannot be saved as a rule" });
+    return await withFileLock(settingsStore.settingsPath, async () => {
+      const current = await settingsStore.getSettings();
+      const bucket = input.policy === "deny" ? "alwaysAsk" : "allowWithoutAsking";
+      const existing = current.rules[bucket];
+      if (!existing.includes(rule)) await writeJson(settingsStore.settingsPath, { ...current, rules: { ...current.rules, [bucket]: [...existing, rule] } });
+      await onAgentsMdChanged();
+      return send(res, 200, await settingsStore.getSettings());
+    });
+  });
+
   router.get("/api/settings", async ({ res }) => {
     return send(res, 200, await settingsStore.settingsOrDefaults(), { "cache-control": "private, no-cache" });
   });
@@ -455,6 +473,12 @@ export function createSettingsRoutes({
     const patch = await readBody(req);
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
+      if (patch.rules && typeof patch.rules === "object") {
+        const lists = [patch.rules.alwaysAsk, patch.rules.allowWithoutAsking].flatMap((list) => Array.isArray(list) ? list : []);
+        if (lists.some((rule) => typeof rule === "string" && rule.trim().startsWith(APPROVAL_RULE_PREFIX.trim()))) {
+          return send(res, 400, { error: "Save approval card rules from the card, not settings." });
+        }
+      }
       const next: GatewaySettings = { ...current, ...patch };
       if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
       if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
