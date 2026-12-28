@@ -24,7 +24,7 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { InstructionsTab } from ${JSON.stringify(`${src}components/Instructions.tsx`)};
-      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
+      export { I18nProvider, useLocale } from ${JSON.stringify(`${src}i18n/index.tsx`)};
       export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:instructions-tab-tests", write: false },
@@ -32,7 +32,7 @@ const bundle = await buildOnce({
 const testDir = await mkdtemp(join(tmpdir(), "bot-instructions-tab-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, InstructionsTab, I18nProvider, zhCN, useApp } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, InstructionsTab, I18nProvider, useLocale, zhCN, useApp } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 
 const bot = { slug: "alpha", name: "Alpha", label: "Code reviewer" } as any;
@@ -419,6 +419,8 @@ test("the Instructions tab and editor render in zh-CN", async () => {
   });
   await settle();
   assert.match(host.textContent ?? "", /还没有指令/);
+  assert.match(host.textContent ?? "", /交流风格。例如：/);
+  assert.match(host.textContent ?? "", /这个 Bot 负责什么/);
   assert.match(host.textContent ?? "", /设置 › 权限/);
   assert.match(host.textContent ?? "", /保险库/);
   assert.ok(button("编写"));
@@ -431,4 +433,32 @@ test("the Instructions tab and editor render in zh-CN", async () => {
   assert.match(modal.textContent ?? "", /字符/);
   assert.ok(button("保存", modal));
   assert.ok(button("取消", modal));
+});
+
+test("switching locale while editing keeps Instructions editor open and preserves unsaved draft", async () => {
+  disk.text = "- Original\n";
+  let switchLocale: ((next: "en" | "zh-CN") => void) | null = null;
+  function LocaleHarness() {
+    const { setLocale } = useLocale();
+    switchLocale = (next) => { void setLocale(next); };
+    return h(InstructionsTab, { bot });
+  }
+  await act(async () => {
+    root.render(h(I18nProvider, { initialLocale: "en", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(LocaleHarness)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settle();
+  await click(button("Edit"));
+  const modal = dialog()!;
+  assert.ok(modal);
+  await type(modal.querySelector("textarea") as HTMLTextAreaElement, "- Unsaved draft\n");
+  await act(async () => {
+    switchLocale?.("zh-CN");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settle();
+  const stillOpen = dialog();
+  assert.ok(stillOpen, "editor modal must stay open across locale switch");
+  assert.equal((stillOpen.querySelector("textarea") as HTMLTextAreaElement).value, "- Unsaved draft\n");
+  assert.ok(button("保存", stillOpen), "modal chrome updates to zh-CN");
 });

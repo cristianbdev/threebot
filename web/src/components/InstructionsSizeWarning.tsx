@@ -15,7 +15,7 @@ const PART_KEYS = {
 
 const partName = (part: InstructionPart, botName: string, t: TranslateFn) => t(PART_KEYS[part], { bot: botName });
 
-const list = (items: string[], t: TranslateFn) => items.length < 2 ? items.join("") : t("bots.instructions.sizeWarning.and", { before: items.slice(0, -1).join(", "), last: items[items.length - 1] });
+const list = (items: string[], t: TranslateFn) => items.length < 2 ? items.join("") : t("bots.instructions.sizeWarning.and", { before: items.slice(0, -1).join(t("bots.instructions.sizeWarning.listSeparator")), last: items[items.length - 1] });
 
 /**
  * The Instructions and Memory tabs' size note. A Bot's instructions file holds its standing

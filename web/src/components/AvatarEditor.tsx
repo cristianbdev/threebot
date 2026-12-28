@@ -20,6 +20,21 @@ export type AvatarCropRect = { left: number; top: number; size: number; sourceWi
 export type AvatarDraft = { shape: string; color: string; material?: AvatarMaterialName; avatarImage?: string | null; avatarPetdex?: string | null; avatarAnimation?: string | null; avatarCrop?: AvatarCropRect | null; avatarDefinition?: unknown };
 export const resetAvatar = (): AvatarDraft => ({ ...DEFAULT_AVATAR, material: "flat", avatarImage: null, avatarPetdex: null, avatarAnimation: null, avatarDefinition: null });
 const MATERIAL_KEYS = { flat: "bots.avatar.materialFlat", fluffy: "bots.avatar.materialFluffy", glass: "bots.avatar.materialGlass" } satisfies Record<AvatarMaterialName, MessageKey>;
+const SHAPE_KEYS: Record<string, MessageKey> = {
+  ball: "setup.wizard.shape.ball",
+  cloud: "setup.wizard.shape.cloud",
+  squircle: "setup.wizard.shape.squircle",
+  spark: "bots.avatar.shape.spark",
+  clover: "bots.avatar.shape.clover",
+  heart: "bots.avatar.shape.heart",
+  flower: "bots.avatar.shape.flower",
+  drop: "setup.wizard.shape.drop",
+  tablet: "bots.avatar.shape.tablet",
+  wedge: "bots.avatar.shape.wedge",
+  dome: "bots.avatar.shape.dome",
+  star: "setup.wizard.shape.star",
+  hex: "setup.wizard.shape.hex",
+};
 const COLOR_KEYS: Record<string, MessageKey> = {
   black: "bots.avatar.color.black",
   brown: "bots.avatar.color.brown",
@@ -93,7 +108,7 @@ export function AvatarPicker({ shape, color, onChange, disabled = false, shared 
     <legend className="sr-only">{t("bots.avatar.chooseLegend")}</legend>
     {labels && <p className="avatar-section-title" aria-hidden="true">{t("bots.avatar.shape")}</p>}
     <div className="avatar-shapes">
-      {PICKER_SHAPES.map(s => <button type="button" disabled={disabled} key={s} className="avatar-tile avatar-choice" data-shape={s} onClick={() => choose(s)} aria-label={s === "t3" ? t("bots.avatar.t3AvatarAria") : t("bots.avatar.shapeAria", { shape: s })} aria-pressed={!previewed && avatarShape(shape) === s}>
+      {PICKER_SHAPES.map(s => <button type="button" disabled={disabled} key={s} className="avatar-tile avatar-choice" data-shape={s} onClick={() => choose(s)} aria-label={s === "t3" ? t("bots.avatar.t3AvatarAria") : t("bots.avatar.shapeAria", { shape: SHAPE_KEYS[s] ? t(SHAPE_KEYS[s]) : s })} aria-pressed={!previewed && avatarShape(shape) === s}>
         <Avatar shape={s} color={color} size={64} />
       </button>)}
     </div>

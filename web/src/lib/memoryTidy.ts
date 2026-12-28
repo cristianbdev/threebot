@@ -22,10 +22,3 @@ export function tidyState(task: ScheduledTask | undefined): TidyState {
   if (!Array.isArray(days) || days.length === 0 || days.length === 7) return "nightly";
   return "custom";
 }
-
-export function tidyScheduleText(state: TidyState): string {
-  if (state === "weekly") return "Mondays at 03:30";
-  if (state === "nightly") return "Every night at 03:30";
-  if (state === "custom") return "On its own schedule";
-  return "Only when you ask";
-}

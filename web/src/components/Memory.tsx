@@ -46,6 +46,8 @@ export function MemoryTab({ bot }: { bot: Bot }) {
   // A reply for a Bot that is no longer shown must not land under the one that is.
   const shownSlug = useRef(bot.slug);
   shownSlug.current = bot.slug;
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const load = useCallback(async (quiet = false) => {
     const slug = bot.slug;
@@ -55,15 +57,15 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       setFiles(next);
       setError("");
     } catch (cause) {
-      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : t("bots.memory.loadError"));
+      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : tRef.current("bots.memory.loadError"));
     }
     try {
       const next = await memoryApi.notes(slug);
       if (shownSlug.current === slug) { setNotes(next); setNotesError(""); }
     } catch (cause) {
-      if (!quiet && shownSlug.current === slug) setNotesError(cause instanceof Error ? cause.message : t("bots.memory.notesLoadError"));
+      if (!quiet && shownSlug.current === slug) setNotesError(cause instanceof Error ? cause.message : tRef.current("bots.memory.notesLoadError"));
     }
-  }, [bot.slug, t]);
+  }, [bot.slug]);
 
   useEffect(() => {
     setFiles(null);

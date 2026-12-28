@@ -1,4 +1,5 @@
 import { environmentT3, uuid } from "./t3";
+import type { MessageKey, TranslateFn } from "../i18n";
 import { botScopedKey } from "./botThreads";
 import { tagTask } from "./remoteTasks";
 import { ROUTINE_THREAD_PREFIX } from "./routineAlerts";
@@ -310,15 +311,58 @@ export async function forgetRoutineChain(taskId: string) {
   });
 }
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto") {
+const WEEKDAY_KEYS: readonly MessageKey[] = [
+  "bots.routines.weekdayShort.0",
+  "bots.routines.weekdayShort.1",
+  "bots.routines.weekdayShort.2",
+  "bots.routines.weekdayShort.3",
+  "bots.routines.weekdayShort.4",
+  "bots.routines.weekdayShort.5",
+  "bots.routines.weekdayShort.6",
+];
+const INTERVAL_UNITS = [
+  [86400000, "day", "bots.routines.scheduleEveryDays"],
+  [3600000, "hour", "bots.routines.scheduleEveryHours"],
+  [60000, "minute", "bots.routines.scheduleEveryMinutes"],
+  [1000, "second", "bots.routines.scheduleEverySeconds"],
+] as const;
+
+export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto", t?: TranslateFn, locale?: string) {
   const s = task.schedule;
-  if (s.type === "once") return Number.isNaN(Date.parse(s.runAt)) ? "Once" : `Once, ${new Date(s.runAt).toLocaleString([], { timeZone: displayTimezone(zone), dateStyle: "medium", timeStyle: "short" })}`;
-  if (s.type === "interval") { for (const [ms, unit] of [[86400000, "day"], [3600000, "hour"], [60000, "minute"], [1000, "second"]] as const) if (s.everyMs % ms === 0) { const n = s.everyMs / ms; return `Every ${n === 1 ? "" : `${n} `}${unit}${n === 1 ? "" : "s"}`; } return `Every ${s.everyMs} ms`; }
-  if (s.type === "fixed_time") { const [h, m] = s.timeOfDay.split(":").map(Number); const time = new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); const days = s.weekdays ?? []; return `${!days.length || days.length === 7 ? "Every day" : days.length === 5 && [1,2,3,4,5].every((d) => days.includes(d)) ? "Weekdays" : days.map((d) => DAYS[d]).join(", ")} at ${time} (server time)`; }
-  return "When a webhook is called";
+  const intlLocale = locale || undefined;
+  if (s.type === "once") {
+    if (Number.isNaN(Date.parse(s.runAt))) return t ? t("bots.routines.scheduleOnce") : "Once";
+    const when = new Date(s.runAt).toLocaleString(intlLocale, { timeZone: displayTimezone(zone), dateStyle: "medium", timeStyle: "short" });
+    return t ? t("bots.routines.scheduleOnceAt", { when }) : `Once, ${when}`;
+  }
+  if (s.type === "interval") {
+    for (const [ms, unit, key] of INTERVAL_UNITS) {
+      if (s.everyMs % ms === 0) {
+        const count = s.everyMs / ms;
+        return t ? t(key, { count }) : `Every ${count === 1 ? "" : `${count} `}${unit}${count === 1 ? "" : "s"}`;
+      }
+    }
+    return t ? t("bots.routines.scheduleEveryMs", { count: s.everyMs }) : `Every ${s.everyMs} ms`;
+  }
+  if (s.type === "fixed_time") {
+    const [h, m] = s.timeOfDay.split(":").map(Number);
+    const time = new Date(2000, 0, 1, h, m).toLocaleTimeString(intlLocale, { hour: "numeric", minute: "2-digit" });
+    const weekdays = s.weekdays ?? [];
+    if (!t) {
+      const days = !weekdays.length || weekdays.length === 7 ? "Every day" : weekdays.length === 5 && [1,2,3,4,5].every((d) => weekdays.includes(d)) ? "Weekdays" : weekdays.map((d) => DAYS[d]).join(", ");
+      return `${days} at ${time} (server time)`;
+    }
+    const days = !weekdays.length || weekdays.length === 7
+      ? t("bots.routines.scheduleEveryDay")
+      : weekdays.length === 5 && [1,2,3,4,5].every((d) => weekdays.includes(d))
+        ? t("bots.routines.scheduleWeekdays")
+        : weekdays.map((d) => t(WEEKDAY_KEYS[d])).join(t("bots.routines.listComma"));
+    return t("bots.routines.scheduleFixedAt", { days, time });
+  }
+  return t ? t("bots.routines.scheduleWebhook") : "When a webhook is called";
 }
 export function displayTimezone(value: string) { const zone = value === "auto" || value === "" ? Intl.DateTimeFormat().resolvedOptions().timeZone : value; try { new Intl.DateTimeFormat([], { timeZone: zone }); return zone; } catch { return Intl.DateTimeFormat().resolvedOptions().timeZone; } }
-export function routineDate(at: string, zone: string) { return new Date(at).toLocaleString([], { timeZone: displayTimezone(zone), timeZoneName: "short" }); }
+export function routineDate(at: string, zone: string, locale?: string) { return new Date(at).toLocaleString(locale || undefined, { timeZone: displayTimezone(zone), timeZoneName: "short" }); }
 export function dispatchStatus(status?: string | null) { return status === "succeeded" ? "Dispatched" : status === "failed" ? "Dispatch failed" : status === "running" ? "Dispatching" : "No dispatch yet"; }
 /** The Bot's note lives on this machine only when the machine it runs on is this one. */
 export function isLocalBot(bot: Pick<Bot, "activeEnvironmentId" | "environmentId">, machines: { environmentId: string; local: boolean }[] | null | undefined): boolean {

@@ -6,7 +6,7 @@ import { InstructionsEditor } from "./InstructionsEditor";
 import { InstructionsSizeWarning } from "./InstructionsSizeWarning";
 import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
-import { draftSize, INSTRUCTIONS_EXAMPLE, instructionsApi, type InstructionFile } from "../lib/instructions";
+import { draftSize, instructionsApi, type InstructionFile } from "../lib/instructions";
 import type { Bot } from "../lib/types";
 import { useFormat, useT } from "../i18n";
 
@@ -50,6 +50,8 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   const [saved, setSaved] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const requestCloseRef = useRef<() => void>(() => {});
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const load = useCallback(async (quiet = false) => {
     const slug = bot.slug;
@@ -64,9 +66,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         setBase(next.revision);
       }
     } catch (cause) {
-      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : t("bots.instructions.loadError"));
+      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : tRef.current("bots.instructions.loadError"));
     }
-  }, [bot.slug, t]);
+  }, [bot.slug]);
 
   useEffect(() => {
     requestId.current++;
@@ -212,8 +214,8 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
           ) : (
             <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
               <p className="text-fg">{t("bots.instructions.emptyTitle")}</p>
-              <p className="mt-1 mb-3">{t("bots.instructions.emptyBody", { bot: bot.name })} {t("bots.instructions.emptyExampleSuffix")}</p>
-              <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">{INSTRUCTIONS_EXAMPLE}</pre>
+              <p className="mt-1 mb-3">{t("bots.instructions.emptyBody", { bot: bot.name })}{t("bots.instructions.emptyExampleSuffix")}</p>
+              <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">{t("bots.instructions.emptyExample")}</pre>
             </div>
           )}
 

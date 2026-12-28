@@ -1861,16 +1861,40 @@ test('DetailsRoutinesTab collapses completed one-shots, keeps actionable items v
 });
 
 test('routine detail and row render in zh-CN', async () => {
-  await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineDetail, { bot, task: original, onBack() {}, onEdit() {} })));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  const text = host.textContent ?? '';
-  assert.match(text, /指令/);
-  assert.match(text, /运行时间/);
-  assert.match(text, /运行位置/);
-  assert.match(text, /通知/);
-  assert.match(text, /历史记录/);
-  assert.ok(button('恢复'));
-  await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineRow, { task: { ...original, enabled: true, lastRunStatus: 'failed' }, onOpen() {} })));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  assert.match(host.textContent ?? '', /失败 · /);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('/api/routine-history')) {
+      return new Response(JSON.stringify({
+        rows: [
+          { id: 'dispatch:1', taskId: original.id, at: '2026-11-19T03:30:00Z', status: 'dispatch_failed', trigger: 'scheduled', threadId: null, runId: null, source: 'dispatch' },
+          { id: 'execution:2', taskId: original.id, at: '2026-11-19T03:29:00Z', status: 'queued', trigger: 'scheduled', threadId: null, runId: null, source: 'execution' },
+        ],
+        observingSince: '2026-11-01T00:00:00Z',
+        incomplete: false,
+        observing: true,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineDetail, { bot, task: original, onBack() {}, onEdit() {} })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const text = host.textContent ?? '';
+    assert.match(text, /指令/);
+    assert.match(text, /运行时间/);
+    assert.match(text, /工作日/);
+    assert.match(text, /服务器时间/);
+    assert.doesNotMatch(text, /Weekdays|server time/);
+    assert.match(text, /运行位置/);
+    assert.match(text, /通知/);
+    assert.match(text, /历史记录/);
+    assert.match(text, /派发失败/);
+    assert.match(text, /排队中/);
+    assert.ok(button('恢复'));
+    await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineRow, { task: { ...original, enabled: true, lastRunStatus: 'failed' }, onOpen() {} })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.match(host.textContent ?? '', /失败 · 工作日/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

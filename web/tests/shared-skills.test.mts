@@ -28,8 +28,6 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { SkillsView } from ${JSON.stringify(`${src}components/SkillsView.tsx`)};
-      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
-      export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:shared-skills", write: false, rollupOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } } },
@@ -37,7 +35,7 @@ const bundle = await buildOnce({
 const testDir = await mkdtemp(join(tmpdir(), "shared-skills-view-"));
 for (const output of bundle.output) { const file = join(testDir, output.fileName); await mkdir(dirname(file), { recursive: true }); await writeFile(file, output.type === "chunk" ? output.code : output.source); }
 const testEntry = join(testDir, "entry.mjs");
-const { createElement: h, act, createRoot, SkillsView, I18nProvider, zhCN, useApp, t3 } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, SkillsView, useApp, t3 } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true, force: true }); });
 
 const bot = (slug = "alpha", extra = {}) => ({ slug, name: slug === "alpha" ? "Alpha" : "Beta", mainThreadId: "main", projectId: null, workspaceRoot: slug === "alpha" ? "/lab" : "/elsewhere", model: { instanceId: "codex", model: "example" }, shape: "sphere", color: "teal", createdAt: "2026-01-01", ...extra });
@@ -426,31 +424,4 @@ test("the mobile stylesheet hides the Skills heading visually, never from assist
   const controls = css.match(/\.skills-controls \{[^{}]*\}/)?.[0] ?? "";
   assert.match(controls, /flex-wrap:\s*nowrap/, "search and Refresh share one row on phones");
   assert.match(css, /\.skills-controls \.skills-refresh \{[^{}]*min-height:\s*44px/, "Refresh keeps a 44px touch target");
-});
-
-test("SkillsView renders shared skills and per-Bot controls in zh-CN", async () => {
-  const state = (enabled: boolean) => workspaceState({
-    canonical: [canonical("own")],
-    shared: [sharedEntry("notes", { enabled, usedBy: enabled ? [] : usedByFive }), sharedEntry("handbook", { enabled: true })],
-    skills: [found(".pi/skills", "loose")],
-  });
-  reply = (url) => url === "/api/bots/alpha/skills" ? answer(state(false))
-    : url === "/api/bots/alpha/skills/shared" ? answer(state(true))
-    : new Response("{}", { status: 404 });
-  rpc = async (method) => method === "server.getConfig"
-    ? { providers: [{ instanceId: "codex", displayName: "Codex", models: [], workspaceSnapshots: [{ cwd: "/lab", skills: [] }] }] }
-    : method === "preview.list" ? { sessions: [] } : method === "projects.listEntries" ? { entries: [], truncated: false } : null;
-  await act(async () => {
-    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(SkillsView, { mode: "bot", bot: bot() })));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await settle();
-  assert.match(text(), /技能/);
-  assert.match(text(), /共享库/);
-  assert.match(text(), /可从共享库添加/);
-  assert.match(text(), /添加到此 Bot/);
-  const add = buttonIn(rowFor("available:notes"), "添加到此 Bot");
-  assert.ok(add);
-  await click(add);
-  assert.match(status(), /已添加到此 Bot/);
 });

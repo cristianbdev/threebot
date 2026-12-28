@@ -203,6 +203,8 @@ export function DetailsRoutinesTab({
 
 export function RoutineRow({ task, onOpen, handoffs, botSlug }: { task: ScheduledTask; onOpen: () => void; handoffs?: readonly RoutineHandoff[]; botSlug?: string }) {
   const t = useT();
+  const { meta } = useLocale();
+  const locale = meta.bcp47;
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -256,7 +258,7 @@ export function RoutineRow({ task, onOpen, handoffs, botSlug }: { task: Schedule
   };
   return <div className="border-b border-line last:border-0">
     <div className="flex items-center gap-3 px-3.5 py-2.5">
-      <button onClick={onOpen} className="min-w-0 flex-1 text-left hover:text-muted"><span className="block truncate text-[13.5px]">{task.title}</span><span className={clsx("block text-[12px]", stateTone)}>{stateText}{scheduleText(task, timezone)}</span>{handoffs && botSlug && <RoutineHandoffBadge handoffs={handoffs} routineId={task.id} botSlug={botSlug} />}</button>
+      <button onClick={onOpen} className="min-w-0 flex-1 text-left hover:text-muted"><span className="block truncate text-[13.5px]">{task.title}</span><span className={clsx("block text-[12px]", stateTone)}>{stateText}{scheduleText(task, timezone, t, locale)}</span>{handoffs && botSlug && <RoutineHandoffBadge handoffs={handoffs} routineId={task.id} botSlug={botSlug} />}</button>
       <span className={pending ? "opacity-50" : ""}><Switch checked={task.enabled} disabled={pending} busy={pending} onChange={(v) => void toggle(v)} label={t("bots.routines.enabledSwitchAria", { title: task.title })} /></span>
     </div>
     {error && <p role="alert" className="px-3.5 pb-2 text-[12px] text-danger">{error}</p>}
@@ -334,6 +336,7 @@ function errorPreview(error: string): string | null {
 export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task: ScheduledTask; onBack: () => void; onEdit: () => void; leaveRef?: { current: ((next: () => void) => void) | null } }) {
   const t = useT();
   const { meta } = useLocale();
+  const locale = meta.bcp47;
   const weekdayShort = useMemo(() => EVERY_DAY.map((day) => new Intl.DateTimeFormat(meta.bcp47, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + day)))), [meta.bcp47]);
   const weekdayLong = useMemo(() => EVERY_DAY.map((day) => new Intl.DateTimeFormat(meta.bcp47, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + day)))), [meta.bcp47]);
   const [confirm, setConfirm] = useState(false);
@@ -780,7 +783,7 @@ export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bo
     <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center"><span className="grid size-12 place-items-center rounded-2xl bg-card text-muted"><Clock size={20} /></span>{editor === "title" ? <div className="w-full" aria-busy={savingEdit || undefined}>
       <input ref={titleField} disabled={savingEdit} aria-label={t("bots.routines.nameAria")} aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={titleDraft} onChange={(event) => { setTitleDraft(event.target.value); setEditError(""); }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); } }} className="w-full rounded-xl bg-card px-3 py-2 text-center text-[16px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent" />
       {editorFooter(true)}
-    </div> : <button ref={titleAction} type="button" aria-label={t("bots.routines.editTitleAria")} onClick={() => openEditor("title")} className="flex max-w-full items-center gap-1.5 rounded-lg px-2 text-[16px] font-medium hover:bg-hover"><span className="[overflow-wrap:anywhere]">{task.title}</span><Pencil size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" /></button>}<div className="text-[13px] text-muted">{!task.enabled && `${t("common.paused")} · `}{scheduleText(task, timezone)}</div></div>
+    </div> : <button ref={titleAction} type="button" aria-label={t("bots.routines.editTitleAria")} onClick={() => openEditor("title")} className="flex max-w-full items-center gap-1.5 rounded-lg px-2 text-[16px] font-medium hover:bg-hover"><span className="[overflow-wrap:anywhere]">{task.title}</span><Pencil size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" /></button>}<div className="text-[13px] text-muted">{!task.enabled && `${t("common.paused")} · `}{scheduleText(task, timezone, t, locale)}</div></div>
     <div className="mb-5 flex flex-wrap justify-center gap-2">
       <Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => void action("state", () => changeRoutineEnabled(task, !task.enabled))}>{pending === "state" ? t("common.saving") : task.enabled ? t("bots.routines.pause") : t("bots.routines.resume")}</Pill>
       <Pill variant="soft" disabled={!!pending || savingEdit} onClick={() => requestClose(onEdit)}>{t("bots.routines.editInChat")}</Pill>
@@ -847,7 +850,7 @@ export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bo
       </div>}
       {scheduleDraft.type === "once" && <div className="mt-2"><input type="datetime-local" disabled={savingEdit} aria-label={t("bots.routines.dateTimeAria")} aria-invalid={editError ? true : undefined} aria-describedby={editError ? `${editIds}-error` : undefined} value={scheduleDraft.local} onChange={(event) => { setScheduleDraft({ ...scheduleDraft, local: event.target.value }); setEditError(""); }} className="min-h-11 w-full rounded-xl bg-elevated px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent max-sm:min-h-11" /></div>}
       {editorFooter()}
-    </div> : <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">{scheduleText(task, timezone)}{!task.enabled && <p className="mt-1 text-muted">{task.schedule.type === "webhook" ? t("bots.routines.pausedWebhookNote") : t("bots.routines.pausedScheduledNote")}</p>}{task.schedule.type === "fixed_time" && <p className="mt-1 text-[12px] text-muted">{t("bots.routines.fixedTimeServerNote")}</p>}</div>}</DetailsSection>
+    </div> : <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">{scheduleText(task, timezone, t, locale)}{!task.enabled && <p className="mt-1 text-muted">{task.schedule.type === "webhook" ? t("bots.routines.pausedWebhookNote") : t("bots.routines.pausedScheduledNote")}</p>}{task.schedule.type === "fixed_time" && <p className="mt-1 text-[12px] text-muted">{t("bots.routines.fixedTimeServerNote")}</p>}</div>}</DetailsSection>
     <DetailsSection title={t("bots.routines.whereItRuns")}><div role="group" aria-label={t("bots.routines.whereItRuns")} className={clsx("rounded-2xl bg-card px-3.5 py-3 text-[13px]", busyBlock && "opacity-60")} aria-busy={busyBlock || undefined}>
       {destination === "chat" ? <>
         <div className="flex min-w-0 items-center gap-2"><ModelLabel environmentId={ownerEnvId} value={chatModel} wrap /></div>
@@ -977,6 +980,8 @@ function progressKb(bytes: number): string {
  */
 function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; task: ScheduledTask; fresh: boolean; ambiguous: boolean; announce: (text: string) => void }) {
   const t = useT();
+  const { meta } = useLocale();
+  const locale = meta.bcp47;
   const machines = useApp((s) => s.machines);
   const timezone = displayTimezone(useApp((s) => s.settings?.timezone ?? ""));
   const local = isLocalBot(bot, machines);
@@ -1088,7 +1093,7 @@ function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; 
         <button type="button" onClick={() => setRevision((r) => r + 1)} disabled={loading} className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11">{t("common.retry")}</button>
       </>}
       {!remote && saved && <>
-        {saved.updatedAt && <p className="mt-1 text-[12px] text-muted">{t("bots.routines.progressUpdated", { when: routineDate(saved.updatedAt, timezone) })}{size}</p>}
+        {saved.updatedAt && <p className="mt-1 text-[12px] text-muted">{t("bots.routines.progressUpdated", { when: routineDate(saved.updatedAt, timezone, locale) })}{size}</p>}
         {saved.status === "too_large"
           ? <>
             <p className="mt-1 break-words">{t("bots.routines.progressTooLarge")}</p>
@@ -1177,6 +1182,15 @@ function historyStatusLabel(status: string, t: TranslateFn): string {
     case "stopped": return t("common.stopped");
     case "running": return t("bots.routines.statusRunning");
     case "passed": return t("bots.routines.statusPassed");
+    case "dispatched": return t("bots.routines.historyStatus.dispatched");
+    case "dispatch_failed": return t("bots.routines.historyStatus.dispatchFailed");
+    case "dispatching": return t("bots.routines.historyStatus.dispatching");
+    case "queued": return t("bots.routines.historyStatus.queued");
+    case "preparing": return t("bots.routines.historyStatus.preparing");
+    case "starting": return t("bots.routines.historyStatus.starting");
+    case "interrupted": return t("bots.routines.historyStatus.interrupted");
+    case "rolled_back": return t("bots.routines.historyStatus.rolledBack");
+    case "unknown": return t("bots.routines.historyStatus.unknown");
     default: return status.replaceAll("_", " ");
   }
 }
@@ -1185,6 +1199,8 @@ const ACTIVE_HISTORY_STATUSES = new Set(["preparing", "queued", "starting", "run
 
 function RoutineHistory({ task, timezone, bot, local, headingRef }: { task: ScheduledTask; timezone: string; bot: Bot; local: boolean; headingRef?: React.Ref<HTMLDivElement> }) {
   const t = useT();
+  const { meta } = useLocale();
+  const locale = meta.bcp47;
   const [result, setResult] = useState<Awaited<ReturnType<typeof routineHistory>> | null>(null);
   const [error, setError] = useState(""); const [revision, refresh] = useState(0);
   const [lagRetry, setLagRetry] = useState(0);
@@ -1228,7 +1244,7 @@ function RoutineHistory({ task, timezone, bot, local, headingRef }: { task: Sche
       {!local ? <p>{t("bots.routines.historyRemote")}</p> : error ? <p role="status">{error}</p> : !result ? <p role="status">{t("common.loading")}</p> : <>
         {!result.observing && <p role="status" className="mb-2">{t("bots.routines.historyUnavailable")}</p>}
         {!result.rows.length && <p>{t("bots.routines.historyEmpty")}</p>}
-        {result.rows.map((row) => <div key={row.id} className="border-b border-line py-2 last:border-0"><span className="capitalize text-fg">{historyStatusLabel(row.status, t)}</span><div className="mt-1 text-[12px]">{routineDate(row.at, timezone)}</div>{row.threadId && row.runId && <button className="mt-1 min-h-10 text-fg hover:underline max-sm:min-h-11" onClick={() => { if (row.threadId) selectThread(bot, row.threadId); }}>{t("bots.routines.openConversation")}</button>}</div>)}
+        {result.rows.map((row) => <div key={row.id} className="border-b border-line py-2 last:border-0"><span className="capitalize text-fg">{historyStatusLabel(row.status, t)}</span><div className="mt-1 text-[12px]">{routineDate(row.at, timezone, locale)}</div>{row.threadId && row.runId && <button className="mt-1 min-h-10 text-fg hover:underline max-sm:min-h-11" onClick={() => { if (row.threadId) selectThread(bot, row.threadId); }}>{t("bots.routines.openConversation")}</button>}</div>)}
         {result.incomplete && <p className="mt-2 text-[12px]">{t("bots.routines.historyIncomplete")}</p>}
       </>}
     </div>
