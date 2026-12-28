@@ -56,6 +56,10 @@ export type UsageShareCardLabels = {
   cacheHitRate: string;
   labShare: string;
   dailyActivity: string;
+  /** Footer brand line before the stats link, e.g. `Self-hosted on Threebot · `. */
+  watermark: string;
+  /** Footer license label. */
+  license: string;
   /** Display name for the "other" lab. */
   otherLab: string;
   formatNumber?: (value: number) => string;
@@ -70,6 +74,8 @@ export const DEFAULT_SHARE_CARD_LABELS: UsageShareCardLabels = {
   cacheHitRate: "Prompt cache hit rate",
   labShare: "Share by AI lab",
   dailyActivity: "Daily activity",
+  watermark: SHARE_CARD_WATERMARK,
+  license: SHARE_CARD_LICENSE,
   otherLab: "Other models",
 };
 
@@ -406,9 +412,9 @@ export function drawUsageShareCard(ctx: ShareCardContext, data: UsageShareCardDa
   // Footer watermark.
   ctx.fillStyle = COLORS.divider;
   ctx.fillRect(x0, 592, innerW, 1);
-  const markWidth = text(ctx, SHARE_CARD_WATERMARK, x0, 624, 17, COLORS.muted, { weight: 500 });
+  const markWidth = text(ctx, labels.watermark, x0, 624, 17, COLORS.muted, { weight: 500 });
   text(ctx, SHARE_CARD_WATERMARK_LINK, x0 + markWidth, 624, 17, COLORS.accent, { weight: 600 });
-  text(ctx, SHARE_CARD_LICENSE, x1, 624, 15, COLORS.faint, { align: "right" });
+  text(ctx, labels.license, x1, 624, 15, COLORS.faint, { align: "right" });
 
   ctx.restore();
 }
