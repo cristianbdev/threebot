@@ -6,6 +6,14 @@ export type EmptyTurnAssistantOutput = {
   streaming?: boolean;
 };
 
+export type EmptyTurnAttachment = {
+  type: "image" | "file";
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+
 export type EmptyTurnCheckInput = {
   runId: string;
   status: RunStatus | string;
@@ -14,12 +22,28 @@ export type EmptyTurnCheckInput = {
   hasVisibleArtifacts?: boolean;
   /** Optional prompt text from the user message that triggered this run. */
   promptText?: string | null;
+  /** True when the triggering user message included attachments (T3 treats `/goal ...` with attachments as a normal prompt). */
+  hasPromptAttachments?: boolean;
 };
 
 export type EmptyTurnInfo = {
   runId: string;
   promptText: string | null;
+  attachments?: EmptyTurnAttachment[];
 };
+
+export function emptyTurnRetryPayload(
+  info: EmptyTurnInfo,
+  environmentId?: string,
+): { text: string; attachments: Array<EmptyTurnAttachment & { environmentId?: string }> } {
+  const attachments = (info.attachments ?? []).map((att) =>
+    environmentId ? { ...att, environmentId } : att,
+  );
+  return {
+    text: info.promptText || "Please try again.",
+    attachments,
+  };
+}
 
 const VISIBLE_TURN_ITEM_TYPES: ReadonlySet<string> = new Set([
   "approval_request",
@@ -42,7 +66,24 @@ const VISIBLE_TURN_ITEM_TYPES: ReadonlySet<string> = new Set([
   "file_search",
 ]);
 
-const SILENT_GOAL_COMMAND = /^\/goal(?:\s+(?:edit|pause|clear))?\s*$/i;
+// T3 only treats lowercase `/goal` as a goal command, though subcommands are case-insensitive.
+function isSilentGoalCommand(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.startsWith("/goal") && /^\/goal(?:\s+(?:edit|pause|clear))?\s*$/i.test(trimmed);
+}
+
+function isRetryableAttachment(value: unknown): value is EmptyTurnAttachment {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    (candidate.type === "image" || candidate.type === "file") &&
+    typeof candidate.id === "string" &&
+    candidate.id.length > 0 &&
+    typeof candidate.name === "string" &&
+    typeof candidate.mimeType === "string" &&
+    typeof candidate.sizeBytes === "number"
+  );
+}
 
 /**
  * Returns true when a turn completed with no visible assistant text, attachments, or cards.
@@ -51,7 +92,11 @@ const SILENT_GOAL_COMMAND = /^\/goal(?:\s+(?:edit|pause|clear))?\s*$/i;
 export function isEmptyCompletedTurn(input: EmptyTurnCheckInput | null | undefined): boolean {
   if (!input || !input.runId || input.status !== "completed") return false;
   if (input.hasVisibleArtifacts) return false;
-  if (typeof input.promptText === "string" && SILENT_GOAL_COMMAND.test(input.promptText.trim())) {
+  if (
+    !input.hasPromptAttachments &&
+    typeof input.promptText === "string" &&
+    isSilentGoalCommand(input.promptText)
+  ) {
     return false;
   }
   const outputs = input.assistantOutputs ?? [];
@@ -81,10 +126,16 @@ export function detectEmptyTurnFromTranscript(
   const assistantOutputs: EmptyTurnAssistantOutput[] = [];
   let hasVisibleArtifacts = false;
   let promptText: string | null = null;
+  let hasPromptAttachments = false;
+  let promptAttachments: EmptyTurnAttachment[] = [];
 
   for (const item of runItems) {
     if (item.type === "user_message") {
       if (typeof item.text === "string" && item.text.trim()) promptText = item.text.trim();
+      if (Array.isArray(item.attachments) && item.attachments.length > 0) {
+        hasPromptAttachments = true;
+        promptAttachments = item.attachments.filter(isRetryableAttachment);
+      }
       continue;
     }
     if (item.type === "assistant_message") {
@@ -100,9 +151,19 @@ export function detectEmptyTurnFromTranscript(
     }
   }
 
-  if (!isEmptyCompletedTurn({ runId: latest.id, status: latest.status, assistantOutputs, hasVisibleArtifacts, promptText })) {
+  if (!isEmptyCompletedTurn({ runId: latest.id, status: latest.status, assistantOutputs, hasVisibleArtifacts, promptText, hasPromptAttachments })) {
     return null;
   }
 
-  return { runId: latest.id, promptText };
+  // Never let a retry resend any `/goal` command without the attachments that made it a normal prompt.
+  const safePromptText =
+    hasPromptAttachments && promptAttachments.length === 0 && promptText && /^\/goal(?:\s|$)/.test(promptText)
+      ? null
+      : promptText;
+
+  return {
+    runId: latest.id,
+    promptText: safePromptText,
+    ...(promptAttachments.length > 0 ? { attachments: promptAttachments } : {}),
+  };
 }

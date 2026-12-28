@@ -51,6 +51,7 @@ const {
   OutputVerificationBar,
   isEmptyCompletedTurn,
   detectEmptyTurnFromTranscript,
+  emptyTurnRetryPayload,
 } = mod;
 
 after(async () => {
@@ -113,6 +114,53 @@ test("isEmptyCompletedTurn and detectEmptyTurnFromTranscript detect dropped assi
     );
     assert.equal(toolTurn, null, `${type} counts as visible work`);
   }
+
+  // Silent goal commands (lowercase /goal, case-insensitive subcommand, no attachments) never show EmptyTurnCard.
+  for (const cmd of ["/goal", "/goal pause", "/goal CLEAR", "/goal Edit"]) {
+    const silent = detectEmptyTurnFromTranscript(
+      [run("r4", 4, "completed")],
+      [item("u4", "r4", "user_message", { text: cmd }), item("a4", "r4", "assistant_message", { text: "" })],
+    );
+    assert.equal(silent, null, `${cmd} is a silent goal command`);
+  }
+
+  // Uppercase /GOAL is treated as a normal prompt by T3, so an empty reply still surfaces EmptyTurnCard.
+  const upperGoal = detectEmptyTurnFromTranscript(
+    [run("r5", 5, "completed")],
+    [item("u5", "r5", "user_message", { text: "/GOAL clear" }), item("a5", "r5", "assistant_message", { text: "" })],
+  );
+  assert.deepEqual(upperGoal, { runId: "r5", promptText: "/GOAL clear" });
+
+  // /goal pause with an attachment is also a normal prompt in T3; retry keeps the attachment so it cannot turn into a bare command.
+  const att = { type: "file" as const, id: "att-1", name: "notes.txt", mimeType: "text/plain", sizeBytes: 42 };
+  const goalWithAttachment = detectEmptyTurnFromTranscript(
+    [run("r6", 6, "completed")],
+    [item("u6", "r6", "user_message", { text: "/goal pause", attachments: [att] }), item("a6", "r6", "assistant_message", { text: "" })],
+  );
+  assert.deepEqual(goalWithAttachment, { runId: "r6", promptText: "/goal pause", attachments: [att] });
+
+  // If attachments on any /goal command cannot be re-sent, never return the raw command text for retry.
+  for (const cmd of ["/goal pause", "/goal resume", "/goal Audit folder"]) {
+    const goalWithOpaqueAttachment = detectEmptyTurnFromTranscript(
+      [run("r7", 7, "completed")],
+      [item("u7", "r7", "user_message", { text: cmd, attachments: [{ id: "" }] }), item("a7", "r7", "assistant_message", { text: "" })],
+    );
+    assert.deepEqual(goalWithOpaqueAttachment, { runId: "r7", promptText: null }, `${cmd} drops raw text when attachment cannot be retried`);
+  }
+
+  // emptyTurnRetryPayload preserves attachments locally (no environmentId) and tags remote retries with environmentId.
+  assert.deepEqual(emptyTurnRetryPayload(goalWithAttachment), {
+    text: "/goal pause",
+    attachments: [att],
+  });
+  assert.deepEqual(emptyTurnRetryPayload(goalWithAttachment, "env-remote-1"), {
+    text: "/goal pause",
+    attachments: [{ ...att, environmentId: "env-remote-1" }],
+  });
+  assert.deepEqual(emptyTurnRetryPayload({ runId: "r8", promptText: null }), {
+    text: "Please try again.",
+    attachments: [],
+  });
 });
 
 test("EmptyTurnCard renders Try again and enforces idempotent retry per runId", async () => {

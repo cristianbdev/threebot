@@ -682,7 +682,7 @@ export function goalControls(driver: string, goal: WorkGoal | null): GoalControl
       ];
 }
 
-const GOAL_COMMAND_RE = /^\/goal(?:\s|$)/i;
+const GOAL_COMMAND_RE = /^\/goal(?:\s|$)/;
 
 function shouldRefreshGoalAfterEvent(
   prev: WorkState,
@@ -695,7 +695,7 @@ function shouldRefreshGoalAfterEvent(
   if (payload.status !== "completed" || typeof payload.id !== "string") return false;
   const prevRun = prev.runs.find((run) => run.id === payload.id);
   if (prevRun?.status === "completed") return false;
-  if (currentGoal(next)?.goal || currentGoal(prev)?.goal) return true;
+  if (currentGoal(next)?.goal?.status === "active" || currentGoal(prev)?.goal?.status === "active") return true;
   const userMessageId = text(payload.userMessageId);
   if (!userMessageId) return false;
   const msg = next.messages.find((m) => m.id === userMessageId);

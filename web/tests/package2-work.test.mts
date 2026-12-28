@@ -972,6 +972,32 @@ test("goal runs refresh thread projection on completion (including trailing chec
   assert.equal(projectionCalls, 1);
   assert.equal(currentGoal(source.getSnapshot()).goal.objective, "Audit folder");
 
+  // 2b. Ordinary turn (or uppercase /GOAL) while goal is complete or paused: zero projection refreshes.
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m1b", role: "user", text: "Thanks" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r1b", status: "completed", ordinal: 2.5, userMessageId: "m1b" } } });
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m1c", role: "user", text: "/GOAL clear" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r1c", status: "completed", ordinal: 2.6, userMessageId: "m1c" } } });
+  await settle();
+  assert.equal(projectionCalls, 1);
+
+  // 2c. Ordinary turn while goal is active DOES refresh so checks/lastCheck stay current.
+  const activeProj = projection({
+    runs: [{ id: "r1d", status: "completed", ordinal: 2.7, userMessageId: "m1d" }],
+    messages: [{ id: "m1d", role: "user", text: "/goal Keep watching" }],
+    providerThreads: [{ id: "provider", driver: "opencode", providerInstanceId: "opencode", goal: { objective: "Keep watching", status: "active", checks: 1 } }],
+  });
+  stream.callback({ kind: "snapshot", projection: activeProj });
+  nextProj = projection({
+    runs: [{ id: "r1e", status: "completed", ordinal: 2.8, userMessageId: "m1e" }],
+    messages: [{ id: "m1e", role: "user", text: "Continue" }],
+    providerThreads: [{ id: "provider", driver: "opencode", providerInstanceId: "opencode", goal: { objective: "Keep watching", status: "active", checks: 2 } }],
+  });
+  stream.callback({ kind: "event", event: { type: "message.updated", payload: { id: "m1e", role: "user", text: "Continue" } } });
+  stream.callback({ kind: "event", event: { type: "run.updated", payload: { id: "r1e", status: "completed", ordinal: 2.8, userMessageId: "m1e" } } });
+  await settle();
+  assert.equal(projectionCalls, 2);
+  assert.equal(currentGoal(source.getSnapshot()).goal.checks, 2);
+
   // 3. /goal clear completes while a trailing checkpoint.captured lands mid-flight -> retries once and clears goal.
   let resolveFirst;
   holdFirst = (done) => { resolveFirst = done; };
@@ -985,7 +1011,7 @@ test("goal runs refresh thread projection on completion (including trailing chec
   stream.callback({ kind: "event", event: { type: "checkpoint.captured", payload: { id: "cp2", scopeId: "s", appRunOrdinal: 3, status: "ready", files: [] } } });
   resolveFirst(nextProj);
   await settle();
-  assert.equal(projectionCalls, 3);
+  assert.equal(projectionCalls, 4);
   assert.equal(currentGoal(source.getSnapshot()).goal, null);
   unsubscribe();
 });
