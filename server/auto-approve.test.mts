@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { T3TimeoutError } from "./t3rpc.mts";
 import { awaitsApproval, botThreadOwner, createAutoApprover } from "./auto-approve.mts";
+import { approvalCardRule, approvalTarget, type ApprovalTextItem } from "../shared/approval-rules.mts";
+
+const navRule = approvalCardRule({ requestKind: "command", prompt: "MCP Tool browser_navigate" })!;
 
 // ---------- what a shell thread and a projection look like ----------
 
@@ -65,8 +68,79 @@ const waiting = (id: string, kind = "command", extra: Record<string, unknown> = 
 
 // ---------- the reported bug ----------
 
+function saved(card: ApprovalTextItem) {
+  return approvalCardRule(card)!;
+}
+
+const bash = { requestKind: "command", prompt: "npm publish", title: "bash", nativeItemRef: { driver: "opencode" } };
+
+async function replay(card: ApprovalTextItem, allow: string, alwaysAsk: string[] = [], duringRead?: (rules: { allowWithoutAsking: string[]; alwaysAsk: string[] }) => void) {
+  const rules = { allowWithoutAsking: [allow], alwaysAsk };
+  const t3 = await harness({ rules });
+  const projection = approval();
+  Object.assign(projection.turnItems[0]!, card);
+  t3.projections.set("main", projection);
+  t3.failProjectionsWhen(() => { duringRead?.(rules); return false; });
+  t3.shell({ kind: "thread.updated", thread: waiting("main") });
+  await t3.approver.idle("main");
+  t3.approver.stop();
+  return t3.dispatched.length;
+}
+
+test("details that change the action prevent a match", async () => {
+  for (const details of [{ reason: "Runs outside the sandbox" }, { appName: "other server" }]) {
+    assert.equal(await replay({ ...bash, ...details }, saved(bash)), 0);
+  }
+});
+
+test("old global, shortened and flattened lines stay guidance", async () => {
+  for (const prompt of ["MCP Tool browser_navigate", "x".repeat(160), "rm -rf build /tmp/x"]) {
+    assert.equal(await replay({ prompt }, `command: ${prompt}`), 0);
+  }
+});
+
+test("revocation or Always Ask during projection wins", async () => {
+  assert.equal(await replay(bash, saved(bash)), 1);
+  assert.equal(await replay(bash, saved(bash), [], rules => { rules.allowWithoutAsking = []; }), 0);
+  assert.equal(await replay(bash, saved(bash), [], rules => { rules.alwaysAsk = [saved(bash)]; }), 0);
+});
+
+test("typed Always Ask matches the OpenCode command without the bash title", async () => {
+  assert.equal(await replay(bash, saved(bash), ["command: npm publish"]), 0);
+});
+
+test("neither whitespace nor prompt/title boundaries can alias another action", async () => {
+  const card = { ...bash, prompt: 'rm "old backup"' };
+  assert.equal(await replay(card, saved(card)), 1);
+  for (const space of ["  ", "\u00a0"]) {
+    assert.equal(await replay({ ...card, prompt: `rm "old${space}backup"` }, saved(card)), 0);
+  }
+  assert.equal(await replay({ prompt: "npm publish bash" }, saved(bash)), 0);
+});
+
+test("a fork of an adopted Bot is not owned by it", () => {
+  assert.equal(botThreadOwner([{ slug: "repo", mainThreadId: "main", adopted: true }],
+    thread("fork", { lineage: { parentThreadId: "main", rootThreadId: "main" } })), null);
+});
+
+test("unchanged unmatched requests do not reread the projection on every update", async () => {
+  const rules = { alwaysAsk: [] as string[], allowWithoutAsking: [saved(bash)] };
+  const t3 = await harness({ rules });
+  t3.projections.set("main", approval());
+  for (let i = 0; i < 500; i++) {
+    t3.shell({ kind: "thread.updated", thread: waiting("main") });
+    await t3.approver.idle("main");
+  }
+  assert.equal(t3.reads.length, 1);
+  rules.allowWithoutAsking.push(saved({ requestKind: "command", prompt: "MCP Tool browser_navigate" }));
+  t3.shell({ kind: "thread.updated", thread: waiting("main") });
+  await t3.approver.idle("main");
+  assert.equal(t3.dispatched.length, 1);
+  t3.approver.stop();
+});
+
 test("an 'always' rule saved for a tool answers the next call to that same tool", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("main", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -75,12 +149,12 @@ test("an 'always' rule saved for a tool answers the next call to that same tool"
   assert.equal(t3.audit.length, 1);
   assert.equal(t3.audit[0]!.action, "approval.auto");
   assert.equal(t3.audit[0]!.botSlug, "alpha");
-  assert.equal(t3.audit[0]!.target, "command: MCP Tool browser_navigate");
+  assert.equal(t3.audit[0]!.target, navRule);
   t3.approver.stop();
 });
 
 test("a rule saved in an earlier session answers a request that was already waiting when the gateway started", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("routine-thread", approval({ requestId: "req-early" }));
   // The snapshot is the first thing a (re)started gateway sees: the card was asked before it was there.
   t3.shell({ kind: "snapshot", snapshot: { threads: [thread("routine-thread", { pendingRuntimeRequest: { id: "req-early", kind: "command" } })] } });
@@ -95,7 +169,7 @@ test("a different tool, a different kind or an unformatted rule still asks", asy
     ["command: MCP Tool browser_click", ["command: MCP Tool browser_navigate"]],
     ["file-change: Edit .env", ["command: Edit .env"]],
     ["MCP Tool browser_navigate", ["MCP Tool browser_navigate"]],
-    ["command: MCP Tool browser_navigate", ["command: browse"]],
+    ["command: MCP Tool browser_navigate", [approvalCardRule({ requestKind: "command", prompt: "browse" })!]],
   ];
   for (const [prompt, rules] of cases) {
     const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: rules } });
@@ -109,7 +183,7 @@ test("a different tool, a different kind or an unformatted rule still asks", asy
 });
 
 test("'always ask' for the same line wins over an allow rule", async () => {
-  const t3 = await harness({ rules: { allowWithoutAsking: ["command: MCP Tool browser_navigate"], alwaysAsk: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { allowWithoutAsking: [navRule], alwaysAsk: ["command: MCP Tool browser_navigate"] } });
   t3.projections.set("main", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -119,7 +193,8 @@ test("'always ask' for the same line wins over an allow rule", async () => {
 
 test("a rule holding a credential is never acted on", async () => {
   const command = 'curl -H "Authorization: Bearer sk-proj-abcdefghijklmnopqrstuvwx" https://api.example.com';
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [`command: ${command}`] } });
+  const allowed = `approval.v2 ${JSON.stringify({ kind: "command", prompt: command })}`;
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [allowed] } });
   t3.projections.set("main", approval({ prompt: command }));
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -128,7 +203,7 @@ test("a rule holding a credential is never acted on", async () => {
 });
 
 test("the command Antigravity hides behind the approval's title is the line a rule holds", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: git status --short"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [approvalCardRule({ requestKind: "command", prompt: "git status --short", title: "Ran command", nativeItemRef: { driver: "antigravity" } })!] } });
   t3.projections.set("main", approval({ prompt: "Ran command", title: "Ran command", nativeId: "call-1", command: "git status --short" }));
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -137,7 +212,7 @@ test("the command Antigravity hides behind the approval's title is the line a ru
 });
 
 test("an OpenCode tool approval matches its title, not a wildcard resource", async () => {
-  const rule = "command: mcp__files__read";
+  const rule = approvalCardRule({ requestKind: "command", prompt: "*", title: "mcp__files__read" })!;
   const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [rule] } });
   t3.projections.set("main", approval({ prompt: "*", title: "mcp__files__read" }));
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
@@ -164,16 +239,16 @@ test("a multiline command never matches a rule for its space-joined form", async
 
 test("the rule is masked in the audit target, audit details and log line", async () => {
   const t3 = await harness({
-    rules: { alwaysAsk: [], allowWithoutAsking: ["command: echo vault-known-value"] },
+    rules: { alwaysAsk: [], allowWithoutAsking: [approvalCardRule({ requestKind: "command", prompt: "echo vault-known-value" })!] },
     maskText: (text) => text.replaceAll("vault-known-value", "[redacted]"),
   });
   t3.projections.set("main", approval({ prompt: "echo vault-known-value" }));
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
   assert.equal(t3.dispatched.length, 1);
-  assert.equal(t3.audit[0]!.target, "command: echo [redacted]");
-  assert.equal((t3.audit[0]!.details as Record<string, unknown>).rule, "command: echo [redacted]");
-  assert.match(t3.logs.join("\n"), /matched "command: echo \[redacted\]"/);
+  assert.equal(t3.audit[0]!.target, 'approval.v2 {"kind":"command","prompt":"echo [redacted]"}');
+  assert.equal((t3.audit[0]!.details as Record<string, unknown>).rule, t3.audit[0]!.target);
+  assert.match(t3.logs.join("\n"), /matched "approval\.v2 .*echo \[redacted\]/);
   assert.doesNotMatch(t3.logs.join("\n"), /vault-known-value/);
   t3.approver.stop();
 });
@@ -191,7 +266,7 @@ test("with no allow rule saved, a waiting thread is not even read", async () => 
 });
 
 test("Full access leaves every card to T3, where the rules are inactive", async () => {
-  const t3 = await harness({ autoReview: false, rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ autoReview: false, rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("main", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -200,7 +275,7 @@ test("Full access leaves every card to T3, where the rules are inactive", async 
 });
 
 test("the person's own thread is theirs, even in a Bot's project", async () => {
-  const t3 = await harness({ bots: [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }], rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ bots: [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }], rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("user-thread", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [thread("user-thread", { projectId: "p-user", pendingRuntimeRequest: { id: "req-1", kind: "command" } })] } });
   await t3.approver.idle("user-thread");
@@ -212,7 +287,7 @@ test("the person's own thread is theirs, even in a Bot's project", async () => {
 test("an adopted Bot's project is shared with the person, so only its own chat is its own", async () => {
   const t3 = await harness({
     bots: [{ slug: "repo", projectId: "p-repo", mainThreadId: "main", adopted: true }],
-    rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] },
+    rules: { alwaysAsk: [], allowWithoutAsking: [navRule] },
   });
   t3.projections.set("human-thread", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [thread("human-thread", { projectId: "p-repo", pendingRuntimeRequest: { id: "req-1", kind: "command" } })] } });
@@ -236,7 +311,7 @@ test("a question or a secret card is never answered, whatever the rules say", as
 });
 
 test("a request the projection doesn't describe is left alone rather than guessed at", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("main", { turnItems: [], runtimeRequests: [{ id: "req-1", kind: "command", status: "pending" }] });
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -247,7 +322,7 @@ test("a request the projection doesn't describe is left alone rather than guesse
 // ---------- one answer, and a T3 that isn't there ----------
 
 test("the same request is answered once, however many updates arrive", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("main", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
@@ -260,7 +335,7 @@ test("the same request is answered once, however many updates arrive", async () 
 });
 
 test("a T3 that can't be read answers nothing, and the next update tries again", async () => {
-  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: ["command: MCP Tool browser_navigate"] } });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
   t3.projections.set("main", approval());
   t3.failProjectionsWhen(() => true);
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });

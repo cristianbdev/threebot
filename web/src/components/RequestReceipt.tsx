@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { approvalRuleLine, approvalRuleRefusal, approvalTarget, collapseText } from "../../../shared/approval-rules.mts";
+import { approvalCardRefusal, approvalCardRule, approvalTarget } from "../../../shared/approval-rules.mts";
 import clsx from "clsx";
 import { Ban, Check, ChevronDown, Clock, KeyRound, MessageSquareCheck, ShieldBan, ShieldCheck, ShieldX, SlidersHorizontal } from "lucide-react";
 import { approvalDecision, questionAnswers, requestQuestions, requestStatus, secretLink, secretStatus, type ApprovalDecision, type RequestStatus } from "../lib/runtimeRequests";
@@ -369,6 +369,11 @@ export type BuildApprovalRuleInput = {
   requestKind?: string | null;
   title?: string | null;
   prompt?: string | null;
+  reason?: string | null;
+  appName?: string | null;
+  summary?: string | null;
+  fullAccessOverride?: string | null;
+  driver?: string | null;
   target?: string | null;
   requestId?: string;
   now?: () => string;
@@ -380,25 +385,36 @@ export type BuildApprovalRuleInput = {
  * derives for a pending request, so a target that would have to be shortened, or that copies a
  * credential, a URL with a token, or a message body out of the card, is refused rather than stored.
  */
-/** The raw target a card would save: the explicit target, or the same prompt+title the gateway matches. */
+/** The exact identifying text a card would save, or the explicit target for callers that carry one. */
 export function approvalRuleTarget(input: Pick<BuildApprovalRuleInput, "prompt" | "title" | "target">): string {
   if (typeof input.target === "string" && input.target.trim()) return input.target;
   return approvalTarget({ prompt: input.prompt ?? undefined, title: input.title ?? undefined });
 }
 
-export function buildApprovalRulePayload(input: BuildApprovalRuleInput): ApprovalRulePayload | null {
-  const requestKind = cleanSingleLine(input.requestKind, 48) || "action";
-  const rawTarget = approvalRuleTarget(input);
-  if (approvalRuleRefusal(rawTarget)) return null;
-  const pattern = approvalRuleLine(requestKind, rawTarget);
-  if (!pattern) return null;
+function approvalCardInput(input: BuildApprovalRuleInput) {
+  return {
+    requestKind: cleanSingleLine(input.requestKind, 48) || "action",
+    title: input.title ?? undefined,
+    prompt: input.target ?? input.prompt ?? undefined,
+    reason: input.reason ?? undefined,
+    appName: input.appName ?? undefined,
+    summary: input.summary ?? undefined,
+    fullAccessOverride: input.fullAccessOverride ?? undefined,
+    driver: input.driver ?? undefined,
+  };
+}
 
-  const target = collapseText(rawTarget);
+export function buildApprovalRulePayload(input: BuildApprovalRuleInput): ApprovalRulePayload | null {
+  const card = approvalCardInput(input);
+  if (approvalCardRefusal(card)) return null;
+  const pattern = approvalCardRule(card);
+  if (!pattern) return null;
+  const target = approvalTarget(card);
   return {
     policy: input.policy,
     bucket: input.policy === "allow" ? "allowWithoutAsking" : "neverAllow",
     pattern,
-    requestKind,
+    requestKind: card.requestKind,
     ...(target ? { target } : {}),
     ...(input.requestId ? { requestId: input.requestId } : {}),
     createdAt: (input.now ?? (() => new Date().toISOString()))(),
@@ -410,6 +426,11 @@ export type RuleActionMenuProps = {
   requestKind?: string | null;
   title?: string | null;
   prompt?: string | null;
+  reason?: string | null;
+  appName?: string | null;
+  summary?: string | null;
+  fullAccessOverride?: string | null;
+  driver?: string | null;
   target?: string | null;
   requestId?: string;
   /** Emits the structured rule payload for gateway persistence. */
@@ -428,6 +449,11 @@ export function RuleActionMenu({
   requestKind,
   title,
   prompt,
+  reason,
+  appName,
+  summary,
+  fullAccessOverride,
+  driver,
   target,
   requestId,
   onSaveRule,
@@ -466,18 +492,19 @@ export function RuleActionMenu({
     };
   }, [open]);
 
-  const refusal = useMemo(
-    () => approvalRuleRefusal(approvalRuleTarget({ title, prompt, target })),
-    [title, prompt, target],
+  const card = useMemo(
+    () => ({ requestKind, title, prompt: target ?? prompt, reason, appName, summary, fullAccessOverride, driver }),
+    [requestKind, title, prompt, target, reason, appName, summary, fullAccessOverride, driver],
   );
+  const refusal = useMemo(() => approvalCardRefusal(card), [card]);
   const previewPattern = useMemo(
-    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", requestKind, title, prompt, target, requestId })?.pattern ?? null,
-    [refusal, requestKind, title, prompt, target, requestId],
+    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", ...card, requestId })?.pattern ?? null,
+    [refusal, card, requestId],
   );
 
   const choose = async (policy: RulePolicy) => {
     if (disabled || lockRef.current) return;
-    const payload = buildApprovalRulePayload({ policy, requestKind, title, prompt, target, requestId });
+    const payload = buildApprovalRulePayload({ policy, ...card, requestId });
     // Nothing to store: the menu says why, and these actions stay per-card.
     if (!payload) return;
     lockRef.current = true;

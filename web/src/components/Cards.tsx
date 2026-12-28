@@ -180,6 +180,11 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
           requestKind={item.requestKind}
           title={item.title}
           prompt={item.prompt}
+          reason={item.reason}
+          appName={item.appName}
+          summary={item.summary}
+          fullAccessOverride={item.fullAccessOverride}
+          driver={item.nativeItemRef?.driver ?? item.driver}
           requestId={request?.id ?? item.requestId}
           disabled={response.disabled}
           onSaveRule={saveRule}

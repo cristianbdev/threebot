@@ -1,20 +1,19 @@
 // Settings → Permissions rules written by an approval card, and the one line a card and the
 // gateway both match on.
 //
-// A rule is a single line, `<kind>: <target>`: kind is the approval's request kind ("command",
-// "file-change", "permission", …) and target is the text the card shows — T3's prompt for the
-// request, or its title when T3 sent no prompt. The card saves that line from "Always" / "Never",
-// Settings keeps it as plain text, and the gateway answers a pending request only when its own
-// line for the same request is equal to a saved one (threebot#597). Both sides derive the line
-// here, so the rule a person saved from a card is exactly the rule that gets matched.
-//
-// Matching is equality, never a pattern: no prefixes, no tool families, no "close enough". A rule
-// that doesn't parse as `<kind>: <target>` (the prose rules Settings has always accepted) is never
-// matched, so it stays guidance for the Bot's instructions and nothing more.
+// A rule saved by the card is versioned (`approval.v2 {…}`) and contains the exact identifying
+// fields of the card. Matching is equality over those raw fields, never a pattern: no prefixes,
+// no whitespace folding, and no joining of unrelated fields. Rules saved by older versions stay
+// guidance in Settings and the Bot's instructions, but are never enforced by the gateway.
+// Only known provider card shapes are eligible; a card that carries a distinguishing field the
+// old line did not (reason, appName, driver, fullAccessOverride, summary) keys the whole rule.
 import { redactSecrets } from "./secret-text.mts";
 
 /** How much of the target an approval card keeps in its rule. A longer one is refused, never shortened. */
 export const MAX_APPROVAL_RULE_TARGET = 160;
+
+/** Prefix for rules saved by the versioned approval card. Older plain lines are guidance only. */
+export const APPROVAL_RULE_PREFIX = "approval.v2 ";
 
 /**
  * Request kinds an approval card renders and can save a rule for. A pending request of any other
@@ -22,8 +21,6 @@ export const MAX_APPROVAL_RULE_TARGET = 160;
  */
 const APPROVAL_KINDS = new Set([
   "command",
-  "file-change",
-  "file_change",
   "file-read",
   "file_read",
   "permission",
@@ -32,6 +29,9 @@ const APPROVAL_KINDS = new Set([
   "approval",
 ]);
 
+/** Kinds whose card text does not identify the operation (for example an ACP edit vs delete). */
+const UNSAFE_APPROVAL_KINDS = new Set(["file-change", "file_change"]);
+
 export function isApprovalRequestKind(kind: unknown): boolean {
   return typeof kind === "string" && APPROVAL_KINDS.has(kind);
 }
@@ -39,53 +39,67 @@ export function isApprovalRequestKind(kind: unknown): boolean {
 /** Control characters, including line breaks, that never belong inside a one-line rule target. */
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
-/** Text on one line with runs of whitespace collapsed, which is how a card writes a target. Never shortened. */
-export function collapseText(value: unknown): string {
-  if (typeof value !== "string") return "";
-  return value.replace(/\s+/g, " ").trim();
-}
-
 /** Fallback titles that name no action: a rule keyed on one would match every action with that label. */
 const GENERIC_APPROVAL_TARGETS = new Set([
-  "ran command", "ran tool", "command", "tool", "tool call", "mcp tool", "mcp tool call",
-  "approval", "approval request", "permission request",
+  "ran command", "ran tool", "run mcp tool", "run tool", "command", "tool", "tool call", "mcp tool", "mcp tool call",
+  "approval", "approval request", "permission request", "terminal", "bash", "shell",
+  "changed files", "changed file", "read file", "read files", "searched files", "searched file",
+]);
+
+const GENERIC_APPROVAL_SENTENCE = /\b(?:asks?|requests?)\s+(?:for\s+)?(?:permission|access|approval)\b/i;
+
+/** Known providers whose card shape we can fingerprint. An unknown driver is refused rather than guessed. */
+const KNOWN_APPROVAL_DRIVERS = new Set([
+  "antigravity", "opencode", "pi", "cursor", "claudeAgent", "codex", "codexAgent", "grok", "gemini",
+  "githubCopilot", "copilot", "muse", "acp",
 ]);
 
 /** Whether a target names one specific action rather than a wildcard or a generic fallback title. */
 export function isIdentifyingApprovalTarget(value: unknown): boolean {
   if (typeof value !== "string" || CONTROL_CHARS.test(value)) return false;
-  const text = collapseText(value);
-  if (!text || !/[a-z0-9]/i.test(text)) return false;
-  return !GENERIC_APPROVAL_TARGETS.has(text.toLowerCase());
+  if (!value || !/[a-z0-9]/i.test(value)) return false;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized || GENERIC_APPROVAL_TARGETS.has(normalized) || GENERIC_APPROVAL_SENTENCE.test(value)) return false;
+  if (/^(?:read|edit|delete|write|create|change|run)\s+(?:a\s+)?file$/i.test(normalized)) return false;
+  return true;
 }
 
-/** A target a rule can hold: single-line, identifying, collapsed, and only when it fits. */
 function ruleTarget(value: unknown): string {
   if (typeof value !== "string" || CONTROL_CHARS.test(value)) return "";
-  const text = collapseText(value);
-  return text && text.length <= MAX_APPROVAL_RULE_TARGET && isIdentifyingApprovalTarget(text) ? text : "";
+  return value.length <= MAX_APPROVAL_RULE_TARGET && isIdentifyingApprovalTarget(value) ? value : "";
 }
 
 /**
- * The text a rule matches for an approval: T3's prompt and title together when both name the action
- * and differ, T3's identifying title when the prompt is only a placeholder, or the prompt alone.
- * A target with a newline or other control character is kept raw so matching refuses it rather than
- * flattening two commands into one line.
+ * The identifying text a card shows: the prompt when it names the action, otherwise the title.
+ * Raw whitespace is kept so two different commands never compare equal. Details that also change
+ * the action (reason, appName, driver, …) are kept in the versioned rule payload, not joined here.
  */
-export type ApprovalTextItem = { requestKind?: unknown; title?: unknown; prompt?: unknown };
+export type ApprovalTextItem = {
+  requestKind?: unknown;
+  title?: unknown;
+  prompt?: unknown;
+  reason?: unknown;
+  appName?: unknown;
+  summary?: unknown;
+  fullAccessOverride?: unknown;
+  driver?: unknown;
+  nativeItemRef?: { driver?: unknown; nativeId?: unknown } | null;
+};
+
+function cardDriver(item: ApprovalTextItem): string | undefined {
+  const ref = item.nativeItemRef;
+  if (typeof ref?.driver === "string" && ref.driver) return ref.driver;
+  return typeof item.driver === "string" && item.driver ? item.driver : undefined;
+}
+
 export function approvalTarget(item: ApprovalTextItem): string {
   const rawPrompt = typeof item.prompt === "string" ? item.prompt : "";
   const rawTitle = typeof item.title === "string" ? item.title : "";
   if (CONTROL_CHARS.test(rawPrompt)) return rawPrompt;
   if (CONTROL_CHARS.test(rawTitle)) return rawTitle;
-  const prompt = collapseText(rawPrompt);
-  const title = collapseText(rawTitle);
-  if (!prompt) return title;
-  if (!title || title === prompt) return prompt;
-  const promptNames = isIdentifyingApprovalTarget(prompt);
-  const titleNames = isIdentifyingApprovalTarget(title);
-  if (!promptNames) return titleNames ? title : title || prompt;
-  return titleNames ? `${prompt} ${title}` : prompt;
+  if (isIdentifyingApprovalTarget(rawPrompt)) return rawPrompt;
+  if (isIdentifyingApprovalTarget(rawTitle)) return rawTitle;
+  return "";
 }
 
 // ---------- the command text T3 doesn't send ----------
@@ -136,30 +150,117 @@ export function withCommandText<T extends ApprovalTextItem & CommandTextItem>(
   return { ...approval, prompt: tool.input };
 }
 
-// ---------- the rule line ----------
+// ---------- versioned rules ----------
 
-/** `<kind>: <target>`, or null when either side is missing or too long to hold. */
+export type ApprovalRuleSubject = {
+  kind: string;
+  prompt?: string;
+  title?: string;
+  reason?: string;
+  appName?: string;
+  summary?: string;
+  fullAccessOverride?: string;
+  driver?: string;
+};
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * The exact action a card describes. Fields that change what will happen are part of the rule:
+ * a reason ("Runs outside the sandbox"), an MCP appName, a provider driver, or a full-access
+ * override makes a different action from the same prompt without it.
+ */
+export function approvalRuleSubject(item: ApprovalTextItem): ApprovalRuleSubject | null {
+  const kind = typeof item.requestKind === "string" ? item.requestKind.trim() : "";
+  if (!isApprovalRequestKind(kind)) return null;
+  const driver = cardDriver(item);
+  if (driver && !KNOWN_APPROVAL_DRIVERS.has(driver)) return null;
+  const target = approvalTarget(item);
+  if (!target) return null;
+  const subject: ApprovalRuleSubject = { kind };
+  const fields: Array<[keyof ApprovalRuleSubject, unknown]> = [
+    ["prompt", item.prompt], ["title", item.title], ["reason", item.reason], ["appName", item.appName],
+    ["summary", item.summary], ["fullAccessOverride", item.fullAccessOverride], ["driver", driver],
+  ];
+  for (const [key, value] of fields) {
+    const text = optionalString(value);
+    if (text === undefined) continue;
+    if (CONTROL_CHARS.test(text) || text.length > MAX_APPROVAL_RULE_TARGET) return null;
+    if (approvalRuleHoldsSecret(text)) return null;
+    subject[key] = text;
+  }
+  return subject;
+}
+
+/** The versioned rule a card saves, or null when the card can't name exactly one action. */
+export function approvalCardRule(item: ApprovalTextItem): string | null {
+  const subject = approvalRuleSubject(item);
+  return subject ? `${APPROVAL_RULE_PREFIX}${JSON.stringify(subject)}` : null;
+}
+
+function canonicalSubject(subject: ApprovalRuleSubject): string {
+  const ordered: ApprovalRuleSubject = { kind: subject.kind };
+  const keys: Array<keyof ApprovalRuleSubject> = ["prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"];
+  for (const key of keys) if (subject[key] !== undefined) ordered[key] = subject[key];
+  return JSON.stringify(ordered);
+}
+
+function parseSubject(value: unknown): ApprovalRuleSubject | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+  const allowed = new Set(["kind", "prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"]);
+  for (const key of Object.keys(source)) if (!allowed.has(key)) return null;
+  const kind = typeof source.kind === "string" ? source.kind.trim() : "";
+  if (!isApprovalRequestKind(kind)) return null;
+  const subject: ApprovalRuleSubject = { kind };
+  for (const key of ["prompt", "title", "reason", "appName", "summary", "fullAccessOverride", "driver"] as const) {
+    if (source[key] === undefined) continue;
+    if (typeof source[key] !== "string" || CONTROL_CHARS.test(source[key])) return null;
+    if (source[key].length > MAX_APPROVAL_RULE_TARGET || approvalRuleHoldsSecret(source[key])) return null;
+    subject[key] = source[key];
+  }
+  if (!approvalTarget(subject)) return null;
+  return subject;
+}
+
+function subjectsEqual(a: ApprovalRuleSubject, b: ApprovalRuleSubject): boolean {
+  return canonicalSubject(a) === canonicalSubject(b);
+}
+
+export type ParsedApprovalRule =
+  | { version: 2; requestKind: string; target: string; subject: ApprovalRuleSubject; rule: string }
+  | { version: 1; requestKind: string; target: string; rule: string };
+
+/**
+ * A saved rule as either a version-2 card rule or a legacy `<kind>: <target>` line. Legacy rules
+ * are kept for Always Ask matching and Settings guidance, but never enforce an allow.
+ */
+export function parseApprovalRule(rule: unknown): ParsedApprovalRule | null {
+  if (typeof rule !== "string" || CONTROL_CHARS.test(rule)) return null;
+  const trimmed = rule.trim();
+  if (trimmed.startsWith(APPROVAL_RULE_PREFIX)) {
+    let value: unknown;
+    try { value = JSON.parse(trimmed.slice(APPROVAL_RULE_PREFIX.length)); } catch { return null; }
+    const subject = parseSubject(value);
+    if (!subject) return null;
+    return { version: 2, requestKind: subject.kind, target: approvalTarget(subject), subject, rule: trimmed };
+  }
+  const match = /^([a-z][a-z0-9_-]{0,31}):\s+(\S(?:.*\S)?)$/.exec(trimmed);
+  if (!match) return null;
+  const requestKind = match[1]!;
+  const target = ruleTarget(match[2]!);
+  return target ? { version: 1, requestKind, target, rule: trimmed } : null;
+}
+
+/** Legacy plain line builder, kept for typed Always Ask rules. Card saves use approvalCardRule. */
 export function approvalRuleLine(requestKind: unknown, target: unknown): string | null {
   const kind = typeof requestKind === "string" ? requestKind.trim() : "";
   const text = ruleTarget(target);
   return kind && text ? `${kind}: ${text}` : null;
 }
 
-/**
- * A saved rule as `<kind>, <target>`, or null when it is prose, multiline, or otherwise not a
- * structured rule. Only structured rules are ever matched.
- */
-export function parseApprovalRule(rule: unknown): { requestKind: string; target: string } | null {
-  if (typeof rule !== "string" || CONTROL_CHARS.test(rule)) return null;
-  // A card writes one space after the colon; more of it is not a different rule.
-  const match = /^([a-z][a-z0-9_-]{0,31}):\s+(\S(?:.*\S)?)$/.exec(rule.trim());
-  if (!match) return null;
-  const requestKind = match[1]!;
-  const target = ruleTarget(match[2]!);
-  return target ? { requestKind, target } : null;
-}
-
-/** Whether a saved rule is exactly this request's line. */
 export function matchesApprovalRule(rule: unknown, requestKind: unknown, target: unknown): boolean {
   const parsed = parseApprovalRule(rule);
   const kind = typeof requestKind === "string" ? requestKind.trim() : "";
@@ -167,21 +268,31 @@ export function matchesApprovalRule(rule: unknown, requestKind: unknown, target:
   return !!parsed && !!kind && !!text && parsed.requestKind === kind && parsed.target === text;
 }
 
-/**
- * Why a rule can't be saved for this target, or null when it can. A rule is kept verbatim and
- * matched exactly, so one that would have to be shortened, or that copies a credential, a URL with
- * a token, or a message body out of a card, is refused instead of stored.
- */
 export type ApprovalRuleRefusal = "empty" | "multiline" | "non_identifying" | "secret" | "too_long";
+
+/** Why a card can't save a versioned rule, or null when it can. */
+export function approvalCardRefusal(item: ApprovalTextItem): ApprovalRuleRefusal | null {
+  const kind = typeof item.requestKind === "string" ? item.requestKind.trim() : "";
+  if (UNSAFE_APPROVAL_KINDS.has(kind)) return "non_identifying";
+  for (const value of [item.prompt, item.title, item.reason, item.appName, item.summary, item.fullAccessOverride, cardDriver(item)]) {
+    if (typeof value !== "string" || !value) continue;
+    if (CONTROL_CHARS.test(value)) return "multiline";
+    if (approvalRuleHoldsSecret(value)) return "secret";
+    if (value.length > MAX_APPROVAL_RULE_TARGET) return "too_long";
+  }
+  const target = approvalTarget(item);
+  const refusal = approvalRuleRefusal(target);
+  if (refusal === "empty" && [item.prompt, item.title].some((value) => typeof value === "string" && value.trim().length > 0)) return "non_identifying";
+  return refusal;
+}
 
 export function approvalRuleRefusal(target: unknown): ApprovalRuleRefusal | null {
   if (typeof target !== "string") return "empty";
   if (CONTROL_CHARS.test(target)) return "multiline";
-  const text = collapseText(target);
-  if (!text) return "empty";
-  if (!isIdentifyingApprovalTarget(text)) return "non_identifying";
+  if (!target) return "empty";
+  if (target.length > MAX_APPROVAL_RULE_TARGET) return "too_long";
+  if (!isIdentifyingApprovalTarget(target)) return "non_identifying";
   if (approvalRuleHoldsSecret(target)) return "secret";
-  if (text.length > MAX_APPROVAL_RULE_TARGET) return "too_long";
   return null;
 }
 
@@ -189,36 +300,53 @@ export function approvalRuleRefusal(target: unknown): ApprovalRuleRefusal | null
 export function approvalRuleHoldsSecret(text: string): boolean {
   if (!text) return false;
   if (redactSecrets(text).redacted) return true;
-  // A URL with a user or password in it.
+  // A URL with a user or password in it, including a bare token before @.
   if (/[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@/i.test(text)) return true;
+  if (/https?:\/\/[^\s/@]+@/i.test(text)) return true;
+  // Common command-line credential flags.
+  if (/(?:^|\s)(?:-u|--user)\s+(?:['"])?[^\s:'"]+:[^\s'"]+/i.test(text)) return true;
+  if (/\bmysql\b[^\n]*\s-p\S+/i.test(text)) return true;
+  if (/\bPGPASSWORD\s*=\s*\S+/i.test(text)) return true;
   // A URL query or fragment carrying a credential.
   if (/[?&#](?:token|access_token|auth|key|api_key|apikey|secret|signature|sig|x-amz-signature)=[^\s&#]{8,}/i.test(text)) return true;
   return false;
 }
 
+function matchesAlwaysAsk(rule: unknown, item: ApprovalTextItem, subject: ApprovalRuleSubject): boolean {
+  const parsed = parseApprovalRule(rule);
+  if (!parsed) return false;
+  if (parsed.version === 2) return subjectsEqual(parsed.subject, subject);
+  return parsed.requestKind === subject.kind && parsed.target === approvalTarget(item);
+}
+
 /**
- * The rule that answers this pending approval, or null to leave it asking. An "always ask" rule
- * for the same line wins over any "allow without asking" rule, and a rule that isn't an exact
- * structured match never applies.
+ * The rule that answers this pending approval, or null to leave it asking. Only versioned rules
+ * saved by the current card can allow an action; legacy rules remain guidance. An Always Ask rule
+ * for the same action wins over an allow, including when typed as a plain `<kind>: <target>`.
  */
 export function decideApprovalRule({
   requestKind,
   target,
+  item,
   alwaysAsk = [],
   allowWithoutAsking = [],
 }: {
-  requestKind: unknown;
-  target: unknown;
+  requestKind?: unknown;
+  target?: unknown;
+  item?: ApprovalTextItem;
   alwaysAsk?: readonly unknown[];
   allowWithoutAsking?: readonly unknown[];
 }): { rule: string } | null {
-  const kind = typeof requestKind === "string" ? requestKind.trim() : "";
-  const text = ruleTarget(target);
-  if (!kind || !text || !isApprovalRequestKind(kind)) return null;
-  for (const rule of alwaysAsk) if (matchesApprovalRule(rule, kind, text)) return null;
+  const card: ApprovalTextItem = item ?? { requestKind, prompt: target };
+  const subject = approvalRuleSubject(card);
+  if (!subject) return null;
+  for (const rule of alwaysAsk) if (matchesAlwaysAsk(rule, card, subject)) return null;
   for (const rule of allowWithoutAsking) {
-    if (typeof rule !== "string" || !matchesApprovalRule(rule, kind, text)) continue;
-    // A rule saved before rules were checked for credentials is never acted on: ask, as before.
+    if (typeof rule !== "string") continue;
+    const parsed = parseApprovalRule(rule);
+    // Rules saved before the versioned card are guidance only.
+    if (!parsed || parsed.version !== 2) continue;
+    if (!subjectsEqual(parsed.subject, subject)) continue;
     if (approvalRuleHoldsSecret(rule)) return null;
     return { rule };
   }

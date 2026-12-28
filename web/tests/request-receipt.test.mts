@@ -178,14 +178,14 @@ test("buildApprovalRulePayload constructs structured allow and deny rule payload
   const allow = buildApprovalRulePayload({
     policy: "allow",
     requestKind: "command",
-    prompt: "git   status --short",
+    prompt: "git status --short",
     requestId: "req-1",
     now: fixedNow,
   });
   assert.deepEqual(allow, {
     policy: "allow",
     bucket: "allowWithoutAsking",
-    pattern: "command: git status --short",
+    pattern: 'approval.v2 {"kind":"command","prompt":"git status --short"}',
     requestKind: "command",
     target: "git status --short",
     requestId: "req-1",
@@ -194,13 +194,14 @@ test("buildApprovalRulePayload constructs structured allow and deny rule payload
 
   const deny = buildApprovalRulePayload({
     policy: "deny",
-    requestKind: "file-change",
-    title: "Edit .env",
+    requestKind: "file-read",
+    title: "Read .env",
     now: fixedNow,
   });
   assert.equal(deny.policy, "deny");
   assert.equal(deny.bucket, "neverAllow");
-  assert.equal(deny.pattern, "file-change: Edit .env");
+  assert.equal(deny.pattern, 'approval.v2 {"kind":"file-read","title":"Read .env"}');
+  assert.equal(buildApprovalRulePayload({ policy: "deny", requestKind: "file-change", title: "Edit .env", now: fixedNow }), null);
 });
 
 test("RuleActionMenu opens, emits Always/Never payloads, and closes cleanly", async () => {
@@ -231,7 +232,7 @@ test("RuleActionMenu opens, emits Always/Never payloads, and closes cleanly", as
     assert.equal(saved.length, 1);
     assert.equal((saved[0] as any).policy, "allow");
     assert.equal((saved[0] as any).bucket, "allowWithoutAsking");
-    assert.equal((saved[0] as any).pattern, "command: npm run lint");
+    assert.equal((saved[0] as any).pattern, 'approval.v2 {"kind":"command","prompt":"npm run lint"}');
     assert.equal((saved[0] as any).scope, undefined);
     assert.equal((saved[0] as any).botSlug, undefined);
     assert.equal(trigger.getAttribute("aria-expanded"), "false", "menu closes after save");
@@ -285,10 +286,18 @@ test("buildApprovalRulePayload refuses a rule it would have to shorten or that c
   assert.equal(buildApprovalRulePayload({ ...base, prompt: "Ran command" }), null, "a generic fallback title names no action");
   assert.equal(buildApprovalRulePayload({ ...base, prompt: "echo clean\nrm -rf build" }), null, "a multiline command is never collapsed into a rule");
   const ok = buildApprovalRulePayload({ ...base, prompt: "MCP Tool browser_navigate" });
-  assert.equal(ok?.pattern, "command: MCP Tool browser_navigate");
+  assert.equal(ok?.pattern, 'approval.v2 {"kind":"command","prompt":"MCP Tool browser_navigate"}');
   // OpenCode's wildcard prompt with T3's tool title keys the rule on the tool, not on "*".
   const opencode = buildApprovalRulePayload({ ...base, prompt: "*", title: "mcp__files__read" });
-  assert.equal(opencode?.pattern, "command: mcp__files__read");
+  assert.equal(opencode?.pattern, 'approval.v2 {"kind":"command","prompt":"*","title":"mcp__files__read"}');
+  // A reason or appName is part of the saved rule so a different action never shares it.
+  const sandboxed = buildApprovalRulePayload({ ...base, prompt: "npm install" });
+  const unsandboxed = buildApprovalRulePayload({ ...base, prompt: "npm install", reason: "Runs outside the sandbox" });
+  assert.notEqual(sandboxed?.pattern, unsandboxed?.pattern);
+  assert.equal(buildApprovalRulePayload({ ...base, prompt: "MCP Tool send_message", appName: "chat" })?.pattern, 'approval.v2 {"kind":"command","prompt":"MCP Tool send_message","appName":"chat"}');
+  for (const prompt of ["GitHub Copilot asks for permission", "Muse requests permission", "Changed files", "Read file", "Searched files", "Terminal", "Bash", "Shell"]) {
+    assert.equal(buildApprovalRulePayload({ ...base, prompt }), null, prompt);
+  }
 });
 
 test("RuleActionMenu offers no rule when the action can't be stored as one, and says so in the active locale", async () => {

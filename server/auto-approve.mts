@@ -1,8 +1,9 @@
 // Settings → Permissions → "Allow without asking", enforced.
 //
-// A rule saved from an approval card ("Always") is one line, `<kind>: <target>`, and until now it
-// only went into each Bot's managed AGENTS.md as prose: nothing answered a pending T3 request with
-// it, so the same tool asked again next time (threebot#597). Harnesses that offer only Allow once /
+// A rule saved from an approval card ("Always") is a versioned fingerprint of the card's action
+// (older plain `<kind>: <target>` lines stay guidance only), and until now it only went into each
+// Bot's managed AGENTS.md as prose: nothing answered a pending T3 request with it, so the same
+// tool asked again next time (threebot#597). Harnesses that offer only Allow once /
 // Deny, like Antigravity's MCP tools, have no native "always" to fall back on, so the gateway has to
 // be the one that answers.
 //
@@ -14,8 +15,9 @@
 // - an "always ask" rule for the same line wins over any allow rule;
 // - a rule that isn't a structured `<kind>: <target>` line (the prose rules Settings has always
 //   accepted) is guidance for the Bot's instructions and matches nothing;
-// - a request whose kind or target a card can't express (no prompt, a target too long to store, a
-//   credential in it) is never matched, and neither is a saved rule that holds one;
+// - a request whose action a card can't express (no identifying prompt, an unsafe kind such as
+//   file-change, a credential, an unknown provider or an over-long field) is never matched;
+// - only versioned card rules are enforced; older plain rules stay guidance only;
 // - only approvals are answered: questions, secret cards, links and moves stay with the person;
 // - only threads a Bot owns are considered, and nothing is answered while Settings → Permissions →
 //   Approvals is "Full access", where the rules are already inactive.
@@ -25,7 +27,7 @@
 import { randomUUID } from "node:crypto";
 import type { AuditInput } from "./db.mts";
 import {
-  approvalTarget, commandTexts, decideApprovalRule, isApprovalRequestKind, readRules, withCommandText,
+  commandTexts, decideApprovalRule, isApprovalRequestKind, readRules, withCommandText,
   type ApprovalTextItem, type CommandTextItem,
 } from "../shared/approval-rules.mts";
 import { isProjectEnrichmentSnapshot, type SharedT3Streams, type StreamHandleLike } from "./t3-observations.mts";
@@ -80,7 +82,7 @@ export function botThreadOwner(bots: readonly Bot[], thread: ShellThread): Bot |
   // An adopted Bot shares its project with the person's own threads, so only its chat and descendants are its own.
   const project = bots.find((bot) => !bot.adopted && !!bot.projectId && bot.projectId === thread.projectId);
   if (project) return project;
-  return bots.find((bot) => !!bot.mainThreadId
+  return bots.find((bot) => !bot.adopted && !!bot.mainThreadId
     && (thread.lineage?.rootThreadId === bot.mainThreadId || thread.lineage?.parentThreadId === bot.mainThreadId)) ?? null;
 }
 
@@ -109,6 +111,7 @@ export function createAutoApprover({
 }) {
   const previous = new Map<string, ShellThread>();
   const answered = new Set<string>();
+  const projections = new Map<string, { key: string; at: number; projection: Projection }>();
   const quiet = createThrottledLog(log, { now: () => now().getTime() });
   const queues = new Map<string, Promise<void>>();
   let failures = 0;
@@ -128,6 +131,10 @@ export function createAutoApprover({
     return run;
   }
 
+  function projectionKey(thread: ShellThread): string {
+    return JSON.stringify([thread.projectId ?? null, thread.pendingRuntimeRequest ?? null, thread.pendingRuntimeRequests ?? null]);
+  }
+
   /** Answers the pending approvals of one thread that a saved rule exactly matches. */
   async function handle(thread: ShellThread) {
     if (thread.archivedAt) return;
@@ -139,9 +146,25 @@ export function createAutoApprover({
     if (!rules.allowWithoutAsking.length) return;
     const owner = botThreadOwner(await bots(), thread);
     if (!owner) return;
-    const client = await rpc();
-    const projection = (await client.call("orchestration.getThreadProjection", { threadId: thread.id }, 20_000)
-      .catch((error) => { if (isTransientT3Error(error)) throw error; return null; })) as Projection | null;
+    const key = projectionKey(thread);
+    const cached = projections.get(thread.id);
+    let projection: Projection | null;
+    let client: Rpc | null = null;
+    if (cached && cached.key === key && now().getTime() - cached.at < 30_000) {
+      projection = cached.projection;
+    } else {
+      client = await rpc();
+      projection = (await client.call("orchestration.getThreadProjection", { threadId: thread.id }, 20_000)
+        .catch((error) => { if (isTransientT3Error(error)) throw error; return null; })) as Projection | null;
+      if (projection) {
+        projections.set(thread.id, { key, at: now().getTime(), projection });
+        while (projections.size > 200) {
+          const oldest = projections.keys().next().value;
+          if (oldest === undefined) break;
+          projections.delete(oldest);
+        }
+      }
+    }
     if (!projection) return;
     const items = (projection.turnItems ?? projection.visibleTurnItems ?? [])
       .map((row) => (row as { item?: ProjectionItem | null })?.item ?? (row as ProjectionItem | null))
@@ -157,15 +180,23 @@ export function createAutoApprover({
       const card = items.find((item) => item.requestId === request.id && item.type === "approval_request" && (!item.status || ACTIVE_CARD.has(String(item.status))));
       // No card means no prompt to match, so there is nothing to be exact about.
       if (!card) continue;
+      const item = { ...withCommandText(card, commands), requestKind: card.requestKind ?? request.kind };
       const decision = decideApprovalRule({
-        requestKind: card.requestKind ?? request.kind,
-        target: approvalTarget(withCommandText(card, commands)),
+        item,
         allowWithoutAsking: rules.allowWithoutAsking,
         alwaysAsk: rules.alwaysAsk,
       });
       if (!decision) continue;
+      // A rule can be revoked or overridden while the projection was being read. Check again
+      // immediately before dispatching so that change wins.
+      const latest = await settings();
+      if (latest.autoReview === false) return;
+      const latestRules = readRules(latest.rules);
+      const currentDecision = decideApprovalRule({ item, ...latestRules });
+      if (!currentDecision) continue;
       let accepted = true;
       try {
+        client ??= await rpc();
         await client.call("orchestration.dispatchCommand", {
           commandId: randomUUID(),
           type: "runtime-request.respond",
@@ -187,7 +218,7 @@ export function createAutoApprover({
         answered.delete(oldest);
       }
       if (!accepted) continue;
-      const maskedRule = maskText(decision.rule);
+      const maskedRule = maskText(currentDecision.rule);
       const detail = { requestKind: card.requestKind ?? request.kind, requestId: request.id, rule: maskedRule };
       try { audit?.({ botSlug: owner.slug, action: "approval.auto", target: maskedRule, status: "ok", threadId: thread.id, details: detail }); }
       catch (error) { log(`auto-approve: couldn't record the audit entry: ${(error as Error).message}`); }
@@ -212,6 +243,7 @@ export function createAutoApprover({
     if (isProjectEnrichmentSnapshot(event)) return;
     if (event.kind === "snapshot") {
       previous.clear();
+      projections.clear();
       for (const thread of event.snapshot?.threads ?? []) {
         if (typeof thread?.id !== "string" || !thread.id) continue;
         previous.set(thread.id, thread);
@@ -220,7 +252,7 @@ export function createAutoApprover({
       }
       return;
     }
-    if (event.kind === "thread.removed" && typeof event.threadId === "string") { previous.delete(event.threadId); return; }
+    if (event.kind === "thread.removed" && typeof event.threadId === "string") { previous.delete(event.threadId); projections.delete(event.threadId); return; }
     if (event.kind !== "thread.updated" || !event.thread || typeof event.thread.id !== "string") return;
     const next = event.thread;
     previous.set(next.id, next);
