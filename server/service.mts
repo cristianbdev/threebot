@@ -551,9 +551,10 @@ export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = r
     else pid = listeners.find((p) => isOwn(p.command))?.pid ?? null;
     others = listeners.filter((p) => p.pid !== pid);
   } catch (error) {
-    // Where Windows can't be asked, the file is all there is to go on.
-    if (!recorded) throw new Error(`Couldn't check whether Threebot is still running: ${error instanceof Error ? error.message : String(error)}`);
-    if (running(recorded)) pid = recorded;
+    // Where Windows can't be asked, the file is all there is to go on. Without a gateway there, a free port
+    // means there is nothing to stop: a failed update has to be able to start the old version again.
+    if (recorded && running(recorded)) pid = recorded;
+    else if (await portTaken(spec)) throw new Error(`Port ${spec.port} is in use, and Windows couldn't say by what: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   if (pid) {

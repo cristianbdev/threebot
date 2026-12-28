@@ -91,7 +91,11 @@ function windowsInstall(t: TestContext, port?: number) {
     t.after(() => { child.kill("SIGKILL"); });
     return child.pid!;
   };
-  return { service, sleeper, pidFile: windowsPidPath(service), serve: `"${process.execPath}" "${service.cli}" serve` };
+  mkdirSync(path.dirname(service.cli), { recursive: true });
+  writeFileSync(service.cli, `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.THREEBOT_HOME + "/started", "1");\n`);
+  /** Resolves once the gateway that a restart starts has run. */
+  const started = () => waitFor("the gateway to start", () => existsSync(path.join(home, "started")));
+  return { service, sleeper, started, pidFile: windowsPidPath(service), serve: `"${process.execPath}" "${service.cli}" serve` };
 }
 
 test("Windows restart stops only the gateway, preserving its updater child", async (t) => {
@@ -181,13 +185,11 @@ test("a Windows restart never stops another program on the port, and says which 
 });
 
 test("a Windows restart goes ahead when another program has the port on an address the gateway doesn't need", async (t) => {
-  const { service, sleeper } = windowsInstall(t, await freePort());
-  mkdirSync(path.dirname(service.cli), { recursive: true });
-  writeFileSync(service.cli, `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.THREEBOT_HOME + "/started", "1");\n`);
+  const { service, sleeper, started } = windowsInstall(t, await freePort());
   const other = sleeper();
   const { exec, kills } = fakeWindows({ listening: [other], found: [{ pid: other, name: "server.exe", command: "server.exe" }] });
   assert.equal(await restartService(service, { platform: "win32", exec }), "Restarted");
-  await waitFor("the gateway to start", () => existsSync(path.join(service.home, "started")));
+  await started();
   assert.deepEqual(kills, []);
 });
 
@@ -210,15 +212,20 @@ test("a gateway.pid written while the old gateway stops is left for the gateway 
   assert.equal(readFileSync(pidFile, "utf8"), "4242");
 });
 
-test("where Windows can't be asked, gateway.pid still says what to stop, and without it a restart fails", async (t) => {
-  const { service, sleeper, pidFile } = windowsInstall(t);
-  const gateway = sleeper();
+test("where Windows can't be asked, gateway.pid still says what to stop, and without it the port decides", async (t) => {
   const { exec, kills } = fakeWindows({ lookup: () => { throw new Error("powershell is blocked"); } });
-  await assert.rejects(restartService(service, { platform: "win32", exec }), /Couldn't check whether Threebot is still running: powershell is blocked/);
-  writeFileSync(pidFile, String(gateway));
-  await stopWindowsGateway(service, exec);
+  const busy = windowsInstall(t, await occupy(t));
+  await assert.rejects(restartService(busy.service, { platform: "win32", exec }), new RegExp(`^Error: Port ${busy.service.port} is in use, and Windows couldn't say by what: powershell is blocked$`));
+  const gateway = busy.sleeper();
+  writeFileSync(busy.pidFile, String(gateway));
+  await stopWindowsGateway(busy.service, exec);
   assert.deepEqual(kills, [["/PID", String(gateway), "/F"]]);
-  assert.equal(existsSync(pidFile), false);
+  assert.equal(existsSync(busy.pidFile), false);
+  // Nothing runs, as after an update whose new version stopped before it wrote gateway.pid.
+  const free = windowsInstall(t, await freePort());
+  assert.equal(await restartService(free.service, { platform: "win32", exec }), "Restarted");
+  await free.started();
+  assert.equal(kills.length, 1);
 });
 
 const windowsOnly = { skip: process.platform !== "win32" };
@@ -424,8 +431,9 @@ test("Windows tells a gateway.pid left behind from the one a running gateway wro
 test("nothing on the port is not the same as Windows failing to say what is", windowsOnly, async (t) => {
   const { service } = windowsInstall(t, await freePort());
   assert.deepEqual(await stopWindowsGateway(service), []);
+  await occupy(t, "127.0.0.1", service.port);
   const failing: typeof run = (command, args, options) => run(command, args.map((arg) => arg.replace("-State Listen", "-State Listen -CimSession tb-no-such-host.invalid")), options);
-  await assert.rejects(stopWindowsGateway(service, failing), /Couldn't check whether Threebot is still running/);
+  await assert.rejects(stopWindowsGateway(service, failing), /is in use, and Windows couldn't say by what/);
 });
 
 test("a relative log path in the Windows runner is relative to the home folder, as it was for cmd.exe", windowsOnly, async (t) => {
