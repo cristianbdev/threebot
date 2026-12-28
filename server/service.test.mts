@@ -294,7 +294,7 @@ function fakeWindowsGateway(t: TestContext, port = 0, host = "127.0.0.1") {
   const updater = path.join(home, "updater.mjs");
   writeFileSync(updater, "setTimeout(() => {}, 60000);\n");
   writeFileSync(cli, [
-    `import { writeFileSync } from "node:fs";`,
+    `import { readFileSync, writeFileSync } from "node:fs";`,
     `import { createServer } from "node:net";`,
     `import { startUpdater } from ${JSON.stringify(releaseModule)};`,
     `const home = process.env.THREEBOT_HOME;`,
@@ -303,11 +303,13 @@ function fakeWindowsGateway(t: TestContext, port = 0, host = "127.0.0.1") {
     `console.error("gateway " + process.pid + " wrote to stderr");`,
     `const updater = startUpdater("0.0.0", { cli: ${JSON.stringify(updater)}, platform: "win32" });`,
     `writeFileSync(home + "/updater-" + process.pid + ".pid", String(updater.pid));`,
-    ...(port ? [`await new Promise((resolve) => createServer().listen(${port}, ${JSON.stringify(host)}, resolve));`] : []),
+    `const listen = JSON.parse(readFileSync(home + "/listen.json", "utf8"));`,
+    `if (listen.port) await new Promise((resolve) => createServer().listen(listen, resolve));`,
     `writeFileSync(home + "/gateway.pid", String(process.pid));`,
     `setTimeout(() => {}, 60000);`,
     "",
   ].join("\n"));
+  writeFileSync(path.join(home, "listen.json"), JSON.stringify({ port, host }));
   const service = serviceSpec({ node: process.execPath, cli, home, pathEnv: `${installedPathDir};${quotedPathEntry};%THREEBOT_HOME%\\expanded;C:\\Windows\\System32`, nodeArgs: [installedFlag], ...(port ? { port, host } : {}) });
   // What `threebot up` leaves behind: the logs folder, and the script the Startup shortcut runs at logon.
   mkdirSync(path.dirname(service.log), { recursive: true });
