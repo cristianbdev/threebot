@@ -111,7 +111,7 @@ export function createAutoApprover({
 }) {
   const previous = new Map<string, ShellThread>();
   const answered = new Set<string>();
-  const projections = new Map<string, { key: string; at: number; projection: Projection }>();
+  const projections = new Map<string, { key: string; projection: Projection }>();
   const quiet = createThrottledLog(log, { now: () => now().getTime() });
   const queues = new Map<string, Promise<void>>();
   let failures = 0;
@@ -131,6 +131,15 @@ export function createAutoApprover({
     return run;
   }
 
+  function maskRule(rule: string): string {
+    if (!rule.startsWith("approval.v2 ")) return maskText(rule);
+    try {
+      const value = JSON.parse(rule.slice("approval.v2 ".length));
+      for (const key of Object.keys(value)) if (typeof value[key] === "string") value[key] = maskText(value[key]);
+      return `approval.v2 ${JSON.stringify(value)}`;
+    } catch { return maskText(rule); }
+  }
+
   function projectionKey(thread: ShellThread): string {
     return JSON.stringify([thread.projectId ?? null, thread.pendingRuntimeRequest ?? null, thread.pendingRuntimeRequests ?? null]);
   }
@@ -147,25 +156,22 @@ export function createAutoApprover({
     const owner = botThreadOwner(await bots(), thread);
     if (!owner) return;
     const key = projectionKey(thread);
-    const cached = projections.get(thread.id);
-    let projection: Projection | null;
     let client: Rpc | null = null;
-    if (cached && cached.key === key && now().getTime() - cached.at < 30_000) {
-      projection = cached.projection;
-    } else {
-      client = await rpc();
-      projection = (await client.call("orchestration.getThreadProjection", { threadId: thread.id }, 20_000)
+    const readProjection = async (): Promise<Projection | null> => {
+      client ??= await rpc();
+      return (await client.call("orchestration.getThreadProjection", { threadId: thread.id }, 20_000)
         .catch((error) => { if (isTransientT3Error(error)) throw error; return null; })) as Projection | null;
-      if (projection) {
-        projections.set(thread.id, { key, at: now().getTime(), projection });
-        while (projections.size > 200) {
-          const oldest = projections.keys().next().value;
-          if (oldest === undefined) break;
-          projections.delete(oldest);
-        }
-      }
-    }
+    };
+    const pendingIds = (value: Projection | null) => new Set((value?.runtimeRequests ?? [])
+      .filter((request) => request.status === "pending" && isApprovalRequestKind(request.kind) && typeof request.id === "string" && !answered.has(`${thread.id}:${request.id}`))
+      .map((request) => request.id as string));
+    const cached = projections.get(thread.id);
+    let projection = cached?.key === key && pendingIds(cached.projection).size === 0 ? cached.projection : await readProjection();
     if (!projection) return;
+    if (pendingIds(projection).size === 0) {
+      projections.set(thread.id, { key, projection });
+      while (projections.size > 200) { const oldest = projections.keys().next().value; if (oldest === undefined) break; projections.delete(oldest); }
+    }
     const items = (projection.turnItems ?? projection.visibleTurnItems ?? [])
       .map((row) => (row as { item?: ProjectionItem | null })?.item ?? (row as ProjectionItem | null))
       .filter((item): item is ProjectionItem => !!item);
@@ -180,23 +186,33 @@ export function createAutoApprover({
       const card = items.find((item) => item.requestId === request.id && item.type === "approval_request" && (!item.status || ACTIVE_CARD.has(String(item.status))));
       // No card means no prompt to match, so there is nothing to be exact about.
       if (!card) continue;
-      const item = { ...withCommandText(card, commands), requestKind: card.requestKind ?? request.kind };
+      const item = { ...withCommandText(card, commands), requestKind: card.requestKind ?? request.kind, bot: owner.slug };
       const decision = decideApprovalRule({
         item,
         allowWithoutAsking: rules.allowWithoutAsking,
         alwaysAsk: rules.alwaysAsk,
       });
       if (!decision) continue;
-      // A rule can be revoked or overridden while the projection was being read. Check again
-      // immediately before dispatching so that change wins.
-      const latest = await settings();
-      if (latest.autoReview === false) return;
-      const latestRules = readRules(latest.rules);
-      const currentDecision = decideApprovalRule({ item, ...latestRules });
-      if (!currentDecision) continue;
       let accepted = true;
+      let currentDecision: { rule: string } | null = null;
       try {
         client ??= await rpc();
+        const latest = await settings();
+        if (latest.autoReview === false) return;
+        const latestRules = readRules(latest.rules);
+        currentDecision = decideApprovalRule({ item, ...latestRules });
+        if (!currentDecision) continue;
+        // The same request id can move to its next command: fetch and match the live card again.
+        projection = await readProjection();
+        if (!projection) continue;
+        const latestItems = projection.turnItems ?? projection.visibleTurnItems ?? [];
+        const liveItems = latestItems.map((row) => (row as { item?: ProjectionItem | null })?.item ?? (row as ProjectionItem | null)).filter((entry): entry is ProjectionItem => !!entry);
+        const liveRequest = (projection.runtimeRequests ?? []).find((entry) => entry.id === request.id);
+        const liveCard = liveItems.find((entry) => entry.requestId === request.id && entry.type === "approval_request" && (!entry.status || ACTIVE_CARD.has(String(entry.status))));
+        if (!liveRequest || liveRequest.status !== "pending" || !liveCard) continue;
+        const liveItem = { ...withCommandText(liveCard, commandTexts(liveItems)), requestKind: liveCard.requestKind ?? liveRequest.kind, bot: owner.slug };
+        currentDecision = decideApprovalRule({ item: liveItem, ...latestRules });
+        if (!currentDecision) continue;
         await client.call("orchestration.dispatchCommand", {
           commandId: randomUUID(),
           type: "runtime-request.respond",
@@ -218,7 +234,8 @@ export function createAutoApprover({
         answered.delete(oldest);
       }
       if (!accepted) continue;
-      const maskedRule = maskText(currentDecision.rule);
+      if (!currentDecision) continue;
+      const maskedRule = maskRule(currentDecision.rule);
       const detail = { requestKind: card.requestKind ?? request.kind, requestId: request.id, rule: maskedRule };
       try { audit?.({ botSlug: owner.slug, action: "approval.auto", target: maskedRule, status: "ok", threadId: thread.id, details: detail }); }
       catch (error) { log(`auto-approve: couldn't record the audit entry: ${(error as Error).message}`); }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { T3TimeoutError } from "./t3rpc.mts";
 import { awaitsApproval, botThreadOwner, createAutoApprover } from "./auto-approve.mts";
-import { approvalCardRule, approvalTarget, type ApprovalTextItem } from "../shared/approval-rules.mts";
+import { approvalCardRule as rawApprovalCardRule, approvalTarget, type ApprovalTextItem } from "../shared/approval-rules.mts";
 
+const approvalCardRule = (card: any) => rawApprovalCardRule({ ...card, bot: card.bot ?? "alpha" });
 const navRule = approvalCardRule({ requestKind: "command", prompt: "MCP Tool browser_navigate" })!;
 
 // ---------- what a shell thread and a projection look like ----------
@@ -11,17 +12,17 @@ const navRule = approvalCardRule({ requestKind: "command", prompt: "MCP Tool bro
 const thread = (id: string, extra: Record<string, unknown> = {}) => ({ id, projectId: "p-alpha", status: "waiting", activityRunStatus: "waiting", archivedAt: null, lineage: { parentThreadId: null, rootThreadId: null }, ...extra });
 
 /** An approval card as T3 projects it, with the command item Antigravity pairs with it when there is one. */
-const approval = ({ requestId = "req-1", requestKind = "command", prompt = "MCP Tool browser_navigate", title = null as string | null, runId = "run-1", nativeId = undefined as string | undefined, command = undefined as string | undefined } = {}) => {
+const approval = ({ requestId = "req-1", bot = "alpha", requestKind = "command", prompt = "MCP Tool browser_navigate", title = null as string | null, runId = "run-1", nativeId = undefined as string | undefined, command = undefined as string | undefined } = {}) => {
   const ref = nativeId ? { driver: "antigravity", nativeId, strength: "weak" } : undefined;
   const items: Record<string, unknown>[] = [];
   if (command !== undefined && nativeId) items.push({ id: `cmd-${nativeId}`, runId, ordinal: 1, type: "command_execution", title: "Ran command", input: command, nativeItemRef: { driver: "antigravity", nativeId, strength: "strong" } });
-  items.push({ id: `card-${requestId}`, runId, ordinal: 2, type: "approval_request", status: "waiting", requestId, requestKind, ...(prompt === null ? {} : { prompt }), ...(title === null ? {} : { title }), ...(ref ? { nativeItemRef: ref } : {}) });
+  items.push({ id: `card-${requestId}`, runId, ordinal: 2, bot, type: "approval_request", status: "waiting", requestId, requestKind, ...(prompt === null ? {} : { prompt }), ...(title === null ? {} : { title }), ...(ref ? { nativeItemRef: ref } : {}) });
   return { turnItems: items, runtimeRequests: [{ id: requestId, kind: requestKind, status: "pending", responseCapability: { type: "live" } }] };
 };
 
 type ScriptedBot = { slug: string; projectId: string; mainThreadId: string; adopted?: boolean };
 
-function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allowWithoutAsking: [] as string[] }, bots = [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }] as ScriptedBot[], maskText = (text: string) => text } = {}) {
+function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allowWithoutAsking: [] as string[] }, bots = [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "main" }] as ScriptedBot[], maskText = (text: string) => text, onRpc = () => {} } = {}) {
   let shellListener: ((event: unknown) => void) | null = null;
   const projections = new Map<string, unknown>();
   const dispatched: Record<string, any>[] = [];
@@ -47,7 +48,7 @@ function scripted({ autoReview = true, rules = { alwaysAsk: [] as string[], allo
     },
   };
   const approver = createAutoApprover({
-    streams, rpc: async () => client, log: (line) => { logs.push(line); }, bots: async () => bots, maskText,
+    streams, rpc: async () => { onRpc(); return client; }, log: (line) => { logs.push(line); }, bots: async () => bots, maskText,
     settings: async () => ({ autoReview, rules }), audit: (entry) => { audit.push(entry as Record<string, unknown>); },
   });
   return {
@@ -123,7 +124,7 @@ test("a fork of an adopted Bot is not owned by it", () => {
     thread("fork", { lineage: { parentThreadId: "main", rootThreadId: "main" } })), null);
 });
 
-test("unchanged unmatched requests do not reread the projection on every update", async () => {
+test("unmatched requests keep re-reading, while settled requests do not", async () => {
   const rules = { alwaysAsk: [] as string[], allowWithoutAsking: [saved(bash)] };
   const t3 = await harness({ rules });
   t3.projections.set("main", approval());
@@ -131,7 +132,7 @@ test("unchanged unmatched requests do not reread the projection on every update"
     t3.shell({ kind: "thread.updated", thread: waiting("main") });
     await t3.approver.idle("main");
   }
-  assert.equal(t3.reads.length, 1);
+  assert.equal(t3.reads.length, 500);
   rules.allowWithoutAsking.push(saved({ requestKind: "command", prompt: "MCP Tool browser_navigate" }));
   t3.shell({ kind: "thread.updated", thread: waiting("main") });
   await t3.approver.idle("main");
@@ -246,7 +247,7 @@ test("the rule is masked in the audit target, audit details and log line", async
   t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
   await t3.approver.idle("main");
   assert.equal(t3.dispatched.length, 1);
-  assert.equal(t3.audit[0]!.target, 'approval.v2 {"kind":"command","prompt":"echo [redacted]"}');
+  assert.equal(t3.audit[0]!.target, 'approval.v2 {"kind":"command","bot":"alpha","prompt":"echo [redacted]"}');
   assert.equal((t3.audit[0]!.details as Record<string, unknown>).rule, t3.audit[0]!.target);
   assert.match(t3.logs.join("\n"), /matched "approval\.v2 .*echo \[redacted\]/);
   assert.doesNotMatch(t3.logs.join("\n"), /vault-known-value/);
@@ -287,7 +288,7 @@ test("the person's own thread is theirs, even in a Bot's project", async () => {
 test("an adopted Bot's project is shared with the person, so only its own chat is its own", async () => {
   const t3 = await harness({
     bots: [{ slug: "repo", projectId: "p-repo", mainThreadId: "main", adopted: true }],
-    rules: { alwaysAsk: [], allowWithoutAsking: [navRule] },
+    rules: { alwaysAsk: [], allowWithoutAsking: [approvalCardRule({ bot: "repo", requestKind: "command", prompt: "MCP Tool browser_navigate" })!] },
   });
   t3.projections.set("human-thread", approval());
   t3.shell({ kind: "snapshot", snapshot: { threads: [thread("human-thread", { projectId: "p-repo", pendingRuntimeRequest: { id: "req-1", kind: "command" } })] } });
@@ -345,6 +346,42 @@ test("a T3 that can't be read answers nothing, and the next update tries again",
   t3.shell({ kind: "thread.updated", thread: waiting("main") });
   await t3.approver.idle("main");
   assert.equal(t3.dispatched.length, 1);
+  t3.approver.stop();
+});
+
+test("a changed card with the same request id is re-read and does not inherit the old approval", async () => {
+  const old = approval({ requestId: "req-1", prompt: "npm test" });
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [saved({ requestKind: "command", prompt: "npm test" })] } });
+  t3.projections.set("main", old);
+  let reads = 0;
+  t3.failProjectionsWhen(() => { reads++; if (reads === 2) t3.projections.set("main", approval({ requestId: "req-1", prompt: "rm -rf ~/work" })); return false; });
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  assert.equal(reads, 2);
+  assert.equal(t3.dispatched.length, 0);
+  t3.approver.stop();
+});
+
+test("a request without a card is left for the next read", async () => {
+  const t3 = await harness({ rules: { alwaysAsk: [], allowWithoutAsking: [navRule] } });
+  t3.projections.set("main", { turnItems: [], runtimeRequests: [{ id: "req-1", kind: "command", status: "pending" }] });
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  t3.projections.set("main", approval());
+  t3.shell({ kind: "thread.updated", thread: waiting("main") });
+  await t3.approver.idle("main");
+  assert.equal(t3.reads.length, 3);
+  assert.equal(t3.dispatched.length, 1);
+  t3.approver.stop();
+});
+
+test("revoking the rule while rpc connects blocks the answer", async () => {
+  const rules = { alwaysAsk: [] as string[], allowWithoutAsking: [navRule] };
+  const t3 = await harness({ rules, onRpc: () => { rules.allowWithoutAsking = []; } });
+  t3.projections.set("main", approval());
+  t3.shell({ kind: "snapshot", snapshot: { threads: [waiting("main")] } });
+  await t3.approver.idle("main");
+  assert.equal(t3.dispatched.length, 0);
   t3.approver.stop();
 });
 
