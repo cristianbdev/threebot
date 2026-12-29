@@ -213,7 +213,16 @@ export function resolveSlashMenu(
     if (match.hasTrailingText) {
       return { commands: [], disabledNoticeKey: null, noticeKey: null };
     }
-    const controls = goalControls(ctx.goalDriver ?? ctx.driver ?? "", ctx.goal);
+    const goalDriver = ctx.goalDriver ?? ctx.driver ?? "";
+    const controls =
+      goalDriver === "opencode" && ctx.goal
+        ? [
+            ...(ctx.goal.status === "complete"
+              ? []
+              : [ctx.goal.status === "active" ? ("pause" as const) : ("resume" as const)]),
+            "clear" as const,
+          ]
+        : goalControls(goalDriver, ctx.goal);
     const subcommands: SlashCommand[] = [];
     for (const control of controls) {
       if (match.goalSubquery && !control.startsWith(match.goalSubquery)) continue;
@@ -316,4 +325,23 @@ export function applySlashCommand(
       : command.insertText;
   const next = text.slice(0, match.start) + insert + after;
   return { text: next, caret: match.start + command.insertText.length };
+}
+
+/**
+ * Computes the draft edit and caret position for "+ -> Commands", or null when
+ * opening the slash menu would produce no commands or notice for the current draft
+ * (e.g. only /clear is available with existing prose, or a path like /home/user).
+ */
+export function previewSlashMenuOpen(
+  text: string,
+  ctx: SlashMenuContext,
+): { nextText: string; caret: number } | null {
+  const alreadySlashed = text.trimStart().startsWith("/");
+  const nextText = alreadySlashed ? text : text ? `/ ${text}` : "/";
+  const caret = alreadySlashed ? nextText.length : 1;
+  const match = activeSlashQuery(nextText, caret);
+  if (!match) return null;
+  const result = resolveSlashMenu(match, ctx);
+  if (result.commands.length === 0 && result.noticeKey === null) return null;
+  return { nextText, caret };
 }

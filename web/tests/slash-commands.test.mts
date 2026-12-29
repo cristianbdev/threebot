@@ -80,6 +80,7 @@ const {
   activeSlashQuery,
   applySlashCommand,
   isGoalSupportedDriver,
+  previewSlashMenuOpen,
   resolveGoalSupport,
   resolveSlashMenu,
   SlashCommandMenu,
@@ -255,10 +256,21 @@ test("resolveSlashMenu adapts to drivers, capabilities, /btw alias, trailing tex
   assert.equal(withAtts.disabledNoticeKey, "chat.composer.slash.noAttachments");
   for (const cmd of withAtts.commands) assert.equal(cmd.disabled, true);
 
-  // Goal subcommands derive from goalControls.
+  // Goal subcommands derive from goalControls (including OpenCode 2.2.5+ standalone).
   const activeGoal = { objective: "Keep tests green", status: "active", tokensUsed: null, tokenBudget: null, timeUsedSeconds: null };
   const sub = resolveSlashMenu(activeSlashQuery("/goal ", 6), { ...baseCtx, goal: activeGoal, goalDriver: "codex" });
   assert.deepEqual(sub.commands.map((c: any) => c.id), ["goal-pause", "goal-clear"]);
+  const opencodeCtx = {
+    ...baseCtx,
+    driver: "opencode",
+    goalSupport: resolveGoalSupport({ driver: "opencode", version: "2.2.5" }),
+  };
+  const ocActive = resolveSlashMenu(activeSlashQuery("/goal ", 6), { ...opencodeCtx, goal: activeGoal, goalDriver: "opencode" });
+  assert.deepEqual(ocActive.commands.map((c: any) => c.id), ["goal-pause", "goal-clear"]);
+  const ocPaused = resolveSlashMenu(activeSlashQuery("/goal ", 6), { ...opencodeCtx, goal: { ...activeGoal, status: "paused" }, goalDriver: "opencode" });
+  assert.deepEqual(ocPaused.commands.map((c: any) => c.id), ["goal-resume", "goal-clear"]);
+  const ocComplete = resolveSlashMenu(activeSlashQuery("/goal ", 6), { ...opencodeCtx, goal: { ...activeGoal, status: "complete" }, goalDriver: "opencode" });
+  assert.deepEqual(ocComplete.commands.map((c: any) => c.id), ["goal-clear"]);
 
   // Without an active goal, "/goal " shows a brief objective hint.
   const hint = resolveSlashMenu(activeSlashQuery("/goal ", 6), baseCtx);
@@ -295,6 +307,16 @@ test("applySlashCommand replaces full token cleanly without doubling spaces", ()
     text: "/side hola mundo",
     caret: 6,
   });
+
+  // previewSlashMenuOpen refuses to mutate drafts when no command/notice can open.
+  const clearOnlyCtx = { ...baseCtx, sideChatsOn: false, driver: "pi", goalSupport: "unsupported" as const };
+  assert.deepEqual(previewSlashMenuOpen("", clearOnlyCtx), { nextText: "/", caret: 1 });
+  assert.equal(previewSlashMenuOpen("hello", clearOnlyCtx), null);
+  assert.deepEqual(previewSlashMenuOpen("hello", baseCtx), { nextText: "/ hello", caret: 1 });
+  assert.equal(previewSlashMenuOpen("/home/user", baseCtx), null);
+  assert.equal(previewSlashMenuOpen("/side hello", baseCtx), null);
+  assert.equal(previewSlashMenuOpen("/goal audit", baseCtx), null);
+  assert.deepEqual(previewSlashMenuOpen("/go", baseCtx), { nextText: "/go", caret: 3 });
 });
 
 test("SlashCommandMenu renders listbox options, shared disabled banner, and standalone status notice", async () => {
@@ -456,6 +478,12 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
   assert.ok(host.querySelector('[role="listbox"]'));
   await key("Enter");
   assert.equal(ta().value, "/side clear the cache");
+
+  // 2c. "+ -> Commands" is hidden when the draft cannot open a slash menu (e.g. a path like /home/user).
+  await setVal("/home/user");
+  await act(async () => { actionsBtn.click(); });
+  assert.equal([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Commands"), undefined);
+  await act(async () => { actionsBtn.click(); });
 
   // 3. Typing complete "/clear" + single Enter executes immediately (ARGUS-03).
   await setVal("");

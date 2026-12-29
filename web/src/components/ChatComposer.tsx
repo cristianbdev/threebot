@@ -33,7 +33,7 @@ import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
-import { activeSlashQuery, applySlashCommand, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuMatch } from "../lib/slashCommands";
+import { activeSlashQuery, applySlashCommand, previewSlashMenuOpen, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuContext, type SlashMenuMatch } from "../lib/slashCommands";
 import { matchingPromptSuggestion, watchPromptSuggestion, type PromptSuggestion } from "../lib/promptSuggestion";
 import "../mobile-chat.css";
 import { useT } from "../i18n";
@@ -180,21 +180,36 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
       current.abort?.(reason);
     }
   }, []);
-  const hasSlashCommands = freshOn || (sideChatsOn && !embedded) || goalSupport === "supported";
+  const slashMenuCtx = useMemo<SlashMenuContext>(
+    () => ({
+      freshOn,
+      sideChatsOn,
+      embedded,
+      hasAttachments: atts.length > 0,
+      driver: activeDriver,
+      goalSupport,
+      goal: null,
+      goalDriver: null,
+    }),
+    [freshOn, sideChatsOn, embedded, atts.length, activeDriver, goalSupport],
+  );
+  const canOpenSlashCommands = useMemo(
+    () => previewSlashMenuOpen(text, slashMenuCtx) !== null,
+    [text, slashMenuCtx],
+  );
   const openSlashMenu = () => {
     slashDismissed.current = null;
     const cur = draft.getSnapshot().text;
-    const alreadySlashed = cur.trimStart().startsWith("/");
-    const next = alreadySlashed ? cur : cur ? `/ ${cur}` : "/";
-    if (next !== cur) setText(next);
+    const plan = previewSlashMenuOpen(cur, slashMenuCtx);
+    if (!plan) return;
+    if (plan.nextText !== cur) setText(plan.nextText);
     requestAnimationFrame(() => {
       const el = ta.current;
       if (!el) return;
       focus.onPointerDown(el);
       el.focus({ preventScroll: true });
-      const pos = alreadySlashed ? next.length : 1;
-      el.setSelectionRange(pos, pos);
-      recomputeSlash(next, pos);
+      el.setSelectionRange(plan.caret, plan.caret);
+      recomputeSlash(plan.nextText, plan.caret);
     });
   };
   // The screen's own lines in the composer's menu; the files belong to the shared component.
@@ -202,7 +217,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     ...(threadId && !embedded && !inVoiceChat && !listening && !transcribing && !running && !text.trim() && !atts.length
       ? [{ key: "voice-chat", label: t("chat.voice.startCall"), icon: AudioLines, onSelect: () => { cancelDictation("voice-chat"); onVoiceChat(); } }] : []),
     ...(!embedded ? [{ key: "teach-task", label: t("chat.composer.teach"), icon: GraduationCap, onSelect: teachTask }] : []),
-    ...(hasSlashCommands ? [{ key: "commands", label: t("chat.composer.slash.menuAction"), icon: Terminal, onSelect: openSlashMenu }] : []),
+    ...(canOpenSlashCommands ? [{ key: "commands", label: t("chat.composer.slash.menuAction"), icon: Terminal, onSelect: openSlashMenu }] : []),
     ...(sideChatsOn ? [{ key: "side-chat", label: t("chat.composer.sideChat"), icon: MessageCircle, onSelect: () => void startSideChat(bot, threadId!) }] : []),
     ...(freshOn && !fresh ? [{ key: "start-fresh", label: t("chat.composer.startFresh"), icon: Eraser, onSelect: startFresh }] : []),
   ];
