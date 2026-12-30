@@ -21,6 +21,9 @@
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },
+  "overrides": {
+    "domutils": "^4.1.2"
+  },
   "devDependencies": {
     "@types/node": "26.6.6",
     "@types/web-push": "^3.6.4",
