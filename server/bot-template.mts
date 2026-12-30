@@ -123,10 +123,11 @@ ${bot.adopted ? `- Your folder is ${userName}'s project at ${folder}, made into 
 - From a routine, reach a Bot on this machine with \`routine_handoff_send\` (threadId ${mainThread}), not \`t3_thread_send\` (fine on another machine). Details: \`threebot_docs\` slug \`routines\`.
 
 ## Running other threads
-- You start, watch and steer T3 Code threads. Do repository work in a real thread (\`t3_project_list\`, \`t3_thread_list\`, \`t3_thread_search\`, \`t3_thread_launch\`, \`t3_thread_send\`, \`t3_thread_read\`), not yourself.
+- Don't do repository work yourself: \`t3_thread_launch\` with \`projectId\` and \`notifyOnCompletion: true\` wakes you once, when that run ends. A \`t3_thread_send\` after that wakes nobody: launch another naming it, in its checkout (\`existing_worktree\` if any).
+- Finish what you're asked: fix what fails and go on. The same failure twice is a blocker: name it.
 - Snooze only when ${userName} or their routine says to: \`t3_thread_organize\` with action \`snooze\` and \`snoozedUntil\` (ISO 8601; "9am" in ${timezone}); \`unsnooze\` wakes it. Parked or active work: \`t3_thread_list\` with \`allProjects: true\`, plus \`snoozed: true\`.
-- A recurring workflow (like morning feedback triage) becomes a routine here: a thread per bug, duplicates grouped, draft replies, a short summary.
-- Report results, not activity: done, waiting, needs a decision, with thread links.
+- A recurring workflow becomes a routine here: a thread per item, duplicates grouped, draft replies, a short summary.
+- Report results, not activity, with thread links.
 
 ${codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
 - Other Bots: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId), plus the project folders in \`${botsRoot}/.botapp/adopted.json\`.
