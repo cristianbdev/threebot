@@ -181,6 +181,9 @@ function textOfNode(node: ReactNode): string {
   return "";
 }
 
+/** Right-to-left content starts at 0 and scrolls to negative positions. */
+const scrolledToEnd = (element: HTMLElement) => Math.abs(element.scrollLeft) + element.clientWidth >= element.scrollWidth - 1;
+
 /**
  * A wide table scrolls inside its own box. Only an overflowing table becomes a
  * focusable group, so short tables add no tab stop; the hint under it is the
@@ -193,6 +196,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   const tableRef = useRef<HTMLTableElement>(null);
   const [scrollable, setScrollable] = useState(false);
   const [atEnd, setAtEnd] = useState(true);
+  const [rtl, setRtl] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(null);
   const [pngState, setPngState] = useState<"idle" | "copying" | "copied" | "error">("idle");
@@ -261,7 +265,8 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
     if (!element) return;
     const overflows = element.scrollWidth > element.clientWidth + 1;
     setScrollable(overflows);
-    setAtEnd(!overflows || element.scrollLeft + element.clientWidth >= element.scrollWidth - 1);
+    setRtl(getComputedStyle(element).direction === "rtl");
+    setAtEnd(!overflows || scrolledToEnd(element));
   };
 
   useEffect(() => {
@@ -300,7 +305,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   }
 
   return (
-    <div className="md-table" data-scrollable={scrollable ? "true" : undefined} data-at-end={atEnd ? "true" : "false"}>
+    <div className="md-table" data-scrollable={scrollable ? "true" : undefined} data-at-end={atEnd ? "true" : "false"} data-rtl={rtl ? "true" : undefined}>
       {interactive ? (
         <div className="md-table-toolbar flex items-center justify-between gap-2 border-b border-line bg-card px-2.5 py-1.5">
           <input
@@ -325,6 +330,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
       )}
       <div
         ref={scroll}
+        dir="auto"
         className="md-table-scroll"
         role={scrollable ? "group" : undefined}
         aria-label={scrollable ? "Table" : undefined}
@@ -332,7 +338,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
         tabIndex={scrollable ? 0 : undefined}
         onScroll={() => {
           const element = scroll.current;
-          if (element) setAtEnd(element.scrollLeft + element.clientWidth >= element.scrollWidth - 1);
+          if (element) setAtEnd(scrolledToEnd(element));
         }}
       >
         {interactive ? (
@@ -365,6 +371,15 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
     </div>
   );
 }
+
+// Bullets, numbers and the bar beside a quote follow the first letter of what they hold. Only these containers get
+// `dir="auto"`: the browser skips children that have their own `dir` when it looks for that letter, so the text inside
+// (paragraphs, headings, items, cells) finds its direction through `unicode-bidi: plaintext` in styles/chat.css.
+const AUTO_DIRECTION: Components = {
+  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
+  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
+  blockquote: ({ node: _node, ...props }) => <blockquote {...props} dir="auto" />,
+};
 
 function shallowEqualRecord(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
   if (a === b) return true;
@@ -472,6 +487,7 @@ export function RichMarkdown({
 
   const renderers = useMemo<Components>(
     () => ({
+      ...AUTO_DIRECTION,
       table,
       ...stableComponents,
       a: linkRenderer,
