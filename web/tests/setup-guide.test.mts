@@ -195,7 +195,7 @@ test("boots into T3 Code setup when needsT3Setup is true and advances after POST
         t3Reachable: true,
         t3Version: "0.1.16",
         platform: "win32",
-        task: { state: "done", step: "ready", message: "Connected to T3 Code.", error: null },
+        task: { state: "done", step: "ready", message: "Connected to T3 Code.", error: null, temporary: ["Failed to connect to bus"] },
       });
     }
     return base(url, init);
@@ -220,6 +220,15 @@ test("boots into T3 Code setup when needsT3Setup is true and advances after POST
   assert.equal(setupPosts, 1);
   assert.equal(app.useApp.getState().needsT3Setup, false);
   assert.equal(connects, 1, "should connect T3 WebSocket immediately after setup completes");
+
+  // An AI account that is already signed in skips the provider step, but not the news that T3 Code won't last.
+  providerConfig = { providers: [{ instanceId: "codex", driver: "codex", displayName: "Codex", enabled: true, status: "ready", auth: { status: "authenticated" }, models: [{ slug: "sample", name: "Sample" }] }] };
+  await app.act(async () => {
+    app.applyServerConfig(providerConfig);
+    await flush();
+  });
+  assert.match(document.body.textContent ?? "", /ready to create your first Bot/);
+  assert.match(document.body.textContent ?? "", /Failed to connect to bus/);
 });
 
 test("guides provider setup when T3 has no ready providers and unlocks first Bot once a provider is ready", async () => {

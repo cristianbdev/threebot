@@ -446,6 +446,9 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
           </section>
         )}
 
+        {/* Past step 1, whichever step that is: a provider already signed in skips step 2. */}
+        {activeStep !== 1 && status?.task.temporary && <div className="mt-6"><TemporaryT3Notice lines={status.task.temporary} /></div>}
+
         {/* Step 2: Connect an AI provider */}
         {activeStep === 2 && (
           <section className="mt-6">
@@ -460,7 +463,6 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
                 </div>
               </div>
             )}
-            {status?.task.temporary && <TemporaryT3Notice lines={status.task.temporary} />}
             {!providersLoaded && connection !== "open" ? (
               <div role="status" className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-card p-6 text-[13.5px] text-muted">
                 <Spinner size={15} /> Connecting to T3 Code…

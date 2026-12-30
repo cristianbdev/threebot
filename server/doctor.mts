@@ -230,7 +230,9 @@ export function evaluateDoctor(f: DoctorFacts): DoctorCheck[] {
     const where = f.t3.binary ? `t3 at ${f.t3.binary}` : "no `t3` on PATH";
     if (f.t3.reachable) {
       const details: string[] = [], fix: string[] = [];
-      const noToken = f.t3.token === "rejected" || f.t3.token === "missing", old = f.t3.version !== null && !versionAtLeast(f.t3.version, MIN_T3);
+      // A gateway someone starts themselves can get its token from their own .env or shell, which doctor doesn't see.
+      const elsewhere = f.t3.token === "missing" && !f.t3.tokenSaved && f.gateway.running && !f.service.installed;
+      const noToken = !elsewhere && (f.t3.token === "rejected" || f.t3.token === "missing"), old = f.t3.version !== null && !versionAtLeast(f.t3.version, MIN_T3);
       if (noToken) {
         details.push(f.t3.token === "rejected" ? "It no longer accepts Threebot's token, so your Bots can't run." : "Threebot has no token for it that it can read, so your Bots can't run.");
         const local = f.t3.loopback && f.t3.binary, service = f.service.installed;
@@ -244,6 +246,7 @@ export function evaluateDoctor(f: DoctorFacts): DoctorCheck[] {
         }
         if (!service) fix.push("Restart `threebot serve`: it reads the token when it starts");
       }
+      if (elsewhere) { details.push("This check can't find the token the running Threebot was started with. If your Bots answer, ignore this."); fix.push("If they don't: finish setup in Threebot on this machine"); }
       if (f.t3.token === "unreachable") details.push("It didn't say whether it accepts Threebot's token. Try again in a moment.");
       if (old) { details.push(`Threebot needs T3 Code ${MIN_T3} or newer.`); fix.push(`t3 update${f.t3.loopback ? "" : "   # on the T3 Code machine"}`); }
       checks.push({ id: "t3", title: "T3 Code", status: noToken ? "fail" : details.length ? "warn" : "ok",

@@ -50,7 +50,9 @@ test("a turned-away token, an old T3 Code and no signed-in provider are each sai
   const other = check(facts({ t3: { ...t3, token: "rejected", binary: null, providers: null }, service: { ...facts().service, installed: false } }), "t3").fix!.join("\n");
   assert.doesNotMatch(other, /threebot up/, "`up` would install a second T3 Code");
   assert.match(other, /Restart `threebot serve`/, "nothing else makes a running gateway read the new token");
-  assert.equal(check(facts({ t3: { ...t3, token: "missing", providers: null } }), "t3").status, "fail");
+  const missing = { ...t3, token: "missing" as const, tokenSaved: false, providers: null };
+  assert.equal(check(facts({ t3: missing }), "t3").status, "fail");
+  assert.equal(check(facts({ t3: missing, service: { ...facts().service, installed: false } }), "t3").status, "warn", "a source checkout keeps its token in its own .env");
   assert.equal(check(facts({ t3: { ...t3, token: "unreachable", providers: null } }), "t3").status, "warn");
   assert.equal(check(facts({ t3: { ...t3, version: "0.1.5" } }), "t3").status, "warn");
   for (const version of ["0.1.6", "0.1.6-nightly.20260901.1", null]) assert.equal(check(facts({ t3: { ...t3, version } }), "t3").status, "ok");
