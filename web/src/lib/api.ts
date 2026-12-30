@@ -355,10 +355,12 @@ export const api = {
     req<{ bot: Bot; threadId: string; projectId: string; target: { environmentId: string; label: string } }>(`/api/bots/${encodeURIComponent(slug)}/failover`, { method: "POST", body: JSON.stringify(input) }),
   snapshotBot: (slug: string) =>
     req<{ ok: boolean; bytes?: number; reason?: string }>(`/api/bots/${encodeURIComponent(slug)}/snapshot`, { method: "POST", body: "{}" }),
-  clusterStatus: () => req<ClusterPrimaryAddress & { enabled: boolean; clusterId?: string; peers: Array<{ id: string; label: string; url: string; lastSyncedAt: string | null; lastError: string | null; lastDiagnostic?: PeerDiagnostic | null }>; activeJoinCode?: { expiresAt: string } | null }>("/api/cluster/status", { cache: "no-store" }),
+  clusterStatus: () => req<ClusterPrimaryAddress & { enabled: boolean; clusterId?: string; peers: Array<{ id: string; label: string; url: string; lastSyncedAt: string | null; lastError: string | null; lastDiagnostic?: PeerDiagnostic | null }>; deletionQuestions?: Array<{ bot: string; by: string; count: number }>; activeJoinCode?: { expiresAt: string } | null }>("/api/cluster/status", { cache: "no-store" }),
   clusterCreateJoinCode: () => req<ClusterPrimaryAddress & { code: string; expiresAt: string; clusterId: string }>("/api/cluster/join-code", { method: "POST", body: "{}" }),
   clusterJoin: (peerUrl: string, code: string) => req<{ clusterId: string; peer: { id: string; label: string; url: string }; synced: { pulled: number; pushed: number; error?: string; diagnostic?: PeerDiagnostic } }>("/api/cluster/join", { method: "POST", body: JSON.stringify({ peerUrl, code }) }),
   clusterSync: () => req<{ results: Array<{ peer: string; pulled: number; pushed: number; error?: string; diagnostic?: PeerDiagnostic }> }>("/api/cluster/sync", { method: "POST", body: "{}" }),
+  clusterDeletionFiles: (bot: string, by: string) => req<{ files: Array<{ path: string; sha256: string }> }>(`/api/cluster/deletion-questions?${new URLSearchParams({ bot, by })}`, { cache: "no-store" }),
+  clusterAnswerDeletions: (bot: string, answer: "delete" | "keep", files: ReadonlyArray<{ path: string; sha256: string }>) => req<{ done: number; left: number }>("/api/cluster/deletion-questions", { method: "POST", body: JSON.stringify({ bot, answer, files }) }),
   clusterRemovePeer: (peer: string) => req<{ peers: Array<{ id: string; label: string; url: string }> }>("/api/cluster/peers", { method: "DELETE", body: JSON.stringify({ peer }) }),
 };
 

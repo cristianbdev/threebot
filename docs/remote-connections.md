@@ -165,6 +165,19 @@ Join from the computer with the **empty** Vault. A node with no Vault yet adopts
 
 After joining, nodes sync on their own; **Sync now** syncs immediately. To make your phone follow whichever node is up, add the [shared failover URL](#shared-failover-url).
 
+## Files you delete
+
+A file you delete from a Bot's `library/` stays deleted on that computer: sync doesn't bring it back. Your other computers keep their copies until you decide. After a few minutes, **Settings → Machines** on each of them asks, for example: "12 files were deleted from Ada's library on Laptop. Delete them here too?" **Show files** lists them.
+
+- **Delete here too** removes the copies on the computer you are looking at. It moves them to `sync-trash/` in the hidden `.botapp` folder next to that computer's Bots, and they stay there for 30 days on which it syncs. To get a file back, move it to its old place in `library/`.
+- **Keep and bring back** cancels the deletion. The files return to every computer where they are gone, even if you had already deleted them there too.
+
+Until you answer, nothing changes, and the computers differ. A newer edit on another computer beats the deletion and brings the file back, and so does putting the file back yourself. If you rename a file, the others get the new name and ask about the old one. If you change only capitals in a name, the old name comes back once; delete it again then.
+
+Deletions are remembered for a year. A question that nobody answers in that time ends, and the file returns. If the whole `library/` folder is missing or replaced, sync takes that for a lost disk and fills it again, except with files you had deleted before. A computer that runs Threebot 0.1.70 or older keeps its copies and doesn't ask, but no longer brings files back to updated ones.
+
+Everything else (memory, skills, the Vault and whole Bots) is still only copied: if you delete it on one computer, the next sync brings it back.
+
 ## Troubleshooting
 
 ### Threebot unreachable (HTTP 502)

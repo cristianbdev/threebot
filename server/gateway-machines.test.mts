@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -248,6 +249,76 @@ test("cluster peers import SQLite snapshots live, debounce local writes and reta
     right = await start(rightHome, { THREEBOT_REMOTE_ONLY: "1" });
     assert.deepEqual((await right.request("/api/projects")).items, []);
     assert.equal((await right.request("/api/rooms")).rooms[0].name, "Renamed room");
+    } finally { await right.stop(); }
+  } finally { await left.stop(); }
+});
+
+test("a peer can say what was deleted, but only somebody signed in can have it deleted here too", async (t) => {
+  const root = await home(t);
+  const token = "t".repeat(64);
+  await writeFile(path.join(root, "bots/.botapp/machines/cluster.json"), JSON.stringify({ clusterId: "c", clusterToken: token, peers: [] }));
+  const gateway = await start(root, { THREEBOT_REMOTE_ONLY: "1", BOT_PASSWORD: "correct horse battery" });
+  try {
+    const status = async (route: string, method: string, headers: Record<string, string> = {}) =>
+      (await fetch(`${gateway.url}/api/cluster/${route}`, { method, headers: { connection: "close", "content-type": "application/json", ...headers }, ...(method === "POST" ? { body: "{}" } : {}) })).status;
+    const authorization = `Bearer ${token}`;
+    assert.equal(await status("manifest", "GET", { authorization }), 200);
+    assert.equal(await status("deletions", "POST", { authorization }), 200);
+    assert.equal(await status("deletions", "POST"), 401);
+    for (const headers of [{}, { authorization }] as Array<Record<string, string>>) {
+      assert.equal(await status("deletion-questions?bot=ada", "GET", headers), 401);
+      assert.equal(await status("deletion-questions", "POST", headers), 401);
+    }
+    assert.equal(await status("deletion-questions", "POST", { origin: "https://elsewhere.example" }), 403);
+  } finally { await gateway.stop(); }
+});
+
+test("a file deleted on one computer is asked about on the other, and goes to its trash or comes back as answered", async (t) => {
+  const leftHome = await home(t), rightHome = await home(t);
+  const library = (root: string) => path.join(root, "bots/ada/library");
+  await mkdir(path.join(leftHome, "bots/ada/.bot"), { recursive: true });
+  await writeFile(path.join(leftHome, "bots/ada/.bot/bot.json"), JSON.stringify({ name: "Ada", label: "Finds things", createdAt: "2026-01-01T00:00:00.000Z" }));
+  await mkdir(library(leftHome));
+  for (const name of ["one.md", "two.md"]) await writeFile(path.join(library(leftHome), name), name);
+  const left = await start(leftHome, { THREEBOT_REMOTE_ONLY: "1" });
+  try {
+    const right = await start(rightHome, { THREEBOT_REMOTE_ONLY: "1" });
+    try {
+      const sync = async () => { for (const side of [left, right, left]) for (const { error } of (await side.request("/api/cluster/sync", "POST")).results) assert.equal(error, undefined); };
+      const { code } = await left.request("/api/cluster/join-code", "POST");
+      await right.request("/api/cluster/join", "POST", { peerUrl: left.url, code });
+      await sync();
+      for (const name of ["one.md", "two.md"]) await rm(path.join(library(leftHome), name));
+      await sync();
+      assert.deepEqual(await readdir(library(leftHome)), [], "nothing comes back in the first minute either");
+
+      // The entries come from a third computer here, so that this test doesn't have to wait that minute.
+      const { clusterToken } = JSON.parse(await readFile(path.join(leftHome, "bots/.botapp/machines/cluster.json"), "utf8"));
+      const entries = await Promise.all(["one.md", "two.md"].map(async (name, i) => ({
+        id: String(i).repeat(32), path: `ada/library/${name}`, sha256: createHash("sha256").update(name).digest("hex"), mtimeMs: (await stat(path.join(library(rightHome), name))).mtimeMs, at: Date.now(), by: "Laptop",
+      })));
+      const sent = await fetch(`${right.url}/api/cluster/deletions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${clusterToken}`, connection: "close" }, body: JSON.stringify({ deletions: entries }) });
+      assert.equal(sent.status, 200);
+      await sync();
+      const questions = async () => (await right.request("/api/cluster/status")).deletionQuestions;
+      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", count: 2 }]);
+      const { files } = await right.request("/api/cluster/deletion-questions?bot=ada&by=Laptop");
+      assert.deepEqual(files, entries.map(({ path: rel, sha256 }) => ({ path: rel, sha256 })));
+
+      const answer = async (body: unknown) => {
+        const response = await fetch(`${right.url}/api/cluster/deletion-questions`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) });
+        return [response.status, await response.json()] as const;
+      };
+      for (const body of [{}, { bot: "../ada", answer: "delete", files }, { bot: "ada", answer: "forget", files }, { bot: "ada", answer: "delete" }, { bot: "ada", answer: "delete", files: [null] }]) assert.equal((await answer(body))[0], 400, JSON.stringify(body));
+      const other = { path: "ada/library/../.bot/bot.json", sha256: files[0].sha256 };
+      assert.deepEqual(await answer({ bot: "ada", answer: "delete", files: [files[0], other] }), [200, { done: 1, left: 1 }]);
+      assert.deepEqual(await readdir(library(rightHome)), ["two.md"]);
+      assert.ok((await readdir(path.join(rightHome, "bots/.botapp/sync-trash"), { recursive: true })).some((name) => name.split(path.sep).join("/").endsWith("/ada/library/one.md")));
+      const [entry] = (await right.request("/api/audit")).entries;
+      assert.deepEqual([entry.action, entry.details], ["cluster.library_deletions", { answer: "delete", done: 1, left: 1 }]);
+      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", count: 1 }]);
+      assert.deepEqual(await answer({ bot: "ada", answer: "keep", files: [files[1]] }), [200, { done: 1, left: 0 }]);
+      assert.deepEqual(await questions(), []);
     } finally { await right.stop(); }
   } finally { await left.stop(); }
 });
