@@ -96,6 +96,9 @@ export type ThreadMeta = { reactions: Record<string, string[]>; voiceCalls: { at
 
 export type GithubFeedbackMode = "ask" | "background" | "off";
 
+/** What a save may send. Each rule list is saved on its own, so one never overwrites the other with an older copy. */
+export type SettingsPatch = Partial<Omit<Settings, "rules">> & { rules?: Partial<Settings["rules"]> };
+
 export type Settings = {
   userName: string;
   theme: "system" | "light" | "dark";

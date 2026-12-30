@@ -26,11 +26,12 @@ import {
   RequestSeal,
   RuleActionMenu,
   secretReceiptFromItem,
-  type ApprovalRulePayload,
+  type RulePolicy,
 } from "./RequestReceipt";
 import { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread } from "./ChatRows";
 import { useT } from "../i18n";
-import { saveApprovalRule } from "../lib/api";
+import { approvalRules } from "../lib/api";
+import { alwaysAskLine } from "../../../shared/approval-rules.mts";
 
 export { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread };
 
@@ -96,12 +97,12 @@ export function ResponseFeedback({ pending, state }: { pending: boolean; state: 
 }
 
 // ---------- approval ----------
-type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string; bot: string };
+type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string };
 export function ApprovalCard(props: ApprovalProps) {
   return <ApprovalRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />;
 }
 
-function ApprovalRequestCard({ entry, threadId, bot }: ApprovalProps) {
+function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const t = useT();
   const { item, request } = entry;
   const status = requestStatus(item, request);
@@ -130,9 +131,10 @@ function ApprovalRequestCard({ entry, threadId, bot }: ApprovalProps) {
               ? t("cards.status.allowed")
               : t("cards.status.resolved");
   const act = (decision: ApprovalDecision) => response.send(() => respondRequest(threadId, request?.id ?? item.requestId, decision));
-  const saveRule = async (payload: ApprovalRulePayload) => {
-    await saveApprovalRule({ policy: payload.policy, bot, requestKind: item.requestKind, title: item.title ?? undefined, prompt: item.prompt ?? undefined, reason: item.reason ?? undefined, appName: item.appName ?? undefined, summary: item.summary ?? undefined, fullAccessOverride: item.fullAccessOverride ?? undefined, driver: item.nativeItemRef?.driver ?? item.driver ?? undefined });
-    toast(payload.policy === "allow" ? t("cards.approval.savedAlwaysRule") : t("cards.approval.savedNeverRule"));
+  const saveRule = async (policy: RulePolicy) => {
+    if (policy === "allow") await approvalRules.save({ threadId, requestId: request?.id ?? item.requestId, prompt: item.prompt ?? "", reason: item.reason ?? undefined });
+    else useApp.setState({ settings: await approvalRules.alwaysAsk(alwaysAskLine(item) ?? "") });
+    toast(policy === "allow" ? t("cards.approval.savedAlwaysRule") : t("cards.approval.neverRuleAdded"));
   };
   const body = (
     <div className="wrap-anywhere">
@@ -164,20 +166,7 @@ function ApprovalRequestCard({ entry, threadId, bot }: ApprovalProps) {
           </Pill>
           {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
         </div>)}
-        <RuleActionMenu
-          requestKind={item.requestKind}
-          title={item.title}
-          prompt={item.prompt}
-          reason={item.reason}
-          appName={item.appName}
-          summary={item.summary}
-          fullAccessOverride={item.fullAccessOverride}
-          driver={item.nativeItemRef?.driver ?? item.driver}
-          requestId={request?.id ?? item.requestId}
-          bot={bot}
-          disabled={response.disabled}
-          onSaveRule={saveRule}
-        />
+        <RuleActionMenu card={item} disabled={response.disabled} onSaveRule={saveRule} />
       </div>
       <ResponseFeedback pending={pending} state={response.state} />
     </CardShell>

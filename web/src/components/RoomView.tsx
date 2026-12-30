@@ -394,7 +394,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                   <span className="text-[11px] text-faint"><MessageTime at={row.at} /> · {t("rooms.needsYouInline")}</span>
                 </div>
                 {row.entry.kind === "approval"
-                  ? <ApprovalCard entry={row.entry} threadId={row.threadId} bot={row.member.slug} />
+                  ? <ApprovalCard entry={row.entry} threadId={row.threadId} />
                   : row.entry.kind === "question"
                     ? <QuestionCard entry={row.entry} threadId={row.threadId} />
                     : row.entry.kind === "card"

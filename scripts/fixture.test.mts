@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ADOPT_REPO, createFixture, gatewayInvocation, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
-import { APPROVAL_OPTIONS, DUMMY_SECRET, LATEST_T3_IDS, THREAD_GROUP, THREAD_GROUPS_OFF, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_ICON_PNG, MCP_ICON_SVG, MCP_SIGN_IN_URL, SECRET_FIELDS, TOPIC_TITLES, fixtureReleases } from './fixture-scenarios.mts';
+import { APPROVAL_OPTIONS, DUMMY_SECRET, LATEST_T3_IDS, THREAD_GROUP, THREAD_GROUPS_OFF, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_ICON_PNG, MCP_ICON_SVG, MCP_SIGN_IN_URL, SECRET_FIELDS, TOPIC_TITLES, CODEX_APPROVAL, fixtureReleases } from './fixture-scenarios.mts';
 import { tokenForBot } from '../server/bot-token.mts';
 import { T3Client } from '../server/t3rpc.mts';
 import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor.mts';
@@ -1660,6 +1660,35 @@ test('a Petdex avatar survives saving and reloading, and clearing removes it and
     await fixture.request(`/api/bots/${bot}`, 'PUT', { avatarImage: null, avatarPetdex: null });
     const cleared = (await fixture.request('/api/bots')).body.bots.find((b: Json) => b.slug === bot);
     assert.deepEqual([cleared.avatarImage, cleared.avatarPetdex], [null, null]);
+  } finally { await fixture.close(); }
+});
+
+test("codex-approval scenario: 'Always' answers the card it was saved from, and the rule can be deleted beside a Settings save", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'codex-approval' });
+  try {
+    const { requestId, command, cwd } = CODEX_APPROVAL;
+    const save = (prompt: string) => fixture.request('/api/approval-rules', 'POST', { threadId: 'thread-alpha', requestId, prompt });
+    const rules = async () => (await fixture.request('/api/approval-rules')).body.rules;
+    const decisions = async () => (await fixture.request('/t3/fixture/interactions')).body.decisions;
+    // The gateway may still be opening its T3 stream, which is what tells it whose thread this is.
+    let saved = await save(`${command}\ncwd ${cwd}`);
+    for (let i = 0; i < 100 && saved.status === 409; i++) { await new Promise((resolve) => setTimeout(resolve, 50)); saved = await save(`${command}\ncwd ${cwd}`); }
+    assert.equal(saved.status, 200);
+    for (let i = 0; i < 100 && !(await decisions()).length; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(await decisions(), ['accept']);
+    const [{ id, ...rule }] = await rules();
+    assert.deepEqual(rule, { bot: 'alpha', command, cwd, reason: '', paused: false });
+    assert.equal((await save(`${command}\ncwd ${cwd}`)).status, 409, 'an answered card saves nothing more');
+    const entry = (await fixture.request('/api/audit')).body.entries.find((audit: Json) => audit.action === 'approval.auto');
+    assert.deepEqual([entry.botSlug, entry.target, entry.status], ['alpha', command, 'ok']);
+
+    // Settings saves one list at a time and never carries, or drops, a rule from a card.
+    assert.equal((await fixture.request('/api/settings/always-ask', 'POST', { line: 'command: npm publish' })).status, 200);
+    const settings = await fixture.request('/api/settings', 'PUT', { rules: { allowWithoutAsking: ['Emails to my team'] } });
+    assert.deepEqual([settings.status, settings.body.rules], [200, { alwaysAsk: ['command: npm publish'], allowWithoutAsking: ['Emails to my team'] }]);
+    assert.equal((await rules())[0].paused, true, 'Always Ask gained a line');
+    assert.equal((await fixture.request(`/api/approval-rules/${id}`, 'DELETE')).status, 200);
+    assert.deepEqual(await rules(), []);
   } finally { await fixture.close(); }
 });
 

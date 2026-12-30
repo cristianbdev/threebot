@@ -4,12 +4,13 @@
 // with one-time fallback migration from `.bot/bot.json`, so a bot editing its own `.bot/bot.json`
 // can never escalate permissions or strip guardrails.
 import { createHmac, randomBytes } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { isPathInside, writeInside } from "./fs-safe.mts";
 import { safeEqual } from "./safe-equal.mts";
+import type { ApprovalRule } from "../shared/approval-rules.mts";
 
 export const BOT_POLICY_FIELDS = [
   "executorApproval",
@@ -40,6 +41,11 @@ export interface BotPolicy {
   trustedModel?: TrustedModel;
   alwaysRules?: string[];
   neverRules?: string[];
+  /**
+   * What "Always" on an approval card saved. Deliberately not a BOT_POLICY_FIELDS entry: it is only ever
+   * written by updateApprovalRules, never by a Bot patch or migrated from a Bot's own `.bot/bot.json`.
+   */
+  approvalRules?: ApprovalRule[];
   updatedAt?: string;
 }
 
@@ -281,6 +287,40 @@ async function loadOrCreatePolicyKey(keyFile: string, options: { create: boolean
   }
 }
 
+/** The policies in a stored file, once its signature checks out. Throws on anything else. */
+function verifiedPolicies(raw: string, key: Buffer): Record<string, BotPolicy> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new BotPolicyIntegrityError("bot-policies.json is not valid JSON.");
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new BotPolicyIntegrityError("bot-policies.json must be a JSON object.");
+  }
+
+  const env = parsed as Partial<StoredPolicyEnvelope>;
+  if (env.version !== 1 || typeof env.mac !== "string" || typeof env.updatedAt !== "string") {
+    throw new BotPolicyIntegrityError("bot-policies.json is missing version, updatedAt, or HMAC signature.");
+  }
+  if (!env.policies || typeof env.policies !== "object" || Array.isArray(env.policies)) {
+    throw new BotPolicyIntegrityError("bot-policies.json policies map is invalid.");
+  }
+
+  const expectedMac = computeMac(key, {
+    version: 1,
+    policies: env.policies,
+    updatedAt: env.updatedAt,
+  });
+  if (!safeEqual(env.mac, expectedMac)) {
+    throw new BotPolicyIntegrityError(
+      "bot-policies.json failed HMAC integrity verification (file was tampered with or key changed).",
+    );
+  }
+  return env.policies;
+}
+
 /** Return the list of protected fields in `.bot/bot.json` that diverge from the gateway-owned policy. */
 export function detectBotJsonTampering(
   gatewayPolicy: BotPolicy,
@@ -419,41 +459,13 @@ export function createBotPolicyStore(options: BotPolicyStoreOptions = {}) {
       return cache;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      throw new BotPolicyIntegrityError("bot-policies.json is not valid JSON.");
-    }
-
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new BotPolicyIntegrityError("bot-policies.json must be a JSON object.");
-    }
-
-    const env = parsed as Partial<StoredPolicyEnvelope>;
-    if (env.version !== 1 || typeof env.mac !== "string" || typeof env.updatedAt !== "string") {
-      throw new BotPolicyIntegrityError("bot-policies.json is missing version, updatedAt, or HMAC signature.");
-    }
-    if (!env.policies || typeof env.policies !== "object" || Array.isArray(env.policies)) {
-      throw new BotPolicyIntegrityError("bot-policies.json policies map is invalid.");
-    }
-
-    const expectedMac = computeMac(key, {
-      version: 1,
-      policies: env.policies,
-      updatedAt: env.updatedAt,
-    });
-    if (!safeEqual(env.mac, expectedMac)) {
-      throw new BotPolicyIntegrityError(
-        "bot-policies.json failed HMAC integrity verification (file was tampered with or key changed).",
-      );
-    }
-
+    const policies = verifiedPolicies(raw, key);
     const loaded: Record<string, BotPolicy> = Object.create(null);
-    for (const [slug, policy] of Object.entries(env.policies)) {
+    for (const [slug, policy] of Object.entries(policies)) {
       if (!SLUG_RE.test(slug)) continue;
       loaded[slug] = normalizePolicyInput(policy as Record<string, unknown>, { strict: false });
       if (typeof policy?.updatedAt === "string") loaded[slug].updatedAt = policy.updatedAt;
+      if (policy?.approvalRules) loaded[slug].approvalRules = policy.approvalRules;
     }
     cache = loaded;
     return cache;
@@ -520,6 +532,31 @@ export function createBotPolicyStore(options: BotPolicyStoreOptions = {}) {
         all[safeSlug] = next;
         await saveUnlocked(all);
         return structuredClone(next);
+      });
+    },
+
+    /**
+     * Each Bot's approval rules as they are on disk now, signature checked. Synchronous, so the caller can
+     * act on the answer before anything else runs. Throws when the file is there but can't be read or trusted.
+     */
+    readApprovalRules(): Map<string, ApprovalRule[]> {
+      if (!existsSync(file)) return new Map();
+      const key = signingKey ?? deriveSigningKey(readFileSync(keyFile));
+      const policies = verifiedPolicies(readFileSync(file, "utf8"), key);
+      return new Map(Object.entries(policies).map(([slug, policy]) => [slug, policy.approvalRules ?? []]));
+    },
+
+    /** The only way approval rules change: the person saving one from a card, or deleting one. */
+    async updateApprovalRules(slug: string, change: (rules: ApprovalRule[]) => ApprovalRule[]): Promise<void> {
+      const safeSlug = assertSlug(slug);
+      await withFileLock(file, async () => {
+        const all = await loadUnlocked();
+        if (!(safeSlug in all)) throw new BotPolicyValidationError("This Bot has no policy to save a rule in.");
+        const approvalRules = change(all[safeSlug].approvalRules ?? []);
+        if (approvalRules.length > MAX_RULES) throw new BotPolicyValidationError(`A Bot may have at most ${MAX_RULES} approval rules.`);
+        const next = Object.assign(Object.create(null) as Record<string, BotPolicy>, all);
+        next[safeSlug] = { ...all[safeSlug], approvalRules, updatedAt: now().toISOString() };
+        await saveUnlocked(next);
       });
     },
 

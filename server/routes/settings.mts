@@ -21,8 +21,10 @@ import { writeJson } from "../gateway-http.mts";
 import { localeFromRequest, tr } from "../i18n.mts";
 import { normalizeReleaseChannel, parseReleaseChannel, type ReleaseChannel } from "../release.mts";
 import { sameOriginRequest } from "../request-origin.mts";
+import type { AutoApprover } from "../auto-approve.mts";
+import type { BotPolicyStore } from "../bot-policy.mts";
 import type { GatewaySecretMasker } from "../secret-mask.mts";
-import { APPROVAL_RULE_PREFIX, approvalCardRefusal, approvalCardRule } from "../../shared/approval-rules.mts";
+import { alwaysAskStops, approvalRuleHoldsSecret } from "../../shared/approval-rules.mts";
 import { normalizeDomain, type createSiteIcons } from "../site-icons.mts";
 import type { createThreadMeta } from "../thread-meta.mts";
 import type { WatchdogSignal } from "../watchdog.mts";
@@ -311,6 +313,7 @@ export function createSettingsRoutes({
   onProfilesToggled,
   onGithubFeedbackChanged,
   onAgentsMdChanged,
+  approvalRules,
   isHttps,
   send,
   readBody,
@@ -350,6 +353,11 @@ export function createSettingsRoutes({
   onProfilesToggled: () => Promise<void>;
   onGithubFeedbackChanged?: (mode: GithubFeedbackMode) => void;
   onAgentsMdChanged: () => Promise<void>;
+  approvalRules: {
+    policyStore: Pick<BotPolicyStore, "readApprovalRules" | "updateApprovalRules">;
+    instanceOf: (slug: string) => string;
+    saveFromCard: AutoApprover["saveFromCard"];
+  };
   isHttps: (req: IncomingMessage) => boolean;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
@@ -448,20 +456,42 @@ export function createSettingsRoutes({
     return send(res, answer.status, answer.body, answer.status === 200 ? { "cache-control": "no-store" } : {});
   });
 
-  router.post("/api/settings/approval-rule", async ({ req, res }) => {
-    const input = await readBody(req);
-    if (!input || typeof input !== "object" || (input.policy !== "allow" && input.policy !== "deny")) return send(res, 400, { error: "Invalid approval rule" });
-    const card = { ...input, requestKind: typeof input.requestKind === "string" ? input.requestKind : "" };
-    if (approvalCardRefusal(card)) return send(res, 400, { error: "This action cannot be saved as a rule" });
-    const rule = approvalCardRule(card);
-    if (!rule) return send(res, 400, { error: "This action cannot be saved as a rule" });
+  // What "Always" on an approval card saved. They live in the signed policy file, not in settings.json: one is
+  // made only from a card T3 is showing, and deleting one never depends on the rest of a list being resent.
+  router.get("/api/approval-rules", async ({ res }) => {
+    const { alwaysAsk } = (await settingsStore.getSettings()).rules;
+    const rules = [...approvalRules.policyStore.readApprovalRules()].flatMap(([bot, saved]) => saved
+      .filter((rule) => rule.instance === approvalRules.instanceOf(bot))
+      .map((rule) => ({ id: rule.id, bot, command: rule.command, cwd: rule.cwd, reason: rule.reason, paused: alwaysAskStops(rule, alwaysAsk) })));
+    return send(res, 200, { rules }, { "cache-control": "no-store" });
+  });
+
+  router.post("/api/approval-rules", async ({ req, res }) => {
+    requireJson(req);
+    const { threadId, requestId, prompt, reason = "" } = await readBody(req) ?? {};
+    if (![threadId, requestId, prompt, reason].every((value) => typeof value === "string")) return send(res, 400, { error: "Invalid approval rule" });
+    if (!await approvalRules.saveFromCard({ threadId, requestId, prompt, reason })) return send(res, 409, { error: "This request can't be saved as a rule, so it keeps asking." });
+    return send(res, 200, { ok: true });
+  });
+
+  router.delete(/^\/api\/approval-rules\/([0-9a-f-]{36})$/, async ({ res, match }) => {
+    for (const [bot, saved] of approvalRules.policyStore.readApprovalRules()) {
+      if (saved.some((rule) => rule.id === match![1])) await approvalRules.policyStore.updateApprovalRules(bot, (rules) => rules.filter((rule) => rule.id !== match![1]));
+    }
+    return send(res, 200, { ok: true });
+  });
+
+  // "Never" on a card: one more Always Ask line, added to the list as it is now.
+  router.post("/api/settings/always-ask", async ({ req, res }) => {
+    requireJson(req);
+    const line = (await readBody(req))?.line;
+    if (typeof line !== "string" || !line.trim() || line.length > 1_000 || approvalRuleHoldsSecret(line)) return send(res, 400, { error: "Invalid rule" });
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
-      const bucket = input.policy === "deny" ? "alwaysAsk" : "allowWithoutAsking";
-      const existing = current.rules[bucket];
-      if (!existing.includes(rule)) await writeJson(settingsStore.settingsPath, { ...current, rules: { ...current.rules, [bucket]: [...existing, rule] } });
+      const next = { ...current, rules: { ...current.rules, alwaysAsk: [...new Set([...current.rules.alwaysAsk, line.trim()])] } };
+      await writeJson(settingsStore.settingsPath, next);
       await onAgentsMdChanged();
-      return send(res, 200, await settingsStore.getSettings());
+      return send(res, 200, next);
     });
   });
 
@@ -473,13 +503,9 @@ export function createSettingsRoutes({
     const patch = await readBody(req);
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
-      if (patch.rules && typeof patch.rules === "object") {
-        const lists = [patch.rules.alwaysAsk, patch.rules.allowWithoutAsking].flatMap((list) => Array.isArray(list) ? list : []);
-        if (lists.some((rule) => typeof rule === "string" && rule.trim().startsWith(APPROVAL_RULE_PREFIX.trim()))) {
-          return send(res, 400, { error: "Save approval card rules from the card, not settings." });
-        }
-      }
       const next: GatewaySettings = { ...current, ...patch };
+      // One list at a time: saving one never puts back an older copy of the other.
+      if (patch.rules) next.rules = { ...current.rules, ...patch.rules };
       if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
       if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
       if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);

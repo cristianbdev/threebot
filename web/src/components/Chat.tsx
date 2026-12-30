@@ -996,7 +996,7 @@ const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOp
         />
       );
     case "approval":
-      return <RetryableCard>{({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} bot={bot.slug} />}</RetryableCard>;
+      return <RetryableCard>{({ key, loading, failed }) => <ApprovalCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} />}</RetryableCard>;
     case "question":
       // Archived conversations pass no reply handler: they are read-only.
       return <RetryableCard>{({ key, loading, failed }) => <QuestionCard key={key} loading={loading} failed={failed} entry={entry} threadId={threadId} readOnly={!onReply} />}</RetryableCard>;

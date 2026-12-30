@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { approvalCardRefusal, approvalCardRule, approvalTarget } from "../../../shared/approval-rules.mts";
 import clsx from "clsx";
+import { alwaysAskLine, approvalRuleHoldsSecret, cardAction, type ApprovalCard } from "../../../shared/approval-rules.mts";
+import { useT } from "../i18n";
 import { Ban, Check, ChevronDown, Clock, KeyRound, MessageSquareCheck, ShieldBan, ShieldCheck, ShieldX, SlidersHorizontal } from "lucide-react";
 import { approvalDecision, questionAnswers, requestQuestions, requestStatus, secretLink, secretStatus, type ApprovalDecision, type RequestStatus } from "../lib/runtimeRequests";
-import { useT } from "../i18n";
 import type { RuntimeRequest, TurnItem } from "../lib/types";
 
 export type RequestKind = "approval" | "question" | "secret";
@@ -347,97 +347,13 @@ export function RequestReceipt({
 
 // ---------- RuleActionMenu ----------
 
+/** "Always" or "Never". */
 export type RulePolicy = "allow" | "deny";
 
-export type ApprovalRulePayload = {
-  /** "allow" (Always) or "deny" (Never). */
-  policy: RulePolicy;
-  /** Target persistence bucket for gateway settings/rule storage. */
-  bucket: "allowWithoutAsking" | "neverAllow";
-  /** Normalized matching pattern for gateway rule evaluation. */
-  pattern: string;
-  /** Approval request kind (e.g. "command", "file-change", "file-read", "permission"). */
-  requestKind: string;
-  /** Optional target detail extracted from command/tool input. */
-  target?: string;
-  requestId?: string;
-  createdAt: string;
-};
-
-export type BuildApprovalRuleInput = {
-  policy: RulePolicy;
-  requestKind?: string | null;
-  title?: string | null;
-  prompt?: string | null;
-  reason?: string | null;
-  appName?: string | null;
-  summary?: string | null;
-  fullAccessOverride?: string | null;
-  driver?: string | null;
-  target?: string | null;
-  requestId?: string;
-  bot?: string;
-  now?: () => string;
-};
-
-/**
- * Derives a clean, deterministic gateway rule payload for an "Always" or "Never" decision, or null
- * when the action can't be held as a rule: the gateway matches a rule verbatim against the line it
- * derives for a pending request, so a target that would have to be shortened, or that copies a
- * credential, a URL with a token, or a message body out of the card, is refused rather than stored.
- */
-/** The exact identifying text a card would save, or the explicit target for callers that carry one. */
-export function approvalRuleTarget(input: Pick<BuildApprovalRuleInput, "prompt" | "title" | "target">): string {
-  if (typeof input.target === "string" && input.target.trim()) return input.target;
-  return approvalTarget({ prompt: input.prompt ?? undefined, title: input.title ?? undefined });
-}
-
-function approvalCardInput(input: BuildApprovalRuleInput) {
-  return {
-    requestKind: cleanSingleLine(input.requestKind, 48) || "action",
-    ...(input.bot ? { bot: cleanSingleLine(input.bot, 64) } : {}),
-    title: input.title ?? undefined,
-    prompt: input.target ?? input.prompt ?? undefined,
-    reason: input.reason ?? undefined,
-    appName: input.appName ?? undefined,
-    summary: input.summary ?? undefined,
-    fullAccessOverride: input.fullAccessOverride ?? undefined,
-    driver: input.driver ?? undefined,
-  };
-}
-
-export function buildApprovalRulePayload(input: BuildApprovalRuleInput): ApprovalRulePayload | null {
-  const card = approvalCardInput(input);
-  if (approvalCardRefusal(card)) return null;
-  const pattern = approvalCardRule(card);
-  if (!pattern) return null;
-  const target = approvalTarget(card);
-  return {
-    policy: input.policy,
-    bucket: input.policy === "allow" ? "allowWithoutAsking" : "neverAllow",
-    pattern,
-    requestKind: card.requestKind,
-    ...(target ? { target } : {}),
-    ...(input.requestId ? { requestId: input.requestId } : {}),
-    createdAt: (input.now ?? (() => new Date().toISOString()))(),
-  };
-}
-
 export type RuleActionMenuProps = {
-  /** Approval metadata used to build the structured rule payload. */
-  requestKind?: string | null;
-  title?: string | null;
-  prompt?: string | null;
-  reason?: string | null;
-  appName?: string | null;
-  summary?: string | null;
-  fullAccessOverride?: string | null;
-  driver?: string | null;
-  target?: string | null;
-  requestId?: string;
-  bot?: string;
-  /** Emits the structured rule payload for gateway persistence. */
-  onSaveRule: (payload: ApprovalRulePayload) => void | Promise<void>;
+  /** The card as T3 sent it: which fields it has decides whether "Always" can cover it. */
+  card: ApprovalCard & { title?: unknown };
+  onSaveRule: (policy: RulePolicy) => void | Promise<void>;
   disabled?: boolean;
   /** Optional label for the compact trigger button (defaults to "Rules"). */
   label?: string;
@@ -445,26 +361,10 @@ export type RuleActionMenuProps = {
 };
 
 /**
- * Compact "Always" / "Never" action menu placed beside approval buttons so users can save
- * recurring allow/deny rules cleanly as structured gateway payloads.
+ * "Always" / "Never" beside the approval buttons. "Always" is offered only for a request a rule can match
+ * exactly (docs/approvals.md); for any other the menu says that it always asks.
  */
-export function RuleActionMenu({
-  requestKind,
-  title,
-  prompt,
-  reason,
-  appName,
-  summary,
-  fullAccessOverride,
-  driver,
-  target,
-  requestId,
-  bot,
-  onSaveRule,
-  disabled = false,
-  label = "Rules",
-  className,
-}: RuleActionMenuProps) {
+export function RuleActionMenu({ card, onSaveRule, disabled = false, label = "Rules", className }: RuleActionMenuProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<RulePolicy | null>(null);
@@ -496,26 +396,18 @@ export function RuleActionMenu({
     };
   }, [open]);
 
-  const card = useMemo(
-    () => ({ requestKind, title, prompt: target ?? prompt, reason, appName, summary, fullAccessOverride, driver, bot }),
-    [requestKind, title, prompt, target, reason, appName, summary, fullAccessOverride, driver, bot],
-  );
-  const refusal = useMemo(() => approvalCardRefusal(card), [card]);
-  const previewPattern = useMemo(
-    () => refusal ? null : buildApprovalRulePayload({ policy: "allow", ...card, requestId, bot })?.pattern ?? null,
-    [refusal, card, requestId],
-  );
+  const action = cardAction(card);
+  const line = alwaysAskLine(card);
+  const secret = approvalRuleHoldsSecret([line, ...Object.values(action ?? {})].join("\n"));
+  const can: Record<RulePolicy, boolean> = { allow: !!action && !secret, deny: !!line && !secret };
 
   const choose = async (policy: RulePolicy) => {
-    if (disabled || lockRef.current) return;
-    const payload = buildApprovalRulePayload({ policy, ...card, requestId, bot });
-    // Nothing to store: the menu says why, and these actions stay per-card.
-    if (!payload) return;
+    if (disabled || lockRef.current || !can[policy]) return;
     lockRef.current = true;
     setSaving(policy);
     setError(null);
     try {
-      await onSaveRule(payload);
+      await onSaveRule(policy);
       setOpen(false);
     } catch {
       setError("Couldn't save rule. Try again.");
@@ -534,8 +426,6 @@ export function RuleActionMenu({
   };
 
   const controlsDisabled = disabled || saving !== null;
-  // A rule that can't be stored exactly as it is shown is never offered, though the menu still opens to say why.
-  const actionsDisabled = controlsDisabled || previewPattern === null;
 
   return (
     <div ref={rootRef} className={clsx("rule-action-menu relative inline-flex", className)}>
@@ -566,15 +456,9 @@ export function RuleActionMenu({
           className="pop-in absolute right-0 bottom-full z-40 mb-1.5 w-[240px] max-w-[calc(100vw-32px)] rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
         >
           <div className="px-2 py-1 text-[11px] leading-4 text-muted">
-            {previewPattern
-              ? <span className="block truncate font-mono text-fg/80" title={previewPattern}>{previewPattern}</span>
-              : <span className="block">
-                  {refusal === "too_long" ? t("settings.permissions.ruleTooLong")
-                    : refusal === "empty" ? t("settings.permissions.ruleEmpty")
-                    : refusal === "multiline" ? t("settings.permissions.ruleMultiline")
-                    : refusal === "non_identifying" ? t("settings.permissions.ruleNonIdentifying")
-                    : t("settings.permissions.ruleSecret")}
-                </span>}
+            {can.allow
+              ? <span className="block font-mono text-fg/80 wrap-anywhere">{action!.command}<br />{action!.cwd}</span>
+              : <span className="block">{t(secret ? "settings.permissions.ruleSecret" : "settings.permissions.ruleAlwaysAsks")}</span>}
           </div>
 
           <div className="my-1 h-px bg-line" />
@@ -584,14 +468,14 @@ export function RuleActionMenu({
             type="button"
             role="menuitem"
             data-rule-policy="allow"
-            disabled={actionsDisabled}
+            disabled={controlsDisabled || !can.allow}
             onClick={() => void choose("allow")}
             className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
           >
             <ShieldCheck size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-success" />
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{saving === "allow" ? "Saving…" : "Always"}</span>
-              <span className="block text-[11.5px] text-muted">Allow matching actions automatically</span>
+              <span className="block text-[11.5px] text-muted">Allow this exact command for this Bot</span>
             </span>
           </button>
 
@@ -600,14 +484,14 @@ export function RuleActionMenu({
             type="button"
             role="menuitem"
             data-rule-policy="deny"
-            disabled={actionsDisabled}
+            disabled={controlsDisabled || !can.deny}
             onClick={() => void choose("deny")}
             className="mt-0.5 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-danger-text transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
           >
             <span aria-hidden="true" className="mt-0.5 shrink-0">{saving === "deny" ? <Ban size={14} /> : <ShieldBan size={14} />}</span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{saving === "deny" ? "Saving…" : "Never"}</span>
-              <span className="block text-[11.5px] text-muted">Deny matching actions automatically</span>
+              <span className="block text-[11.5px] text-muted">Add to Always Ask</span>
             </span>
           </button>
 

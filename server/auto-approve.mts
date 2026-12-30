@@ -1,35 +1,20 @@
-// Settings → Permissions → "Allow without asking", enforced.
+// "Always" on an approval card, enforced (threebot#597; what a rule covers is in docs/approvals.md).
 //
-// A rule saved from an approval card ("Always") is a versioned fingerprint of the card's action
-// (older plain `<kind>: <target>` lines stay guidance only), and until now it only went into each
-// Bot's managed AGENTS.md as prose: nothing answered a pending T3 request with it, so the same
-// tool asked again next time (threebot#597). Harnesses that offer only Allow once /
-// Deny, like Antigravity's MCP tools, have no native "always" to fall back on, so the gateway has to
-// be the one that answers.
+// This follows T3's shell stream (shared with push, routine history and model failover). When a Bot's
+// thread waits on an approval and that Bot has a saved rule, it reads the thread once and answers with
+// T3's own `runtime-request.respond` if a rule covers exactly that request.
 //
-// This watcher follows T3's shell stream (shared with push, routine history and model failover).
-// When a Bot's thread is waiting on an approval, it reads that one thread, and answers the request
-// with T3's own `runtime-request.respond` when — and only when — the line the card would have saved
-// for it is exactly one of the saved rules. Everything else is left asking:
+// Two things keep a rule from approving more than the person agreed to:
+// - `liveAction` accepts only a request T3 describes in full, and `matchingRule` compares it whole.
+// - Reading the thread is the last thing `handle` waits for. The settings, the rules and the decision
+//   come after it, synchronously, and the answer goes out in the same step. So a rule deleted, or an
+//   Always Ask line added, while T3 was answering is always seen.
 //
-// - an "always ask" rule for the same line wins over any allow rule;
-// - a rule that isn't a structured `<kind>: <target>` line (the prose rules Settings has always
-//   accepted) is guidance for the Bot's instructions and matches nothing;
-// - a request whose action a card can't express (no identifying prompt, an unsafe kind such as
-//   file-change, a credential, an unknown provider or an over-long field) is never matched;
-// - only versioned card rules are enforced; older plain rules stay guidance only;
-// - only approvals are answered: questions, secret cards, links and moves stay with the person;
-// - only threads a Bot owns are considered, and nothing is answered while Settings → Permissions →
-//   Approvals is "Full access", where the rules are already inactive.
-//
-// "Never" rules are not acted on: auto-declining a Bot's work is a different promise to make, and
-// the card's own Deny stays the person's decision.
+// Anything unreadable, missing or unfamiliar leaves the card with the person. So does a failed answer:
+// each request gets one attempt, since a retry could land on whatever T3 asks next under the same id.
 import { randomUUID } from "node:crypto";
 import type { AuditInput } from "./db.mts";
-import {
-  commandTexts, decideApprovalRule, isApprovalRequestKind, readRules, withCommandText,
-  type ApprovalTextItem, type CommandTextItem,
-} from "../shared/approval-rules.mts";
+import { approvalRuleHoldsSecret, cardAction, matchingRule, type ApprovalAction, type ApprovalCard, type ApprovalRule } from "../shared/approval-rules.mts";
 import { isProjectEnrichmentSnapshot, type SharedT3Streams, type StreamHandleLike } from "./t3-observations.mts";
 import { createThrottledLog, isTransientT3Error } from "./t3-transient.mts";
 
@@ -47,32 +32,58 @@ export type ShellThread = {
 type ShellEvent = { kind?: string; snapshot?: { threads?: ShellThread[] | null } | null; thread?: ShellThread; threadId?: string; location?: string; resolvedRepositoryIdentityRoots?: unknown };
 
 /** T3's thread projection, as far as an approval is read out of it. */
-type PendingRequest = { id?: unknown; kind?: unknown; status?: unknown; responseCapability?: { type?: unknown } | null };
-type ProjectionItem = CommandTextItem & ApprovalTextItem & { requestId?: unknown; status?: unknown };
-type Projection = { turnItems?: (ProjectionItem | null | undefined)[] | null; visibleTurnItems?: ({ item?: ProjectionItem | null } | null | undefined)[] | null; runtimeRequests?: PendingRequest[] | null };
+type NativeRef = { driver?: unknown; nativeId?: unknown } | null;
+type PendingRequest = { id?: unknown; kind?: unknown; status?: unknown; nativeRequestRef?: NativeRef; responseCapability?: { type?: unknown } | null };
+type ProjectionItem = ApprovalCard & { type?: unknown; runId?: unknown; requestId?: unknown; status?: unknown; input?: unknown };
+export type Projection = { turnItems?: ProjectionItem[] | null; runtimeRequests?: PendingRequest[] | null };
 
 type Rpc = { call: (tag: string, payload: Record<string, unknown>, timeoutMs?: number) => Promise<unknown> };
 
-const ACTIVE_CARD = new Set(["waiting", "pending", "running"]);
+/** What the person has decided, as it is on disk now. */
+export type ApprovalPolicy = { autoReview: boolean; alwaysAsk: string[]; instance: string; rules: ApprovalRule[] };
 
 /** How many requests a thread's answer is remembered for, so one is never answered twice. */
 const REMEMBERED = 200;
 
-/** A shell thread waiting on an approval, by the request kinds T3 says it is waiting on. */
-export function awaitsApproval(thread: ShellThread): boolean {
-  if (thread.archivedAt) return false;
-  const one = thread.pendingRuntimeRequest;
-  if (isApprovalPending(one)) return true;
-  const many = thread.pendingRuntimeRequests;
-  return Array.isArray(many) && many.some(isApprovalPending);
+/** The settings an approval depends on. Throws when settings.json doesn't plainly say them: that is not "nothing to ask about". */
+export function approvalSettings(raw: string): Pick<ApprovalPolicy, "autoReview" | "alwaysAsk"> {
+  const { autoReview = true, rules = {} } = JSON.parse(raw) as { autoReview?: unknown; rules?: { alwaysAsk?: unknown } };
+  const alwaysAsk = rules?.alwaysAsk ?? [];
+  if (typeof autoReview !== "boolean" || !Array.isArray(alwaysAsk) || !alwaysAsk.every((line) => typeof line === "string")) {
+    throw new Error("settings.json has approval settings this version can't read");
+  }
+  return { autoReview, alwaysAsk };
 }
 
-function isApprovalPending(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const request = value as PendingRequest;
-  if (request.status !== undefined && request.status !== "pending") return false;
-  // A T3 that names no kind is worth a look: the projection is what decides whether it is an approval.
-  return request.kind === undefined || request.kind === null || request.kind === "" || isApprovalRequestKind(request.kind);
+/** A shell thread waiting on a command approval, or on something T3 doesn't name. */
+export function awaitsApproval(thread: ShellThread): boolean {
+  if (thread.archivedAt) return false;
+  const many = Array.isArray(thread.pendingRuntimeRequests) ? thread.pendingRuntimeRequests : [];
+  return [thread.pendingRuntimeRequest, ...many].some((value) => {
+    if (!value || typeof value !== "object") return false;
+    const { status = "pending", kind } = value as PendingRequest;
+    return status === "pending" && (!kind || kind === "command");
+  });
+}
+
+/**
+ * The action a pending request would run, or null when T3's projection leaves any doubt. The card's text
+ * isn't enough: a Codex approval can also be for input to a running command, or for one step inside it.
+ * So the tool call it belongs to must be there, still running, and hold exactly the card's command.
+ */
+export function liveAction(projection: Projection | null | undefined, requestId: string): ApprovalAction | null {
+  const requests = (projection?.runtimeRequests ?? []).filter((request) => request?.id === requestId);
+  const cards = (projection?.turnItems ?? []).filter((item) => item?.type === "approval_request" && item.requestId === requestId);
+  const [request, card] = [requests[0], cards[0]];
+  if (requests.length !== 1 || cards.length !== 1 || !request || !card) return null;
+  if (request.status !== "pending" || request.kind !== "command" || request.responseCapability?.type !== "live" || card.status !== "waiting") return null;
+  const action = cardAction(card);
+  const call = card.nativeItemRef;
+  // Its own id: Codex gives a step inside a command, or input to it, a separate one.
+  if (!action || !call?.nativeId || request.nativeRequestRef?.driver !== call.driver || request.nativeRequestRef?.nativeId !== call.nativeId) return null;
+  const calls = (projection?.turnItems ?? []).filter((item) => item?.type === "command_execution"
+    && item.nativeItemRef?.driver === call.driver && item.nativeItemRef?.nativeId === call.nativeId);
+  return calls.length === 1 && calls[0]!.status === "running" && calls[0]!.runId === card.runId && calls[0]!.input === action.command ? action : null;
 }
 
 /** The Bot a thread belongs to: its own chat, anything in its project, or what descends from its chat. */
@@ -90,7 +101,8 @@ export function createAutoApprover({
   streams,
   rpc,
   bots,
-  settings,
+  policy,
+  updateRules,
   audit,
   maskText = (text) => text,
   log = console.error,
@@ -101,7 +113,9 @@ export function createAutoApprover({
   streams: Pick<SharedT3Streams, "subscribeShell">;
   rpc: () => Promise<Rpc>;
   bots: () => Promise<readonly Bot[]>;
-  settings: () => Promise<{ autoReview?: boolean; rules?: unknown }>;
+  /** One Bot's policy, read from disk. Synchronous on purpose, and throws when any of it can't be read. */
+  policy: (slug: string) => ApprovalPolicy;
+  updateRules: (slug: string, change: (rules: ApprovalRule[]) => ApprovalRule[]) => Promise<void>;
   audit?: (entry: AuditInput) => void;
   maskText?: (text: string) => string;
   log?: (line: string) => void;
@@ -109,11 +123,11 @@ export function createAutoApprover({
   retryMs?: number;
   maxRetryMs?: number;
 }) {
-  const previous = new Map<string, ShellThread>();
+  const threads = new Map<string, ShellThread>();
   const answered = new Set<string>();
-  const projections = new Map<string, { key: string; projection: Projection }>();
   const quiet = createThrottledLog(log, { now: () => now().getTime() });
-  const queues = new Map<string, Promise<void>>();
+  /** Threads being read, and whether something changed since that read began. */
+  const reading = new Map<string, { again: boolean; done: Promise<void> }>();
   let failures = 0;
   let stopped = false;
   let shell: StreamHandleLike | null = null;
@@ -121,160 +135,101 @@ export function createAutoApprover({
   let wake: (() => void) | null = null;
   let started: Promise<void> | null = null;
 
-  function inOrder(threadId: string, work: () => Promise<void>): Promise<void> {
-    const run = (queues.get(threadId) ?? Promise.resolve()).then(work).catch((error) => {
-      if (isTransientT3Error(error)) quiet.warn("work", `auto-approve: T3 unreachable: ${(error as Error).message}`);
-      else log(`auto-approve: ${(error as Error).message}`);
-    });
-    queues.set(threadId, run);
-    void run.finally(() => { if (queues.get(threadId) === run) queues.delete(threadId); });
-    return run;
-  }
+  const readThread = async (client: Rpc, threadId: string) =>
+    await client.call("orchestration.getThreadProjection", { threadId }, 20_000) as Projection | null;
 
-  function maskRule(rule: string): string {
-    if (!rule.startsWith("approval.v2 ")) return maskText(rule);
-    try {
-      const value = JSON.parse(rule.slice("approval.v2 ".length));
-      for (const key of Object.keys(value)) if (typeof value[key] === "string") value[key] = maskText(value[key]);
-      return `approval.v2 ${JSON.stringify(value)}`;
-    } catch { return maskText(rule); }
-  }
-
-  function projectionKey(thread: ShellThread): string {
-    return JSON.stringify([thread.projectId ?? null, thread.pendingRuntimeRequest ?? null, thread.pendingRuntimeRequests ?? null]);
-  }
-
-  /** Answers the pending approvals of one thread that a saved rule exactly matches. */
-  async function handle(thread: ShellThread) {
-    if (thread.archivedAt) return;
-    const config = await settings();
-    // Rules are only in force while the reviewer runs: with Full access nothing asks in the first place.
-    if (config.autoReview === false) return;
-    const rules = readRules(config.rules);
-    // Nothing saved that could answer anything: don't read a thread for it.
-    if (!rules.allowWithoutAsking.length) return;
-    const owner = botThreadOwner(await bots(), thread);
-    if (!owner) return;
-    const key = projectionKey(thread);
-    let client: Rpc | null = null;
-    const readProjection = async (): Promise<Projection | null> => {
-      client ??= await rpc();
-      return (await client.call("orchestration.getThreadProjection", { threadId: thread.id }, 20_000)
-        .catch((error) => { if (isTransientT3Error(error)) throw error; return null; })) as Projection | null;
-    };
-    const pendingIds = (value: Projection | null) => new Set((value?.runtimeRequests ?? [])
-      .filter((request) => request.status === "pending" && isApprovalRequestKind(request.kind) && typeof request.id === "string" && !answered.has(`${thread.id}:${request.id}`))
-      .map((request) => request.id as string));
-    const cached = projections.get(thread.id);
-    let projection = cached?.key === key && pendingIds(cached.projection).size === 0 ? cached.projection : await readProjection();
-    if (!projection) return;
-    if (pendingIds(projection).size === 0) {
-      projections.set(thread.id, { key, projection });
-      while (projections.size > 200) { const oldest = projections.keys().next().value; if (oldest === undefined) break; projections.delete(oldest); }
+  /** Answers the pending approvals of one thread that a saved rule covers exactly. */
+  async function handle(threadId: string) {
+    const waiting = threads.get(threadId);
+    if (!waiting || !awaitsApproval(waiting)) return;
+    const owner = botThreadOwner(await bots(), waiting);
+    // Without a rule there is nothing to read the thread for.
+    if (!owner || !policy(owner.slug).rules.length) return;
+    const client = await rpc();
+    const projection = await readThread(client, threadId);
+    // From here to the sends nothing is awaited, so what is read here is what holds when the answer goes out.
+    const thread = threads.get(threadId);
+    if (stopped || !thread || !awaitsApproval(thread) || botThreadOwner([owner], thread) !== owner) return;
+    const { autoReview, alwaysAsk, instance, rules } = policy(owner.slug);
+    // With Full access the rules are switched off.
+    if (!autoReview) return;
+    const sent: Promise<void>[] = [];
+    for (const { id: requestId } of projection?.runtimeRequests ?? []) {
+      if (typeof requestId !== "string" || answered.has(`${threadId}:${requestId}`)) continue;
+      const action = liveAction(projection, requestId);
+      const rule = action && matchingRule(action, instance, rules, alwaysAsk);
+      if (!rule) continue;
+      answered.add(`${threadId}:${requestId}`);
+      for (const oldest of answered) { if (answered.size <= REMEMBERED) break; answered.delete(oldest); }
+      const answer = client.call("orchestration.dispatchCommand", {
+        commandId: randomUUID(), type: "runtime-request.respond", threadId, requestId, decision: "accept",
+      }, 20_000);
+      sent.push(answer.then(() => record("ok"), (error: Error) => record("error", error.message)));
+      const record = (status: "ok" | "error", error?: string) => {
+        const target = maskText(rule.command);
+        log(`auto-approve: ${owner.slug} ${threadId} ${error ? `couldn't answer (${error})` : "answered"} "${target}"`);
+        try { audit?.({ botSlug: owner.slug, action: "approval.auto", target, status, threadId, details: { requestId, ruleId: rule.id, cwd: maskText(rule.cwd) } }); }
+        catch (failure) { log(`auto-approve: couldn't record the audit entry: ${(failure as Error).message}`); }
+      };
     }
-    const items = (projection.turnItems ?? projection.visibleTurnItems ?? [])
-      .map((row) => (row as { item?: ProjectionItem | null })?.item ?? (row as ProjectionItem | null))
-      .filter((item): item is ProjectionItem => !!item);
-    const commands = commandTexts(items);
-    for (const request of projection.runtimeRequests ?? []) {
-      if (request.status !== "pending" || !isApprovalRequestKind(request.kind)) continue;
-      // A request T3 can't resume can't be answered either.
-      if (request.responseCapability?.type === "not_resumable") continue;
-      if (typeof request.id !== "string" || !request.id) continue;
-      const key = `${thread.id}:${request.id}`;
-      if (answered.has(key)) continue;
-      const card = items.find((item) => item.requestId === request.id && item.type === "approval_request" && (!item.status || ACTIVE_CARD.has(String(item.status))));
-      // No card means no prompt to match, so there is nothing to be exact about.
-      if (!card) continue;
-      const item = { ...withCommandText(card, commands), requestKind: card.requestKind ?? request.kind, bot: owner.slug };
-      const decision = decideApprovalRule({
-        item,
-        allowWithoutAsking: rules.allowWithoutAsking,
-        alwaysAsk: rules.alwaysAsk,
-      });
-      if (!decision) continue;
-      let accepted = true;
-      let currentDecision: { rule: string } | null = null;
-      try {
-        client ??= await rpc();
-        const latest = await settings();
-        if (latest.autoReview === false) return;
-        const latestRules = readRules(latest.rules);
-        currentDecision = decideApprovalRule({ item, ...latestRules });
-        if (!currentDecision) continue;
-        // The same request id can move to its next command: fetch and match the live card again.
-        projection = await readProjection();
-        if (!projection) continue;
-        const latestItems = projection.turnItems ?? projection.visibleTurnItems ?? [];
-        const liveItems = latestItems.map((row) => (row as { item?: ProjectionItem | null })?.item ?? (row as ProjectionItem | null)).filter((entry): entry is ProjectionItem => !!entry);
-        const liveRequest = (projection.runtimeRequests ?? []).find((entry) => entry.id === request.id);
-        const liveCard = liveItems.find((entry) => entry.requestId === request.id && entry.type === "approval_request" && (!entry.status || ACTIVE_CARD.has(String(entry.status))));
-        if (!liveRequest || liveRequest.status !== "pending" || !liveCard) continue;
-        const liveItem = { ...withCommandText(liveCard, commandTexts(liveItems)), requestKind: liveCard.requestKind ?? liveRequest.kind, bot: owner.slug };
-        currentDecision = decideApprovalRule({ item: liveItem, ...latestRules });
-        if (!currentDecision) continue;
-        await client.call("orchestration.dispatchCommand", {
-          commandId: randomUUID(),
-          type: "runtime-request.respond",
-          threadId: thread.id,
-          requestId: request.id,
-          decision: "accept",
-        }, 20_000);
-      } catch (error) {
-        // T3 unreachable: nothing was answered, so the next event tries again.
-        if (isTransientT3Error(error)) throw error;
-        // A refusal is final for this request: remember it rather than asking T3 again on every event.
-        accepted = false;
-        log(`auto-approve: T3 didn't take the answer for ${request.id}: ${(error as Error).message}`);
-      }
-      answered.add(key);
-      while (answered.size > REMEMBERED) {
-        const oldest = answered.values().next().value;
-        if (oldest === undefined) break;
-        answered.delete(oldest);
-      }
-      if (!accepted) continue;
-      if (!currentDecision) continue;
-      const maskedRule = maskRule(currentDecision.rule);
-      const detail = { requestKind: card.requestKind ?? request.kind, requestId: request.id, rule: maskedRule };
-      try { audit?.({ botSlug: owner.slug, action: "approval.auto", target: maskedRule, status: "ok", threadId: thread.id, details: detail }); }
-      catch (error) { log(`auto-approve: couldn't record the audit entry: ${(error as Error).message}`); }
-      log(`auto-approve: ${owner.slug} ${thread.id} matched "${maskedRule}"`);
-    }
+    await Promise.all(sent);
   }
 
-  /** Queues a thread's approvals behind whatever this watcher is already doing for it. */
-  function handleSoon(thread: ShellThread): Promise<void> {
-    if (!awaitsApproval(thread)) return Promise.resolve();
-    return inOrder(thread.id, async () => {
-      try { await handle(previous.get(thread.id) ?? thread); quiet.recover(`handle:${thread.id}`); }
-      catch (error) {
-        if (stopped || !isTransientT3Error(error)) throw error;
-        // T3 is restarting: the reconnect's snapshot brings the request back and it is tried again then.
-        quiet.warn(`handle:${thread.id}`, `auto-approve: T3 unreachable while reading ${thread.id} (${(error as Error).message})`);
-      }
-    });
+  /** Reads a waiting thread, one read at a time: changes that arrive meanwhile share the next one. */
+  function handleSoon(threadId: string): Promise<void> {
+    const current = reading.get(threadId);
+    if (current) { current.again = true; return current.done; }
+    const state = { again: false, done: Promise.resolve() };
+    reading.set(threadId, state);
+    state.done = (async () => {
+      do {
+        state.again = false;
+        try { await handle(threadId); quiet.recover("work"); }
+        catch (error) {
+          // Nothing was answered. The card waits for the person, and the thread's next change looks again.
+          quiet.warn("work", `auto-approve: ${isTransientT3Error(error) ? "T3 unreachable" : "left a request asking"}: ${(error as Error).message}`);
+        }
+      } while (state.again && !stopped);
+      reading.delete(threadId);
+    })();
+    return state.done;
   }
 
   function onShell(event: ShellEvent) {
     if (isProjectEnrichmentSnapshot(event)) return;
     if (event.kind === "snapshot") {
-      previous.clear();
-      projections.clear();
-      for (const thread of event.snapshot?.threads ?? []) {
-        if (typeof thread?.id !== "string" || !thread.id) continue;
-        previous.set(thread.id, thread);
-        // Still waiting while the gateway was away (a restart or a reconnect): answer it now.
-        void handleSoon(thread);
-      }
+      threads.clear();
+      for (const thread of event.snapshot?.threads ?? []) if (typeof thread?.id === "string" && thread.id) threads.set(thread.id, thread);
+      // Still waiting while the gateway was away (a restart or a reconnect): look at it now.
+      for (const thread of threads.values()) if (awaitsApproval(thread)) void handleSoon(thread.id);
       return;
     }
-    if (event.kind === "thread.removed" && typeof event.threadId === "string") { previous.delete(event.threadId); projections.delete(event.threadId); return; }
+    if (event.kind === "thread.removed" && typeof event.threadId === "string") { threads.delete(event.threadId); return; }
     if (event.kind !== "thread.updated" || !event.thread || typeof event.thread.id !== "string") return;
-    const next = event.thread;
-    previous.set(next.id, next);
-    if (event.location === "archive" || next.archivedAt) return;
-    void handleSoon(next);
+    if (event.location === "archive") { threads.delete(event.thread.id); return; }
+    threads.set(event.thread.id, event.thread);
+    if (awaitsApproval(event.thread)) void handleSoon(event.thread.id);
+  }
+
+  /**
+   * "Always" on a card. The rule is built from the thread as T3 has it now, by the same reading that will
+   * match it later, and only if that is still what the person was shown. Returns false when it can't be a rule.
+   */
+  async function saveFromCard(input: { threadId: string; requestId: string; prompt: string; reason: string }): Promise<boolean> {
+    const thread = threads.get(input.threadId);
+    const owner = thread && botThreadOwner(await bots(), thread);
+    if (!owner) return false;
+    // Read first: a line added, or the Bot replaced, while T3 answers must not count as agreed to.
+    const { instance, alwaysAsk } = policy(owner.slug);
+    const action = liveAction(await readThread(await rpc(), input.threadId), input.requestId);
+    if (!action || `${action.command}\ncwd ${action.cwd}` !== input.prompt || action.reason !== input.reason) return false;
+    if (Object.values(action).some((text) => approvalRuleHoldsSecret(text) || maskText(text) !== text)) return false;
+    const same = (rule: ApprovalRule) => rule.instance === instance && rule.command === action.command && rule.cwd === action.cwd && rule.reason === action.reason;
+    // Saving it again replaces it, which is how a rule paused by a later Always Ask line comes back.
+    await updateRules(owner.slug, (rules) => [...rules.filter((rule) => !same(rule)), { id: randomUUID(), instance, ...action, asked: alwaysAsk }]);
+    // The card it was saved from is the first one it covers.
+    void handleSoon(input.threadId);
+    return true;
   }
 
   async function run() {
@@ -324,8 +279,9 @@ export function createAutoApprover({
       wake?.();
       wake = null;
     },
+    saveFromCard,
     /** For tests: the work queued for one thread. */
-    idle(threadId: string) { return queues.get(threadId) ?? Promise.resolve(); },
+    idle(threadId: string) { return reading.get(threadId)?.done ?? Promise.resolve(); },
   };
 }
 

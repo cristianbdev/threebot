@@ -76,6 +76,7 @@ const KNOWN_DOCS: Readonly<Record<string, DocMeta>> = {
   "self-hosting": { category: "Self-Hosting & Security", order: 50 },
   "cloudflare-access": { category: "Self-Hosting & Security", order: 51 },
   sandbox: { category: "Self-Hosting & Security", order: 52 },
+  approvals: { category: "Self-Hosting & Security", order: 53 },
   vault: { category: "Self-Hosting & Security", order: 53 },
   troubleshooting: { category: "Operations", order: 60 },
   architecture: { category: "Reference", order: 70 },

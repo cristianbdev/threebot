@@ -57,7 +57,7 @@ import { createProjects } from "./projects.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { startProvisioner } from "./provisioner.mts";
 import { apnsConfigFromEnv, createApnsClient } from "./apns.mts";
-import { createAutoApprover } from "./auto-approve.mts";
+import { approvalSettings, createAutoApprover } from "./auto-approve.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
 import { channelFor, currentVersion, installedRuntime } from "./release.mts";
 import { listRemoteAdoptableProjects, takenProjects } from "./remote-bots.mts";
@@ -1004,6 +1004,16 @@ const settleBots = () => {
   settling = true;
   void botEnvs.settleBotThreads().catch((error) => console.error("[settle]", (error as Error).message ?? error)).finally(() => { settling = false; });
 };
+// "Always" on an approval card, enforced on the pending request it covers (#597).
+const autoApprover = createAutoApprover({
+  streams: localStreams, rpc: t3rpc, bots: botWorkspace.listBots, audit: recordAudit, maskText: secretMasker.maskText,
+  policy: (slug) => ({
+    ...approvalSettings(readFileSync(settingsStore.settingsPath, "utf8")),
+    instance: botWorkspace.openTasksInstanceId(slug),
+    rules: botWorkspace.policyStore.readApprovalRules().get(slug) ?? [],
+  }),
+  updateRules: botWorkspace.policyStore.updateApprovalRules,
+});
 const settingsRoutes = createSettingsRoutes({
   settingsStore, auth, botsRoot: cfg.botsRoot, remoteOnly,
   hasLocalToken: () => Boolean(localToken),
@@ -1018,6 +1028,7 @@ const settingsRoutes = createSettingsRoutes({
     events.emit("feedback", { action: "mode", mode });
   },
   onAgentsMdChanged: botWorkspace.refreshAllAgentsMd,
+  approvalRules: { policyStore: botWorkspace.policyStore, instanceOf: botWorkspace.openTasksInstanceId, saveFromCard: autoApprover.saveFromCard },
   isHttps, send, readBody, requireJson,
 });
 
@@ -1044,11 +1055,6 @@ const modelFailover = createModelFailover({
   routineChain: (taskId) => routineFallbacks.get(taskId), maskText: secretMasker.maskText,
   onEvent: (event) => events.emit("failover", { threadId: event.threadId, taskId: event.taskId }),
   onTasksDeleted: (taskIds) => { void routineFallbacks.prune(taskIds).catch((error) => console.error("routine fallbacks:", (error as Error).message)); },
-});
-// Settings → Permissions → "Allow without asking", enforced on the pending approval it matches (#597).
-const autoApprover = createAutoApprover({
-  streams: localStreams, rpc: t3rpc, bots: botWorkspace.listBots,
-  settings: () => settingsStore.settingsOrDefaults(), audit: recordAudit, maskText: secretMasker.maskText,
 });
 let pushNotifierStarted = false;
 function activateLocalT3(nextToken: string) {
