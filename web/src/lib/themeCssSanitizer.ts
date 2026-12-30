@@ -29,6 +29,9 @@ export type SanitizedCssResult = {
 };
 
 const SAFE_DATA_IMAGE_URI = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i;
+const QUOTED_DATA_IMAGE = /(["'])data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+\1/gi;
+/** What an `image-set()` may hold once each quoted data image is written as `#`: images, bare or in `url()`, with an optional resolution. */
+const IMAGE_SET_OF_DATA = /^\s*(?:#|url\(\s*#\s*\))(?:\s+[\d.]+(?:x|dppx|dpi|dpcm))?(?:\s*,\s*(?:#|url\(\s*#\s*\))(?:\s+[\d.]+(?:x|dppx|dpi|dpcm))?)*\s*$/i;
 
 /**
  * Decode CSS backslash escapes (e.g. `\69` -> `i`, `\75 rl` -> `url`) to a fixed point so nested
@@ -207,17 +210,19 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
   );
   const stripImports = (source: string, label: string): string => stripNested(
     source,
-    (next) => next.replace(/@import\b[^;\r\n]*(?:;|\r?\n|$)/gi, ""),
+    (next) => next.replace(/@import\b[^;\r\n]*(?:;|\r\n?|\n|$)/gi, ""),
     () => addViolation("at-import", label),
   );
   css = stripStyleBreakouts(css, "Removed `<style>` / `</style>` breakout sequence.");
 
   // 2–3. Strip CSS comments and canonicalize backslash escapes to a fixed point together so
   //      interleaved smuggling like `@\5c /*x*/69mport` or `\5c 75rl(...)` cannot reassemble.
-  for (let pass = 0; pass < 8; pass++) {
+  //      What still changes after that many passes is written to get past them, so none of it is kept.
+  for (let pass = 0; ; pass++) {
     const next = decodeCssEscapes(stripCssComments(css));
     if (next === css) break;
-    css = next;
+    css = pass < MAX_STRIP_PASSES ? next : "";
+    if (!css) addViolation("external-url", "Removed CSS hidden in nested escapes or comments.");
   }
 
   // Re-check style breakout after comment & escape normalization (e.g. `</\73tyle>`).
@@ -249,11 +254,8 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
 
       const inner = source.slice(openParen + 1, closeParen);
       if (fnName === "image-set" || fnName === "-webkit-image-set") {
-        // image-set() can contain bare string URLs like image-set("https://evil/a.png" 1x).
-        // Recursively block any external/unsafe URLs inside it; if anything other than safe data images appears, drop it.
-        const urls = [...inner.matchAll(/(['"])(.*?)\1/g)].map((m) => m[2].replace(/\s+/g, ""));
-        const allSafe = urls.length > 0 && urls.every((u) => SAFE_DATA_IMAGE_URI.test(u));
-        if (!allSafe || /https?:|\/\//i.test(inner)) {
+        // image-set() takes a bare string or a variable as an address, so only quoted data images may be in it.
+        if (inner.includes("#") || !IMAGE_SET_OF_DATA.test(inner.replace(QUOTED_DATA_IMAGE, "#"))) {
           addViolation("external-url", "Blocked external URL inside `image-set()`.");
           result += "none";
         } else {
@@ -335,6 +337,8 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
   // 9. Final hard defense-in-depth assertion: never allow `</style` or `@import` to survive transformations.
   css = stripStyleBreakouts(css, "Removed residual `</style` sequence.");
   css = stripImports(css, "Removed residual `@import` rule.");
+  // What went since step 5 may have joined the text around it into a new `url(`.
+  if (sanitizeUrlCalls(css) !== css) css = "";
 
   const finalCss = css.trim();
   const finalBytes = utf8ByteLength(finalCss);
