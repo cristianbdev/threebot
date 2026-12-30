@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "Du bist offline. Verbinde dich neu, um zu senden.",
   "chat.composer.sending": "Wird gesendet…",
   "chat.outbox.queue": "Senden, sobald du online bist",
+  "chat.hostPath.label": "Vollständiger Pfad",
+  "chat.hostPath.copy": "Vollständigen Pfad kopieren",
   "chat.outbox.queued": "In der Warteschlange",
   "chat.outbox.discardError": "Die Nachricht konnte nicht aus der Warteschlange entfernt werden.",
   "chat.composer.unsentGroupAria": "Nicht gesendete Nachricht",

@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "오프라인 상태예요. 전송하려면 다시 연결해 주세요.",
   "chat.composer.sending": "전송 중…",
   "chat.outbox.queue": "온라인이 되면 보내기",
+  "chat.hostPath.label": "전체 경로",
+  "chat.hostPath.copy": "전체 경로 복사",
   "chat.outbox.queued": "전송 대기 중",
   "chat.outbox.discardError": "전송 대기 중인 메시지를 삭제할 수 없습니다.",
   "chat.composer.unsentGroupAria": "전송되지 않은 메시지",

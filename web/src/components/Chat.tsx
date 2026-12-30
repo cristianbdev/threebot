@@ -12,7 +12,8 @@ import { DevServerPill } from "./DevServers";
 import { ComputerReturnButton } from "./ComputerDock";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { MessageReviews, ReviewCards } from "./MessageReviews";
-import { keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { hostLinkAddress, keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { HostPathLink } from "./HostPathLink";
 import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
@@ -1162,11 +1163,11 @@ const MessageContent = memo(function MessageContent({ text, isAnimating = false 
   // Bot polling replaces objects even when names have not changed. Markdown
   // parsing depends on those names, not on labels, run status or timestamps.
   const referencesKey = JSON.stringify(Object.values(bots).map((b) => ({ slug: b.slug, name: b.name })));
-  // A workspace path stays as written for a link or a picture; a host path elsewhere only for a picture, video or sound
-  // (`keepsLocalImageSrc`), never for a link.
+  // A workspace path stays as written for a link or a picture; a host path elsewhere for a picture, video or sound
+  // (`keepsLocalImageSrc`), and for a link only so `MessageLink` can show it as text to copy, never as an address to open.
   const urlTransform = useCallback<UrlTransform>(
     (url, key, node) =>
-      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || keepsLocalImageSrc(url, key, node?.tagName)
+      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || keepsLocalImageSrc(url, key, node?.tagName) || (key === "href" && node?.tagName === "a" && hostLinkAddress(url))
         ? url
         : defaultUrlTransform(url),
     [workspace],
@@ -1233,6 +1234,8 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (boardItem) return <BoardItemChip id={boardItem}>{children}</BoardItemChip>;
   const path = href && workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
   if (path && workspace) return <button className="text-left underline" onClick={() => workspace.openFile(path, { itemId: workspace.itemId })}>{children}</button>;
+  const hostAddress = href ? hostLinkAddress(href) : null;
+  if (hostAddress) return <HostPathLink address={hostAddress}>{children}</HostPathLink>;
   // Unresolved local paths must never become browser URLs pointing at host files, and only a safe web or
   // mail address (no `javascript:`, no credentials hiding the host) opens in a new tab.
   const external = href ? safeExternalHref(href) : null;

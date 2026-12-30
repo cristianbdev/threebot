@@ -237,12 +237,17 @@ test("file:// URLs, encoded spaces, fragments and Windows drive paths all reach 
   assert.equal(viewer().querySelector(".image-viewer-count").textContent, "3 / 5");
 });
 
-test("links to host paths stay plain text, pictures or not, and sign nothing", async () => {
+test("links to host paths only show their path, pictures or not, and sign nothing", async () => {
   await render(message("See [the shot](/tmp/foo.png), [passwd](/etc/passwd), [url](file:///tmp/foo.png) and [win](C:\\tmp\\foo.png)."));
   assert.equal(host.querySelectorAll("a").length, 0, "no link to a host path");
   assert.equal(host.querySelectorAll("img").length, 0);
-  for (const text of ["the shot", "passwd", "url", "win"]) assert.ok(!buttonByText(text), `${text} is not a control`);
   assert.match(host.textContent, /See the shot, passwd, url and win\./);
+  for (const [text, address] of [["the shot", "/tmp/foo.png"], ["passwd", "/etc/passwd"], ["url", "/tmp/foo.png"], ["win", "C:\\tmp\\foo.png"]]) {
+    await click(buttonByText(text));
+    assert.equal(host.querySelector('[role="group"] [dir="ltr"]').textContent, address, text);
+    await click(buttonByText(text));
+  }
+  assert.equal(host.querySelectorAll("a, img").length, 0, "showing a path draws and links nothing");
   assert.equal(calls.length, 0);
 });
 
@@ -371,8 +376,11 @@ test("a report from another machine signs its pictures there and resolves no pat
   assert.deepEqual(signed, [{ _tag: "media-file", threadId: "worker", path: "/tmp/shot.png" }]);
   assert.equal(calls.length, 0, "never this machine");
   assert.equal(buttonByLabel("Open image: Shot").querySelector("img").getAttribute("src"), "/t3/environments/fixture-remote/api/assets/remote");
-  assert.ok(!buttonByText("Notes"), "this Bot's workspace path is not that machine's file");
-  assert.equal(opened, null);
+  await click(buttonByText("Notes"));
+  assert.equal(host.querySelector('[role="group"] [dir="ltr"]').textContent, `${rootPath}/notes.md`, "its path is shown");
+  assert.equal(opened, null, "this Bot's workspace path is not that machine's file");
+  assert.equal(calls.length, 0);
+  assert.equal(signed.length, 1);
 });
 
 test("on a Windows host, a picture inside the workspace keeps its message snapshot; one outside it signs live", async () => {

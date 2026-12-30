@@ -346,6 +346,8 @@ export const en = {
   "chat.composer.sendOfflineTooltip": "You're offline. Reconnect to send.",
   "chat.composer.sending": "Sending…",
   "chat.outbox.queue": "Send when online",
+  "chat.hostPath.label": "Full path",
+  "chat.hostPath.copy": "Copy full path",
   "chat.outbox.queued": "Queued",
   "chat.outbox.discardError": "Couldn’t remove the queued message.",
   "chat.composer.unsentGroupAria": "Unsent message",
