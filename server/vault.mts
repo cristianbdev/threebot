@@ -20,7 +20,7 @@ export const LOGIN_FIELDS = ["title", "website", "websites", "username", "passwo
 export const CONTACT_FIELDS = ["title", "label", "name", "email", "emails", "phone", "phones", "street", "apt", "city", "state", "zip", "country", "kind", "hints"];
 const CONTACT_KINDS = ["home", "work", "other"];
 const MAX_FIELD = 4000;
-/** A saved password, token or key file may be larger than a note: up to 16 KiB of text. */
+/** Room for a token or key file: as much as vault_save_login reads. */
 const MAX_PASSWORD = 16 * 1024;
 const MAX_ITEMS = 10000;
 
@@ -43,6 +43,8 @@ export interface VaultItem {
   password?: string;
   hints?: string;
   botCanRead?: boolean;
+  /** The Bot that generated this secret and saved it itself; gone once anyone else changes the entry. */
+  savedBy?: string;
   // contact
   label?: string;
   name?: string;
@@ -140,6 +142,13 @@ export async function writeAtomic(file: string, text: string) {
     await fh.close();
   }
   await fs.rename(tmp, file);
+}
+
+/** Makes a finished write (a folder: the names in it) survive a power cut. Windows can't do this for a folder. */
+async function flush(target: string) {
+  const handle = await fs.open(target, "r").catch(() => null);
+  await handle?.sync().catch(() => {});
+  await handle?.close().catch(() => {});
 }
 
 // ---------- sites ----------
@@ -256,6 +265,7 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   if (type !== "login" && type !== "contact") throw httpError(400, "type must be login or contact");
   const fields = type === "login" ? LOGIN_FIELDS : CONTACT_FIELDS;
   const out: VaultItem = existing ? { ...existing } : { id: randomUUID(), type, createdAt: new Date().toISOString() };
+  delete out.savedBy; // Only saveGenerated() sets it again: an entry the owner edited is the owner's.
   for (const f of fields) {
     if (!(f in input) || f in REPEATED || (Object.values(REPEATED) as readonly string[]).includes(f)) continue;
     if (f === "password") out.password = clean(input.password, MAX_PASSWORD);
@@ -309,7 +319,7 @@ function generatePassword(length: unknown = 20, symbols: unknown = "!@#$%*-_?"):
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, source: _source, ...rest } = item;
+  const { password, source: _source, savedBy: _savedBy, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -409,7 +419,7 @@ function appleProblem(item: VaultItem): string | undefined {
 /**
  * Which saved login an imported one updates: the upstream item it came from first, then site and
  * username. A blank username on a shared host is how two API credentials look, so only a matching
- * title joins those.
+ * title joins those. A secret a Bot generated may exist nowhere else, so nothing imported replaces it.
  */
 function matchLogin(all: VaultItem[], item: VaultItem): number {
   if (item.source) {
@@ -417,7 +427,7 @@ function matchLogin(all: VaultItem[], item: VaultItem): number {
     if (bySource !== -1) return bySource;
   }
   const domain = siteDomain(item.website);
-  const sameSite = (x: VaultItem) => x.type === "login" && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
+  const sameSite = (x: VaultItem) => x.type === "login" && (!x.savedBy || x.password === item.password) && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
   const username = item.username ?? "";
   if (!username) return all.findIndex((x) => sameSite(x) && (x.username ?? "") === "" && x.title === item.title);
   return all.findIndex((x) => sameSite(x) && (x.username ?? "") === username);
@@ -604,13 +614,13 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     },
     /**
      * Saves a login a Bot collected with T3's secure card. A login with the same domain and username
-     * is updated instead of duplicated.
+     * is updated instead of duplicated, except a secret a Bot generated (see saveGenerated).
      */
     saveLogin(input?: VaultInput | null) {
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
-        const i = all.findIndex((x) => x.type === "login" && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
+        const i = all.findIndex((x) => x.type === "login" && !x.savedBy && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
         if (i === -1) return { next: [...all, item], created: item, result: { item: redact(item), updated: false } };
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
@@ -618,6 +628,48 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         all[i] = normalize(patch, all[i]);
         return { next: all, result: { item: redact(all[i]), updated: true } };
       });
+    },
+    /**
+     * Saves a secret a Bot generated itself. The owner saw no card, so this never replaces an entry the
+     * owner made or another Bot saved: `savedBy` can only replace its own, and only by naming it, because
+     * the old value may be the one copy of a key. Resolves once the vault file on disk gives the value back.
+     */
+    async saveGenerated(input: VaultInput, { savedBy, replaceId }: { savedBy: string; replaceId?: string }) {
+      const result = await mutate((all) => {
+        const item = normalize({ ...input, type: "login" });
+        if (!item.password || item.password !== input.password) throw httpError(400, "That secret is empty or too long to save.");
+        const domain = siteDomain(item.website);
+        const user = (item.username ?? "").toLowerCase();
+        const sameAccount = (x: VaultItem) => x.type === "login" && (x.username ?? "").toLowerCase() === user && repeatedValues(x, "website").some((site) => siteDomain(site) === domain);
+        const own = (x: VaultItem) => x.savedBy === savedBy;
+        let i: number;
+        if (replaceId) {
+          i = all.findIndex((x) => x.id === replaceId && own(x));
+          if (i === -1) throw httpError(403, "You can only replace an entry you saved with botFile that nobody changed since. Ask the user to change or remove this one in Settings › Vault.");
+          if (!sameAccount(all[i])) throw httpError(409, "That entry is for another site or username. Pass its own, or save a new entry.");
+        } else {
+          const sameTitle = (x: VaultItem) => (x.title ?? "").toLowerCase() === (item.title ?? "").toLowerCase();
+          // The same save again, after a lost answer or a file that couldn't be deleted.
+          i = all.findIndex((x) => own(x) && sameAccount(x) && sameTitle(x) && x.password === item.password);
+          if (i === -1) {
+            const taken = all.find((x) => sameAccount(x) && (sameTitle(x) || (user && !own(x))));
+            if (taken && own(taken)) throw httpError(409, `You already saved an entry with this site, username and title. To replace its value for good, pass replaceLoginId "${taken.id}". For a different secret, use another title.`);
+            if (taken) throw httpError(409, "The Vault already has an entry for this site and username that isn't yours to replace. Ask the user to remove it in Settings › Vault, then save again. For a different secret (a key, say), leave the username out and use another title.");
+          }
+        }
+        const updated = i !== -1;
+        // A replacement changes the value, and the hints and apiToken it gives; the rest stays.
+        const saved = updated ? normalize({ password: item.password, ...("hints" in input ? { hints: input.hints } : {}), ...("botCanRead" in input ? { botCanRead: input.botCanRead } : {}) }, all[i]) : item;
+        saved.savedBy = savedBy;
+        if (updated) all[i] = saved;
+        else all.push(saved);
+        return { next: all, ...(updated ? {} : { created: saved }), result: { item: redact(saved), updated } };
+      });
+      // The Bot's copy is deleted next, so trust only the files: with the key as it is on disk, not the one in memory.
+      const stored = decrypt(await loadOrCreateKey(keyFile, { create: false }), JSON.parse(await fs.readFile(file, "utf8")));
+      if (!Array.isArray(stored.items) || (stored.items as VaultItem[]).find((x) => x.id === result.item.id)?.password !== input.password) throw httpError(500, "The vault file doesn't hold the secret.");
+      for (const saved of [keyFile, path.dirname(keyFile), path.dirname(file)]) await flush(saved);
+      return result;
     },
     /**
      * Adds imported items. A login with the same domain and username as a saved one updates it

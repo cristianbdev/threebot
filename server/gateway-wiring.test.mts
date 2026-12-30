@@ -1310,7 +1310,7 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
     const source = await fs.readFile(gatewayScript, "utf8");
     const block = /const vault = \{[\s\S]*?\n\};/.exec(source)?.[0] ?? "";
     assert.ok(block, "expected wrapped vault object in server/gateway.mts");
-    for (const method of ["create", "update", "remove", "importItems", "saveLogin", "generateLogin", "commitPull"]) {
+    for (const method of ["create", "update", "remove", "importItems", "saveLogin", "generateLogin", "saveGenerated", "commitPull"]) {
       assert.match(block, new RegExp(`${method}:\\s*wrapVaultWrite\\(vaultStore\\.${method}\\)`), `expected ${method} to be wrapped with wrapVaultWrite`);
     }
     assert.match(source, /const wrapVaultWrite[\s\S]*?syncAfter\([\s\S]*?secretMasker\?\.refresh\(\)/, "wrapVaultWrite must trigger nodeSync and secretMasker.refresh()");

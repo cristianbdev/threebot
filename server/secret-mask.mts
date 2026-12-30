@@ -135,6 +135,16 @@ export interface CollectVaultSecretsOptions {
 }
 
 /**
+ * A saved value and the parts of it that give it away alone. A key file (JSON, PEM) is rarely shown whole:
+ * a chat drops its last newline, and a command prints one field or some of its lines.
+ */
+function secretForms(value: string): string[] {
+  if (!/\s|["{]/.test(value)) return [value];
+  const runs = value.match(/[A-Za-z0-9+/=_-]{24,}/g) ?? [];
+  return [value, value.trim(), ...runs.filter((run) => /[0-9]/.test(run) && /[A-Za-z]/.test(run))];
+}
+
+/**
  * Collect saved login passwords and API tokens from the encrypted Vault.
  * Only values meeting the minimum length guard are returned.
  */
@@ -152,7 +162,7 @@ export async function collectVaultSecrets(
       if (item.type !== "login" || item.hasPassword === false) continue;
       const revealed = await vault.get(item.id, { reveal: true });
       if (typeof revealed?.password === "string" && revealed.password.length >= minLength) {
-        values.push(revealed.password);
+        values.push(...secretForms(revealed.password));
       }
     }
     return normalizeKnownSecrets(values, { minLength, includeUrlEncoded: false });
@@ -277,7 +287,15 @@ export function createGatewaySecretMasker(options: GatewaySecretMaskerOptions = 
     maxStreamBuffer: options.maxStreamBuffer,
   });
 
-  async function refresh(): Promise<number> {
+  // One at a time: a slower refresh that read the Vault earlier would otherwise finish last and drop a newer secret.
+  let refreshing: Promise<unknown> = Promise.resolve();
+  function refresh(): Promise<number> {
+    const run = refreshing.then(collect);
+    refreshing = run.catch(() => {});
+    return run;
+  }
+
+  async function collect(): Promise<number> {
     const [vaultSecrets, fileSecrets] = await Promise.all([
       collectVaultSecrets(options.vault, { minLength }),
       collectTokenFileSecrets(tokenFileList, { minLength }),

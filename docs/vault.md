@@ -60,9 +60,24 @@ The Bot doesn't ask again. It calls `request_secret` with `value` set to exactly
 
 ### Secrets a Bot generated itself
 
-Sometimes a Bot creates the secret itself, such as an admin password for a service it just set up or a backup encryption key file. It writes the value with mode `600` to a file inside its own folder, then saves it with `vault_save_login` using `botFile` instead of `secretFile`. The Vault moves that file in and deletes it, and the Bot keeps no other copy.
+Sometimes the Bot makes the secret: a new admin password for a service it set up, an API token it created, or a backup encryption key. It saves that without the value ever appearing in the conversation:
 
-`botFile` must be a text file inside the Bot's own folder: passwords, tokens, and JSON or PEM keys up to 16 KiB. Binary files and files outside the Bot's folder are refused. On macOS and Linux the file must be owner-only (`chmod 600`).
+1. The Bot writes the value straight into a new file in `.bot/secrets/` in its own folder, readable only by its owner, without printing it:
+
+   ```sh
+   (umask 077 && mkdir -p .bot/secrets && openssl rand -base64 24 > .bot/secrets/pbs-admin)
+   ```
+
+2. It calls `vault_save_login` with `botFile` set to that file (instead of `secretFile`), a website, a title such as "Backup encryption key", and `apiToken: true` only if Bots need to read the secret again.
+3. Threebot reads the file, saves it, reads it back from the Vault on disk, and only then deletes the file. If anything fails, the file stays where it is and the Bot is told.
+
+What to know:
+
+- **Which files:** plain text up to 8 KB, at least 8 characters, directly in that folder: passwords, tokens, JSON or PEM keys. Links, files with a second name (hard links), files other users can read or own, and anything elsewhere are refused. Windows has no such file modes, so there the folder's own permissions protect the file.
+- **Binary keys** are refused, so none gets damaged. The Bot saves a base64 copy instead and says so in the hints; decode it with `base64 -d` when you need the key.
+- **Nothing is overwritten by accident.** A Bot can replace only an entry it saved this way itself, by naming it, and only while nobody else has changed it. For an entry you made or another Bot saved, it has to ask you to remove the old one in **Settings › Vault** first. A secret card or an import never replaces a secret a Bot generated either; it adds a second entry.
+- **Reading it yourself:** open the entry in **Settings › Vault** and show or copy it, line breaks included. **Export logins (CSV)** contains it too. Without `apiToken`, Bots can type a one-line secret into its website but can't read it, and a key file is only for you.
+- **Masking:** Threebot hides the value from then on in the places where it hides your other Vault secrets, such as notifications. Keep your own copy of an encryption key somewhere outside this computer.
 
 ## Contact info
 

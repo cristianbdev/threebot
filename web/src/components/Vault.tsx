@@ -294,7 +294,7 @@ function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => void; o
               ) : null
             }
           >
-            {!item.hasPassword ? <span className="text-muted">{t("common.none")}</span> : reveal && password !== null ? <span className="font-mono text-[13px] break-all">{password}</span> : <span className="tracking-[0.2em] text-muted">••••••••••</span>}
+            {!item.hasPassword ? <span className="text-muted">{t("common.none")}</span> : reveal && password !== null ? <span className="block max-h-60 overflow-y-auto font-mono text-[13px] break-all whitespace-pre-wrap">{password}</span> : <span className="tracking-[0.2em] text-muted">••••••••••</span>}
           </ViewRow>
           <ViewRow label={t("settings.vault.fieldHints")}>{item.hints || <span className="text-muted">{t("settings.vault.hintsHelper")}</span>}</ViewRow>
           {item.botCanRead && <ViewRow label={t("settings.pane.bots")}>{t("settings.vault.canReadApiToken")}</ViewRow>}

@@ -428,12 +428,16 @@ if (!remoteOnly) void nodeSync.selfEnvironmentId().catch(() => {});
 
 const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
 const wrapVaultWrite = <Args extends unknown[], Result>(fn: (...args: Args) => Promise<Result>) =>
-  syncAfter(async (...args: Args) => { const result = await fn(...args); void secretMasker?.refresh().catch(() => {}); return result; });
+  syncAfter(async (...args: Args) => {
+    const result = await fn(...args);
+    await secretMasker?.refresh().catch(() => {}); // Before the answer: whoever saved it may print it next.
+    return result;
+  });
 const vault = {
   ...vaultStore,
   create: wrapVaultWrite(vaultStore.create), update: wrapVaultWrite(vaultStore.update),
   remove: wrapVaultWrite(vaultStore.remove), importItems: wrapVaultWrite(vaultStore.importItems), saveLogin: wrapVaultWrite(vaultStore.saveLogin),
-  generateLogin: wrapVaultWrite(vaultStore.generateLogin), commitPull: wrapVaultWrite(vaultStore.commitPull),
+  generateLogin: wrapVaultWrite(vaultStore.generateLogin), saveGenerated: wrapVaultWrite(vaultStore.saveGenerated), commitPull: wrapVaultWrite(vaultStore.commitPull),
   setApple: syncAfter(vaultStore.setApple), clearApple: syncAfter(vaultStore.clearApple),
 };
 
