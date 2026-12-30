@@ -2408,7 +2408,7 @@ export const en = {
   "providers.connect.off": "{provider} is off in T3 Code.",
   "providers.connect.turnOnFailed": "Couldn't turn on {provider}. Turn it on in T3 Code → Settings → Providers.",
   "providers.connect.missing": "{app} isn't installed on the machine T3 Code runs on.",
-  "providers.connect.installWith": "This runs {vendor}'s installer there.",
+  "providers.connect.installWith": "This downloads it from {vendor} and installs it there.",
   "providers.connect.install": "Install {app}",
   "providers.connect.installing": "Installing {app}…",
   "providers.connect.installFailed": "Couldn't install {app}. Try again, or install it yourself.",

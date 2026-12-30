@@ -320,8 +320,8 @@ export type Provider = {
   installed?: boolean;
   /** What T3 Code can do for this provider itself. */
   setup?: { canAuthenticate: boolean; canInstall: boolean };
-  /** Set only when T3 Code manages its own copy of the app, instead of the vendor's installer. */
-  runtimePaths?: unknown;
+  /** "unavailable": T3 Code can't run this account; `message` says why. */
+  availability?: string;
   models: ProviderModel[];
   /** False when the provider can't roll a conversation back (T3 Code hides Revert for it). */
   supportsConversationRollback?: boolean;

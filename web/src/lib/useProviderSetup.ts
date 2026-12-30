@@ -25,16 +25,20 @@ export function useProviderSetup(provider: Provider | undefined, name: string): 
   const cli = provider && Object.hasOwn(PROVIDER_CLIS, provider.driver) ? PROVIDER_CLIS[provider.driver] : undefined;
   const app = cli?.app ?? name;
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // An error belongs to the step it happened in: the next step's button does something else.
+  const [failed, setFailed] = useState<{ need: typeof need; message: string } | null>(null);
+  const error = failed?.need === need ? failed.message : null;
   const [install, setInstall] = useState<ProviderInstallState | null>(null);
   /** The install clicked here, or seen running here. */
   const followed = useRef<string | null>(null);
 
-  useEffect(() => { setInstall(null); setError(null); followed.current = null; }, [instanceId]);
+  useEffect(() => { setInstall(null); setFailed(null); followed.current = null; }, [instanceId]);
   useEffect(() => {
     if (need !== "install" || !instanceId) return;
     return watchProviderInstall(instanceId, (state) => {
       if (isInstalling(state)) followed.current = state.operationId;
+      // T3's own word on an install outranks a call that got no answer.
+      if (state.operationId) setFailed(null);
       setInstall(state);
     });
   }, [need, instanceId]);
@@ -48,24 +52,23 @@ export function useProviderSetup(provider: Provider | undefined, name: string): 
     setWorking(true);
     void refreshProviders().finally(() => {
       setWorking(false);
-      if (providerNeed(storedProvider(instanceId)) === "install") setError(t("providers.connect.installFailed", { app }));
+      if (providerNeed(storedProvider(instanceId)) === "install") setFailed({ need, message: t("providers.connect.installFailed", { app }) });
     });
   }, [done, need, instanceId, app, t]);
 
-  const attempt = async (work: () => Promise<string | null>, failed: string) => {
+  const attempt = async (work: () => Promise<boolean>, message: string) => {
     setWorking(true);
-    setError(null);
-    try { setError(await work()); }
-    catch (cause) { setError(cause instanceof Error && cause.message ? cause.message : failed); }
+    setFailed(null);
+    try { if (!await work()) setFailed({ need, message }); }
+    catch (cause) { setFailed({ need, message: cause instanceof Error && cause.message ? cause.message : message }); }
     finally { setWorking(false); }
   };
 
   if (!provider || !need) return { setup: null, installed: done ? app : null };
   if (need === "turn-on") {
-    const failed = t("providers.connect.turnOnFailed", { provider: name });
     return { installed: null, setup: {
       note: t("providers.connect.off", { provider: name }), busy: working, error, cancel: null,
-      action: { label: t("common.turnOn"), run: () => void attempt(async () => await turnOnProvider(provider) ? null : failed, failed) },
+      action: { label: t("common.turnOn"), run: () => void attempt(() => turnOnProvider(provider), t("providers.connect.turnOnFailed", { provider: name })) },
     } };
   }
   if (need === "checking") return { installed: null, setup: { note: t("common.checking"), busy: true, error: null, action: null, cancel: null } };
@@ -78,7 +81,7 @@ export function useProviderSetup(provider: Provider | undefined, name: string): 
   return { installed: null, setup: {
     note: running ? `${t("providers.connect.installing", { app })}${percent === null ? "" : ` ${percent}%`}`
       : working ? t("common.checking")
-        : cli && !provider.runtimePaths ? `${missing} ${t("providers.connect.installWith", { vendor: cli.vendor })}` : missing,
+        : cli ? `${missing} ${t("providers.connect.installWith", { vendor: cli.vendor })}` : missing,
     busy: running || working,
     error: running || working ? null : failure,
     action: { label: failure ? t("common.tryAgain") : t("providers.connect.install", { app }), run: () => void attempt(async () => {
@@ -86,7 +89,7 @@ export function useProviderSetup(provider: Provider | undefined, name: string): 
       followed.current = started.operationId;
       // The live updates may already be past this answer.
       setInstall((current) => current?.operationId === started.operationId ? current : started);
-      return null;
+      return true;
     }, t("providers.connect.installFailed", { app })) },
     cancel: operationId ? () => void cancelProviderInstall(provider.instanceId, operationId).catch(() => {}) : null,
   } };

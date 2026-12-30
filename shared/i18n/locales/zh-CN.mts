@@ -2408,7 +2408,7 @@ export const catalog: MessageCatalog = {
   "providers.connect.off": "{provider} 在 T3 Code 中已关闭。",
   "providers.connect.turnOnFailed": "无法开启 {provider}。请在 T3 Code → Settings → Providers 中开启。",
   "providers.connect.missing": "运行 T3 Code 的电脑上未安装 {app}。",
-  "providers.connect.installWith": "这会在那台电脑上运行 {vendor} 的安装程序。",
+  "providers.connect.installWith": "这会从 {vendor} 下载并安装到那台电脑上。",
   "providers.connect.install": "安装 {app}",
   "providers.connect.installing": "正在安装 {app}…",
   "providers.connect.installFailed": "无法安装 {app}。请重试，或自行安装。",

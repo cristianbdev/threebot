@@ -2408,7 +2408,7 @@ export const catalog: MessageCatalog = {
   "providers.connect.off": "{provider} ist in T3 Code ausgeschaltet.",
   "providers.connect.turnOnFailed": "{provider} konnte nicht eingeschaltet werden. Schalte es in T3 Code → Settings → Providers ein.",
   "providers.connect.missing": "{app} ist auf dem Rechner, auf dem T3 Code läuft, nicht installiert.",
-  "providers.connect.installWith": "Damit wird dort das Installationsprogramm von {vendor} ausgeführt.",
+  "providers.connect.installWith": "Damit wird es von {vendor} heruntergeladen und dort installiert.",
   "providers.connect.install": "{app} installieren",
   "providers.connect.installing": "{app} wird installiert…",
   "providers.connect.installFailed": "{app} konnte nicht installiert werden. Versuche es erneut oder installiere es selbst.",

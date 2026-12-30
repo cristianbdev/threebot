@@ -60,6 +60,7 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { AddProviderButton, signInInstanceFor } from ${JSON.stringify(join(src, "components/AddProviderButton.tsx"))};
+      export { ProviderSignInModal } from ${JSON.stringify(join(src, "components/ModelPickerAccount.tsx"))};
       export { resetT3Features } from ${JSON.stringify(join(src, "lib/t3Extensions.ts"))};
       export { useApp } from ${JSON.stringify(join(src, "store.ts"))};
       export { t3 } from ${JSON.stringify(join(src, "lib/t3.ts"))};` : undefined,
@@ -69,7 +70,7 @@ const bundle = await buildOnce({
 const directory = await mkdtemp(join(tmpdir(), "add-provider-test-"));
 const file = join(directory, "add-provider.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, AddProviderButton, signInInstanceFor, resetT3Features, useApp, t3 } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, AddProviderButton, ProviderSignInModal, signInInstanceFor, resetT3Features, useApp, t3 } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -452,6 +453,11 @@ test("turning a provider on sends its saved entry back whole, and writes nothing
     await click(button("Turn on"));
     assert.deepEqual(fake.of("server.updateSettings"), []);
     assert.match(cardText(), /Couldn't turn on Claude/);
+    // Turned on some other way: the failed turn-on says nothing about installing, and its Try again must not install.
+    await act(async () => { useApp.setState({ allProviders: [claude()] }); await flush(); });
+    assert.ok(button("Install Claude Code"));
+    assert.doesNotMatch(cardText(), /Couldn't turn on/);
+    await act(async () => { useApp.setState({ allProviders: [off] }); await flush(); });
 
     settings = { providerInstances: { claude_home: saved, codex: { driver: "codex" } } };
     await click(document.querySelector('[data-provider="claudeAgent"] [data-provider-setup]')!);
@@ -469,4 +475,25 @@ test("an older T3 Code that doesn't say whether it can install keeps Connect", a
     assert.ok(button("Connect Claude"));
     assert.equal(document.querySelector("[data-provider-setup]"), null);
   } finally { await act(async () => root.unmount()); }
+});
+
+test("an account T3 Code can't run isn't offered Turn on, which could never work", async () => {
+  useApp.setState({ providers: [], allProviders: [claude({ enabled: false, setup: undefined, availability: "unavailable", message: "Its secret store is locked." })] });
+  const root = await openFor();
+  try {
+    assert.ok(button("Connect Claude"));
+    assert.equal(document.querySelector("[data-provider-setup]"), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("the model picker's sign-in window follows T3 instead of the provider list the app started with", async () => {
+  const fake = fakeT3({ "server.getConfig": () => new Promise(() => {}) });
+  useApp.setState({ providers: [], allProviders: [claude({ status: "warning" })] });
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  try {
+    await act(async () => { root.render(h(ProviderSignInModal, { provider: claude({ installed: true }), accountLabel: "Claude", onConnected() {}, onClose() {}, t: (key: string) => key })); await flush(); });
+    assert.match(cardText(), /Checking/);
+    await fake.push("subscribeServerConfig", { type: "snapshot", config: { providers: [claude({ installed: true, auth: { status: "unauthenticated" } })] } });
+    assert.ok(button("Connect Claude"));
+  } finally { await act(async () => root.unmount()); fake.restore(); }
 });

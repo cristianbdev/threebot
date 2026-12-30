@@ -10,7 +10,7 @@
 export type ProviderCli = {
   /** The app's own name, as people see it ("Claude Code" is the app, "Claude" the provider). */
   app: string;
-  /** Whose installer this is. */
+  /** Who makes it: the installer and T3 Code's own download both come from them. */
   vendor: string;
   install: { posix: string; windows: string | null };
   signIn: string;

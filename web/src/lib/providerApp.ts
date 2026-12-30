@@ -23,7 +23,8 @@ export const appMissing = (provider: Provider) => provider.enabled && provider.i
 
 /** What stands before this provider's sign-in and can be done from here. A T3 Code that doesn't say gets null. */
 export function providerNeed(provider: Provider | undefined): "turn-on" | "checking" | "install" | null {
-  if (!provider) return null;
+  // "unavailable": T3 can't run this account (a locked secret, a policy) and reports it as off. Turning it on won't help.
+  if (!provider || provider.availability === "unavailable") return null;
   if (!provider.enabled) return "turn-on";
   if (provider.setup?.canInstall !== true) return null;
   return isPending(provider) ? "checking" : appMissing(provider) ? "install" : null;

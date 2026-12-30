@@ -2408,7 +2408,7 @@ export const catalog: MessageCatalog = {
   "providers.connect.off": "{provider}이(가) T3 Code에서 꺼져 있어요.",
   "providers.connect.turnOnFailed": "{provider}을(를) 켤 수 없어요. T3 Code → Settings → Providers에서 켜세요.",
   "providers.connect.missing": "T3 Code가 실행되는 컴퓨터에 {app}이(가) 설치되어 있지 않아요.",
-  "providers.connect.installWith": "그 컴퓨터에서 {vendor}의 설치 프로그램을 실행해요.",
+  "providers.connect.installWith": "{vendor}에서 다운로드해 그 컴퓨터에 설치해요.",
   "providers.connect.install": "{app} 설치",
   "providers.connect.installing": "{app} 설치 중…",
   "providers.connect.installFailed": "{app}을(를) 설치할 수 없어요. 다시 시도하거나 직접 설치하세요.",
