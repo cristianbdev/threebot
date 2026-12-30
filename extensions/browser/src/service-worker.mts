@@ -298,10 +298,17 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       case "unpair": return link.unpair();
       case "resume": return link.resume();
       case "addTab": {
-        const url = (await chrome.tabs.get(request.tabId)).url;
+        const tab = await chrome.tabs.get(request.tabId);
         const policy = link.policy();
+        const currentOrigin = URL.parse(tab.url ?? "")?.origin ?? "";
+        const navigating = tab.status === "loading" || Boolean(tab.pendingUrl);
+        // Never group a tab that navigated away from the site the user saw on the Add button.
+        if (navigating || (request.expectedOrigin && currentOrigin !== request.expectedOrigin)) {
+          panel.changed();
+          return;
+        }
         // Only what a Bot could use anyway: a web page, and not one that is blocked.
-        if (!policy || !checkUrl(url, policy).ok) return;
+        if (!policy || !checkUrl(tab.url, policy).ok) return;
         return leases.addTab(request.leaseId, request.tabId);
       }
       case "show": {

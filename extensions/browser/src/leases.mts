@@ -309,7 +309,22 @@ export function createLeases(deps: LeaseDeps) {
     },
     async stopAll() {
       await ready;
-      for (const leaseId of new Set([...leases.keys(), ...opening.keys()])) await stop(leaseId);
+      // Invalidate every group and cancel pending opens/questions BEFORE awaiting per-group cleanup,
+      // so a stalled tabs.ungroup on group A can never leave group B passing guard/verifyTab.
+      for (const abort of opening.values()) abort.abort();
+      for (const leaseId of new Set([...leases.keys(), ...opening.keys()])) deps.cancel(leaseId);
+      const all = [...leases.values()];
+      leases.clear();
+      emptied.clear();
+      for (const lease of all) lease.epoch++;
+      await persist();
+      for (const lease of all) deps.send({ type: "lease.ended", leaseId: lease.leaseId, reason: "stopped" });
+      await Promise.all(all.map(async (lease) => {
+        const tabs = lease.tabGroupId < 0 ? [] : await chrome.tabs.query({ groupId: lease.tabGroupId }).catch(() => []);
+        const ids = tabs.flatMap((tab) => tab.id === undefined ? [] : [tab.id]);
+        for (const tabId of new Set([...ids, ...lease.tabs.map((tab) => tab.tabId)])) await deps.release(tabId);
+        if (ids.length) await chrome.tabs.ungroup(ids).catch(() => {});
+      }));
     },
     /** A person puts one of their tabs in a Bot's group. */
     async addTab(leaseId: string, tabId: number) {

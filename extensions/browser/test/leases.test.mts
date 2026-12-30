@@ -166,3 +166,24 @@ test("a group being opened when the person takes over another isn't made", async
   await assert.rejects(leases.open("b", bot, "https://site.example/"), { code: "human_in_control" });
   assert.equal(chrome.tabs.size, tabs, "its tab is gone");
 });
+
+test("stopAll invalidates every group before awaiting per-group cleanup", async () => {
+  const { chrome, leases, cancelled } = setup();
+  const a = await leases.open("a", bot, "https://site.example/");
+  const b = await leases.open("b", bot, "https://site.example/");
+  const { ungroup } = chrome.api.tabs;
+  let releaseUngroup!: () => void;
+  const paused = new Promise<void>((resolve) => { releaseUngroup = resolve; });
+  chrome.api.tabs.ungroup = async (ids) => {
+    if (ids.includes(a.tabs[0]!.tabId)) await paused;
+    return ungroup(ids);
+  };
+  const stopping = leases.stopAll();
+  // Even while group A's tabs.ungroup is stalled, group B is already invalidated for both guard and verifyTab.
+  await tick(10);
+  assert.throws(() => leases.guard("b", 1, b.tabs[0]!.tabId), { code: "lease_ended" });
+  await assert.rejects(leases.verifyTab("b", 1, b.tabs[0]!.tabId), { code: "lease_ended" });
+  assert.ok(cancelled.includes("a") && cancelled.includes("b"));
+  releaseUngroup();
+  await stopping;
+});

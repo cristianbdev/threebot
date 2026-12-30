@@ -76,7 +76,7 @@ export type PanelRequest =
   | { type: "pair"; address: string; code: string }
   | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
   | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
-  | { type: "addTab"; leaseId: string; tabId: number }
+  | { type: "addTab"; leaseId: string; tabId: number; expectedOrigin?: string }
   | { type: "forgetBot"; slug: string; instance: string }
   | { type: "answer"; id: string; yes: boolean };
 

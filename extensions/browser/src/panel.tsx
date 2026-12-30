@@ -32,6 +32,7 @@ type Send = (request: PanelRequest) => void;
 /** The service worker may be stopped and started again under us: connect again and keep the last state meanwhile. */
 function useWorker() {
   const [state, setState] = useState<PanelState | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [pairing, setPairing] = useState<{ busy: boolean; error: PairError | null }>({ busy: false, error: null });
   const port = useRef<chrome.runtime.Port | null>(null);
   useEffect(() => {
@@ -41,11 +42,12 @@ function useWorker() {
       const next = chrome.runtime.connect({ name: "panel" });
       next.onMessage.addListener((raw) => {
         const message = raw as PanelMessage;
-        if (message.type === "state") setState(message.state);
+        if (message.type === "state") { setReconnecting(false); setState(message.state); }
         else setPairing({ busy: false, error: message.result.ok ? null : message.result.error });
       });
       next.onDisconnect.addListener(() => {
         port.current = null;
+        setReconnecting(true);
         setPairing((current) => current.busy ? { busy: false, error: "unreachable" } : current);
         if (!closed) retry = setTimeout(connect, 500);
       });
@@ -64,10 +66,10 @@ function useWorker() {
     if (request.type === "pair") setPairing({ busy: true, error: null });
     port.current.postMessage(request);
   };
-  return { state, pairing, send, clearError: () => setPairing((current) => ({ ...current, error: null })) };
+  return { state, reconnecting, pairing, send, clearError: () => setPairing((current) => ({ ...current, error: null })) };
 }
 
-export function Question({ question, send }: { question: AskedQuestion; send: Send }) {
+export function Question({ question, send, disabled = false }: { question: AskedQuestion; send: Send; disabled?: boolean }) {
   const titleId = useId(), detailId = useId();
   const deny = useRef<HTMLButtonElement>(null);
   const [armed, setArmed] = useState(false);
@@ -99,20 +101,20 @@ export function Question({ question, send }: { question: AskedQuestion; send: Se
       {detail && <p id={detailId}>{detail}</p>}
       <p className="muted">{t("timeLeft", String(Math.max(0, Math.ceil((question.expiresAt - now) / 1000))))}</p>
       <div className="row">
-        <button ref={deny} type="button" onClick={() => answer(false)}>{t("deny")}</button>
-        <button type="button" className="primary" disabled={!armed} onClick={() => answer(true)}>{t(question.type === "bot" ? "allow" : "allowOnce")}</button>
+        <button ref={deny} type="button" disabled={disabled} onClick={() => answer(false)}>{t("deny")}</button>
+        <button type="button" className="primary" disabled={disabled || !armed} onClick={() => answer(true)}>{t(question.type === "bot" ? "allow" : "allowOnce")}</button>
       </div>
     </section>
   );
 }
 
-function Pairing({ pairing, send, clearError }: { pairing: { busy: boolean; error: PairError | null }; send: Send; clearError: () => void }) {
+function Pairing({ pairing, send, clearError, disabled = false }: { pairing: { busy: boolean; error: PairError | null }; send: Send; clearError: () => void; disabled?: boolean }) {
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const errorId = useId();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!pairing.busy && address.trim() && code) send({ type: "pair", address, code });
+    if (!disabled && !pairing.busy && address.trim() && code) send({ type: "pair", address, code });
   };
   const invalid = (which: "address" | "code") => pairing.error === which || undefined;
   return (
@@ -128,26 +130,27 @@ function Pairing({ pairing, send, clearError }: { pairing: { busy: boolean; erro
       </label>
       {pairing.error && <p id={errorId} className="alert" role="alert">{t(PAIR_ERRORS[pairing.error])}</p>}
       <div className="row">
-        <button type="submit" className="primary" disabled={pairing.busy || !address.trim() || !code}>{t(pairing.busy ? "connecting" : "pair")}</button>
+        <button type="submit" className="primary" disabled={disabled || pairing.busy || !address.trim() || !code}>{t(pairing.busy ? "connecting" : "pair")}</button>
       </div>
     </form>
   );
 }
 
-function Connection({ state, send }: { state: PanelState; send: Send }) {
+function Connection({ state, send, disabled = false }: { state: PanelState; send: Send; disabled?: boolean }) {
   const { connection, address } = state;
   if (connection === "unpaired") return null;
+  const shown = disabled ? "connecting" : connection;
   return (
     <section className="card">
       <div className="row">
-        <span className={connection === "online" ? "dot online" : "dot"} aria-hidden="true" />
-        <p className="grow" role="status">{t(connection)}</p>
+        <span className={shown === "online" ? "dot online" : "dot"} aria-hidden="true" />
+        <p className="grow" role="status">{t(shown)}</p>
       </div>
       {address && <p className="muted">{address}</p>}
       {address && (
         <div className="row">
-          {connection === "replaced" && <button type="button" className="primary" onClick={() => send({ type: "resume" })}>{t("useHere")}</button>}
-          <button type="button" onClick={() => send({ type: "unpair" })}>{t("unpair")}</button>
+          {connection === "replaced" && <button type="button" className="primary" disabled={disabled} onClick={() => send({ type: "resume" })}>{t("useHere")}</button>}
+          <button type="button" disabled={disabled} onClick={() => send({ type: "unpair" })}>{t("unpair")}</button>
         </div>
       )}
     </section>
@@ -171,11 +174,12 @@ function useActiveTab(revision: unknown): chrome.tabs.Tab | null {
   return tab;
 }
 
-function Group({ group, tab, send }: { group: PanelState["groups"][number]; tab: chrome.tabs.Tab | null; send: Send }) {
+function Group({ group, tab, send, disabled = false }: { group: PanelState["groups"][number]; tab: chrome.tabs.Tab | null; send: Send; disabled?: boolean }) {
   const id = useId();
   const bot = plain(group.bot), leaseId = group.leaseId;
   const url = URL.parse(tab?.url ?? "");
-  const addable = tab?.id !== undefined && (url?.protocol === "https:" || url?.protocol === "http:") && !group.tabs.some((held) => held.tabId === tab.id);
+  const navigating = tab?.status === "loading" || Boolean(tab?.pendingUrl);
+  const addable = tab?.id !== undefined && !navigating && (url?.protocol === "https:" || url?.protocol === "http:") && !group.tabs.some((held) => held.tabId === tab.id);
   return (
     <li className="card" aria-labelledby={id}>
       <div className="row">
@@ -189,14 +193,14 @@ function Group({ group, tab, send }: { group: PanelState["groups"][number]; tab:
       {group.problem && <p className="alert" role="alert">{t(group.problem === "tab_hidden" ? "hidden" : "iframeBlocked", bot)}</p>}
       <div className="row">
         {group.control === "bot"
-          ? <button type="button" className="primary" onClick={() => send({ type: "takeOver", leaseId })}>{t("takeOver")}</button>
-          : <button type="button" className="primary" onClick={() => send({ type: "handBack", leaseId })}>{t("handBack")}</button>}
-        <button type="button" className="danger" onClick={() => send({ type: "stop", leaseId })}>{t("stop")}</button>
-        {group.problem === "tab_hidden" && <button type="button" onClick={() => send({ type: "show", leaseId })}>{t("show")}</button>}
+          ? <button type="button" className="primary" disabled={disabled} onClick={() => send({ type: "takeOver", leaseId })}>{t("takeOver")}</button>
+          : <button type="button" className="primary" disabled={disabled} onClick={() => send({ type: "handBack", leaseId })}>{t("handBack")}</button>}
+        <button type="button" className="danger" disabled={disabled} onClick={() => send({ type: "stop", leaseId })}>{t("stop")}</button>
+        {group.problem === "tab_hidden" && <button type="button" disabled={disabled} onClick={() => send({ type: "show", leaseId })}>{t("show")}</button>}
       </div>
       {addable && (
         <div className="row">
-          <button type="button" aria-describedby={`${id}-note`} onClick={() => send({ type: "addTab", leaseId, tabId: tab.id! })}>{t("addTab", bot)}</button>
+          <button type="button" disabled={disabled} aria-describedby={`${id}-note`} onClick={() => send({ type: "addTab", leaseId, tabId: tab.id!, expectedOrigin: url!.origin })}>{t("addTab", bot)}</button>
           <p id={`${id}-note`} className="muted">{t("addTabNote", bot, url!.host)}</p>
         </div>
       )}
@@ -205,7 +209,7 @@ function Group({ group, tab, send }: { group: PanelState["groups"][number]; tab:
 }
 
 export function Panel({ popup = false }: { popup?: boolean }) {
-  const { state, pairing, send, clearError } = useWorker();
+  const { state, reconnecting, pairing, send, clearError } = useWorker();
   const tab = useActiveTab(state);
   const botsId = useId(), groupsId = useId();
   if (!state) return <main><p role="status">{t("connecting")}</p></main>;
@@ -213,18 +217,19 @@ export function Panel({ popup = false }: { popup?: boolean }) {
   return (
     <main>
       {!popup && <h1>My Browser</h1>}
-      {state.question && <Question key={state.question.id} question={state.question} send={send} />}
+      {reconnecting && (!paired || popup) && <p role="status" className="muted">{t("connecting")}</p>}
+      {state.question && <Question key={state.question.id} question={state.question} send={send} disabled={reconnecting} />}
       {!popup && <>
         {state.connection === "revoked" && <p className="alert" role="alert">{t("revoked")}</p>}
-        {paired && <Connection state={state} send={send} />}
-        {(!paired || state.connection === "outdated") && <Pairing pairing={pairing} send={send} clearError={clearError} />}
+        {paired && <Connection state={state} send={send} disabled={reconnecting} />}
+        {(!paired || state.connection === "outdated") && <Pairing pairing={pairing} send={send} clearError={clearError} disabled={reconnecting} />}
         {(paired || state.groups.length > 0) && (
           <section aria-labelledby={groupsId}>
             <h2 id={groupsId}>{t("groups")}</h2>
             {state.groups.length === 0 ? <p className="muted">{t("noGroups")}</p> : (
               <>
-                <ul className="tabs" style={{ gap: 8, marginTop: 6 }}>{state.groups.map((group) => <Group key={group.leaseId} group={group} tab={tab} send={send} />)}</ul>
-                {state.groups.length > 1 && <p style={{ marginTop: 8 }}><button type="button" className="danger" onClick={() => send({ type: "stopAll" })}>{t("stopAll")}</button></p>}
+                <ul className="tabs" style={{ gap: 8, marginTop: 6 }}>{state.groups.map((group) => <Group key={group.leaseId} group={group} tab={tab} send={send} disabled={reconnecting} />)}</ul>
+                {state.groups.length > 1 && <p style={{ marginTop: 8 }}><button type="button" className="danger" disabled={reconnecting} onClick={() => send({ type: "stopAll" })}>{t("stopAll")}</button></p>}
               </>
             )}
           </section>
@@ -236,7 +241,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
               {state.bots.map((bot) => (
                 <li key={`${bot.slug}\n${bot.instance}`} className="row">
                   <span className="grow">{plain(bot.name)}</span>
-                  <button type="button" onClick={() => send({ type: "forgetBot", slug: bot.slug, instance: bot.instance })}>{t("forget", plain(bot.name))}</button>
+                  <button type="button" disabled={reconnecting} onClick={() => send({ type: "forgetBot", slug: bot.slug, instance: bot.instance })}>{t("forget", plain(bot.name))}</button>
                 </li>
               ))}
             </ul>

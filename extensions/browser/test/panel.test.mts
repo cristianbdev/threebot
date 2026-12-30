@@ -34,6 +34,7 @@ after(() => window.happyDOM.abort());
 const messages = JSON.parse(readFileSync(path.join(dir, "_locales", "en", "messages.json"), "utf8")) as Record<string, { message: string }>;
 const requests: any[] = [];
 let deliver: ((message: PanelMessage) => void) | null = null;
+let disconnectPort: (() => void) | null = null;
 let activeTab = { id: 9, windowId: 1, url: "https://mine.example/page", title: "Mine" };
 (globalThis as any).chrome = {
   i18n: {
@@ -45,7 +46,7 @@ let activeTab = { id: 9, windowId: 1, url: "https://mine.example/page", title: "
       postMessage: (request: unknown) => void requests.push(request),
       disconnect() {},
       onMessage: { addListener: (listener: (message: PanelMessage) => void) => { deliver = listener; } },
-      onDisconnect: { addListener() {} },
+      onDisconnect: { addListener: (listener: () => void) => { disconnectPort = listener; } },
     }),
   },
   tabs: {
@@ -115,7 +116,7 @@ test("a group offers take over, stop and adding the tab in view, naming its site
   assert.ok(text().includes("Ada will be able to read and use mine.example with your sign-in."));
   for (const [label, request] of [
     ["Take over", { type: "takeOver", leaseId: "l1" }], ["Stop", { type: "stop", leaseId: "l1" }],
-    ["Add this tab to Ada's group", { type: "addTab", leaseId: "l1", tabId: 9 }],
+    ["Add this tab to Ada's group", { type: "addTab", leaseId: "l1", tabId: 9, expectedOrigin: "https://mine.example" }],
   ] as const) {
     button(label).click();
     assert.deepEqual(requests.at(-1), request, label);
@@ -156,4 +157,17 @@ test("the Bots allowed here can be removed", async () => {
   await state({ bots: [{ slug: "ada", instance: "i", name: "Ada" }] });
   button("Remove Ada").click();
   assert.deepEqual(requests.at(-1), { type: "forgetBot", slug: "ada", instance: "i" });
+});
+
+test("while the worker port is reconnecting, controls are disabled and status says connecting", async () => {
+  await state({ groups: [group()] });
+  assert.equal(button("Stop").disabled, false);
+  disconnectPort!();
+  await tick(20);
+  assert.ok(text().includes("Connecting"));
+  assert.equal(button("Stop").disabled, true);
+  assert.equal(button("Take over").disabled, true);
+  // Once fresh state arrives from the reconnected worker, controls re-enable.
+  await state({ groups: [group()] });
+  assert.equal(button("Stop").disabled, false);
 });

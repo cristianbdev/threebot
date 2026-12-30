@@ -298,3 +298,23 @@ test("a Bot whose group a person held when Threebot restarted doesn't get anothe
   await until(() => next.app.leases.all().length === 0);
   assert.equal((await next.open("again")).error?.code, "refused_by_user");
 });
+
+test("addTab refuses to group a tab whose origin changed or that is still loading", async (t) => {
+  const ctx = await allowed(t);
+  const mine = ctx.chrome.add(1, "https://one.example/page");
+  // Tab navigated to two.example before the panel label refreshed.
+  mine.url = "https://two.example/page";
+  ctx.panel.say({ type: "addTab", leaseId: ctx.lease.leaseId, tabId: mine.id, expectedOrigin: "https://one.example" });
+  await tick(30);
+  assert.equal(mine.groupId, -1, "must not group a tab whose origin changed");
+  // A tab still loading with a matching origin is also not grouped until settled.
+  mine.url = "https://one.example/page";
+  mine.status = "loading";
+  ctx.panel.say({ type: "addTab", leaseId: ctx.lease.leaseId, tabId: mine.id, expectedOrigin: "https://one.example" });
+  await tick(30);
+  assert.equal(mine.groupId, -1, "must not group a navigating tab");
+  // Settled tab with matching origin groups normally.
+  mine.status = "complete";
+  ctx.panel.say({ type: "addTab", leaseId: ctx.lease.leaseId, tabId: mine.id, expectedOrigin: "https://one.example" });
+  await until(() => mine.groupId !== -1);
+});
