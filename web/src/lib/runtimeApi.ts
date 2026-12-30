@@ -62,6 +62,8 @@ export type WorkGoal = {
   tokensUsed: number | null;
   tokenBudget: number | null;
   timeUsedSeconds: number | null;
+  checks: number | null;
+  lastCheck: string | null;
 };
 export type Checkpoint = {
   id: string;
@@ -249,6 +251,7 @@ function decodeGoalSource(value: unknown): GoalSource | null {
   const r = record(value),
     g = record(r.goal);
   if (typeof r.id !== "string") return null;
+  const lastCheck = text(g.lastCheck).trim();
   const goal =
     typeof g.objective === "string" && typeof g.status === "string"
       ? {
@@ -257,6 +260,8 @@ function decodeGoalSource(value: unknown): GoalSource | null {
           tokensUsed: number(g.tokensUsed),
           tokenBudget: number(g.tokenBudget),
           timeUsedSeconds: number(g.timeUsedSeconds),
+          checks: number(g.checks),
+          lastCheck: lastCheck || null,
         }
       : null;
   return {
@@ -663,16 +668,38 @@ export function currentGoal(state: WorkState) {
     null
   );
 }
-export function goalControls(driver: string, goal: WorkGoal | null) {
-  if (!goal || !["codex", "claudeAgent"].includes(driver)) return [];
-  return driver === "codex"
-    ? [
+export type GoalControl = "pause" | "resume" | "clear";
+
+export function goalControls(driver: string, goal: WorkGoal | null): GoalControl[] {
+  if (!goal || !["codex", "opencode", "claudeAgent"].includes(driver)) return [];
+  return driver === "claudeAgent"
+    ? ["clear"]
+    : [
         ...(goal.status === "complete"
           ? []
-          : [goal.status === "paused" ? "resume" : "pause"]),
+          : [goal.status === "active" ? ("pause" as const) : ("resume" as const)]),
         "clear",
-      ]
-    : ["clear"];
+      ];
+}
+
+const GOAL_COMMAND_RE = /^\/goal(?:\s|$)/;
+
+function shouldRefreshGoalAfterEvent(
+  prev: WorkState,
+  next: WorkState,
+  value: unknown,
+): boolean {
+  const event = record(value);
+  if (event.type !== "run.updated") return false;
+  const payload = record(event.payload);
+  if (payload.status !== "completed" || typeof payload.id !== "string") return false;
+  const prevRun = prev.runs.find((run) => run.id === payload.id);
+  if (prevRun?.status === "completed") return false;
+  if (currentGoal(next)?.goal?.status === "active" || currentGoal(prev)?.goal?.status === "active") return true;
+  const userMessageId = text(payload.userMessageId);
+  if (!userMessageId) return false;
+  const msg = next.messages.find((m) => m.id === userMessageId);
+  return Boolean(msg && GOAL_COMMAND_RE.test(msg.text.trim()));
 }
 
 // Every conversation's work stream goes through one hub: views of one thread share a single stream,
@@ -695,7 +722,7 @@ class RuntimeWork {
     this.state = state;
     this.listeners.forEach((fn) => fn());
   }
-  refresh = async () => {
+  refresh = async (): Promise<boolean> => {
     const generation = this.generation;
     const revision = this.revision;
     const target = threadTarget(this.threadId);
@@ -703,8 +730,18 @@ class RuntimeWork {
       "orchestration.getThreadProjection",
       { threadId: target.threadId },
     );
-    if (generation === this.generation && revision === this.revision)
-      this.update(decodeWorkProjection(projection, target.environmentId));
+    if (generation !== this.generation || revision !== this.revision) return false;
+    this.update(decodeWorkProjection(projection, target.environmentId));
+    return true;
+  };
+  private refreshGoal = async () => {
+    const generation = this.generation;
+    const applied = await this.refresh();
+    // If a trailing event (such as checkpoint.captured right after run.completed) landed while
+    // refresh() was in flight and discarded the read, retry once.
+    if (!applied && generation === this.generation) {
+      await this.refresh();
+    }
   };
   private open = (): StreamHandle => {
     const generation = ++this.generation;
@@ -718,8 +755,14 @@ class RuntimeWork {
         try {
           if (r.kind === "snapshot")
             this.update(decodeWorkProjection(r.projection, target.environmentId));
-          else if (r.kind === "event")
-            this.update(reduceWorkEvent(this.state, r.event));
+          else if (r.kind === "event") {
+            const prev = this.state;
+            const next = reduceWorkEvent(prev, r.event);
+            this.update(next);
+            if (shouldRefreshGoalAfterEvent(prev, next, r.event)) {
+              void this.refreshGoal().catch(() => {});
+            }
+          }
         } catch {
           this.update({ ...this.state, error: true });
         }

@@ -54,7 +54,7 @@ import { TopicsButton, TopicsPopover, useTopics } from "./Topics";
 import type { Topic } from "../lib/topics";
 import { MOBILE_LAYOUT_QUERY } from "../lib/layout";
 import { ContextMeter, type ContextUsage } from "./ContextMeter";
-import { detectEmptyTurnFromTranscript } from "../lib/turnRecovery";
+import { detectEmptyTurnFromTranscript, emptyTurnRetryPayload } from "../lib/turnRecovery";
 import type { VerifiedOutputFile } from "./TurnRecovery";
 import { ListenButton, type ListenHighlight } from "./ListenButton";
 import { SnoozeIndefinitelyButton, ThreadTagsBar } from "./ThreadTagsBar";
@@ -740,7 +740,10 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
                   failed={failed}
                   runId={emptyTurn.runId}
                   disabled={offline}
-                  onRetry={({ idempotencyKey }) => sendMessage(bot.slug, emptyTurn.promptText || "Please try again.", [], threadId, idempotencyKey)}
+                  onRetry={({ idempotencyKey }) => {
+                    const retry = emptyTurnRetryPayload(emptyTurn, threadTarget(threadId).environmentId);
+                    return sendMessage(bot.slug, retry.text, retry.attachments, threadId, idempotencyKey);
+                  }}
                 />
               )}
             </RetryableCard>
