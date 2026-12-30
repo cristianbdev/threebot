@@ -946,7 +946,7 @@ func openWebView2Window(installDir, home string) (err error) {
 	_ = os.MkdirAll(dataPath, 0o755)
 
 	window := &appWindow{icon: iconPath(installDir)}
-	stop := window.beforeShown()
+	stop := window.whenCreated()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
@@ -956,6 +956,7 @@ func openWebView2Window(installDir, home string) (err error) {
 			Width:  windowWidth,
 			Height: windowHeight,
 			Center: true,
+			IconId: 32512, // IDI_APPLICATION, which goversioninfo always gives our icon
 		},
 	})
 	stop()
@@ -970,7 +971,7 @@ func openWebView2Window(installDir, home string) (err error) {
 	defer w.Destroy()
 
 	if hwnd := uintptr(w.Window()); hwnd != 0 {
-		window.prepare(hwnd) // already done, unless the window opened maximised
+		window.prepare(hwnd) // already done, unless Windows refused the hook
 		_ = setAppUserModelID(hwnd, appName)
 		setWindowIcon(hwnd, window.icon)
 	}

@@ -19,8 +19,7 @@ var (
 	procMonitorFromWindow     = user32.NewProc("MonitorFromWindow")
 	procGetMonitorInfoW       = user32.NewProc("GetMonitorInfoW")
 	procSetWindowPos          = user32.NewProc("SetWindowPos")
-	procIsZoomed              = user32.NewProc("IsZoomed")
-	procIsIconic              = user32.NewProc("IsIconic")
+	procGetClassNameW         = user32.NewProc("GetClassNameW")
 	procSetWindowLongPtrW     = user32.NewProc("SetWindowLongPtrW")
 	procCallWindowProcW       = user32.NewProc("CallWindowProcW")
 	procSetWindowsHookExW     = user32.NewProc("SetWindowsHookExW")
@@ -56,20 +55,29 @@ type appWindow struct {
 	pageTheme bool    // the page has said which theme it shows, so Windows' setting no longer decides
 }
 
-// beforeShown calls prepare when this thread's first window is about to appear: go-webview2 shows its
+// whenCreated calls prepare as the app's window is created, before it is shown: go-webview2 shows its
 // window and only returns once the browser has started, and until then the window would have the
 // wrong size and a white title bar. Call the result to stop listening.
-func (a *appWindow) beforeShown() (stop func()) {
-	const whCallWndProc, wmShowWindow = 4, 0x0018
+func (a *appWindow) whenCreated() (stop func()) {
+	const whCallWndProc, wmCreate = 4, 0x0001
 	thread, _, _ := procGetCurrentThreadID.Call()
 	hook, _, _ := procSetWindowsHookExW.Call(whCallWndProc, syscall.NewCallback(func(code, wParam, lParam uintptr) uintptr {
-		if m := *(**sentMessage)(unsafe.Pointer(&lParam)); m.message == wmShowWindow && m.wParam != 0 {
-			a.prepare(m.hwnd)
+		if code == 0 {
+			if m := *(**sentMessage)(unsafe.Pointer(&lParam)); m.message == wmCreate && isAppWindow(m.hwnd) {
+				a.prepare(m.hwnd)
+			}
 		}
 		r, _, _ := procCallNextHookEx.Call(0, code, wParam, lParam)
 		return r
 	}), 0, thread)
 	return func() { procUnhookWindowsHookEx.Call(hook) }
+}
+
+// isAppWindow tells our window from the ones the browser puts inside it.
+func isAppWindow(hwnd uintptr) bool {
+	var class [64]uint16
+	procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	return syscall.UTF16ToString(class[:]) == webviewWindowClass
 }
 
 // prepare sizes the window for its monitor, colours its title bar and keeps both right from then on.
@@ -83,12 +91,10 @@ func (a *appWindow) prepare(hwnd uintptr) {
 	a.proc, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, syscall.NewCallback(a.handle))
 	a.setDarkTitleBar(systemDarkMode())
 
-	zoomed, _, _ := procIsZoomed.Call(hwnd)
-	iconic, _, _ := procIsIconic.Call(hwnd)
 	const monitorDefaultToNearest = 2
 	monitor, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
 	info := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
-	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 && zoomed == 0 && iconic == 0 {
+	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
 		a.move(initialRect(info.work, windowDPI(hwnd)))
 	}
 }
