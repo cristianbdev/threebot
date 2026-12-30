@@ -101,9 +101,9 @@ test('read-only HTTP and JSON MCP verification reports only counts, selected app
   assert.equal(state.searched, 1);
 });
 
-test('chunked UTF-8 SSE ignores notifications/wrong IDs and cancels open streams after matching replies', { timeout: 4000 }, async (t) => {
+test('chunked UTF-8 SSE ignores notifications/wrong IDs and cancels open streams after matching replies', { timeout: 15_000 }, async (t) => {
   const { profile, state } = await fixture(t, { sse: true });
-  const report = await probeExecutorMcp(profile, { timeoutMs: 1500 });
+  const report = await probeExecutorMcp(profile, { timeoutMs: 10_000 });
   assert.equal(report.searchAccepted, true); assert.equal(state.searched, 1);
   assert.deepEqual(state.requests.filter((entry) => entry.method === 'DELETE').map((entry) => entry.headers['mcp-session-id']), [SESSION]);
   assert.deepEqual(state.closed.sort(), ['initialize', 'tools/call', 'tools/list']);

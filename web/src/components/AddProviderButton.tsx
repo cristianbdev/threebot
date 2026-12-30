@@ -7,9 +7,15 @@ import clsx from "clsx";
 import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Plus } from "lucide-react";
 import { Modal, Pill, Spinner } from "./ui";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { useApp } from "../store";
+import { applyServerConfig, useApp } from "../store";
 import { useT } from "../i18n";
 import { copyText } from "../lib/t3";
+import { api } from "../lib/api";
+import { appMissing } from "../lib/providerApp";
+import { watchProviderData } from "../lib/providerData";
+import { detectSetupPlatform } from "../lib/providerSetup";
+import { useProviderSetup } from "../lib/useProviderSetup";
+import { PROVIDER_CLIS, providerInstallCommand } from "../../../shared/provider-cli.mts";
 import { FEATURED_ACCOUNTS, OTHER_ACCOUNTS, type AccountProvider } from "../lib/firstRun";
 import { ExtensionError, t3Extensions, watchProviderAuth, type ProviderAuthSession, type ProviderAuthStep, type ProviderCliFallback } from "../lib/t3Extensions";
 import type { Provider } from "../lib/types";
@@ -116,6 +122,26 @@ function CommandLine({ label, command }: { label: string; command: string }) {
   );
 }
 
+/** The app is missing and T3 Code can't install it: say so, with the vendor's own command when there is one. */
+function MissingApp({ provider, name, className }: { provider: Provider; name: string; className: string }) {
+  const t = useT();
+  const cli = Object.hasOwn(PROVIDER_CLIS, provider.driver) ? PROVIDER_CLIS[provider.driver] : null;
+  const [platform, setPlatform] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cli) return;
+    let live = true;
+    void api.setupStatus().then((status) => status.platform, () => null).then((known) => { if (live) setPlatform(detectSetupPlatform(known)); });
+    return () => { live = false; };
+  }, [cli]);
+  const command = platform && providerInstallCommand(provider.driver, platform);
+  return (
+    <div className={className} data-app-missing="">
+      <p className="text-[12.5px] text-muted">{t("providers.connect.missing", { app: cli?.app ?? name })}</p>
+      {command && cli && <CommandLine label={t("providers.connect.install", { app: cli.app })} command={command} />}
+    </div>
+  );
+}
+
 function readySummary(matches: readonly Provider[]): string | null {
   if (matches.length === 0) return null;
   const email = matches.find((p) => p.auth?.email)?.auth?.email;
@@ -157,10 +183,15 @@ export function ProviderConnect({
   onConnected?: (provider: string) => void;
   alreadyConnected?: boolean;
   compact?: boolean;
-  variant?: "card" | "row";
+  /** `inline`: inside a card that already shows the provider's logo, name and install steps. */
+  variant?: "card" | "row" | "inline";
   matchedProviders?: readonly Provider[];
 }) {
   const t = useT();
+  const inline = variant === "inline";
+  const indent = inline ? "" : "ps-12";
+  const accounts = useProviderAccounts();
+  const record = accounts.find((account) => account.instanceId === (instanceId ?? provider.id));
   const [state, setState] = useState<CardState>({ kind: "idle" });
   const [answer, setAnswer] = useState("");
   const stopWatching = useRef<(() => void) | null>(null);
@@ -239,6 +270,10 @@ export function ProviderConnect({
   const step = session?.step ?? null;
   const methods = session?.methods ?? [];
   const signedIn = alreadyConnected || session?.status === "signed-in";
+  const { setup: needed, installed } = useProviderSetup(record, provider.name);
+  // Never over a sign-in that is under way or done.
+  const setup = signedIn || state.kind === "busy" || (session && !finished(session)) ? null : needed;
+  const runSetup = (work: () => void) => { setState({ kind: "idle" }); work(); };
   const detail = readySummary(matchedProviders);
   // Whatever was typed belongs to one step (the api-key field here; the paste-back form keeps its own).
   useEffect(() => { setAnswer(""); }, [session?.id, step?.kind]);
@@ -247,14 +282,14 @@ export function ProviderConnect({
     <div
       className={clsx(
         "text-fg transition-colors",
-        variant === "row"
+        inline ? "" : variant === "row"
           ? "px-4 py-3.5 hover:bg-hover/40"
           : clsx("rounded-2xl border bg-card p-3.5", signedIn ? "border-[color:var(--success,#3fa45b)]/55" : "border-line"),
       )}
       data-provider={provider.id}
     >
-      <div className="flex items-center gap-3.5">
-        <div
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        {!inline && <div
           className={clsx(
             "grid shrink-0 place-items-center rounded-xl border border-line bg-elevated text-fg",
             compact ? "size-8" : "size-9",
@@ -268,11 +303,11 @@ export function ProviderConnect({
             className={compact ? "size-4" : "size-5"}
             iconClassName={compact ? "size-4" : "size-5"}
           />
-        </div>
-        <div className="min-w-0 flex-1">
+        </div>}
+        {!inline && <div className="min-w-0 flex-1">
           <p className="text-[14px] font-medium text-fg">{provider.name}</p>
           {!compact && <p className="mt-0.5 text-[12.5px] leading-snug text-muted">{provider.blurb}</p>}
-        </div>
+        </div>}
         {signedIn ? (
           <span
             className="inline-flex max-w-[220px] shrink-0 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--success,#3fa45b)_14%,transparent)] px-2.5 py-1 text-[12px] font-medium text-success"
@@ -281,6 +316,11 @@ export function ProviderConnect({
             <Check size={13} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{detail ? `Connected · ${detail}` : "Connected"}</span>
           </span>
+        ) : setup ? (
+          setup.busy ? <Spinner /> : setup.action && (
+            // Under the note where there's no room beside the name.
+            <Pill variant="soft" className={clsx("shrink-0", inline ? "order-last" : "max-sm:order-last max-sm:ms-12")} data-provider-setup="" onClick={() => runSetup(setup.action!.run)} aria-label={`${setup.action.label} · ${provider.name}`}>{setup.action.label}</Pill>
+          )
         ) : state.kind === "idle" || state.kind === "error" || session?.status === "failed" || session?.status === "cancelled" ? (
           <Pill variant="soft" className="shrink-0" onClick={() => void start()} aria-label={`Connect ${provider.name}`}>
             {state.kind === "idle" ? "Connect" : "Try again"}
@@ -288,12 +328,24 @@ export function ProviderConnect({
         ) : state.kind === "busy" ? (
           <Spinner />
         ) : null}
+        {setup && (
+          <div className={clsx("basis-full space-y-1 text-[12.5px]", indent)} data-setup-need="">
+            <p className="text-muted" role="status">{setup.note}</p>
+            {setup.error && <p className="text-danger-text" role="alert">{setup.error}</p>}
+            {setup.cancel && <button type="button" className="text-[12px] text-muted underline" onClick={setup.cancel}>{t("common.cancel")}</button>}
+          </div>
+        )}
       </div>
 
-      {state.kind === "error" && <p className="mt-2 ps-12 text-[12.5px] text-danger" role="alert">{state.message}</p>}
-      {session?.status === "failed" && <p className="mt-2 ps-12 text-[12.5px] text-danger" role="alert">{session.error ?? "The sign-in didn't finish."}</p>}
+      {setup ? null : installed && !signedIn && state.kind === "idle" ? (
+        <p className={clsx("mt-2 text-[12.5px] text-muted", indent)} role="status">{t("providers.connect.installed", { app: installed })}</p>
+      ) : record && !inline && !signedIn && !session && appMissing(record) ? (
+        <MissingApp provider={record} name={provider.name} className={clsx("mt-2", indent)} />
+      ) : null}
+      {!setup && state.kind === "error" && <p className={clsx("mt-2 text-[12.5px] text-danger", indent)} role="alert">{state.message}</p>}
+      {session?.status === "failed" && <p className={clsx("mt-2 text-[12.5px] text-danger", indent)} role="alert">{session.error ?? "The sign-in didn't finish."}</p>}
       {session && (session.status === "failed" || session.status === "cancelled") && methods.length > 1 && (
-        <div className="mt-2 flex flex-wrap gap-1.5 ps-12" data-auth-methods="">
+        <div className={clsx("mt-2 flex flex-wrap gap-1.5", indent)} data-auth-methods="">
           {methods.map((method) => (
             <Pill key={method.id} variant="soft" onClick={() => void start(method.id)}>{t("providers.connect.signInWith", { method: method.name })}</Pill>
           ))}
@@ -301,7 +353,7 @@ export function ProviderConnect({
       )}
 
       {state.kind === "fallback" && (
-        <div className="mt-2.5 ps-12" data-fallback="cli">
+        <div className={clsx("mt-2.5", indent)} data-fallback="cli">
           <p className="text-[12.5px] text-muted">{state.forProvider ? t("providers.connect.manualForProvider") : "This T3 Code can't sign in from here yet."} {state.fallback.note}</p>
           {state.fallback.install && <CommandLine label="1. Install" command={state.fallback.install} />}
           {state.fallback.signIn && <CommandLine label="2. Sign in" command={state.fallback.signIn} />}
@@ -309,7 +361,7 @@ export function ProviderConnect({
       )}
 
       {session && !finished(session) && step && (
-        <div className="mt-2.5 space-y-2 ps-12">
+        <div className={clsx("mt-2.5 space-y-2", indent)}>
           {step.kind === "oauth" && (
             <>
               {step.consent ? (
@@ -376,6 +428,8 @@ export function ProviderAccountList({
 }) {
   const [others, setOthers] = useState(false);
   const storeProviders = useProviderAccounts();
+  // T3 may still be looking at its providers when this opens, and changes them when an app is installed.
+  useEffect(() => watchProviderData(applyServerConfig, () => {}), []);
   const readyByDriver = useMemo(() => {
     const map = new Map<string, Provider[]>();
     for (const p of storeProviders) {

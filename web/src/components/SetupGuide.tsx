@@ -3,14 +3,18 @@ import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, RefreshCw, Termin
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type SetupStatus } from "../lib/api";
 import { watchProviderData } from "../lib/providerData";
+import { providerNeed } from "../lib/providerApp";
 import { buildProviderGuides, detectSetupPlatform, type ProviderGuide } from "../lib/providerSetup";
 import { copyText } from "../lib/t3";
 import { applyServerConfig, completeT3Setup, defaultModel, openDialog, refreshProviders, saveSettings, toast, useApp } from "../store";
+import { ProviderConnect } from "./AddProviderButton";
 import { Avatar } from "./Avatar";
 import { ModelPicker } from "./ModelPicker";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { TemporaryT3Notice } from "./TemporaryT3Notice";
 import { Modal, Pill, Spinner } from "./ui";
 import { useT } from "../i18n";
+import type { Provider } from "../lib/types";
 
 const T3_STEPS: ReadonlyArray<{ id: "installing" | "starting" | "token"; label: string }> = [
   { id: "installing", label: "Install T3 Code" },
@@ -55,8 +59,14 @@ function CopyCommand({ command }: { command: string }) {
   );
 }
 
-function ProviderCard({ guide, expanded, onToggle, t3Url }: { guide: ProviderGuide; expanded: boolean; onToggle: () => void; t3Url: string | null }) {
+function ProviderCard({ guide, provider, expanded, onToggle }: { guide: ProviderGuide; provider: Provider | undefined; expanded: boolean; onToggle: () => void }) {
+  const t = useT();
   const ready = guide.state === "ready";
+  // What T3 Code can do for this provider from here: turn it on, install its app, or sign in.
+  const need = ready ? null : providerNeed(provider);
+  const connectable = need !== null || (!ready && provider?.setup?.canAuthenticate === true);
+  // Installing and signing in come after turning it on.
+  const steps = need === "turn-on" ? [] : guide.steps;
   const disabled = guide.state === "disabled";
   return (
     <div className={clsx("rounded-2xl border transition-colors", ready ? "border-emerald-500/30 bg-emerald-500/[0.04]" : "border-line bg-card")}>
@@ -89,9 +99,15 @@ function ProviderCard({ guide, expanded, onToggle, t3Url }: { guide: ProviderGui
       {expanded && (
         <div className="border-t border-line px-4 py-3 text-[12.5px]">
           <p className="text-muted">{guide.summary}</p>
-          {guide.steps.length > 0 && (
+          {connectable && (
+            <div className="mt-3">
+              <ProviderConnect provider={{ id: guide.driver, name: guide.displayName, blurb: "" }} instanceId={guide.id} variant="inline" compact />
+            </div>
+          )}
+          {connectable && steps.length > 0 && <p className="mt-4 text-muted">{t("providers.connect.byHand")}</p>}
+          {steps.length > 0 && (
             <ol className="mt-3 space-y-2.5">
-              {guide.steps.map((step, index) => (
+              {steps.map((step, index) => (
                 <li key={`${guide.id}-${index}`}>
                   <div className="font-medium text-fg">
                     {index + 1}. {step.label}
@@ -103,11 +119,6 @@ function ProviderCard({ guide, expanded, onToggle, t3Url }: { guide: ProviderGui
             </ol>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px]">
-            {disabled && t3Url && (
-              <a href={t3Url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-fg underline underline-offset-2">
-                Open T3 Code settings <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            )}
             {guide.docsUrl && (
               <a href={guide.docsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-fg">
                 Provider docs <ExternalLink size={12} aria-hidden="true" />
@@ -137,7 +148,7 @@ function HeadlessHint() {
   );
 }
 
-export function ProviderSetupBody({ platform: serverPlatform, t3Url, headless = false, onDone }: { platform?: string | null; t3Url?: string | null; headless?: boolean; onDone?: () => void }) {
+export function ProviderSetupBody({ platform: serverPlatform, headless = false, onDone }: { platform?: string | null; headless?: boolean; onDone?: () => void }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const allProviders = useApp((s) => s.allProviders);
@@ -200,9 +211,9 @@ export function ProviderSetupBody({ platform: serverPlatform, t3Url, headless = 
           <ProviderCard
             key={guide.id}
             guide={guide}
+            provider={allProviders.find((provider) => provider.instanceId === guide.id)}
             expanded={expandedId === guide.id}
             onToggle={() => setExpandedId((current) => (current === guide.id ? null : guide.id))}
-            t3Url={t3Url ?? null}
           />
         ))}
       </div>
@@ -241,7 +252,7 @@ export function ProviderSetupDialog() {
   return (
     <Modal onClose={close} title="Set up an AI provider" className="w-[560px] max-w-full">
       <div className="dialog-body p-4">
-        <ProviderSetupBody platform={setup?.platform} t3Url={setup?.t3Url} headless={setup?.headless} onDone={close} />
+        <ProviderSetupBody platform={setup?.platform} headless={setup?.headless} onDone={close} />
       </div>
     </Modal>
   );
@@ -445,6 +456,9 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
           </section>
         )}
 
+        {/* Past step 1, whichever step that is: a provider already signed in skips step 2. */}
+        {activeStep !== 1 && status?.task.temporary && <div className="mt-6"><TemporaryT3Notice lines={status.task.temporary} /></div>}
+
         {/* Step 2: Connect an AI provider */}
         {activeStep === 2 && (
           <section className="mt-6">
@@ -464,7 +478,7 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
                 <Spinner size={15} /> Connecting to T3 Code…
               </div>
             ) : (
-              <ProviderSetupBody platform={status?.platform} t3Url={status?.t3Url} headless={status?.headless} />
+              <ProviderSetupBody platform={status?.platform} headless={status?.headless} />
             )}
             {onSkip && (
               <div className="mt-4 flex justify-center">
@@ -479,7 +493,7 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
         {/* Step 3: Ready for first Bot */}
         {activeStep === 3 && (
           <section className="mt-6 rounded-2xl border border-line bg-card p-5">
-            <ProviderSetupBody platform={status?.platform} t3Url={status?.t3Url} headless={status?.headless} />
+            <ProviderSetupBody platform={status?.platform} headless={status?.headless} />
             <div className="mt-5 flex justify-center">
               <Pill className="h-10 px-5 text-[14px]" onClick={() => { useApp.setState({ setupFlowActive: false }); openDialog("new-bot"); }}>
                 {t("setup.welcome.meetFirstBot")}

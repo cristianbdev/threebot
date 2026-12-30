@@ -6,6 +6,25 @@ export { isRoutineRunning, reportedRoutineRunStatus, type ScheduledRunStatusFiel
 
 export type ThreadMode = NonNullable<ScheduledTask["threadMode"]>;
 export function threadMode(task: Pick<ScheduledTask, "threadId" | "threadMode">): ThreadMode { return task.threadMode ?? (task.threadId === null ? "new_thread" : "continue"); }
+/** Where T3 will run it: the Bot's chat, a conversation of its own, or one it creates on the first (or every) run. */
+export type RoutineDestination = "chat" | "own" | "own-pending" | "new-thread";
+export function routineDestination(task: Pick<ScheduledTask, "threadId" | "threadMode">, bot: Pick<Bot, "mainThreadId">): RoutineDestination {
+  if (threadMode(task) === "new_thread") return "new-thread";
+  if (task.threadId === null) return "own-pending";
+  return task.threadId === bot.mainThreadId ? "chat" : "own";
+}
+
+export const FREQUENT_CONTINUE_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * True when a routine continues its conversation on a short interval (<= 6h), where each run
+ * re-reads a growing history and can quietly accumulate token usage over time.
+ */
+export function isFrequentContinueRoutine(task: Pick<ScheduledTask, "threadId" | "threadMode" | "schedule">): boolean {
+  if (threadMode(task) !== "continue" || task.schedule.type !== "interval") return false;
+  return typeof task.schedule.everyMs === "number" && Number.isFinite(task.schedule.everyMs) && task.schedule.everyMs > 0 && task.schedule.everyMs <= FREQUENT_CONTINUE_MAX_MS;
+}
+
 export const record = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Incomplete routine data; reconnect before editing.");
   return Object.fromEntries(Object.entries(v));

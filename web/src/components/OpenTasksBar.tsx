@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { Check, ChevronDown, ListTodo, Pause, Play, X } from "lucide-react";
-import { useT } from "../i18n";
+import { Check, ChevronDown, ListTodo, Pause, X } from "lucide-react";
+import { useFormat, useT } from "../i18n";
 import { api, type OpenTask } from "../lib/api";
 import { shortToolName } from "../lib/botMessages";
 import { outboxMessageState, outboxSnapshot, subscribeOutbox } from "../lib/outbox";
+import type { NextMove } from "../lib/nextMove";
 import type { TurnItem } from "../lib/types";
+import { sameLocalDay } from "../lib/workOverview";
 import { Pill, Spinner } from "./ui";
 
 export type OpenTasksBarProps = {
   botSlug: string;
+  botName: string;
   working: boolean;
+  /** Who acts next; null while this page can't tell (offline, or a saved copy). */
+  move: NextMove | null;
   offline?: boolean;
   /** True when the thread already has locally queued/pending outbox messages. */
   queued?: boolean;
@@ -188,39 +193,58 @@ export function openTasksSaveSignature(items: readonly TurnItem[]): string {
   return hits.join("|");
 }
 
-/** Surface paused tasks first when a turn ends, then active tasks, newest updated first within each. */
-function orderForDisplay(tasks: readonly OpenTask[]): OpenTask[] {
+/** Paused tasks first, or active ones while the Bot works; newest updated first within each. */
+function orderForDisplay(tasks: readonly OpenTask[], first: OpenTask["status"] = "paused"): OpenTask[] {
   return tasks
     .filter((task) => task.status === "paused" || task.status === "active")
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === "paused" ? -1 : 1;
+      if (a.status !== b.status) return a.status === first ? -1 : 1;
       const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
       if (Number.isFinite(diff) && diff !== 0) return diff;
       return a.id.localeCompare(b.id);
     });
 }
 
-function StatusBadge({ status }: { status: OpenTask["status"] }) {
+const MOVE_TONE = { bot: "text-accent", user: "text-attention", thread: "text-accent", routine: "text-muted", nobody: "text-muted" } as const satisfies Record<NextMove["by"], string>;
+
+/** What is happening now, in the card's heading. */
+function MoveLabel({ move, botName }: { move: NextMove; botName: string }) {
+  const t = useT();
+  const format = useFormat();
+  const time = (at: string) => sameLocalDay(at, Date.now())
+    ? format.formatTime(at, { hour: "numeric", minute: "2-digit" })
+    : format.formatDate(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const label = move.by === "bot" ? t("chat.openTasks.botWorking", { bot: botName })
+    : move.by === "user" ? t("nav.needsYou")
+    : move.by === "thread" ? t("chat.openTasks.threadRunning", { title: move.title })
+    : move.by === "routine" ? t("chat.openTasks.routineNext", { title: move.title, time: time(move.at) })
+    : t("chat.openTasks.notRunning");
+  return (
+    <span data-next-move={move.by} title={label} className="flex min-w-0 items-center gap-1.5 text-[12px] text-fg/85">
+      <span aria-hidden="true" className={clsx("size-1.5 shrink-0 rounded-full bg-current", MOVE_TONE[move.by])} />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/** `live`: something is running, so an active task may say it is in progress. */
+function StatusBadge({ status, live }: { status: OpenTask["status"]; live: boolean }) {
   const t = useT();
   const paused = status === "paused";
   return (
     <span
       data-task-status={status}
-      className={clsx(
-        "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-        paused
-          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-          : "bg-pill-soft text-muted",
-      )}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pill-soft px-2 py-0.5 text-[11px] font-medium text-muted"
     >
       {paused ? <Pause size={10} aria-hidden="true" /> : <ListTodo size={10} aria-hidden="true" />}
-      {paused ? t("chat.openTasks.statusPaused") : t("chat.openTasks.statusActive")}
+      {paused ? t("chat.openTasks.statusPaused") : live ? t("chat.openTasks.statusActive") : t("chat.openTasks.statusOpen")}
     </span>
   );
 }
 
 function TaskRow({
   task,
+  live,
   busyAction,
   disabled,
   resumeDisabled,
@@ -229,6 +253,7 @@ function TaskRow({
   onDismiss,
 }: {
   task: OpenTask;
+  live: boolean;
   busyAction: "resume" | "done" | "dismiss" | null;
   disabled: boolean;
   resumeDisabled: boolean;
@@ -244,7 +269,7 @@ function TaskRow({
     >
       <div className="min-w-[min(100%,14rem)] flex-[1_1_14rem]">
         <div className="flex flex-wrap items-center gap-1.5">
-          <StatusBadge status={task.status} />
+          <StatusBadge status={task.status} live={live} />
           <span
             data-open-task-title=""
             className="min-w-0 break-words text-[13px] font-medium leading-snug text-fg"
@@ -266,24 +291,24 @@ function TaskRow({
 
       <div
         data-open-task-actions=""
-        className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5"
+        className="flex max-w-full shrink-0 flex-wrap items-center gap-x-0.5 gap-y-1.5"
       >
         <Pill
-          variant="primary"
+          variant="soft"
           disabled={resumeDisabled || disabled}
           aria-busy={busyAction === "resume" || undefined}
           onClick={() => onResume(task)}
           className="h-7 min-h-7 px-2.5 text-[12px]"
         >
-          {busyAction === "resume" ? <Spinner size={11} /> : <Play size={11} aria-hidden="true" />}
+          {busyAction === "resume" && <Spinner size={11} />}
           {t("chat.openTasks.resume")}
         </Pill>
         <Pill
-          variant="soft"
+          variant="ghost"
           disabled={disabled}
           aria-busy={busyAction === "done" || undefined}
           onClick={() => onDone(task)}
-          className="h-7 min-h-7 px-2.5 text-[12px]"
+          className="h-7 min-h-7 px-2 text-[12px] text-muted hover:text-fg"
         >
           {busyAction === "done" ? <Spinner size={11} /> : <Check size={12} aria-hidden="true" />}
           {t("chat.openTasks.done")}
@@ -304,13 +329,15 @@ function TaskRow({
 }
 
 /**
- * Compact, unobtrusive open-tasks strip shown right above the chat composer when the Bot has
- * active or paused multi-step work. Renders nothing when the Bot has no open tasks, collapses
- * cleanly while the Bot is working, and surfaces paused/active tasks when a turn ends.
+ * The Bot's own list of unfinished work, one quiet line above the composer. The heading says who acts
+ * next, so a note the Bot left for itself never reads as a request (#653). Its details and actions
+ * wait behind Show. Renders nothing when the Bot has no open tasks.
  */
 export function OpenTasksBar({
   botSlug,
+  botName,
   working,
+  move,
   offline = false,
   queued = false,
   saveSignal = "",
@@ -321,7 +348,7 @@ export function OpenTasksBar({
   const t = useT();
   const [tasks, setTasks] = useState<OpenTask[]>([]);
   const [listExpanded, setListExpanded] = useState(false);
-  const [peekWhileWorking, setPeekWhileWorking] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<{ id: string; action: "resume" | "done" | "dismiss" } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -493,11 +520,13 @@ export function OpenTasksBar({
       needsFetchRef.current = true;
       setTasks([]);
       setListExpanded(false);
-      setPeekWhileWorking(false);
+      setOpen(false);
       setBusy(null);
       setError(null);
     } else if (turnStarted) {
-      setPeekWhileWorking(false);
+      setOpen(false);
+    } else if (turnFinished) {
+      setError(null);
     }
 
     if (offline) return;
@@ -507,13 +536,14 @@ export function OpenTasksBar({
     }
   }, [botSlug, working, offline, saveSignal, fetchTasks]);
 
-  const openTasks = useMemo(() => orderForDisplay(tasks), [tasks]);
+  const openTasks = useMemo(() => orderForDisplay(tasks, working ? "active" : "paused"), [tasks, working]);
 
   if (openTasks.length === 0) return null;
 
   const top = openTasks[0]!;
   const rest = openTasks.slice(1);
-  const collapsed = working && !peekWhileWorking;
+  const collapsed = !open;
+  const live = move?.by === "bot" || move?.by === "thread";
   const resumeDisabled = working || offline || queued;
 
   const updateStatus = async (task: OpenTask, status: "done" | "cancelled", action: "done" | "dismiss") => {
@@ -649,70 +679,48 @@ export function OpenTasksBar({
         data-open-tasks-bar={collapsed ? "collapsed" : "expanded"}
         className="mx-auto w-full max-w-[820px] rounded-2xl border border-line bg-elevated px-3.5 py-2.5"
       >
-        {collapsed ? (
-          <div className="flex flex-col gap-1 text-[12.5px]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted">
-                <ListTodo size={12} aria-hidden="true" className="shrink-0" />
-                <span data-open-tasks-heading="" className="truncate">
-                  {t("chat.openTasks.regionLabel")}
-                </span>
-                {openTasks.length > 1 && (
-                  <span className="shrink-0 rounded-full bg-pill-soft px-1.5 py-px text-[10.5px] font-medium text-fg/75 tabular-nums">
-                    {openTasks.length}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPeekWhileWorking(true)}
-                aria-expanded={false}
-                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
-              >
-                {t("chat.openTasks.show")}
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="flex min-w-0 items-center gap-2">
-              <StatusBadge status={top.status} />
-              <span className="min-w-0 truncate font-medium text-fg" title={top.title}>
-                {top.title}
-              </span>
-              {rest.length > 0 && (
-                <span className="shrink-0 text-[11.5px] text-muted">
-                  {t("chat.openTasks.moreCompact", { count: rest.length })}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+              <ListTodo size={12} aria-hidden="true" className="shrink-0" />
+              <span data-open-tasks-heading="">{t("chat.openTasks.regionLabel")}</span>
+              {openTasks.length > 1 && (
+                <span className="shrink-0 rounded-full bg-pill-soft px-1.5 py-px text-[10.5px] font-medium text-fg/75 tabular-nums">
+                  {openTasks.length}
                 </span>
               )}
             </div>
+            {move && <MoveLabel move={move} botName={botName} />}
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(collapsed)}
+            aria-expanded={!collapsed}
+            className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg pointer-coarse:-my-2 pointer-coarse:min-h-11"
+          >
+            {collapsed ? t("chat.openTasks.show") : t("chat.openTasks.collapse")}
+            <ChevronDown size={12} aria-hidden="true" className={clsx("transition-transform motion-reduce:transition-none", !collapsed && "rotate-180")} />
+          </button>
+        </div>
+        {collapsed ? (
+          <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
+            <StatusBadge status={top.status} live={live} />
+            <span className="min-w-0 truncate font-medium text-fg" title={top.title}>
+              {top.title}
+            </span>
+            {rest.length > 0 && (
+              <span className="shrink-0 text-[11.5px] text-muted">
+                {t("chat.openTasks.moreCompact", { count: rest.length })}
+              </span>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted">
-                <ListTodo size={12} aria-hidden="true" className="shrink-0" />
-                <span data-open-tasks-heading="" className="truncate">
-                  {t("chat.openTasks.regionLabel")}
-                </span>
-                {openTasks.length > 1 && (
-                  <span className="shrink-0 rounded-full bg-pill-soft px-1.5 py-px text-[10.5px] font-medium text-fg/75 tabular-nums">
-                    {openTasks.length}
-                  </span>
-                )}
-              </div>
-              {working && (
-                <button
-                  type="button"
-                  aria-expanded={true}
-                  onClick={() => setPeekWhileWorking(false)}
-                  className="inline-flex min-h-7 shrink-0 items-center rounded-md px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
-                >
-                  {t("chat.openTasks.collapse")}
-                </button>
-              )}
-            </div>
+            <p className="text-[12px] leading-snug text-muted">{t("chat.openTasks.ownNotes", { bot: botName })}</p>
 
             <TaskRow
               task={top}
+              live={live}
               busyAction={busy?.id === top.id ? busy.action : null}
               disabled={busy !== null}
               resumeDisabled={resumeDisabled}
@@ -732,6 +740,7 @@ export function OpenTasksBar({
                       <div key={task.id} className="py-2 first:pt-0 last:pb-0">
                         <TaskRow
                           task={task}
+                          live={live}
                           busyAction={busy?.id === task.id ? busy.action : null}
                           disabled={busy !== null}
                           resumeDisabled={resumeDisabled}
@@ -747,7 +756,7 @@ export function OpenTasksBar({
                   <button
                     type="button"
                     aria-expanded={listExpanded}
-                    onClick={() => setListExpanded((open) => !open)}
+                    onClick={() => setListExpanded((expanded) => !expanded)}
                     className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg"
                   >
                     <ChevronDown
@@ -762,13 +771,12 @@ export function OpenTasksBar({
                 </div>
               </>
             )}
-
-            {error && (
-              <p role="alert" className="text-[12px] text-danger">
-                {error}
-              </p>
-            )}
           </div>
+        )}
+        {error && (
+          <p role="alert" className="mt-1 text-[12px] text-danger-text">
+            {error}
+          </p>
         )}
       </aside>
     </div>

@@ -65,16 +65,21 @@ export class T3Client {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`);
     this.ws = ws;
+    // The gateway takes this socket before it has reached T3, and drops it again when T3 is stopped or turns it
+    // away. So it only counts as open once T3 answers: the ping asks, and the hooks' requests don't wait for it.
     ws.onopen = () => {
       this.reconnectDelay = 500;
       this.socketId++;
-      this.setState("open");
+      this.raw({ _tag: "Ping" });
       for (const m of this.queue.splice(0)) this.send(ws, m);
       window.clearInterval(this.pingTimer);
       this.pingTimer = window.setInterval(() => this.raw({ _tag: "Ping" }), 15_000);
       for (const h of this.reconnectHooks) h();
     };
-    ws.onmessage = (ev) => this.onMessage(ev.data);
+    ws.onmessage = (ev) => {
+      if (this.state !== "open") this.setState("open");
+      this.onMessage(ev.data);
+    };
     ws.onclose = () => {
       window.clearInterval(this.pingTimer);
       // Once a caller is rejected it owns retry/discard. Never transmit its

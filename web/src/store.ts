@@ -92,6 +92,7 @@ export {
   uploadAttachment,
   sendMessage,
   flushPendingOutbox,
+  threadOffline,
   interrupt,
   canStartFresh,
   forceStopThread,

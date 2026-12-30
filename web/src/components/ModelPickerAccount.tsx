@@ -1,7 +1,7 @@
 // Account status, availability, sign-in and truthful quota UI shared by both model pickers.
 import clsx from "clsx";
 import { RefreshCw } from "lucide-react";
-import { useId, useState, type HTMLAttributes } from "react";
+import { useEffect, useId, useState, type HTMLAttributes } from "react";
 import type { TranslateFn } from "../i18n";
 import { FEATURED_ACCOUNTS, OTHER_ACCOUNTS } from "../lib/firstRun";
 import {
@@ -10,8 +10,10 @@ import {
   type ProviderAccountMeta,
   type ProviderAvailability,
 } from "../lib/modelPicker";
+import { watchProviderData } from "../lib/providerData";
 import type { Provider } from "../lib/types";
 import { formatCountdown } from "../lib/usageApi";
+import { applyServerConfig } from "../store";
 import { ProviderConnect } from "./AddProviderButton";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Modal, Pill, Spinner } from "./ui";
@@ -327,6 +329,8 @@ export function ProviderSignInModal({
   onClose: () => void;
   t: TranslateFn;
 }) {
+  // The picker keeps its own live list; the card below reads the app's.
+  useEffect(() => watchProviderData(applyServerConfig, () => {}), []);
   const known = [...FEATURED_ACCOUNTS, ...OTHER_ACCOUNTS].find((entry) => entry.id === provider.driver);
   const accountProvider = {
     id: provider.driver,

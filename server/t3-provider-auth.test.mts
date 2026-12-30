@@ -23,12 +23,8 @@ function setup(options: Parameters<typeof createFakeT3ProviderAuth>[0] = {}) {
 }
 const lastSent = (fake: ReturnType<typeof createFakeT3ProviderAuth>, tag: string) => [...fake.sent].reverse().find(([sentTag]) => sentTag === tag)?.[1];
 
-test("T3 0.1.15 has no provider.install.list: sign-in still works, and starts on the chosen account", async () => {
+test("sign-in starts on the chosen account", async () => {
   const { fake, rpc, auth } = setup({ methods: { codex_work: [{ id: "chatgpt", name: "ChatGPT", description: null, type: "agent" }, { id: "apiKey", name: "API key", description: null, type: "credentials" }] } });
-  const features = await rpc.features({ probe: true });
-  assert.equal(features.providerInstall, "unsupported");
-  assert.notEqual(features.providerAuth, "unsupported", "a missing install list says nothing about sign-in");
-
   const session = await auth.start({ provider: "codex", instanceId: "codex_work", methodId: "apiKey", callbackMode: "client" });
   assert.deepEqual(lastSent(fake, "provider.auth.start"), { instanceId: "codex_work", provider: "codex", methodId: "apiKey", callbackMode: "client" });
   assert.equal(session.instanceId, "codex_work");
@@ -489,7 +485,7 @@ test("routes: a provider T3 can't sign in to gets the manual steps, and other se
   const manual = await (await post(base, "/api/t3/providers/auth/start", { provider: "cursor" })).json();
   assert.equal(manual.supported, false);
   assert.equal(manual.reason, "provider");
-  assert.equal(manual.fallback.signIn, "cursor-agent login");
+  assert.deepEqual([manual.fallback.install, manual.fallback.signIn], [null, null], "Cursor has no command to run: T3 Code signs in to it itself");
   const unknownMethod = await post(base, "/api/t3/providers/auth/start", { provider: "codex", methodId: "missing" });
   assert.equal(unknownMethod.status, 409);
   assert.deepEqual(await unknownMethod.json(), { error: "The provider did not advertise this sign-in method." });

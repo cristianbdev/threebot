@@ -15,7 +15,7 @@ const bundle = await buildOnce({
     name: "send-message-test-entry",
     resolveId: (id) => id.endsWith("virtual:send-message-test") ? "\0send-message-test" : undefined,
     load: (id) => id === "\0send-message-test"
-      ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { outboxSnapshot, discardOutboxMessage, clearOutbox } from ${JSON.stringify(outboxUrl)}; export { t3, T3RpcError } from ${JSON.stringify(t3Url)};`
+      ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { outboxSnapshot, discardOutboxMessage, clearOutbox } from ${JSON.stringify(outboxUrl)}; export { t3, environmentT3, T3Client, T3RpcError } from ${JSON.stringify(t3Url)};`
       : undefined,
   }],
   ssr: { noExternal: true },
@@ -31,7 +31,7 @@ globalThis.localStorage = {
   setItem: (key: string, value: string) => { saved.set(key, value); },
   removeItem: (key: string) => { saved.delete(key); },
 } as unknown as Storage;
-const { sendMessage, flushPendingOutbox, useApp, t3, T3RpcError, outboxSnapshot, discardOutboxMessage, clearOutbox } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const { sendMessage, flushPendingOutbox, useApp, t3, environmentT3, T3Client, T3RpcError, outboxSnapshot, discardOutboxMessage, clearOutbox } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 beforeEach(() => {
   mock.restoreAll();
@@ -132,6 +132,24 @@ test("a reconnect delivers queued messages once, including messages queued durin
   await Promise.all([flushPendingOutbox(), flushPendingOutbox()]);
   assert.deepEqual(dispatch.mock.calls.map(({ arguments: [command] }) => [command.commandId, command.text]), [["message-1", "first"], ["message-2", "second"]]);
   assert.equal(await flushPendingOutbox(), 0);
+});
+
+test("a linked machine's conversation still sends while this machine's T3 Code is stopped", async () => {
+  mock.method(T3Client.prototype, "connect", () => {});
+  const linked = environmentT3("linked"), thread = "environment:linked:theirs";
+  const local = captureDispatch(), remote = mock.method(linked, "dispatch", async () => ({ sequence: 1 }));
+  useApp.setState({ offline: true, connection: "closed" });
+  await sendMessage("roka", "queued here", [], "main", "m1");
+  await sendMessage("roka", "queued there", [], thread, "m2");
+  assert.equal(await flushPendingOutbox(), 0, "both machines are out of reach");
+  linked.state = "open";
+  await sendMessage("roka", "sent there", [], thread, "m3");
+  await flushPendingOutbox();
+  assert.deepEqual(remote.mock.calls.map(({ arguments: [command] }) => command.commandId), ["m2", "m3"]);
+  await sendMessage("roka", "straight there", [], thread, "m4");
+  assert.equal(remote.mock.callCount(), 3);
+  assert.equal(local.mock.callCount(), 0);
+  assert.deepEqual(outboxSnapshot().map(item => item.id), ["m1"]);
 });
 
 test("failure blocks only its own conversation, retry keeps the original id and order", async () => {

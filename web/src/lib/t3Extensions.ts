@@ -130,7 +130,6 @@ export function browserIsLocal(hostname: string = typeof location === "object" ?
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
 }
-export type InstallableProvider = { provider: string; label: string; installed: boolean; signedIn: boolean; authMethods: string[] };
 export type ProviderUsageLimit = { instanceId: string; label: string; window: string; used: number | null; limit: number | null; fraction: number | null; resetsAt: string | null; resetCredits: number };
 export type GuestShareLink = { id: string; threadId: string; url: string; mode: "read-only" | "moderated"; expiresAt: string | null };
 export type WorkflowStep = { id: string; title: string; status: string; hook: string | null };
@@ -209,8 +208,6 @@ type Maybe<K extends string, T> = { supported: boolean } & { [key in K]: T | nul
 // ---------- calls ----------
 
 export const t3Extensions = {
-  installable: () => tracked("providerInstall", () => extensionRequest<Maybe<"providers", InstallableProvider[]>>("/api/t3/providers/install")),
-  install: (provider: string) => tracked("providerInstall", () => extensionRequest<{ supported: boolean; install?: { id: string; status: string; message: string | null }; fallback?: ProviderCliFallback }>("/api/t3/providers/install", json("POST", { provider }))),
   /** A missing provider or account at T3 (`reason: "provider"`) says nothing about T3 having sign-in. */
   authStart: async (provider: string, options: AuthStartOptions | string = {}) => {
     const { instanceId, methodId, method } = typeof options === "string" ? { method: options } as AuthStartOptions : options;

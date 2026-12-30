@@ -1,18 +1,21 @@
 import { TriangleAlert } from "lucide-react";
 import type { InstructionPart } from "../lib/instructions";
+import { useT, type TranslateFn } from "../i18n";
 
 export const formatKB = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 const roundKB = (bytes: number) => formatKB(bytes).replace(".0 KB", " KB");
 
-const partName = (part: InstructionPart, botName: string) => ({
-  instructions: "your standing instructions",
-  rules: "Threebot’s safety rules",
-  guide: "Threebot’s guide to its tools",
-  memory: `${botName}’s memory`,
-  project: "the project’s own instructions",
-})[part];
+const PART_KEYS = {
+  instructions: "bots.instructions.sizeWarning.partInstructions",
+  rules: "bots.instructions.sizeWarning.partRules",
+  guide: "bots.instructions.sizeWarning.partGuide",
+  memory: "bots.instructions.sizeWarning.partMemory",
+  project: "bots.instructions.sizeWarning.partProject",
+} as const;
 
-const list = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+const partName = (part: InstructionPart, botName: string, t: TranslateFn) => t(PART_KEYS[part], { bot: botName });
+
+const list = (items: string[], t: TranslateFn) => items.length < 2 ? items.join("") : t("bots.instructions.sizeWarning.and", { before: items.slice(0, -1).join(t("bots.instructions.sizeWarning.listSeparator")), last: items[items.length - 1] });
 
 /**
  * The Instructions and Memory tabs' size note. A Bot's instructions file holds its standing
@@ -33,16 +36,17 @@ export function InstructionsSizeWarning({ botName, file, bytes, warnAt, cutAt = 
   /** What to trim, in this tab's words. */
   fix: string;
 }) {
+  const t = useT();
   const cut = clipped ?? [];
   if (!(bytes > warnAt) && !cut.length) return null;
   const serious = cut.includes("rules") || cut.includes("instructions");
   const what = !clipped
-    ? `Your instructions and the safety rules come first, so what gets cut is the end, where ${botName}’s memory is.`
+    ? t("bots.instructions.sizeWarning.cutMemory", { bot: botName })
     : cut.length
-      ? `Past the first ${roundKB(cutAt)}, so missed by those providers: ${list(cut.map((part) => partName(part, botName)))}.`
-      : `Nothing is past ${roundKB(cutAt)} yet; the end of the file, ${botName}’s memory, is what would go first.`;
+      ? t("bots.instructions.sizeWarning.clipped", { cut: roundKB(cutAt), parts: list(cut.map((part) => partName(part, botName, t)), t) })
+      : t("bots.instructions.sizeWarning.notClippedYet", { cut: roundKB(cutAt), bot: botName });
   return <p role={serious ? "alert" : "status"} className={`instructions-size-warning mb-3 rounded-xl border border-line p-3 text-[13px] leading-relaxed ${serious ? "text-danger" : "text-attention"}`}>
     <TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
-    {botName}’s instructions file ({file}) is {formatKB(bytes)}. Some AI providers read only the start of a long one: Antigravity stops at {roundKB(cutAt)} and Codex at 32 KB. {what} {fix}
+    {t("bots.instructions.sizeWarning.main", { bot: botName, file, size: formatKB(bytes), cut: roundKB(cutAt), what, fix })}
   </p>;
 }

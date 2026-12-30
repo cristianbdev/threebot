@@ -10,6 +10,7 @@ import {
   T3FeatureUnsupportedError, T3_FEATURES, T3_FEATURE_IDS, createT3FeatureCache, isMethodNotFound,
   type T3FeatureCache, type T3FeatureId, type T3FeatureMap,
 } from "../shared/t3-features.mts";
+import { PROVIDER_CLIS, providerInstallCommand } from "../shared/provider-cli.mts";
 
 export type T3Call = (tag: string, payload: object, timeoutMs?: number) => Promise<unknown>;
 export type T3StreamHandle = { done: Promise<unknown>; cancel: () => void };
@@ -295,25 +296,17 @@ export function providerAuthTransition(session: ProviderAuthSession, event: Prov
   }
 }
 
-/** How to install and sign in by hand, for a T3 Code without `provider.install.*` / `provider.auth.*`. */
+/** How to install and sign in by hand, for a provider or a T3 Code without in-app sign-in. */
 export type ProviderCliFallback = { provider: string; install: string | null; signIn: string | null; note: string };
-const CLI_FALLBACKS: Record<string, { install: string; signIn: string }> = {
-  claudeAgent: { install: "npm install -g @anthropic-ai/claude-code", signIn: "claude /login" },
-  codex: { install: "npm install -g @openai/codex", signIn: "codex login" },
-  cursor: { install: "curl https://cursor.com/install -fsS | bash", signIn: "cursor-agent login" },
-  opencode: { install: "npm install -g opencode-ai", signIn: "opencode auth login" },
-};
-export function providerCliFallback(provider: string): ProviderCliFallback {
-  const known = CLI_FALLBACKS[provider];
+export function providerCliFallback(provider: string, platform: string = process.platform): ProviderCliFallback {
+  const known = Object.hasOwn(PROVIDER_CLIS, provider) ? PROVIDER_CLIS[provider] : null;
   return known
-    ? { provider, ...known, note: "Run these on the machine T3 Code runs on, then restart T3 Code." }
+    ? { provider, install: providerInstallCommand(provider, platform), signIn: known.signIn, note: ["Run these on the machine T3 Code runs on, then restart T3 Code.", known.signInNote].filter(Boolean).join(" ") }
     : { provider, install: null, signIn: null, note: "Install and sign in from T3 Code → Settings → Providers." };
 }
 
 // ---------- answers ----------
 
-export type InstallableProvider = { provider: string; label: string; installed: boolean; signedIn: boolean; authMethods: string[] };
-export type ProviderInstallState = { id: string; provider: string; status: "running" | "done" | "failed"; message: string | null };
 export type AgentMcpServerImport = {
   /** Where T3 found it: claude, codex, cursor, grok, opencode, … */
   agent: string;
@@ -460,23 +453,7 @@ export function createT3ExtendedRpc(options: T3ExtendedRpcOptions) {
     return cache.snapshot();
   }
 
-  // P0: provider install & auth
-  const providerInstall = {
-    async list(): Promise<InstallableProvider[]> {
-      const value = await guarded<unknown>("providerInstall", "provider.install.list");
-      return list(value, "providers").flatMap((raw): InstallableProvider[] => isRecord(raw) && str(raw.provider ?? raw.driver)
-        ? [{ provider: str(raw.provider ?? raw.driver, 60), label: str(raw.label ?? raw.displayName, 120) || str(raw.provider ?? raw.driver, 60), installed: raw.installed === true, signedIn: raw.signedIn === true, authMethods: Array.isArray(raw.authMethods) ? raw.authMethods.map((m) => str(m, 30)).filter(Boolean) : [] }]
-        : []);
-    },
-    async start(provider: string): Promise<ProviderInstallState> {
-      const value = await guarded<unknown>("providerInstall", "provider.install.start", { provider }, 60_000);
-      return readInstallState(value, provider);
-    },
-    async status(id: string, provider: string): Promise<ProviderInstallState> {
-      return readInstallState(await guarded<unknown>("providerInstall", "provider.install.status", { id }), provider);
-    },
-  };
-
+  // P0: provider sign-in. Installing and turning a provider on go straight from the app to T3 (web/src/lib/providerApp.ts).
   /** Either answer shape, read: T3's instance state when it has a phase, else the older step. */
   const readReply = (value: unknown, instanceId: string): ProviderAuthReply => {
     const state = readT3AuthState(value, instanceId);
@@ -661,17 +638,11 @@ export function createT3ExtendedRpc(options: T3ExtendedRpcOptions) {
   }
 
   return {
-    cache, features, providerInstall, providerAuth, mcpGateway, agentMcpServers, agentSessions, acpRegistry,
+    cache, features, providerAuth, mcpGateway, agentMcpServers, agentSessions, acpRegistry,
     usageLimits, consumeResetCredit, mcpApps, synthesize, guestShare, workflows, speechTuning, threads, hostResources,
   };
 }
 export type T3ExtendedRpc = ReturnType<typeof createT3ExtendedRpc>;
-
-function readInstallState(value: unknown, provider: string): ProviderInstallState {
-  const record = isRecord(value) ? value : {};
-  const status = record.status === "done" || record.status === "failed" ? record.status : "running";
-  return { id: str(record.id ?? record.installId, 200) || randomUUID(), provider, status, message: optStr(record.message, 500) };
-}
 
 function readGuestShare(raw: unknown, threadId: string): GuestShareLink | null {
   if (!isRecord(raw)) return null;

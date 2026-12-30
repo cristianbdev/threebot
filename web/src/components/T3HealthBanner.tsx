@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import { t3 } from "../lib/t3";
 import { api, type SetupStatus } from "../lib/api";
 import { shouldCheckT3Health, t3Problem, T3_HEALTH_GRACE_MS, T3_HEALTH_POLL_MS } from "../lib/t3Health";
-import { completeT3Setup, useApp } from "../store";
+import { completeT3Setup, toast, useApp } from "../store";
 import { Spinner } from "./ui";
 
 /** How often the banner reads the one-click setup's progress while it runs. */
@@ -60,14 +60,17 @@ export function T3HealthBanner({ suppressed = false, graceMs = T3_HEALTH_GRACE_M
       setError(null);
       return;
     }
-    let active = true;
+    let active = true, ready = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = async () => {
       try {
         const next = await api.setupStatus();
         if (!active) return;
-        if (next.t3Health === "ready") { recovered(); return; }
-        setStatus(next);
+        // T3 can stop again before the app has reconnected, so keep asking until it has.
+        if (next.t3Health !== "ready") setStatus(next);
+        else if (ready) t3.checkAlive();
+        else recovered();
+        ready = next.t3Health === "ready";
       } catch {
         // The gateway itself didn't answer: that's the app's offline state, not a T3 problem to explain.
         if (active) setStatus(null);
@@ -91,7 +94,10 @@ export function T3HealthBanner({ suppressed = false, graceMs = T3_HEALTH_GRACE_M
       if (!live.current) return;
       if (next.task.state === "error") setError(next.task.error ?? "T3 Code didn't start. Try again, or run `t3 serve` on this machine.");
       else if (next.task.warning) setError(next.task.warning);
-      else if (next.t3Health === "ready" || next.task.state === "done") recovered();
+      else if (next.t3Health === "ready" || next.task.state === "done") {
+        recovered();
+        if (next.task.temporary) toast(`${t("setup.runtime.temporary")} ${next.task.temporary[0].trim()}`);
+      }
       else setStatus(next);
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : "Couldn't reach Threebot. Try again.");

@@ -6,6 +6,9 @@ import { MOBILE_LAYOUT_QUERY } from "./layout";
 /** Less than this between the tallest viewport and the visible one is browser chrome, not a keyboard. */
 export const KEYBOARD_MIN_HEIGHT = 150;
 
+/** When to re-measure after the keyboard closes or the screen turns, in ms: iOS slides the keyboard for ~250–500ms. */
+export const SETTLE_DELAYS = [120, 360, 720];
+
 export type ViewportReading = {
   /** The layout viewport, which an iOS keyboard leaves alone and Android's `resizes-content` shrinks. */
   innerWidth: number;
@@ -16,6 +19,8 @@ export type ViewportReading = {
   scale: number;
   /** Whether a text field has focus: only then is a shorter viewport a keyboard. */
   editing: boolean;
+  /** Whether an iframe or <select> has focus, whose own keyboard or picker may cover the page. */
+  covered?: boolean;
 };
 
 /**
@@ -29,6 +34,13 @@ export function appViewport(reading: ViewportReading, tallest: Map<number, numbe
   if (!Number.isFinite(reading.height) || reading.height <= 0) return null;
   const full = Math.max(tallest.get(reading.innerWidth) ?? 0, reading.innerHeight, reading.height);
   tallest.set(reading.innerWidth, full);
+  // With no text field (or iframe / picker) focused nothing can cover the layout viewport, so a
+  // shorter visual viewport is a stale reading: after the keyboard closes, iOS (above all a Home
+  // Screen app) can keep reporting the keyboard-height visual viewport, sometimes with no trailing
+  // resize. The layout viewport, which the iOS keyboard never touches, is the full height then.
+  if (!reading.editing && !reading.covered && reading.innerHeight > 0 && reading.height < reading.innerHeight - 1) {
+    return { height: Math.round(reading.innerHeight), top: 0, keyboard: false };
+  }
   const height = Math.round(reading.height);
   return { height, top: Math.max(0, Math.round(reading.offsetTop)), keyboard: reading.editing && full - height >= KEYBOARD_MIN_HEIGHT };
 }
@@ -62,6 +74,7 @@ export function trackAppViewport(win: Window = window): () => void {
   let hadKeyboard = false;
   let pendingResumeReset = false;
   let resetScroll = false;
+  let lastHeight = visual.height;
   const clear = () => {
     hadKeyboard = false;
     pendingResumeReset = false;
@@ -74,7 +87,8 @@ export function trackAppViewport(win: Window = window): () => void {
     frame = 0;
     const active = win.document.activeElement;
     const isEditing = editing(active);
-    const fit = mobile.matches ? appViewport({ innerWidth: win.innerWidth, innerHeight: win.innerHeight, height: visual.height, offsetTop: visual.offsetTop, scale: visual.scale, editing: isEditing }, tallest) : null;
+    const fit = mobile.matches ? appViewport({ innerWidth: win.innerWidth, innerHeight: win.innerHeight, height: visual.height, offsetTop: visual.offsetTop, scale: visual.scale, editing: isEditing, covered: interactiveOverlay(active) }, tallest) : null;
+    lastHeight = visual.height;
     if (!fit) return clear();
     if (fit.keyboard || isEditing) {
       hadKeyboard = true;
@@ -106,17 +120,24 @@ export function trackAppViewport(win: Window = window): () => void {
   // One update per frame: iOS reports every step of the keyboard's slide.
   const update = () => { if (!frame) frame = win.requestAnimationFrame(apply); };
   // iOS keyboard dismiss, rotation, and Home Screen resume can finish animating after the event
-  // without emitting a trailing visualViewport resize (or ignore a mid-animation scrollTo), so run
-  // one bounded settle re-check that allows a retry of the scroll reset.
+  // without emitting a trailing visualViewport resize (or ignore a mid-animation scrollTo), and the
+  // keyboard's slide can outlast a single re-check. So re-measure now and then a few times while the
+  // animation settles, each allowing a retry of the scroll reset. Only one timer is pending at once.
   const settle = () => {
     update();
     if (settleTimer !== undefined) win.clearTimeout(settleTimer);
-    settleTimer = win.setTimeout(() => {
-      settleTimer = undefined;
-      resetScroll = false;
-      update();
-    }, 300);
+    const next = (step: number) => {
+      settleTimer = win.setTimeout(() => {
+        settleTimer = undefined;
+        resetScroll = false;
+        update();
+        if (step + 1 < SETTLE_DELAYS.length) next(step + 1);
+      }, SETTLE_DELAYS[step] - (SETTLE_DELAYS[step - 1] ?? 0));
+    };
+    next(0);
   };
+  // The visual viewport growing back is the keyboard (or a picker) closing: settle, not just update.
+  const onVisualResize = () => { if (visual.height > lastHeight + 1) settle(); else update(); };
   const onResume = () => {
     pendingResumeReset = true;
     resetScroll = false;
@@ -124,7 +145,7 @@ export function trackAppViewport(win: Window = window): () => void {
   };
   const onVisibility = () => { if (win.document.visibilityState !== "hidden") onResume(); };
   apply();
-  visual.addEventListener("resize", update);
+  visual.addEventListener("resize", onVisualResize);
   visual.addEventListener("scroll", update);
   win.addEventListener("resize", update);
   win.addEventListener("orientationchange", settle);
@@ -137,7 +158,7 @@ export function trackAppViewport(win: Window = window): () => void {
   return () => {
     if (frame) win.cancelAnimationFrame(frame);
     if (settleTimer !== undefined) win.clearTimeout(settleTimer);
-    visual.removeEventListener("resize", update);
+    visual.removeEventListener("resize", onVisualResize);
     visual.removeEventListener("scroll", update);
     win.removeEventListener("resize", update);
     win.removeEventListener("orientationchange", settle);
