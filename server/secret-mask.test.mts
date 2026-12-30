@@ -322,6 +322,11 @@ test("a sticky custom pattern still masks after it misses once", () => {
   assert.equal(maskText("AAAAtok_1234 end", { patterns }), "[REDACTED][REDACTED] end");
 });
 
+test("a custom pattern that can match nothing still masks after it does", () => {
+  const patterns = [{ name: "a", pattern: /AAAA/ }, { name: "token", pattern: /(?:tok_[0-9]{4})?/ }];
+  assert.equal(maskText("AAAAtok_1234 end", { patterns }), "[REDACTED][REDACTED] end");
+});
+
 test("a secret added or removed while masking counts for the rest of the text", () => {
   const text = "first-secret then second-secret";
   const adding = createSecretMasker({
