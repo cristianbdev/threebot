@@ -135,13 +135,23 @@ export interface CollectVaultSecretsOptions {
 }
 
 /**
- * A saved value and the parts of it that give it away alone. A key file (JSON, PEM) is rarely shown whole:
- * a chat drops its last newline, and a command prints one field or some of its lines.
+ * A saved value and the parts of it that give it away alone. A key file (JSON, PEM, env) is rarely shown whole:
+ * a chat drops its last newline, and a command prints one field or some of its lines. Parts of 12 or more
+ * characters with letters and digits count, so `"kdf": null` or a date stays readable.
  */
-function secretForms(value: string): string[] {
-  if (!/\s|["{]/.test(value)) return [value];
-  const runs = value.match(/[A-Za-z0-9+/=_-]{24,}/g) ?? [];
-  return [value, value.trim(), ...runs.filter((run) => /[0-9]/.test(run) && /[A-Za-z]/.test(run))];
+export function secretForms(value: string): string[] {
+  let texts = [value];
+  try {
+    // JSON may spell a value with escapes that nobody prints; its own lines are mostly field names.
+    const leaves: string[] = [];
+    JSON.parse(value, (_key, leaf) => { if (typeof leaf === "string") leaves.push(leaf); return leaf; });
+    texts = leaves;
+  } catch { /* not JSON */ }
+  const parts = [...texts.flatMap((text) => text.split(/[\r\n]+/)).flatMap((line) => [line.trim(), line.replace(/^[^=:]*[=:]\s*/, "").trim()]), ...[value, ...texts].flatMap((text) => {
+    const words = text.split(/[\s"',]+/);
+    return [...words, ...words.map((word) => word.replace(/^[\w.-]+[=:]/, "")), ...(text.match(/[A-Za-z0-9+/=_-]{24,}/g) ?? [])];
+  })];
+  return [...new Set([value, value.trim(), ...parts.filter((part) => part.length >= 12 && /[0-9]/.test(part) && /[A-Za-z]/.test(part))])];
 }
 
 /**

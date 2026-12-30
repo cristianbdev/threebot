@@ -2,6 +2,7 @@
 // Only a private, regular file directly inside the Bot's own `.bot/secrets/` is accepted: that folder is
 // never synced to another machine, is git-ignored for a Bot that lives in the owner's project, and holds
 // nothing the owner made. Errors never repeat the path or the content: a Bot may have mixed them up.
+import { randomBytes } from "node:crypto";
 import { constants, promises as fs, type BigIntStats } from "node:fs";
 import path from "node:path";
 import { assertInside, FsSafeError } from "./fs-safe.mts";
@@ -13,11 +14,15 @@ const MIN_BOT_SECRET_LENGTH = 8;
 
 export interface BotSecretFile {
   value: string;
-  /** Deletes the file if it is still the one that was read. False when it isn't, or when it can't be deleted. */
+  /** The line ending after a one-line secret, which isn't part of `value`. */
+  dropped: string;
+  /** Deletes the file if it still holds what was read. False when it doesn't, or when it can't be deleted. */
   remove(): Promise<boolean>;
 }
 
 const windows = process.platform === "win32";
+// A link is refused, and a FIFO doesn't hang the gateway. Windows has neither flag (0).
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 /** Same file, untouched: a change to its content, links, owner or mode moves ctime. */
 const unchanged = (a: BigIntStats, b: BigIntStats) =>
   a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
@@ -45,8 +50,7 @@ export async function readBotSecretFile(workspaceRoot: string, file: unknown, sw
   await swapped?.();
 
   let bytes: Buffer, opened: BigIntStats;
-  // A link put there since is refused, and a FIFO doesn't hang the gateway. Windows has neither flag (0).
-  const handle = await fs.open(found.full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(refuse);
+  const handle = await fs.open(found.full, OPEN_FLAGS).catch(refuse);
   try {
     // From here on only the open file counts; the path must still lead to it.
     opened = await handle.stat({ bigint: true });
@@ -84,15 +88,33 @@ export async function readBotSecretFile(workspaceRoot: string, file: unknown, sw
 
   return {
     value,
+    dropped: text.slice(value.length),
     async remove() {
       try {
-        const now = await locate();
-        if (!unchanged(now.stat, opened)) return false;
-        await fs.unlink(now.full);
-        return true;
+        // Moved aside first, so what is compared is what gets deleted, not something newer put in its place.
+        const { full } = await locate();
+        const aside = `${full}.${randomBytes(6).toString("hex")}.saved`;
+        await fs.rename(full, aside);
+        if (await sameBytes(aside, bytes)) {
+          await fs.unlink(aside);
+          return true;
+        }
+        await fs.link(aside, full); // Never over a file that is there by now; then the moved one keeps its new name.
+        await fs.unlink(aside);
+        return false;
       } catch {
         return false;
       }
     },
   };
+}
+
+async function sameBytes(file: string, expected: Buffer): Promise<boolean> {
+  const handle = await fs.open(file, OPEN_FLAGS);
+  try {
+    const stat = await handle.stat();
+    return stat.isFile() && stat.size === expected.length && (await handle.readFile()).equals(expected);
+  } finally {
+    await handle.close().catch(() => {});
+  }
 }

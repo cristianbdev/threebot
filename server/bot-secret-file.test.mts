@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFile, chmod, link, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { promises as fs } from "node:fs";
+import { appendFile, chmod, copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -56,6 +57,7 @@ test("a generated secret goes from the Bot's file into the Vault, and nowhere el
   const saved = await s.save({ botFile: file, username: "root@pam", hints: "Web console" });
   assert.equal(saved.error, null);
   assert.deepEqual([saved.out.saved, saved.out.updated, saved.out.apiToken, saved.out.fileDeleted], [true, false, false, true]);
+  assert.equal(saved.out.finalNewlineRemoved, "\n");
   assert.equal(await s.value(saved.out.loginId), SECRET, "a fresh gateway reads it, without the shell's newline");
   assert.equal(await exists(file), false);
   // A relative path starts at the Bot's folder, not at the gateway's.
@@ -138,6 +140,12 @@ test("a file swapped between the check and the read is refused", { skip: !posix 
   await appendFile(file, "-newer");
   assert.equal(await read.remove(), false);
   assert.equal(await readFile(file, "utf8"), `${SECRET}-newer`);
+  // The same size, and a clock too coarse to show the change.
+  const again = await readBotSecretFile(root, await s.write());
+  await writeFile(file, SECRET.toUpperCase());
+  assert.equal(await again.remove(), false);
+  assert.equal(await readFile(file, "utf8"), SECRET.toUpperCase());
+  assert.deepEqual((await readdir(s.folder())), ["key"]);
 });
 
 test("the file stays until the secret is on disk and readable, and a retry finishes the job", { skip: !posix || process.getuid!() === 0 }, async (t) => {
@@ -148,14 +156,16 @@ test("the file stays until the secret is on disk and readable, and a retry finis
   await chmod(data, 0o500);
   const failed = await s.save({ botFile: file });
   await chmod(data, 0o700);
-  assert.match(failed.error!, /^Not saved: .*still there/);
+  assert.match(failed.error!, /don't count on it being saved.*still there/);
   assert.ok(!failed.error!.includes("a-second-secret"));
   assert.equal(await readFile(file, "utf8"), "a-second-secret");
 
-  // Written, but the key to read it back is gone from disk (memory still has it): not safe, so not deleted.
+  // The key is gone from disk (memory still has it), so a restart couldn't open the vault: nothing changes, not even on a rotation.
   await rename(s.paths.keyFile, `${s.paths.keyFile}.away`);
   assert.match((await s.save({ botFile: file })).error!, /still there/);
+  assert.match((await s.save({ botFile: file, title: "First", replaceLoginId: first.out.loginId })).error!, /still there/);
   assert.equal(await exists(file), true);
+  assert.equal((await s.vault.get(first.out.loginId, { reveal: true }))!.password, SECRET);
   await rename(`${s.paths.keyFile}.away`, s.paths.keyFile);
 
   const retried = await s.save({ botFile: file });
@@ -209,8 +219,91 @@ test("neither a card nor an import replaces a generated key, and two keys for on
   await s.vault.importItems([{ type: "login", website: "pbs.example.com", title: "Backup key", password: "imported-one" }]);
   assert.equal(await s.value(key.out.loginId), PEM);
   assert.equal(await s.value(second.out.loginId), SECRET);
-  assert.match((await s.save({ botFile: await s.write("new-secret-value"), title: "New", hints: "it is new-secret-value" })).error!, /contain the secret itself/);
+  assert.match((await s.save({ botFile: await s.write("new-secret-value"), title: "New", hints: "it is new-secret-value" })).error!, /contain the secret/);
+  assert.match((await s.save({ botFile: await s.write(PEM, "pem"), title: "New", hints: PEM.trim() })).error!, /contain the secret/);
   assert.match((await s.save({ botFile: ".bot/secrets/key", title: "" })).error!, /Give a title/);
+});
+
+test("a generated key outlives edits, saves and imports; only a new password typed in the app ends that", async (t) => {
+  const s = await setup(t);
+  const key = await s.save({ botFile: await s.write(PEM), title: "Backup key" });
+  const id = key.out.loginId;
+  // The edit form sends every field but the password.
+  await s.vault.update(id, { title: "Backup key", website: "https://pbs.example.com", username: "", hints: "Offsite too", botCanRead: false });
+  // The same value with other hints updates the entry, and it stays guarded.
+  await s.vault.importItems([{ type: "login", website: "pbs.example.com", title: "Backup key", password: PEM, hints: "From a CSV" }]);
+  const card = await s.call("vault_save_login", { website: "pbs.example.com", title: "Backup key", secretFile: await s.secretFile("an-api-token-1") }, "other");
+  assert.notEqual(card.out.loginId, id);
+  await s.vault.importItems([{ type: "login", website: "pbs.example.com", title: "Backup key", password: "imported-one" }], { replacePasswords: true });
+  assert.equal(await s.value(id), PEM);
+  assert.match((await s.save({ botFile: await s.write(), title: "Backup key", replaceLoginId: id })).error!, /nobody changed since/);
+
+  await s.vault.remove(card.out.loginId);
+  await s.vault.update(id, { password: "typed-in-the-app" });
+  const update = await s.call("vault_save_login", { website: "pbs.example.com", title: "Backup key", secretFile: await s.secretFile("from-a-card") });
+  assert.equal(update.error, null);
+  assert.ok(!(await s.value(id))!.includes("BEGIN"));
+});
+
+test("a sync that replaces vault.enc keeps generated secrets, unless the other machine deleted them", async (t) => {
+  const s = await setup(t);
+  const peerFile = path.join(s.dir, "peer.enc");
+  await s.vault.create({ type: "login", website: "shared.example.com", password: "shared-password" });
+  await copyFile(s.paths.file, peerFile);
+  const peer = createVault({ file: peerFile, keyFile: s.paths.keyFile });
+  const from = (source: string, target: string) => async () => { await copyFile(source, target); return true; };
+  const titles = async (vault: typeof peer) => (await vault.list()).map((x) => x.title).sort();
+
+  const key = await s.save({ botFile: await s.write(), title: "Backup key" });
+  await peer.create({ type: "login", website: "b.example.com", title: "Made on B", password: "b-password" });
+  assert.deepEqual(await s.vault.applySynced(from(peerFile, s.paths.file)), { applied: true, restored: true });
+  assert.deepEqual(await titles(createVault(s.paths)), ["Backup key", "Made on B", "shared.example.com"]);
+  assert.equal(await exists(`${s.paths.file}.before-sync`), false);
+
+  // B takes it, then an older copy of it arrives after a rotation here: the newer value stays.
+  assert.deepEqual(await peer.applySynced(from(s.paths.file, peerFile)), { applied: true, restored: false });
+  await s.save({ botFile: await s.write("rotated-value"), title: "Backup key", replaceLoginId: key.out.loginId });
+  await peer.create({ type: "contact", name: "Sam" });
+  await s.vault.applySynced(from(peerFile, s.paths.file));
+  assert.equal(await s.value(key.out.loginId), "rotated-value");
+
+  // A crash right after the other file landed: the next start still has it, and the next write makes it permanent.
+  await copyFile(s.paths.file, `${s.paths.file}.before-sync`);
+  await copyFile(peerFile, s.paths.file);
+  const restarted = createVault(s.paths);
+  assert.equal((await restarted.get(key.out.loginId, { reveal: true }))!.password, "rotated-value");
+  await restarted.create({ type: "contact", name: "Ada" });
+  assert.equal(await exists(`${s.paths.file}.before-sync`), false);
+  assert.equal(await s.value(key.out.loginId), "rotated-value");
+
+  await peer.applySynced(from(s.paths.file, peerFile));
+  await peer.remove(key.out.loginId);
+  assert.deepEqual(await restarted.applySynced(from(peerFile, s.paths.file)), { applied: true, restored: false });
+  assert.equal(await restarted.get(key.out.loginId), null, "deleted there on purpose");
+  assert.deepEqual(await restarted.applySynced(async () => false), { applied: false, restored: false });
+});
+
+test("a read of the vault file that began before a reload can't bring back an old list", async (t) => {
+  const s = await setup(t);
+  await s.vault.create({ type: "login", website: "a.example.com", password: "first-password" });
+  await s.vault.reload();
+  const original = fs.readFile;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let first = true;
+  t.mock.method(fs, "readFile", async (...args: Parameters<typeof fs.readFile>) => {
+    const data = await original.apply(fs, args);
+    if (first && args[0] === s.paths.file) { first = false; await held; }
+    return data;
+  });
+  const slow = s.vault.list();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await s.vault.reload();
+  const key = await s.save({ botFile: await s.write() });
+  release();
+  assert.equal((await slow).length, 2);
+  await s.vault.create({ type: "contact", name: "Later" });
+  assert.equal(await s.value(key.out.loginId), SECRET);
 });
 
 test("masking knows a key file's parts, and a slow earlier refresh can't drop a newer secret", async (t) => {
@@ -232,5 +325,9 @@ test("masking knows a key file's parts, and a slow earlier refresh can't drop a 
   assert.equal(masker.maskText(`the password is ${SECRET}.`), "the password is [REDACTED].");
   assert.ok(!masker.maskText(`"data": "${data}"`).includes(data));
   assert.ok(!masker.maskText("line AAAAB3NzaC1yc2EAAAADAQABAAABgQC7 of it").includes("AAAAB3"));
+  await s.save({ botFile: await s.write("# made 2026\nPASSWORD=Zk39fjKQ02jfkQ9slP\nPIN: 'x'\n"), title: "env" });
+  await s.save({ botFile: await s.write(`{"password":"Tr0ub4dor\\u00263-horse","note":"x"}`), title: "json" });
+  await masker.refresh();
+  for (const part of ["Zk39fjKQ02jfkQ9slP", "Tr0ub4dor&3-horse", "Tr0ub4dor\\u00263-horse"]) assert.ok(!masker.maskText(`it is ${part} ok`).includes(part), part);
   assert.equal(masker.maskText('"created": "2026-12-30", "kdf": null'), '"created": "2026-12-30", "kdf": null');
 });

@@ -12,6 +12,7 @@ import path from "node:path";
 import { isIP, SocketAddress } from "node:net";
 import { fromProxy } from "./auth-limiter.mts";
 import { readBotSecretFile } from "./bot-secret-file.mts";
+import { secretForms } from "./secret-mask.mts";
 import { CONTACT_FIELDS, fillScope, repeatedValues, matchesSite, siteDomain, type Vault, type VaultInput } from "./vault.mts";
 
 /** Tool arguments as an MCP client sent them; each tool checks the fields it uses. */
@@ -413,21 +414,22 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
     const input: VaultInput = { website, title, username: String(args.username ?? "").trim(), password: secret.value };
     if (args.hints) input.hints = String(args.hints);
     // Every Bot sees these in vault_list.
-    if (Object.entries(input).some(([field, text]) => field !== "password" && text.includes(secret.value))) return toolError("The website, username, title or hints contain the secret itself. Leave it out; your file is still there.");
+    const parts = secretForms(secret.value); // Its own parts only count in free text: a key file may name its user or site.
+    if ([website, title, input.username].some((text) => text.includes(secret.value.trim())) || parts.some((part) => `${title}\n${input.hints ?? ""}`.includes(part))) return toolError("The website, username, title or hints contain the secret, or part of it. Leave it out; your file is still there.");
     if (typeof args.apiToken === "boolean") input.botCanRead = args.apiToken;
     let result;
     try {
       result = await vault.saveGenerated(input, { savedBy: `${bot.slug}/${bot.openTasksInstanceId ?? ""}`, ...(args.replaceLoginId ? { replaceId: String(args.replaceLoginId) } : {}) });
     } catch (error) {
-      // The Vault's own refusals say what to do; anything else (disk full, locked vault) only needs the outcome.
+      // The Vault's own refusals say what to do. After anything else (disk full, no key) it may or may not be stored.
       const { status, message } = error as { status?: number; message?: string };
       if (!status || status >= 500) log(`vault: couldn't save a generated secret for ${siteDomain(website)}, bot ${bot.slug}`);
-      return toolError(`Not saved: ${status && status < 500 ? message : "the Vault couldn't store it and read it back."} Your file is still there; don't delete it, it may be the only copy.`);
+      return toolError(`${status && status < 500 ? `Not saved: ${message}` : "The Vault couldn't store the secret and read it back, so don't count on it being saved. Try again later."} Your file is still there; don't delete it, it may be the only copy.`);
     }
     const { item, updated } = result;
     const removed = await secret.remove();
     log(`vault: ${updated ? "updated" : "saved"} generated login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`);
-    return toolJson({ saved: true, updated, loginId: item.id, site: item.domain, title: item.title, apiToken: item.botCanRead === true, fileDeleted: removed, ...(removed ? {} : { note: "The secret is in the Vault, but your file changed or couldn't be deleted. Check whether it holds something newer, without printing it, then delete it." }) });
+    return toolJson({ saved: true, updated, loginId: item.id, site: item.domain, title: item.title, apiToken: item.botCanRead === true, fileDeleted: removed, ...(secret.dropped ? { finalNewlineRemoved: secret.dropped } : {}), ...(removed ? {} : { note: "The secret is in the Vault, but your file changed or couldn't be deleted. Check .bot/secrets/ for something newer, without printing it, then delete what is left." }) });
   }
 
   async function callTool(name: string, args: ToolArgs = {}, auth: McpAuth = { botSlug: null, legacy: true }): Promise<ToolResult> {

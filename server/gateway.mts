@@ -380,14 +380,18 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     // sync batch (including `main-bot.json` and `bot.json`) has settled, so mid-sync `reconcile()` never races.
     const isSharedSkill = rel.startsWith(".botapp/skills/");
     const skillSlug = rel.includes("/.bot/skills/") ? rel.split("/")[0] : null;
+    if (rel === "vault.enc") {
+      const { applied, restored } = await vault.applySynced(write);
+      if (applied) void secretMasker?.refresh().catch(() => {});
+      if (restored) nodeSync.scheduleSync();
+      return applied;
+    }
     const applied = isSharedSkill
       ? await withFileLock(sharedSkillsLock(appDir), write)
       : skillSlug
         ? await withFileLock(skillsLock(path.join(cfg.botsRoot, skillSlug)), write)
         : await write();
-    if (!applied) return false;
-    if (rel === "vault.enc") { await vault.reload().catch(() => {}); void secretMasker?.refresh().catch(() => {}); }
-    return true;
+    return applied;
   },
   // Runs after node-sync has released its file lock and (for syncWithPeer) after the full pull batch has landed.
   // Uses `rosterBots()` (read-only load without mutating `reconcile()`) so individual `PUT /api/cluster/file`
@@ -429,9 +433,8 @@ if (!remoteOnly) void nodeSync.selfEnvironmentId().catch(() => {});
 const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
 const wrapVaultWrite = <Args extends unknown[], Result>(fn: (...args: Args) => Promise<Result>) =>
   syncAfter(async (...args: Args) => {
-    const result = await fn(...args);
-    await secretMasker?.refresh().catch(() => {}); // Before the answer: whoever saved it may print it next.
-    return result;
+    try { return await fn(...args); }
+    finally { await secretMasker?.refresh().catch(() => {}); } // Before the answer, even a failed one: whoever saved it may print it next.
   });
 const vault = {
   ...vaultStore,

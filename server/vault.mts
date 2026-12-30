@@ -43,7 +43,9 @@ export interface VaultItem {
   password?: string;
   hints?: string;
   botCanRead?: boolean;
-  /** The Bot that generated this secret and saved it itself; gone once anyone else changes the entry. */
+  /** A Bot generated this value, so this may be the only copy: only the Bot, or a new password typed in the app, replaces it. */
+  generated?: boolean;
+  /** That Bot. Gone once anyone else changes the entry: then the Bot can't replace it either. */
   savedBy?: string;
   // contact
   label?: string;
@@ -76,7 +78,7 @@ export interface SourceSummary { id: "1password"; vaultId: string; vaultName: st
 interface AppleQueue { on: boolean; ids: string[] }
 export interface AppleWaiting { id: string; title: string; username: string; updatedAt: string; problem?: string }
 export type AppleTarget = string | { id: string; updatedAt?: string };
-interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown }
+interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown; /** Ids of generated entries deleted on purpose, so a sync doesn't bring them back. */ gone?: unknown }
 type RepeatedField = "website" | "email" | "phone";
 /** An item as the app list and Bots see it; logins also carry where they fill and whether a password is saved. */
 export interface RedactedItem extends VaultItem { domain?: string; hasPassword?: boolean }
@@ -144,11 +146,17 @@ export async function writeAtomic(file: string, text: string) {
   await fs.rename(tmp, file);
 }
 
-/** Makes a finished write (a folder: the names in it) survive a power cut. Windows can't do this for a folder. */
+/** Makes a finished write (a folder: the names in it) survive a power cut, where the system can do that. Throws when the disk fails. */
 async function flush(target: string) {
-  const handle = await fs.open(target, "r").catch(() => null);
-  await handle?.sync().catch(() => {});
-  await handle?.close().catch(() => {});
+  // Windows flushes only a file opened for writing, and no folder.
+  const handle = await fs.open(target, process.platform === "win32" ? "r+" : "r").catch(() => null);
+  try {
+    await handle?.sync();
+  } catch (error) {
+    if (["EIO", "ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 // ---------- sites ----------
@@ -265,7 +273,7 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   if (type !== "login" && type !== "contact") throw httpError(400, "type must be login or contact");
   const fields = type === "login" ? LOGIN_FIELDS : CONTACT_FIELDS;
   const out: VaultItem = existing ? { ...existing } : { id: randomUUID(), type, createdAt: new Date().toISOString() };
-  delete out.savedBy; // Only saveGenerated() sets it again: an entry the owner edited is the owner's.
+  delete out.savedBy; // Only saveGenerated() sets it again.
   for (const f of fields) {
     if (!(f in input) || f in REPEATED || (Object.values(REPEATED) as readonly string[]).includes(f)) continue;
     if (f === "password") out.password = clean(input.password, MAX_PASSWORD);
@@ -287,6 +295,7 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
     out.kind ??= "home";
     if (!out.title) out.title = out.label || out.name || out.email || "Contact info";
   }
+  if (existing && (out.password ?? "") !== (existing.password ?? "")) delete out.generated;
   const nowIso = new Date().toISOString();
   const prevMs = existing?.updatedAt ? Date.parse(existing.updatedAt) : Number.NaN;
   out.updatedAt = Number.isFinite(prevMs) && nowIso <= existing!.updatedAt!
@@ -319,7 +328,7 @@ function generatePassword(length: unknown = 20, symbols: unknown = "!@#$%*-_?"):
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, source: _source, savedBy: _savedBy, ...rest } = item;
+  const { password, source: _source, savedBy: _savedBy, generated: _generated, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -384,7 +393,7 @@ function readSources(raw: unknown): VaultSourceState {
  * What a mutation hands back: the next item list, the sources to store beside it, and the caller's
  * result. Sources are only published once the write lands, so memory never runs ahead of the file.
  */
-type Mutation<T> = { next: VaultItem[]; nextSources?: VaultSourceState; nextApple?: AppleQueue; /** A login that didn't exist before, to queue for Apple Passwords. */ created?: VaultItem; result: T };
+type Mutation<T> = { next: VaultItem[]; nextSources?: VaultSourceState; nextApple?: AppleQueue; nextGone?: string[]; /** A login that didn't exist before, to queue for Apple Passwords. */ created?: VaultItem; result: T };
 
 function readApple(raw: unknown): AppleQueue {
   const apple = raw as Partial<AppleQueue> | null | undefined;
@@ -427,7 +436,7 @@ function matchLogin(all: VaultItem[], item: VaultItem): number {
     if (bySource !== -1) return bySource;
   }
   const domain = siteDomain(item.website);
-  const sameSite = (x: VaultItem) => x.type === "login" && (!x.savedBy || x.password === item.password) && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
+  const sameSite = (x: VaultItem) => x.type === "login" && (!x.generated || x.password === item.password) && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
   const username = item.username ?? "";
   if (!username) return all.findIndex((x) => sameSite(x) && (x.username ?? "") === "" && x.title === item.title);
   return all.findIndex((x) => sameSite(x) && (x.username ?? "") === username);
@@ -476,6 +485,22 @@ function importInto(all: VaultItem[], list: unknown[], replacePasswords: boolean
   return { added, updated, skipped };
 }
 
+/** Puts back generated entries that another machine's vault file doesn't have yet, or has an older value of. */
+function keepGenerated(incoming: VaultItem[], ours: VaultItem[], gone: unknown): { items: VaultItem[]; changed: boolean } {
+  const deleted = new Set(Array.isArray(gone) ? gone : []);
+  const items = [...incoming];
+  let changed = false;
+  for (const item of ours) {
+    if (!item.generated || deleted.has(item.id)) continue;
+    const i = items.findIndex((x) => x.id === item.id);
+    if (i !== -1 && (items[i].password === item.password || (items[i].updatedAt ?? "") >= (item.updatedAt ?? ""))) continue;
+    if (i === -1) items.push(item);
+    else items[i] = item;
+    changed = true;
+  }
+  return { items, changed };
+}
+
 export type Vault = ReturnType<typeof createVault>;
 export function createVault({ file, keyFile }: { file: string; keyFile: string }) {
   let key: Buffer | null = null;
@@ -485,7 +510,14 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   let apple: AppleQueue = readApple(null);
   // Bumped whenever the saved source changes, so a pull in flight knows a disconnect beat it home.
   let sourceRevision = 0;
+  let gone: string[] = [];
   let queue: Promise<unknown> = Promise.resolve();
+  // One read of the file at a time, and none that began before a reload counts: a slow one would bring back an old list.
+  let loading: Promise<void> | null = null;
+  let epoch = 0;
+  // Our vault file from just before a sync replaces it, until its generated entries are in the new one. Survives a crash.
+  const beforeSync = `${file}.before-sync`;
+  let restored = false;
 
   function summaryOf(state: VaultSourceState): SourceSummary | null {
     const source = state.onepassword;
@@ -494,7 +526,20 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   const summary = () => summaryOf(sources);
 
   async function load(): Promise<VaultItem[]> {
-    if (items) return items;
+    while (!items) {
+      const mine = (loading ??= read(epoch));
+      try { await mine; } finally { if (loading === mine) loading = null; }
+    }
+    return items;
+  }
+
+  function forget() {
+    items = null; sources = {}; apple = readApple(null); gone = []; key = null; restored = false;
+    loading = null;
+    epoch++;
+  }
+
+  async function read(at: number): Promise<void> {
     let raw: string | null = null;
     try {
       raw = await fs.readFile(file, "utf8");
@@ -502,12 +547,15 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     // A new key is only made for a new vault; an existing vault without its key stays locked.
-    key ??= await loadOrCreateKey(keyFile, { create: raw === null });
+    const opened = key ?? await loadOrCreateKey(keyFile, { create: raw === null });
     if (raw === null) {
+      if (epoch !== at) return;
+      key = opened;
       items = [];
       sources = {};
       apple = readApple(null);
-      return items;
+      gone = [];
+      return;
     }
     let envelope;
     try {
@@ -515,32 +563,42 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     } catch {
       throw httpError(500, "The vault file is damaged.");
     }
-    const payload = decrypt(key, envelope);
-    items = Array.isArray(payload.items) ? payload.items : [];
+    const payload = decrypt(opened, envelope);
+    const saved: VaultItem[] = Array.isArray(payload.items) ? payload.items : [];
+    // Unreadable (another key): it stays there, and nothing else is lost.
+    const ours = await fs.readFile(beforeSync, "utf8").then((text) => decrypt(opened, JSON.parse(text)).items as VaultItem[], () => null);
+    const kept = Array.isArray(ours) ? keepGenerated(saved, ours, payload.gone) : { items: saved, changed: false };
+    if (epoch !== at) return;
+    key = opened;
+    items = kept.items;
+    restored = kept.changed;
     sources = readSources(payload.sources);
     apple = readApple(payload.apple);
-    return items;
+    gone = Array.isArray(payload.gone) ? payload.gone.filter((id) => typeof id === "string") : [];
   }
 
-  async function save(next: VaultItem[], nextSources: VaultSourceState, nextApple: AppleQueue) {
+  async function save(next: VaultItem[], nextSources: VaultSourceState, nextApple: AppleQueue, nextGone = gone) {
     // load() always runs first (in mutate), so the key is set.
-    const envelope = encrypt(key!, { items: next, ...(nextSources.onepassword ? { sources: nextSources } : {}), ...(nextApple.on || nextApple.ids.length ? { apple: nextApple } : {}), updatedAt: new Date().toISOString() });
+    const envelope = encrypt(key!, { items: next, ...(nextSources.onepassword ? { sources: nextSources } : {}), ...(nextApple.on || nextApple.ids.length ? { apple: nextApple } : {}), ...(nextGone.length ? { gone: nextGone } : {}), updatedAt: new Date().toISOString() });
     await writeAtomic(file, JSON.stringify(envelope) + "\n");
     // Published only after the file is written: a failed write leaves both as they were.
     items = next;
     if (nextSources !== sources) sourceRevision++;
     sources = nextSources;
     apple = nextApple;
+    gone = nextGone;
+    if (restored) await fs.rm(beforeSync, { force: true }).catch(() => {});
+    restored = false;
   }
 
   /** Runs fn(items) → next items under a lock and persists the result. */
-  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T>): Promise<T> {
+  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T> | Promise<Mutation<T>>): Promise<T> {
     const run = queue.then(async () => {
       const current = await load();
-      const { next, nextSources, nextApple = apple, created, result } = await fn(current.slice());
+      const { next, nextSources, nextApple = apple, nextGone, created, result } = await fn(current.slice());
       if (next.length > MAX_ITEMS) throw httpError(400, `The vault holds at most ${MAX_ITEMS} items.`);
       const queued = created?.type === "login" && nextApple.on ? { ...nextApple, ids: [...nextApple.ids, created.id] } : nextApple;
-      await save(next, nextSources ?? sources, queued);
+      await save(next, nextSources ?? sources, queued, nextGone);
       return result;
     });
     queue = run.catch(() => {});
@@ -609,7 +667,8 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         const next = all.filter((x) => x.id !== id);
         if (next.length === all.length) throw httpError(404, "Not found");
         const nextApple = apple.ids.includes(id) ? { ...apple, ids: apple.ids.filter((queued) => queued !== id) } : apple;
-        return { next, nextApple, result: { ok: true } };
+        const nextGone = all.some((x) => x.id === id && x.generated) ? [...gone.slice(-999), id] : gone;
+        return { next, nextApple, nextGone, result: { ok: true } };
       });
     },
     /**
@@ -620,7 +679,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
-        const i = all.findIndex((x) => x.type === "login" && !x.savedBy && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
+        const i = all.findIndex((x) => x.type === "login" && !x.generated && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
         if (i === -1) return { next: [...all, item], created: item, result: { item: redact(item), updated: false } };
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
@@ -635,7 +694,9 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
      * the old value may be the one copy of a key. Resolves once the vault file on disk gives the value back.
      */
     async saveGenerated(input: VaultInput, { savedBy, replaceId }: { savedBy: string; replaceId?: string }) {
-      const result = await mutate((all) => {
+      const result = await mutate(async (all) => {
+        // Before anything changes: a vault whose key is only left in memory can't be opened again.
+        if (!(await loadOrCreateKey(keyFile, { create: false })).equals(key!)) throw httpError(500, "The vault key on disk isn't the one in use.");
         const item = normalize({ ...input, type: "login" });
         if (!item.password || item.password !== input.password) throw httpError(400, "That secret is empty or too long to save.");
         const domain = siteDomain(item.website);
@@ -661,6 +722,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         // A replacement changes the value, and the hints and apiToken it gives; the rest stays.
         const saved = updated ? normalize({ password: item.password, ...("hints" in input ? { hints: input.hints } : {}), ...("botCanRead" in input ? { botCanRead: input.botCanRead } : {}) }, all[i]) : item;
         saved.savedBy = savedBy;
+        saved.generated = true;
         if (updated) all[i] = saved;
         else all.push(saved);
         return { next: all, ...(updated ? {} : { created: saved }), result: { item: redact(saved), updated } };
@@ -793,7 +855,33 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     },
     /** Drop cached vault items, sources & key so a synced vault.enc / .vault-key takes effect without restart. */
     reload() {
-      const run = queue.then(async () => { items = null; sources = {}; apple = readApple(null); sourceRevision++; key = null; });
+      const run = queue.then(async () => { forget(); sourceRevision++; });
+      queue = run.catch(() => {});
+      return run;
+    },
+    /**
+     * Lets a sync replace vault.enc with another machine's. The whole file wins, so an entry that machine
+     * hasn't seen would go; a generated secret is put back, since its file is already deleted. `restored`: sync again.
+     */
+    applySynced(write: () => Promise<boolean>): Promise<{ applied: boolean; restored: boolean }> {
+      const run = queue.then(async () => {
+        const ours = await load().catch(() => null);
+        const guarded = ours?.some((x) => x.generated) ?? false;
+        if (guarded) await fs.copyFile(file, beforeSync);
+        if (!(await write())) {
+          if (guarded) await fs.rm(beforeSync, { force: true });
+          return { applied: false, restored: false };
+        }
+        forget();
+        sourceRevision++;
+        const now = await load().catch(() => null);
+        if (now && restored) {
+          await save(now, sources, apple);
+          return { applied: true, restored: true };
+        }
+        if (now && guarded) await fs.rm(beforeSync, { force: true });
+        return { applied: true, restored: false };
+      });
       queue = run.catch(() => {});
       return run;
     },
