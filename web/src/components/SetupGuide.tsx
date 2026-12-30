@@ -459,6 +459,12 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
                 </div>
               </div>
             )}
+            {status?.task.temporary && (
+              <div role="alert" className="mb-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] text-amber-300">
+                <div className="font-medium">{t("setup.runtime.temporary")}</div>
+                <p className="mt-1 whitespace-pre-wrap text-muted wrap-anywhere">{status.task.temporary.join("\n")}</p>
+              </div>
+            )}
             {!providersLoaded && connection !== "open" ? (
               <div role="status" className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-card p-6 text-[13.5px] text-muted">
                 <Spinner size={15} /> Connecting to T3 Code…

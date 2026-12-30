@@ -227,7 +227,7 @@ test("setupT3 falls back to a detached `t3 serve` when the service can't be inst
   assert.equal(spawned[0].logFile, path.join(dir, "logs", "t3-serve.log"));
   assert.ok(commands.includes("/home/u/.local/bin/t3 service install"));
   const told = temporaryT3Lines(result, { platform: "linux", systemd: true }).join("\n");
-  assert.match(told, /stops when this machine restarts/);
+  assert.match(told, /stops at the next restart/);
   assert.match(told, /No medium found/, "T3's own reason, not a guess");
   assert.match(told, /not with su or sudo[^]*kill 4242\n  threebot up$/);
   assert.equal((await readFile(tokenFile, "utf8")).trim(), "offline-token");
@@ -235,7 +235,7 @@ test("setupT3 falls back to a detached `t3 serve` when the service can't be inst
 
 test("a port held by another program is named at once, without starting T3 or asking that program for anything else", async (t) => {
   const asked: string[] = [];
-  const other = createServer((req, res) => { asked.push(`${req.url} ${req.headers.authorization ?? "no token"}`); res.writeHead(404).end(); });
+  const other = createServer((req, res) => { asked.push(`${req.url} ${req.headers.authorization ?? "no token"}`); res.end("<!doctype html>"); });
   await new Promise<void>((resolve) => { other.listen(0, "127.0.0.1", resolve); });
   t.after(() => { other.close(); other.closeAllConnections(); });
   const t3Url = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;

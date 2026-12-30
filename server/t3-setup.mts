@@ -4,11 +4,12 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { promises as fs } from "node:fs";
+import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { linuxListeners, macListeners } from "./dev-servers.mts";
 import { run } from "./release.mts";
-import { portTaken, systemdRunning } from "./service.mts";
+import { systemdRunning } from "./service.mts";
 
 export const T3_INSTALL_SH_URL = "https://t3.codes/install.sh";
 export const T3_INSTALL_PS1_URL = "https://t3.codes/install.ps1";
@@ -166,9 +167,11 @@ export async function probeT3(
     const res = await fetchImpl(`${base}/.well-known/t3/environment`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { reachable: false, environmentId: null, label: null, version: null };
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    // Another program can answer every address with a page of its own.
+    if (typeof body?.environmentId !== "string") return { reachable: false, environmentId: null, label: null, version: null };
     return {
       reachable: true,
-      environmentId: typeof body?.environmentId === "string" ? body.environmentId : null,
+      environmentId: body.environmentId,
       label: typeof body?.label === "string" ? body.label : null,
       version: typeof body?.serverVersion === "string" ? body.serverVersion : null,
     };
@@ -341,18 +344,27 @@ export function spawnDetached(command: string, args: string[], { env, logFile }:
   }
 }
 
+const portOf = (t3Url: string) => { const { port, protocol } = new URL(t3Url); return Number(port) || (protocol === "https:" ? 443 : 80); };
+
 /**
- * The program that keeps T3 Code from listening at `t3Url`, as "node (process 123)", or null when the port is
- * free. Its name only: a command line can hold secrets. Another account's program can't be named.
+ * The program that keeps T3 Code off its port at `t3Url`, as "node (process 123)", or null when the port is free.
+ * T3 Code passes over a port when anything answers there on either loopback address, so this asks the same.
+ * The name only: a command line can hold secrets. Another account's program can't be named.
  */
 export async function portHolder(t3Url: string): Promise<string | null> {
-  const { hostname, port: written, protocol } = new URL(t3Url);
-  const port = Number(written) || (protocol === "https:" ? 443 : 80);
-  const host = hostname === "localhost" ? "127.0.0.1" : hostname.replace(/^\[|\]$/g, "");
-  if ((await portTaken({ port, host }))?.code !== "EADDRINUSE") return null;
+  const port = portOf(t3Url);
+  const answers = (host: string) => new Promise<boolean>((resolve) => {
+    const socket = connect({ host, port, timeout: 1_000 });
+    const done = (yes: boolean) => () => { socket.destroy(); resolve(yes); };
+    socket.once("connect", done(true)).once("timeout", done(false)).on("error", done(false));
+  });
+  const [v4, v6] = await Promise.all([answers("127.0.0.1"), answers("::1")]);
+  if (!v4 && !v6) return null;
   try {
     const mac = process.platform === "darwin";
-    const pid = (await (mac ? macListeners() : linuxListeners())).find((listener) => listener.port === port)!.pid;
+    const listeners = (await (mac ? macListeners() : linuxListeners())).filter((listener) => listener.port === port);
+    // The one that answered: a listener on that address comes before one on every address.
+    const { pid } = [...(v4 ? ["127.0.0.1", "0.0.0.0"] : []), ...(v6 ? ["::1"] : []), "::"].flatMap((bind) => listeners.filter((listener) => listener.bind === bind))[0];
     const name = mac ? await run("ps", ["-o", "comm=", "-p", String(pid)]) : await fs.readlink(`/proc/${pid}/exe`);
     return `${path.basename(name.trim())} (process ${pid})`;
   } catch {
@@ -374,7 +386,7 @@ export type StartT3Result = T3ProbeResult & {
 
 /** For T3 Code running as a plain `t3 serve`: why it has no background service, and how to give it one. */
 export function temporaryT3Lines({ serviceError, pid }: Pick<StartT3Result, "serviceError" | "pid">, { platform = process.platform, systemd = systemdRunning() }: { platform?: NodeJS.Platform; systemd?: boolean } = {}): string[] {
-  const lines = ["T3 Code is running for now, but it stops when this machine restarts: its background service couldn't be installed.", `  ${serviceError}`];
+  const lines = ["T3 Code is running for now, but it stops at the next restart: its background service couldn't be installed.", `  ${serviceError}`];
   if (platform === "linux" && !systemd) return [...lines, "systemd isn't running here (a container or WSL?). Add `t3 serve` to your container's start command, or run it under a supervisor."];
   if (/connect to (?:the )?(?:user )?bus|XDG_RUNTIME_DIR|DBUS_SESSION_BUS/i.test(serviceError ?? "")) lines.push("This login has no systemd session. Log in to this account directly, for example over SSH, not with su or sudo.");
   const stop = pid ? (platform === "win32" ? `taskkill /PID ${pid} /T /F` : `kill ${pid}`) : "stop `t3 serve`";
@@ -408,7 +420,8 @@ export async function startT3Service(
     if (holder) {
       // It may be T3 Code itself, which has only just come up.
       initial = await probeT3(t3Url, { fetchImpl });
-      if (!initial.reachable && !/^t3\b/i.test(holder)) throw new Error(`T3 Code can't start at ${t3Url}: that port is in use by ${holder}. Stop that program and try again. To keep it, run T3 Code on another port (\`t3 serve --port 3774\`), then \`threebot up --t3-url http://127.0.0.1:3774\`.`);
+      const other = portOf(t3Url) + 1;
+      if (!initial.reachable && !/^t3\b/i.test(holder)) throw new Error(`T3 Code can't start at ${t3Url}: that port is in use by ${holder}. Stop that program and try again. Or keep \`t3 serve --port ${other}\` running and connect to it with \`threebot up --t3-url http://127.0.0.1:${other}\`.`);
     }
   }
   if (initial.reachable) return { ...initial, started: false, method: "already-running" };

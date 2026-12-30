@@ -2390,6 +2390,7 @@ export const catalog: MessageCatalog = {
   "setup.runtime.checking": "Verificando conexão com o T3 Code…",
   "setup.runtime.connected": "Conectado ao T3 Code {version}",
   "setup.runtime.notFound": "O T3 Code ainda não está rodando nesta máquina.",
+  "setup.runtime.temporary": "O T3 Code vai parar na próxima reinicialização porque não foi possível instalar o serviço em segundo plano.",
   "setup.runtime.installCommandLabel": "Execute isto no seu terminal:",
   "setup.runtime.copyCommand": "Copiar comando",
   "setup.runtime.retryConnection": "Verificar conexão",

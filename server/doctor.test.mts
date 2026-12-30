@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -38,32 +40,48 @@ test("a healthy server passes every check", () => {
 });
 
 test("a turned-away token, an old T3 Code and no signed-in provider are each said, with the fix", () => {
-  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", providers: ["Claude"] };
+  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", providers: [{ name: "Claude", ready: true, message: null }] };
   const rejected = evaluateDoctor(facts({ t3: { ...t3, token: "rejected", providers: null } }));
   assert.equal(doctorReport(rejected).ok, false);
   const failed = rejected.find((c) => c.id === "t3")!;
   assert.equal(failed.status, "fail");
-  assert.match(failed.fix![0], /^\/home\/me\/\.local\/bin\/t3 auth session issue .* > "\/home\/me\/\.threebot\/t3-token" && threebot service restart/);
+  assert.equal(failed.fix![0], 'rm "/home/me/.threebot/t3-token"');
+  assert.match(failed.fix![1], /^threebot up /);
+  assert.equal(check(facts({ t3: { ...t3, token: "missing", providers: null } }), "t3").status, "fail");
+  assert.equal(check(facts({ t3: { ...t3, token: "unreachable", providers: null } }), "t3").status, "warn");
   assert.equal(check(facts({ t3: { ...t3, version: "0.1.5" } }), "t3").status, "warn");
   for (const version of ["0.1.6", "0.1.6-nightly.20260901.1", null]) assert.equal(check(facts({ t3: { ...t3, version } }), "t3").status, "ok");
   assert.equal(check(facts({ t3 }), "providers").status, "ok");
-  assert.equal(check(facts({ t3: { ...t3, providers: [] } }), "providers").status, "warn");
+  const none = check(facts({ t3: { ...t3, providers: [{ name: "Claude", ready: false, message: "`claude` was not found on PATH." }] } }), "providers");
+  assert.equal(none.status, "warn");
+  assert.deepEqual(none.details, ["Claude: `claude` was not found on PATH."]);
 });
 
-test("doctor sends the token only to something that says it is T3 Code, and never reports it", async (t) => {
+test("doctor tells another program on T3 Code's port from T3 Code, and never reports or misplaces the token", async (t) => {
   const home = await mkdtemp(path.join(tmpdir(), "threebot-doctor-token-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const sent: string[] = [];
-  const collect = (environmentId: string | null) => collectDoctorFacts({
-    home, port: 3780, t3Url: "http://127.0.0.1:3773", t3Token: "secret-token", host: "127.0.0.1", appDir: home, bridgePath: path.join(home, "bridge.mjs"),
-    spec: serviceSpec({ node: "/usr/bin/node", cli: path.join(home, "cli.mjs"), home, nodeArgs: [] }), botPasswordSet: false, cfAccess: false, user: "me", platform: "win32", env: {}, health: async () => null,
-    probe: async () => ({ reachable: true, environmentId, label: null, version: null }),
-    checkToken: async (_url, token) => { sent.push(token); return "rejected"; },
+  let t3 = false;
+  const server = createServer((req, res) => {
+    if (req.headers.authorization) sent.push(req.headers.authorization);
+    if (!t3) return res.end("<!doctype html>");
+    if (req.method === "POST") return res.writeHead(401).end();
+    res.end(JSON.stringify({ environmentId: "env-1", serverVersion: "0.1.18" }));
   });
-  assert.equal((await collect(null)).t3.token, null);
-  assert.deepEqual(sent, [], "any web server can answer on that port");
-  const found = await collect("env-1");
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const collect = () => collectDoctorFacts({
+    home, port: 3780, t3Url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, t3Token: "secret-token", host: "127.0.0.1", appDir: home, bridgePath: path.join(home, "bridge.mjs"),
+    spec: serviceSpec({ node: "/usr/bin/node", cli: path.join(home, "cli.mjs"), home, nodeArgs: [] }), botPasswordSet: false, cfAccess: false, user: "me", platform: "win32", env: {}, health: async () => null,
+  });
+  const other = evaluateDoctor(await collect()).find((c) => c.id === "t3")!;
+  assert.equal(other.status, "fail");
+  assert.match(other.summary, /that port is in use by/);
+  assert.deepEqual(sent, []);
+  t3 = true;
+  const found = await collect();
   assert.equal(found.t3.token, "rejected");
+  assert.deepEqual(sent, ["Bearer secret-token"]);
   assert.doesNotMatch(JSON.stringify(found), /secret-token/);
 });
 
@@ -183,6 +201,7 @@ test("collecting facts only reads: loginctl, systemctl and HTTP are asked, nothi
     exec: async (command, args) => { calls.push([command, ...args].join(" ")); return "no\n"; },
     health: async () => ({ ok: true, version: "9.9.9" }),
     probe: async () => ({ reachable: false, environmentId: null, label: null, version: null }),
+    portHolder: async () => null,
   });
   assert.equal(result.access.password, true);
   assert.equal(result.access.tunnel, true);

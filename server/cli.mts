@@ -679,13 +679,26 @@ async function passwordCommand() {
   await restartIfManaged();
 }
 
+/** The T3 token `doctor` checks: "" when there is none to read, null when this gateway doesn't use the T3 Code at T3_URL. */
+async function doctorToken(fromEnv: string) {
+  let token = fromEnv;
+  try { token ||= readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim(); } catch { /* Missing or not readable. */ }
+  if (process.env.THREEBOT_REMOTE_ONLY === "1") return null;
+  const { pairedRoutesFile, readRoutes } = await import("./machines.mts");
+  const linked = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDirOf())].filter((file): file is string => Boolean(file));
+  if (!token && (await Promise.all(linked.map((file) => readRoutes(file).catch(() => ({}))))).some((routes) => Object.keys(routes).length)) return null;
+  return token;
+}
+
 async function doctorCommand() {
+  // Like envPassword: a background service never sees a T3_TOKEN set in this shell.
+  const envToken = readEnvFile().T3_TOKEN || (serviceSupported() && serviceInstalled(spec()) ? "" : process.env.T3_TOKEN ?? "");
   const report = await runDoctor({
     home,
     port: portOf(),
     t3Url: settings().T3_URL || "http://127.0.0.1:3773",
-    t3Token: primaryToken(),
-    t3TokenFile: settings().T3_TOKEN ? null : settings().T3_TOKEN_FILE || tokenFile,
+    t3Token: await doctorToken(envToken),
+    t3TokenFile: envToken ? null : settings().T3_TOKEN_FILE || tokenFile,
     host: hostOf(),
     spec: spec(),
     appDir: appDirOf(),
@@ -696,6 +709,9 @@ async function doctorCommand() {
   });
   say(flags.json ? JSON.stringify(report, null, 2) : formatDoctor(report, { color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR }));
   if (!report.ok) process.exitCode = 1;
+  // A T3 Code that hangs would keep its connection, and this command, open.
+  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+  process.exit();
 }
 
 async function bridgeCommand(args: string[]) {

@@ -2390,6 +2390,7 @@ export const en = {
   "setup.runtime.checking": "Checking T3 Code connection…",
   "setup.runtime.connected": "Connected to T3 Code {version}",
   "setup.runtime.notFound": "T3 Code isn't running on this machine yet.",
+  "setup.runtime.temporary": "T3 Code stops at the next restart, because its background service couldn't be installed.",
   "setup.runtime.installCommandLabel": "Run this in your terminal:",
   "setup.runtime.copyCommand": "Copy command",
   "setup.runtime.retryConnection": "Check connection",

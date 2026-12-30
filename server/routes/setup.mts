@@ -11,6 +11,8 @@ export type SetupTaskState = {
   error: string | null;
   /** Setup finished and saved the token, but T3 Code isn't running yet. */
   warning: string | null;
+  /** T3 Code runs, but not as a background service: why, and how to change that (see temporaryT3Lines). */
+  temporary?: string[];
 };
 
 export type SetupStatus = {
@@ -122,7 +124,8 @@ export function createSetupRoutes({
           },
         });
         await activateToken(result.token);
-        if (result.method === "serve") console.warn(temporaryT3Lines(result).join("\n"));
+        const temporary = result.method === "serve" ? temporaryT3Lines(result) : null;
+        if (temporary) console.warn(temporary.join("\n"));
         task = result.warning
           ? { state: "done", step: "ready", message: "Saved the T3 token. T3 Code isn't running yet.", error: null, warning: result.warning }
           : {
@@ -131,6 +134,8 @@ export function createSetupRoutes({
               message: isEn ? "Connected to T3 Code." : tr(locale, "gateway.setup.taskCompleted", { target: "T3 Code" }),
               error: null,
               warning: null,
+              // The app says the first line itself, in its own language.
+              ...(temporary ? { temporary: temporary.slice(1) } : {}),
             };
         notify();
       } catch (error) {
