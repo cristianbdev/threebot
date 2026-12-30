@@ -4,6 +4,7 @@ import { AlertTriangle, Check, FileCheck2, FileWarning, RotateCcw } from "lucide
 import { formatSize } from "../lib/fileCards";
 import {
   detectEmptyTurnFromTranscript,
+  emptyTurnRetryPayload,
   isEmptyCompletedTurn,
   type EmptyTurnAssistantOutput,
   type EmptyTurnCheckInput,
@@ -14,6 +15,7 @@ import { useT } from "../i18n";
 
 export {
   detectEmptyTurnFromTranscript,
+  emptyTurnRetryPayload,
   isEmptyCompletedTurn,
   type EmptyTurnAssistantOutput,
   type EmptyTurnCheckInput,

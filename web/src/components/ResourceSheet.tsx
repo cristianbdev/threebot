@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
-import { Download, RefreshCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, LoaderCircle, RefreshCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { workspaceFileKind, type LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { BOT_PAGE_SANDBOX, PAGE_THEME_BRIDGE, postWorkspacePageTheme, themedWorkspacePage } from "../lib/workspacePage";
 import { buildHtmlLinkBridgeScript, parseHtmlRenderMessage } from "../lib/htmlRenderProtocol";
 import { parseCsv } from "../lib/vaultCsv";
+import { saveFileNote, savesByShare, useSaveFile } from "../lib/saveFile";
 import { useVisualViewport } from "../lib/useVisualViewport";
 import { useApp } from "../store";
 import { useT } from "../i18n";
@@ -131,7 +132,7 @@ function Sheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, 
       if (quiet && before.kind === "ready") {
         const same = before.content === ready.content && sameBytes(before.bytes, ready.bytes);
         if (resolvedFileKind === "html") { setUpdate(same ? null : ready); return; }
-        if (same && resolvedFileKind !== "image") return;
+        if (same && (resolvedFileKind !== "image" || before.url === ready.url)) return;
       }
       setState(ready);
     };
@@ -195,6 +196,19 @@ function Sheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, 
   }, [loadKey, canSign, page, finishedRun]);
   const failed = (error: unknown) => { loaded.current = null; reportResourceFailure("render", resource, resolvedFileKind, error); setState((current) => ({ kind: "error", url: current.kind === "ready" ? current.url : undefined })); };
   const original = state.kind === "ready" ? state.url : state.kind === "error" ? state.url : undefined;
+  const saving = useSaveFile(loadKey, state);
+  const saveOriginal = () => saving.save(resource && "path" in resource ? resource.path : title, async (signal) => {
+    const kept = await loadSnapshot?.();
+    signal.throwIfAborted();
+    if (kept?.kind === "ready") return kept.snapshot.url;
+    if (kept && kept.kind !== "unsupported") throw new Error("Snapshot unavailable");
+    // The machine stopped signing: the URL on screen still answers until it expires.
+    if (!resource || !canSignRef.current) return original!;
+    const url = await workspaceAssetUrl(resource, ownerThreadId);
+    if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+    return url;
+  });
+  const saveNote = saveFileNote(saving.state);
   const rowsLabel = rowCount && (rowCount.truncated ? "1,000+ rows" : `${rowCount.count.toLocaleString("en-US")} ${rowCount.count === 1 ? "row" : "rows"}`);
   const headerActions = <div className="workspace-file-actions">
     {resource && !dock && <ArtifactAction onOpen={onClose} artifact={{ resource, title, fileKind: resolvedFileKind, scopeThreadId: ownerThreadId, loadSnapshot, renderText, workspace: workspaceContext }} />}
@@ -206,11 +220,16 @@ function Sheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, 
       </div>
     )}
     {resolvedFileKind === "sheet" && rowsLabel && <span className="workspace-file-rows">{rowsLabel}</span>}
-    {original && resolvedFileKind !== "html" && <a href={original} target="_blank" rel="noreferrer" aria-label="Download original file" title="Download original file" className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"><Download size={16} /></a>}
+    {original && resolvedFileKind !== "html" && (!savesByShare() ? <a href={original} target="_blank" rel="noreferrer" aria-label="Download original file" title="Download original file" className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"><Download size={16} /></a>
+      : <button type="button" onClick={saveOriginal} aria-busy={saving.state === "saving"} aria-label={saving.state === "ready" ? `${t("common.save")} ${title}` : "Download original file"} title="Download original file"
+        className={clsx("grid h-8 min-w-8 shrink-0 place-items-center rounded-full transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11", saving.state === "ready" ? "bg-pill px-3.5 text-[13px] font-medium text-pill-fg" : "text-muted hover:bg-hover hover:text-fg")}>
+        {saving.state === "ready" ? t("common.save") : saving.state === "saving" ? <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" /> : <Download size={16} aria-hidden="true" />}
+      </button>)}
     {dock && !page && !loadSnapshot && resource?._tag !== "attachment" && <IconButton className="preview-button" aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => setAttempt((value) => value + 1)}><RefreshCw size={16} /></IconButton>}
   </div>;
   const body = <>
     {update && <button type="button" className="preview-update" onClick={() => { setState({ ...update, dark: isDark() }); setUpdate(null); }}>{t("chat.preview.showUpdate")}</button>}
+    {saveNote && <p role={saving.state === "ready" ? "status" : "alert"} className="shrink-0 border-b border-line px-4 py-2 text-center text-[13px] text-muted">{t(saveNote)}</p>}
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* Room under the floating composer, so the end of a file (and a sheet's row note) can scroll clear of it. */}
       <div className="scroll-thin min-h-0 flex-1 overflow-auto">

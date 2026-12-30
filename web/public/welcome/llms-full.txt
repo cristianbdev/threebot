@@ -9,7 +9,7 @@
 - Docs: https://threebot.dev/docs/
 - Short summary: https://threebot.dev/llms.txt
 - Repository: https://github.com/swk-tools/threebot
-- Latest release: https://github.com/swk-tools/threebot/releases/latest (0.1.68)
+- Latest release: https://github.com/swk-tools/threebot/releases/latest (0.1.69)
 - License: MIT. Threebot is an independent project, not affiliated with or endorsed by T3 Tools Inc., xAI, OpenClaw, or Nous Research.
 
 ---
@@ -3236,7 +3236,7 @@ A Bot's memory is plain Markdown: `memory/MEMORY.md` in its folder, plus `.botap
 - **Snapshot** (`server/memory.mts`): a bounded `<memory>` block (200 lines or 8,000 characters of the Bot's file, 60 lines or 2,500 of the shared one) at the end of the managed block in `AGENTS.md` (the one part that grows, so a harness that cuts a long file cuts memory, not the rules), refreshed by a watcher within a few seconds of a change. A file that doesn't fit is cut with a note telling the Bot to read the rest and tidy it.
 - **App API** (behind the normal login): `GET /api/memory?slug=...` returns both files whole with their revisions; `PUT /api/memory` (`{slug, scope, text, expectedRevision}`) saves one. A save whose revision is stale gets a 409 with the current text, so an edit the Bot made meanwhile is never replaced silently. Saves to one file run one at a time.
 - **UI**: Details › Memory shows both files as formatted Markdown, with Edit, Save and Cancel; while nobody is editing it picks up the Bot's own edits every few seconds. "Ask the Bot to tidy" drafts a request in chat. Phones reach it from the Memory row in the details sheet, since the tab bar is hidden there.
-- **Automatic tidy** (`server/memory-tidy.mts`): Memory's Off/Weekly/Nightly choice writes one T3 routine, `Tidy memory`, linked from `bot.json` as `memoryTidyRoutineId` and bound to a conversation of its own, so a run never reads or writes the Bot's chat. The last report shows as a line in the main chat — the run in progress included — with a link to that conversation; the times are the server's.
+- **Automatic tidy** (`server/memory-tidy.mts`): Memory's Off/Weekly/Nightly choice writes one T3 routine, `Tidy memory`, linked from `bot.json` as `memoryTidyRoutineId` and bound to a conversation of its own, so a run never reads or writes the Bot's chat. New schedules (and legacy `03:30` presets when re-saved) are deterministically staggered across `03:00`–`04:29` on the server's clock while preserving custom times other than `03:30`; the last report shows as a line in the main chat — the run in progress included — with a link to that conversation.
 - **Search** (`server/memory-search.mts`, exposed as the `memory_search` tool on the `bot` MCP server): a read-only lookup over `MEMORY.md`, `memory/log.md`, the notes and the shared file, since a snapshot is bounded and a note is long. It splits each file into blocks (a heading's section, one dated entry), folds accents and case, and ranks blocks by the exact phrase, how many of the query's words they have, how often (saturated), then the heading and the note's name. It returns the matching blocks with their path and 1-based line range, a bounded snippet and a score, capped at 30 (10 by default) and 200 notes 256 KB each. Only `.md` files inside `memory/` and the shared file are opened: a link out of either folder, a tombstone file, or anything else is never read, and a missing file is simply no results.
 
 #### Standing instructions
