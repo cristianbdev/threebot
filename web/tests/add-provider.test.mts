@@ -60,15 +60,17 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { AddProviderButton, signInInstanceFor } from ${JSON.stringify(join(src, "components/AddProviderButton.tsx"))};
+      export { ProviderSignInModal } from ${JSON.stringify(join(src, "components/ModelPickerAccount.tsx"))};
       export { resetT3Features } from ${JSON.stringify(join(src, "lib/t3Extensions.ts"))};
-      export { useApp } from ${JSON.stringify(join(src, "store.ts"))};` : undefined,
+      export { useApp } from ${JSON.stringify(join(src, "store.ts"))};
+      export { t3 } from ${JSON.stringify(join(src, "lib/t3.ts"))};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:add-provider", write: false },
 });
 const directory = await mkdtemp(join(tmpdir(), "add-provider-test-"));
 const file = join(directory, "add-provider.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, AddProviderButton, signInInstanceFor, resetT3Features, useApp } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, AddProviderButton, ProviderSignInModal, signInInstanceFor, resetT3Features, useApp, t3 } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -389,4 +391,119 @@ test("a failed sign-in offers T3's other methods, and a provider T3 can't sign i
   assert.match(fallback.textContent!, /T3 Code can't sign in to this provider from here/);
   assert.match(fallback.textContent!, /codex login/);
   await act(async () => root.unmount());
+});
+
+/** Stands in for T3's socket: `answers` per call, every call kept, and `push` for its live updates. */
+function fakeT3(answers: Record<string, (payload: any) => unknown>) {
+  const sent: Array<[string, any]> = [];
+  const streams = new Set<{ tag: string; onItem: (item: unknown) => void }>();
+  const real = { call: t3.call, stream: t3.stream, onReconnect: t3.onReconnect };
+  Object.assign(t3, {
+    call: async (tag: string, payload: unknown) => { sent.push([tag, payload]); if (!answers[tag]) throw new Error(`Unknown request tag: ${tag}`); return answers[tag](payload); },
+    stream: (tag: string, _payload: unknown, onItem: (item: unknown) => void) => { const entry = { tag, onItem }; streams.add(entry); return { cancel: () => { streams.delete(entry); }, done: new Promise(() => {}), live: () => true }; },
+    onReconnect: () => () => {},
+  });
+  return {
+    sent, of: (tag: string) => sent.filter(([name]) => name === tag).map(([, payload]) => payload),
+    push: (tag: string, item: unknown) => act(async () => { for (const entry of [...streams]) if (entry.tag === tag) entry.onItem(item); await flush(); }),
+    restore: () => Object.assign(t3, real),
+  };
+}
+const claude = (extra: Record<string, unknown> = {}) => ({ instanceId: "claude_home", driver: "claudeAgent", displayName: "Claude", enabled: true, installed: false, status: "error", auth: { status: "unknown" }, setup: { canAuthenticate: true, canInstall: true }, models: [], ...extra });
+const cardText = () => document.querySelector('[data-provider="claudeAgent"]')?.textContent ?? "";
+
+test("a missing app is installed only on click, by its instance, and then leads into the usual sign-in", async () => {
+  const state = (phase: string, extra = {}) => ({ driver: "claudeAgent", operationId: "op-1", phase, downloadedBytes: 0, totalBytes: null, message: null, ...extra });
+  let record = claude();
+  let offline = false;
+  const fake = fakeT3({ "provider.install.start": () => { if (offline) throw new Error("Connection lost."); return state("downloading"); }, "server.refreshProviders": () => ({}), "server.getConfig": () => ({ providers: [record] }) });
+  useApp.setState({ providers: [], allProviders: [record] });
+  script[START] = [{ body: { supported: true, session: session("signed-in", { kind: "done", account: null }, { provider: "claudeAgent" }) } }];
+  const root = await openFor();
+  try {
+    await fake.push("provider.install.subscribe", state("idle", { operationId: null }));
+    assert.match(cardText(), /Claude Code isn't installed on the machine T3 Code runs on/);
+    assert.deepEqual(fake.of("provider.install.start"), [], "nothing is installed by looking at it");
+    await click(button("Install Claude Code"));
+    assert.deepEqual(fake.of("provider.install.start"), [{ instanceId: "claude_home" }]);
+    assert.match(cardText(), /Installing Claude Code…/);
+    assert.equal(document.querySelector('[data-provider="claudeAgent"] [data-provider-setup]'), null, "no second click while it runs");
+
+    await fake.push("provider.install.subscribe", state("failed", { message: "The download stopped." }));
+    assert.match(cardText(), /The download stopped\./);
+    await click(document.querySelector('[data-provider="claudeAgent"] [data-provider-setup]')!);
+    assert.equal(fake.of("provider.install.start").length, 2);
+
+    // A click T3 never got: the old state, sent again on reconnect, doesn't hide it. News about an install does.
+    await fake.push("provider.install.subscribe", state("cancelled"));
+    offline = true;
+    await click(button("Install Claude Code"));
+    await fake.push("provider.install.subscribe", state("cancelled"));
+    assert.match(cardText(), /Connection lost\./);
+    await fake.push("provider.install.subscribe", state("downloading", { operationId: "op-2" }));
+    assert.doesNotMatch(cardText(), /Connection lost/);
+
+    record = claude({ installed: true, auth: { status: "unauthenticated" } });
+    await fake.push("provider.install.subscribe", state("succeeded", { operationId: "op-2" }));
+    assert.match(cardText(), /Claude Code is installed\. Now connect your account\./);
+    assert.equal(calls.some((call) => call.path === START), false, "sign-in waits for its own click");
+    await click(button("Connect Claude"));
+    assert.deepEqual(bodyOf(START), { provider: "claudeAgent", instanceId: "claude_home", local: false });
+  } finally { await act(async () => root.unmount()); fake.restore(); }
+});
+
+test("turning a provider on sends its saved entry back whole, and writes nothing when that can't be read", async () => {
+  const off = claude({ enabled: false, status: "disabled" });
+  const saved = { driver: "claudeAgent", displayName: "Home", enabled: false, environment: [{ name: "KEY", value: "", sensitive: true, valueRedacted: true }], config: { homePath: "/sample", enabled: false } };
+  let settings: unknown = {};
+  const fake = fakeT3({ "server.getSettings": () => settings, "server.updateSettings": () => ({}) });
+  useApp.setState({ providers: [], allProviders: [off] });
+  const root = await openFor();
+  try {
+    await click(button("Turn on"));
+    assert.deepEqual(fake.of("server.updateSettings"), []);
+    assert.match(cardText(), /Couldn't turn on Claude/);
+    // Turned on some other way: the failed turn-on says nothing about installing, and its Try again must not install.
+    await act(async () => { useApp.setState({ allProviders: [claude()] }); await flush(); });
+    assert.ok(button("Install Claude Code"));
+    assert.doesNotMatch(cardText(), /Couldn't turn on/);
+    await act(async () => { useApp.setState({ allProviders: [off] }); await flush(); });
+
+    settings = { providerInstances: { claude_home: saved, codex: { driver: "codex" } } };
+    await click(document.querySelector('[data-provider="claudeAgent"] [data-provider-setup]')!);
+    assert.deepEqual(fake.of("server.updateSettings"), [{ patch: {}, providerInstanceMutation: { operation: "upsert", instanceId: "claude_home",
+      instance: { ...saved, enabled: true, config: { homePath: "/sample", enabled: true } } } }]);
+    await fake.push("subscribeServerConfig", { type: "snapshot", config: { providers: [claude()] } });
+    assert.ok(button("Install Claude Code"), "then the next step");
+  } finally { await act(async () => root.unmount()); fake.restore(); }
+});
+
+test("an older T3 Code that doesn't say whether it can install keeps Connect", async () => {
+  useApp.setState({ providers: [], allProviders: [claude({ setup: undefined, installed: undefined }), { ...workCodex }] });
+  const root = await openFor();
+  try {
+    assert.ok(button("Connect Claude"));
+    assert.equal(document.querySelector("[data-provider-setup]"), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("an account T3 Code can't run isn't offered Turn on, which could never work", async () => {
+  useApp.setState({ providers: [], allProviders: [claude({ enabled: false, setup: undefined, availability: "unavailable", message: "Its secret store is locked." })] });
+  const root = await openFor();
+  try {
+    assert.ok(button("Connect Claude"));
+    assert.equal(document.querySelector("[data-provider-setup]"), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("the model picker's sign-in window follows T3 instead of the provider list the app started with", async () => {
+  const fake = fakeT3({ "server.getConfig": () => new Promise(() => {}) });
+  useApp.setState({ providers: [], allProviders: [claude({ status: "warning" })] });
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  try {
+    await act(async () => { root.render(h(ProviderSignInModal, { provider: claude({ installed: true }), accountLabel: "Claude", onConnected() {}, onClose() {}, t: (key: string) => key })); await flush(); });
+    assert.match(cardText(), /Checking/);
+    await fake.push("subscribeServerConfig", { type: "snapshot", config: { providers: [claude({ installed: true, auth: { status: "unauthenticated" } })] } });
+    assert.ok(button("Connect Claude"));
+  } finally { await act(async () => root.unmount()); fake.restore(); }
 });

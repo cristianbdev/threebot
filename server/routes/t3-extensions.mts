@@ -63,19 +63,7 @@ export function createT3ExtensionRoutes(options: T3ExtensionRoutesOptions) {
 
   router.get("/api/t3/features", safe(async ({ url }) => ({ features: await rpc.features({ probe: url.searchParams.get("probe") === "1" }) })));
 
-  // ---------- P0: provider install & sign-in ----------
-  router.get("/api/t3/providers/install", read("providerInstall", "providers", () => rpc.providerInstall.list()));
-  router.post("/api/t3/providers/install", safe(async ({ req }) => {
-    const provider = text((await body(req)).provider, "a provider", 60);
-    try { return { supported: true, install: await rpc.providerInstall.start(provider) }; }
-    catch (error) {
-      if (isFeatureUnsupported(error)) return { supported: false, fallback: providerCliFallback(provider) };
-      throw error;
-    }
-  }));
-  router.get(new RegExp(`^/api/t3/providers/install/${ID}$`), safe(async ({ url, match }) =>
-    ({ install: await rpc.providerInstall.status(match![1], url.searchParams.get("provider") ?? "") })));
-
+  // ---------- P0: provider sign-in ----------
   // `instanceId` picks the account (T3 provider instance) to sign in; without it the driver's default
   // instance is used. `local: true` says the browser runs on T3's machine, so the provider's localhost
   // callback can reach T3; anything else gets the paste-back flow, which works from any device.

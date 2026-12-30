@@ -1,4 +1,5 @@
 import type { Provider } from "./types";
+import { PROVIDER_CLIS, providerInstallCommand } from "../../../shared/provider-cli.mts";
 
 export type SetupPlatform = "win32" | "darwin" | "linux";
 
@@ -31,103 +32,62 @@ type ProviderRecipe = {
   steps: (platform: SetupPlatform, headless: boolean) => ProviderGuideStep[];
 };
 
+const NEW_TERMINAL = "If the command isn't found, open a new terminal first.";
+/** Install and sign in with the vendor's own installer (shared/provider-cli.mts). */
+function cliSteps(driver: string, platform: SetupPlatform, headless: boolean, notes: { signIn?: string; headless?: string; noInstaller?: string } = {}): ProviderGuideStep[] {
+  const cli = PROVIDER_CLIS[driver];
+  const install = providerInstallCommand(driver, platform);
+  const headlessCommand = headless ? cli.signInHeadless : undefined;
+  return [
+    { label: `Install ${cli.app}`, ...(install ? { command: install } : { note: notes.noInstaller }) },
+    { label: "Sign in", command: headlessCommand ?? cli.signIn, note: [cli.signInNote, headless ? notes.headless : notes.signIn, NEW_TERMINAL].filter(Boolean).join(" ") },
+  ];
+}
+
 const RECIPES: ProviderRecipe[] = [
   {
     driver: "claudeAgent",
     defaultName: "Claude",
     summary: "Use your Claude Pro / Max subscription or an Anthropic API key.",
-    docsUrl: "https://docs.anthropic.com/en/docs/claude-code/overview",
-    steps: (platform, headless) => [
-      {
-        label: "Install Claude Code",
-        command: platform === "win32"
-          ? "irm https://claude.ai/install.ps1 | iex"
-          : "curl -fsSL https://claude.ai/install.sh | bash",
-      },
-      {
-        label: "Sign in",
-        command: "claude auth login",
-        note: headless
-          ? "With no browser here, it prints a sign-in link: open it on your phone or laptop, then paste the code back into this terminal. For API billing instead of a subscription, use `claude auth login --console`."
-          : "Or run `claude` once in a terminal to sign in with your Claude account.",
-      },
-    ],
+    docsUrl: "https://code.claude.com/docs/en/setup",
+    steps: (platform, headless) => cliSteps("claudeAgent", platform, headless, {
+      headless: "With no browser here, it prints a sign-in link: open it on your phone or laptop, then paste the code back into this terminal. For API billing instead of a subscription, use `claude auth login --console`.",
+    }),
   },
   {
     driver: "codex",
     defaultName: "Codex",
     summary: "Use your ChatGPT Plus / Pro subscription or an OpenAI API key.",
-    docsUrl: "https://developers.openai.com/codex/cli",
-    steps: (_platform, headless) => [
-      {
-        label: "Install Codex CLI",
-        command: "npm install -g @openai/codex",
-      },
-      headless
-        ? {
-          label: "Sign in",
-          command: "codex login --device-auth",
-          note: "Shows a link and a code to enter on any device. To use an API key instead: `printenv OPENAI_API_KEY | codex login --with-api-key`.",
-        }
-        : {
-          label: "Sign in",
-          command: "codex login",
-        },
-    ],
+    docsUrl: "https://learn.chatgpt.com/docs/codex/cli",
+    steps: (platform, headless) => cliSteps("codex", platform, headless, {
+      headless: "Shows a link and a code to enter on any device. To use an API key instead: `printenv OPENAI_API_KEY | codex login --with-api-key`.",
+    }),
   },
   {
     driver: "antigravity",
     defaultName: "Antigravity",
     summary: "Use Gemini 4 & Google AI plans through Antigravity.",
-    docsUrl: "https://antigravity.google",
-    steps: (_platform, headless) => [
-      {
-        label: "Install & sign in to Antigravity",
-        note: headless
-          ? "Antigravity signs in through its desktop app. On a machine without a desktop, Claude, Codex or OpenCode can sign in from a terminal instead."
-          : "Install Antigravity and sign in with your Google account so the `agy` CLI is available.",
-      },
-    ],
+    docsUrl: "https://antigravity.google/docs/install?tab=cli",
+    steps: (platform, headless) => cliSteps("antigravity", platform, headless, {
+      headless: "Without a desktop, it prints a sign-in link: open it on your phone or laptop, then paste the code back into this terminal.",
+    }),
   },
   {
     driver: "opencode",
     defaultName: "OpenCode",
     summary: "Use API keys (OpenRouter, Anthropic, OpenAI) or Ollama / local models.",
-    docsUrl: "https://opencode.ai",
-    steps: (platform, headless) => [
-      {
-        label: "Install OpenCode",
-        command: platform === "win32"
-          ? "npm install -g opencode-ai"
-          : "curl -fsSL https://opencode.ai/install | bash",
-      },
-      {
-        label: "Connect a provider or local model",
-        command: "opencode auth login",
-        note: headless
-          ? "Pick a provider and paste its API key; no browser needed. Then enable OpenCode in T3 Code settings if it is turned off."
-          : "Then enable OpenCode in T3 Code settings if it is turned off.",
-      },
-    ],
+    docsUrl: "https://opencode.ai/docs/",
+    steps: (platform, headless) => cliSteps("opencode", platform, headless, {
+      noInstaller: "On Windows, download the zip from the provider docs below and put opencode.exe in a folder on your PATH.",
+    }),
   },
   {
+    // T3 Code reaches Cursor through Cursor's SDK: no app to install, and only its own sign-in counts.
     driver: "cursor",
-    defaultName: "Cursor / Grok Build",
-    summary: "Use your Cursor or Grok Build CLI sign-in.",
-    docsUrl: "https://cursor.com/cli",
-    steps: (platform) => [
-      {
-        label: "Install Cursor CLI",
-        command: platform === "win32"
-          ? "irm https://cursor.com/install.ps1 | iex"
-          : "curl -fsSL https://cursor.com/install | bash",
-      },
-      {
-        label: "Sign in",
-        command: "agent login",
-        note: "Then enable it in T3 Code settings if it is turned off.",
-      },
-    ],
+    defaultName: "Grok Build",
+    summary: "Use your paid Grok Build plan (formerly Cursor), or an API key.",
+    docsUrl: "https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-grok.md",
+    steps: () => [],
   },
 ];
 
@@ -162,7 +122,6 @@ function detailFor(provider: Provider, state: ProviderGuide["state"]): string | 
     return parts.join(" · ") || null;
   }
   if (provider.message) return provider.message;
-  if (state === "disabled") return "Enable this provider in T3 Code settings to use it in Threebot.";
   if (provider.auth?.status === "unauthenticated") return "Sign in with the provider's CLI, then click Check providers.";
   return null;
 }

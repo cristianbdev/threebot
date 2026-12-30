@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedFirstRun, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
 import type { ThreadGroupPeer, FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -85,7 +85,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : SAMPLES;
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'first-run' ? [] : SAMPLES;
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -258,7 +258,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // sends the sources in the follow-up frame, like the build in #487; every other scenario has none.
   const hub = scenario === 'hub';
   const hubSources = hub ? hubUsageSources() : [];
-  const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
+  const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; instanceId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;
   let sequence = 0;
   // T3 projections carry user messages beside turn items; Threebot counts them for PR chips.
@@ -268,8 +268,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: STAMP, startedAt: STAMP, completedAt: null,
     remoteChild: { environmentId: link.environmentId, threadId: task.threadId, label: link.label, title: task.title },
   })));
-  const serverConfig = () => ({ providers: providerOverride ?? [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : hub ? { usageLimits: hubNativeLimits() } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: settings() });
-  const settings = () => ({ providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }], ...(threadGroupsEnabled === undefined ? {} : { threadGroupsEnabled }) });
+  const serverConfig = () => ({ providers: providerOverride ?? firstRun?.providers ?? [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : hub ? { usageLimits: hubNativeLimits() } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: settings() });
+  const settings = () => ({ providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }], ...(threadGroupsEnabled === undefined ? {} : { threadGroupsEnabled }), ...(firstRun ? { providerInstances: firstRun.providerInstances } : {}) });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
@@ -286,6 +286,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     }
   };
   const stopActivity = activity?.start(publish);
+  const firstRun = scenario === 'first-run' ? seedFirstRun((tag, value, instanceId) => {
+    for (const [ws, subs] of subscriptions) for (const [id, sub] of subs) if (sub.tag === tag && sub.instanceId === instanceId) chunk(ws, id, value);
+  }) : null;
   const readText = async (req: http.IncomingMessage) => { const chunks: Buffer[] = []; for await (const buffer of req) chunks.push(buffer); return Buffer.concat(chunks).toString('utf8'); };
   // T3's MCP sign-in, as the gateway runs it with its own bearer: register, approve, swap the code.
   const mcpTokens = new Set<string>();
@@ -432,7 +435,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   });
   const wss = new WebSocketServer({ server, path: '/ws' });
   wss.on('connection', (ws: FixtureSocket) => {
-    const subs = new Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>();
+    const subs = new Map<string, { tag: string; threadId?: string; instanceId?: string; omitIdleSubagents?: boolean }>();
     subscriptions.set(ws, subs);
     ws.on('close', () => subscriptions.delete(ws));
     ws.on('message', (raw) => {
@@ -443,7 +446,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
-        const response = interactions?.respond(tag, payload, { publish });
+        const opening = firstRun?.open(tag, payload);
+        if (opening) { subs.set(id, { tag, instanceId: payload.instanceId }); return chunk(ws, id, opening); }
+        const response = (firstRun ?? interactions)?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);
           exit(ws, id, 'value' in response ? response.value : tag === 'secrets.answerRequest' ? null : { sequence: ++sequence });
@@ -473,7 +478,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'peerLinks.list' && links) return exit(ws, id, { links: links.map(({ threads: _threads, tasks: _tasks, ...link }) => ({ ...link, access: 'full-access', linkedAt: STAMP, expiresAt: '2099-01-01T00:00:00.000Z', lastReachedAt: STAMP, lastError: null })) });
         if (tag === 'server.getConfig') return exit(ws, id, serverConfig());
         // Older T3 Code has no getSettings here: Threebot falls back to the config's settings.
-        if (tag === 'server.getSettings' && threadGroupsEnabled !== undefined) return exit(ws, id, settings());
+        if (tag === 'server.getSettings' && (threadGroupsEnabled !== undefined || firstRun)) return exit(ws, id, settings());
         // T3 Code 0.1.16 (pingdotgg/t3code#51000): set or clear one thread's group, checked against the group
         // the caller saw. T3 answers with a thread.tags-updated event; its shell stream sends the thread again.
         if (tag === 'orchestration.dispatchCommand' && payload.type === 'thread.group.set' && threadGroupsEnabled !== undefined) {
@@ -666,6 +671,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     port: (server.address() as AddressInfo).port,
     async close() {
       stopActivity?.();
+      firstRun?.close();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });

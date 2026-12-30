@@ -756,8 +756,7 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       const feat = await req("/api/t3/features?probe=1");
       assert.equal(feat.status, 200);
       assert.equal(feat.json.features.mcpApps, "supported", "descriptor.capabilities must be unwrapped");
-      assert.equal(feat.json.features.providerInstall, "unsupported");
-      assert.equal(feat.json.features.providerAuth, "unknown", "sign-in isn't implied by the install list; detected on first use");
+      assert.equal(feat.json.features.providerAuth, "unknown", "detected on first use");
       assert.equal(feat.json.features.providerUsageLimits, "unsupported");
       assert.equal(feat.json.features.hostResources, "unsupported");
 
@@ -948,9 +947,6 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
           case "orchestration.getThreadProjection":
             ok({ thread: { id: msg.payload?.threadId, projectId: null }, messages: [], runs: [], providerTurns: [], turnItems: [] });
             return;
-          case "provider.install.list":
-            ok({ providers: [{ provider: "claudeAgent", label: "Claude Code", installed: true, signedIn: true, authMethods: ["oauth"] }] });
-            return;
           case "provider.auth.start":
             ok({ sessionId: "t3-auth-1", step: { kind: "oauth", authorizationUrl: "https://auth.example.test/start", pasteCallback: false } });
             return;
@@ -1075,7 +1071,6 @@ describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => 
       // 2. Feature discovery
       const feat = await req("/api/t3/features?probe=1");
       assert.equal(feat.status, 200);
-      assert.equal(feat.json.features.providerInstall, "supported");
       assert.equal(feat.json.features.mcpGateway, "supported");
       assert.equal(feat.json.features.providerUsageLimits, "supported");
       assert.equal(feat.json.features.hostResources, "supported");

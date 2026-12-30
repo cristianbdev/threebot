@@ -76,10 +76,10 @@ export const FEATURED_ACCOUNTS: readonly AccountProvider[] = [
   { id: "codex", name: "Codex", blurb: "Use your ChatGPT plan, or an OpenAI API key." },
 ];
 export const OTHER_ACCOUNTS: readonly AccountProvider[] = [
-  { id: "cursor", name: "Cursor", blurb: "Cursor's agent with your Cursor plan." },
+  // T3 Code's name for its Cursor integration, which keeps the id "cursor".
+  { id: "cursor", name: "Grok Build", blurb: "Your paid Grok Build plan, formerly Cursor." },
   { id: "opencode", name: "OpenCode", blurb: "Any model OpenCode supports." },
   { id: "antigravity", name: "Antigravity", blurb: "Google's Gemini models." },
-  { id: "grok", name: "Grok Build", blurb: "xAI's Grok models." },
   { id: "kiro", name: "Kiro", blurb: "Amazon's Kiro agent." },
   { id: "pi", name: "Pi", blurb: "The Pi coding agent." },
 ];
