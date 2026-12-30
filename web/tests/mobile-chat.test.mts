@@ -244,6 +244,8 @@ test("rich message markup preserves full URLs, code, tables, images and attachme
   const markup = render(h(BotBubble, { text: `${longUrl}\n\n\`\`\`text\n${code}\n\`\`\`\n\n| Name | Value |\n| --- | --- |\n| Wide | ${"cell".repeat(100)} |\n\n![Example](https://example.test/image.png)` }));
   assert.ok(markup.includes(`href="${longUrl}"`), "long links are preserved");
   assert.ok(markup.includes(code), "wide code stays intact inside pre/code");
+  const addresses = render(h(BotBubble, { text: "ראו https://example.com/docs/ ואת [המדריך](https://example.com/a/)" }));
+  assert.deepEqual([...addresses.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((link) => [link[1], link[0].includes('dir="ltr"')]), [["https://example.com/docs/", true], ["https://example.com/a/", false]], "only an address shown as it is reads left to right by itself");
   assert.match(markup, /<pre><code/);
   assert.match(markup, /<table>/);
   assert.match(markup, /<img[^>]*src="https:\/\/example.test\/image.png"/);

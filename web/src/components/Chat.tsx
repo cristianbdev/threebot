@@ -72,6 +72,7 @@ import type { PlanMessage as PlanMessageView } from "./PlanMessage";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { UserMessageText } from "./UserMessageText";
 import { EXTERNAL_LINK_REL, safeExternalHref } from "../lib/messageLinks";
+import { addressDirection } from "./SafeMarkdownLink";
 import { initialVisibleCount, useChatScroll } from "../lib/chatScroll";
 import { requestEntryId, requestStatus, secretStatus } from "../lib/runtimeRequests";
 import "../mobile-chat.css";
@@ -1244,7 +1245,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     return <ExecutorConnectCard url={external} name={label} loading={fallbackLink} failed={fallbackLink} />;
   }
   return (
-    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL}>
+    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL} dir={addressDirection(children)}>
       {/^https?:/i.test(external) && <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />}{children}
     </a>
   );

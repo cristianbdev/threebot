@@ -1,6 +1,7 @@
 import {
   Children,
   createContext,
+  createElement,
   isValidElement,
   memo,
   useContext,
@@ -10,6 +11,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithoutRef,
+  type CSSProperties,
   type ElementType,
   type ReactNode,
 } from "react";
@@ -197,6 +199,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   const [scrollable, setScrollable] = useState(false);
   const [atEnd, setAtEnd] = useState(true);
   const [rtl, setRtl] = useState(false);
+  const insideAuto = useContext(InAutoDirection);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(null);
   const [pngState, setPngState] = useState<"idle" | "copying" | "copied" | "error">("idle");
@@ -330,7 +333,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
       )}
       <div
         ref={scroll}
-        dir="auto"
+        dir={insideAuto ? undefined : "auto"}
         className="md-table-scroll"
         role={scrollable ? "group" : undefined}
         aria-label={scrollable ? "Table" : undefined}
@@ -349,6 +352,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
                   <th
                     key={idx}
                     className="cursor-pointer select-none"
+                    style={isValidElement<{ style?: CSSProperties }>(cell) ? cell.props.style : undefined}
                     onClick={() => setSort((s) => (s?.col === idx ? { col: idx, dir: s.dir === "asc" ? "desc" : "asc" } : { col: idx, dir: "asc" }))}
                   >
                     {isValidElement<{ children?: ReactNode }>(cell) ? cell.props.children : cell}
@@ -372,14 +376,19 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   );
 }
 
-// Bullets, numbers and the bar beside a quote follow the first letter of what they hold. Only these containers get
-// `dir="auto"`: the browser skips children that have their own `dir` when it looks for that letter, so the text inside
-// (paragraphs, headings, items, cells) finds its direction through `unicode-bidi: plaintext` in styles/chat.css.
-const AUTO_DIRECTION: Components = {
-  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
-  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
-  blockquote: ({ node: _node, ...props }) => <blockquote {...props} dir="auto" />,
-};
+// Bullets, numbers and the bar beside a quote follow the first letter of what they hold. Only the outermost of these
+// containers gets `dir="auto"`: the browser skips children that have their own `dir` when it looks for that letter, so
+// the text inside (paragraphs, headings, items, cells) finds its direction through `unicode-bidi: plaintext` in
+// styles/chat.css, and a list or table inside another one keeps its side.
+const InAutoDirection = createContext(false);
+function autoDirection(Tag: "ul" | "ol" | "blockquote") {
+  return function AutoDirection({ node: _node, ...props }: ComponentPropsWithoutRef<"ul"> & ExtraProps) {
+    const inside = useContext(InAutoDirection);
+    const element = createElement(Tag, inside ? props : { ...props, dir: "auto" });
+    return inside ? element : <InAutoDirection value>{element}</InAutoDirection>;
+  };
+}
+const AUTO_DIRECTION: Components = { ul: autoDirection("ul"), ol: autoDirection("ol"), blockquote: autoDirection("blockquote") as Components["blockquote"] };
 
 function shallowEqualRecord(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
   if (a === b) return true;
