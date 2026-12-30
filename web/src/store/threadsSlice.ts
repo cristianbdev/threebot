@@ -74,17 +74,22 @@ export function syncRemoteShells(machines: Machine[] | null | undefined) {
   }
   for (const envId of activeDirect) {
     if (remoteShellLeases.has(envId)) continue;
+    const client = environmentT3(envId);
     const lease = shellStreams.retain(remoteShellKey(envId), {
-      client: environmentT3(envId),
+      client,
       data: { archive: 0 },
       open: (entry) => openRemoteShell(envId, entry.data),
-      reconnected: () => {
-        void readThreadGroupsSetting(envId);
-        const pending = new Set(outboxSnapshot().map(entry => entry.threadId));
-        for (const id of pending) if (threadTarget(id).environmentId === envId) void flushPendingOutbox(id);
-      },
+      reconnected: () => void readThreadGroupsSetting(envId),
     });
-    remoteShellLeases.set(envId, lease.release);
+    const flushLinked = () => {
+      if (client.state !== "open") return;
+      const pending = new Set(outboxSnapshot().map(entry => entry.threadId));
+      for (const id of pending) if (threadTarget(id).environmentId === envId) void flushPendingOutbox(id);
+    };
+    const stopFlushing = client.onState(flushLinked);
+    // An open chat there may have connected first.
+    flushLinked();
+    remoteShellLeases.set(envId, () => { stopFlushing(); lease.release(); });
     void readThreadGroupsSetting(envId);
   }
 }
@@ -716,8 +721,14 @@ export async function uploadAttachment(file: File, environmentId?: string, task?
   return { ...meta, id: attachmentId, ...(environmentId ? { environmentId } : {}), previewUrl: !task && type === "image" ? URL.createObjectURL(file) : undefined };
 }
 
-function offline() {
-  return get().offline || (typeof navigator !== "undefined" && navigator.onLine === false);
+/** A linked machine's conversation has its own connection, which stays up while this machine's T3 Code is stopped. */
+function linkedOpen(threadId: string) {
+  const { environmentId } = threadTarget(threadId);
+  return Boolean(environmentId) && environmentT3(environmentId).state === "open";
+}
+
+function offline(threadId: string) {
+  return (get().offline && !linkedOpen(threadId)) || (typeof navigator !== "undefined" && navigator.onLine === false);
 }
 
 export async function sendMessage(slug: string, text: string, attachments: Attachment[] = [], threadId: string | null | undefined = undefined, messageId = uuid(), fresh = false, replace?: (id: string) => void) {
@@ -727,10 +738,10 @@ export async function sendMessage(slug: string, text: string, attachments: Attac
   }
   if (!threadId) throw new Error("This Bot has no conversation yet");
   const entry = { id: messageId, threadId, text: formatOutgoingMessageText(text, get().threads[threadId]), attachments, fresh };
-  if (offline() || outboxSnapshot().some(item => item.threadId === threadId)) {
+  if (offline(threadId) || outboxSnapshot().some(item => item.threadId === threadId)) {
     checkDestination(entry);
     queueOutboxMessage(entry);
-    if (!offline()) void flushPendingOutbox(threadId);
+    if (!offline(threadId)) void flushPendingOutbox(threadId);
     return;
   }
   const backup = await backupBeforeSend(threadId);
@@ -759,7 +770,7 @@ async function backupBeforeSend(threadId: string) {
 }
 
 export function flushPendingOutbox(threadId?: string) {
-  return flushOutbox(dispatchMessage, () => get().connection === "open" && !offline(), threadId);
+  return flushOutbox(dispatchMessage, (id) => (get().connection === "open" || linkedOpen(id)) && !offline(id), threadId);
 }
 
 export async function interrupt(threadId: string) {

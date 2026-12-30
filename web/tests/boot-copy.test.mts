@@ -17,9 +17,9 @@ const { useApp, t3, api, boot, resetBootForTest, writeBoot, resetCacheForTest } 
 let sessionCalls = 0;
 let sessionAnswer: () => Promise<{ authenticated: boolean; passwordRequired?: boolean; accessLogin?: boolean }> = async () => ({ authenticated: true });
 let liveSettings = { userName: 'From the gateway', timezone: 'UTC', autoReview: true, theme: 'dark', sections: [], rules: { alwaysAsk: [], allowWithoutAsking: [] } };
-let stateListener: (state: string) => void = () => {};
-t3.onState = (fn: (state: string) => void) => { stateListener = fn; return () => {}; };
-t3.onReconnect = () => () => {};
+let socketAccepted: () => void = () => {};
+t3.onState = () => () => {};
+t3.onReconnect = (fn: () => void) => { socketAccepted = fn; return () => {}; };
 t3.connect = () => {};
 t3.stream = () => ({ cancel() {}, done: new Promise(() => {}), live: () => false });
 t3.call = async () => ({ providers: [] });
@@ -301,7 +301,7 @@ test("the gateway's settings are confirmed as soon as they arrive, even if the r
   }
 });
 
-test('a socket that opens while the settings are still unconfirmed asks for them again, online or not', async () => {
+test('a socket the gateway takes while the settings are still unconfirmed asks for them again, whether or not T3 answers', async () => {
   resetBootForTest();
   resetCacheForTest();
   globalThis.location = new URL('http://boot-copy.test/') as unknown as Location;
@@ -317,7 +317,7 @@ test('a socket that opens while the settings are still unconfirmed asks for them
     assert.equal(useApp.getState().settingsConfirmed, false);
     assert.equal(useApp.getState().offline, false, 'the app never claimed to be offline');
     api.settings = settings;
-    stateListener('open');
+    socketAccepted();
     await settle();
     await settle();
     assert.equal(useApp.getState().settingsConfirmed, true);

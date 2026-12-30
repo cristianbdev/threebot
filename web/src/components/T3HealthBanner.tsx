@@ -66,8 +66,9 @@ export function T3HealthBanner({ suppressed = false, graceMs = T3_HEALTH_GRACE_M
       try {
         const next = await api.setupStatus();
         if (!active) return;
-        if (next.t3Health === "ready") { recovered(); return; }
-        setStatus(next);
+        // T3 can stop again before the app has reconnected, so keep asking until it has.
+        if (next.t3Health === "ready") recovered();
+        else setStatus(next);
       } catch {
         // The gateway itself didn't answer: that's the app's offline state, not a T3 problem to explain.
         if (active) setStatus(null);

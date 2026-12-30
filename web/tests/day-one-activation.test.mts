@@ -165,6 +165,14 @@ test("a stopped T3 Code gets a banner with a one-click start that reconnects and
   assert.ok(reconnects.includes("connect"), "the app reconnects right away");
 });
 
+test("T3 Code that answers and stops again before the app has reconnected still gets the banner", async () => {
+  setupAnswers = [status({ t3Health: "ready" }), status()];
+  useApp.setState({ needsT3Setup: false, connection: "closed" });
+  await act(async () => root.render(h(T3HealthBanner, { graceMs: 1, pollMs: 1 })));
+  await wait(30);
+  assert.equal(document.querySelector("[data-t3-health]")?.getAttribute("data-t3-health"), "not-running");
+});
+
 test("the banner explains a turned-away token, stays quiet while connected, and only hints on a remote device", async () => {
   setupAnswers = [status({ t3Health: "token-rejected", t3Reachable: true, localAllowed: false })];
   await act(async () => {
