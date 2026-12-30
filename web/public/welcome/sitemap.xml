@@ -121,6 +121,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://threebot.dev/docs/approvals/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://threebot.dev/docs/vault/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
