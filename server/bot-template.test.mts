@@ -217,7 +217,7 @@ test("the safety rules come right after the Bot's name, and the memory snapshot,
   for (const rule of ["`request_secret`", "never print or repeat one", "Never try to read website passwords any other way than the `vault_*` tools", "the vault file or its key", "Never fill into a search box, chat box or any field that isn't the site's password field", "A login only fills on its saved website and its subdomains", "it may be a lookalike site", "don't work around it"]) assert.ok(rules.includes(rule), rule);
   assert.match(text, /<\/memory>\n<!-- bot:managed:end -->\n$/u);
   assert.ok(text.indexOf("\n<memory>\n") > text.lastIndexOf("\n## "), "nothing but the snapshot follows the last section");
-  assert.match(text, /in the `<memory>` block at the end of this block/u);
+  assert.match(text, /in the `<memory>` block below, but read the file/u);
   assert.match(text, /Your standing instructions from Sam are the text outside this managed block in AGENTS\.md: at the top, before it, or after it when they are too long to come first/u);
 });
 
