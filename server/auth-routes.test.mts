@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGatewayAuth } from "./gateway-auth.mts";
@@ -20,20 +20,29 @@ function setup() {
     passwordMatches: async (password) => password === PASSWORD,
     authed: async () => false,
     hasAccess: false,
-    readBody: async (req) => (req as unknown as { body: unknown }).body,
+    readBody: async (req) => {
+      const { body } = req as unknown as { body: { password: unknown } };
+      if (body.password instanceof Error) throw body.password;
+      return body;
+    },
     send: (res, status, _body, headers = {}) => {
       Object.assign(res, { status, headers });
     },
     isHttps: () => false,
   });
   /** Posts a login from `peer` (the socket address) with optional headers; returns status and set-cookie. */
-  async function login(peer: string, password: string, headers: Record<string, string> = {}) {
+  async function login(peer: string, password: string | Error, headers: Record<string, string> = {}) {
     const req = { method: "POST", headers, socket: { remoteAddress: peer }, body: { password } } as unknown as IncomingMessage;
     const res = {} as ServerResponse & { status: number; headers: Record<string, string | string[]> };
     assert.equal(await routes.handle(req, res, new URL("http://gateway/api/login")), true);
     return { status: res.status, cookies: [res.headers["set-cookie"] ?? []].flat() };
   }
-  return { login };
+  async function logout(headers: Record<string, string>) {
+    const res = {} as ServerResponse & { status: number };
+    await routes.handle({ method: "GET", headers } as unknown as IncomingMessage, res, new URL("http://gateway/api/logout"));
+    return res.status;
+  }
+  return { login, logout };
 }
 
 async function statuses(n: number, attempt: (i: number) => Promise<{ status: number }>) {
@@ -97,9 +106,21 @@ test("guesses sent at the same time count one by one", async () => {
   assert.ok(all.some(({ status }) => status === 429));
 });
 
-test("a right password clears its own attempt", async () => {
+test("a right password is never refused because of requests beside it", async () => {
   const { login } = setup();
   assert.deepEqual(await statuses(12, () => login("192.0.2.51", PASSWORD)), Array(12).fill(200));
+  const together = await Promise.all(Array.from({ length: 12 }, () => login("192.0.2.51", PASSWORD)));
+  assert.deepEqual(together.map(({ status }) => status), Array(12).fill(200));
+  // Requests cut off or damaged on the way are not guesses.
+  for (let i = 0; i < 12; i++) await assert.rejects(login("192.0.2.52", new Error("cut off")));
+  assert.equal((await login("192.0.2.52", PASSWORD)).status, 200);
+});
+
+test("another site's image tag can't sign the owner out", async () => {
+  const { logout } = setup();
+  for (const site of ["cross-site", "same-site"]) assert.equal(await logout({ "sec-fetch-site": site }), 403, site);
+  for (const site of ["same-origin", "none"]) assert.equal(await logout({ "sec-fetch-site": site }), 200, site);
+  assert.equal(await logout({}), 200, "a browser too old to say, or an app");
 });
 
 test("one IPv6 network counts as one client", async () => {
@@ -129,6 +150,44 @@ test("a new BOT_PASSWORD ends the sessions from before it, and a plain restart k
     const kept = current.makeSession();
     await rm(file);
     assert.equal((await start("second password")).validSession(kept), true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("linked machines that get the same new BOT_PASSWORD still share their sessions", async () => {
+  const dirs = await Promise.all([0, 1].map(() => mkdtemp(path.join(tmpdir(), "threebot-auth-"))));
+  const start = (dir: string, envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
+  try {
+    for (const dir of dirs) await writeFile(path.join(dir, "session-secret"), "shared-secret");
+    for (const dir of dirs) await start(dir, "first password");
+    const [a, b] = [await start(dirs[0], "second password"), await start(dirs[1], "second password")];
+    assert.equal(b.validSession(a.makeSession()), true);
+  } finally {
+    for (const dir of dirs) await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a damaged or locked password file neither stops the gateway nor signs anyone out", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "threebot-auth-"));
+  const file = path.join(dir, "last-env-password.json");
+  const start = (envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
+  try {
+    const session = (await start("a password")).makeSession();
+    for (const text of ["", '{"salt":"ab', "{}", "[]", '"text"', '{"salt":1,"hash":2}']) {
+      await writeFile(file, text);
+      assert.equal((await start("a password")).validSession(session), true, text || "empty");
+      assert.equal(typeof JSON.parse(await readFile(file, "utf8")).hash, "string", "written again");
+    }
+    await rm(file);
+    await mkdir(file);
+    assert.equal((await start("a password")).validSession(session), true, "a folder in its place");
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      await rm(file, { recursive: true });
+      await start("a password");
+      await chmod(file, 0o400);
+      assert.equal((await start("another password")).validSession(session), false, "read-only: still starts and still signs out");
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

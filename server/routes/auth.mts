@@ -79,6 +79,24 @@ export function createAuthRoutes({
     return `${DEVICE_COOKIE}=${v}.${sign(`device.${v}`)}; HttpOnly; SameSite=Lax; Path=/api/login; Max-Age=${DEVICE_MAX_AGE_S}${secure}`;
   }
 
+  const turns = new Map<string, Promise<void>>();
+  /**
+   * Checks one password at a time per client. Guesses sent together count one by one, and a right password isn't
+   * refused because of another request that is still on its way.
+   */
+  function checkPassword(key: string, req: IncomingMessage, password: string) {
+    const turn = (turns.get(key) ?? Promise.resolve()).then(async () => {
+      const state = limiter.check(key);
+      if (!state.allowed) return { result: "wait" as const, state };
+      if (!(req.socket instanceof TLSSocket) && !(await passwordRequired())) return { result: "ok" as const };
+      if (await passwordMatches(password)) return { result: "ok" as const };
+      return { result: "wrong" as const, delayMs: limiter.recordFailure(key).delayMs };
+    });
+    const settled = turn.then(() => {}, () => {}).then(() => { if (turns.get(key) === settled) turns.delete(key); });
+    turns.set(key, settled);
+    return turn;
+  }
+
   const router = createRouter();
 
   router.post("/api/login", async ({ req, res }) => {
@@ -88,32 +106,29 @@ export function createAuthRoutes({
     const ip = clientIp(req);
     const device = deviceKey(req);
     const key = device ?? ip;
-    const state = limiter.check(key);
-    // Counted before anything is awaited, so guesses sent at the same time can't all pass one check. A right
-    // password takes it back.
-    const attempt = state.allowed ? limiter.recordFailure(key) : null;
     const locale = getLocale ? await getLocale(req) : "en";
-    if (!attempt) {
-      const retryAfterSeconds = Math.max(1, state.retryAfterSeconds);
+    const { password } = await readBody(req, 4096);
+    const check = await checkPassword(key, req, password);
+    if (check.result === "wait") {
+      const { retryAfterMs } = check.state;
+      const retryAfterSeconds = Math.max(1, check.state.retryAfterSeconds);
       const error = locale === "en"
         ? `Too many attempts. Try again in ${retryAfterSeconds}s.`
         : tr(locale, "gateway.error.rateLimited");
       return send(
         res,
         429,
-        { error, retryAfterMs: state.retryAfterMs, retryAfterSeconds },
+        { error, retryAfterMs, retryAfterSeconds },
         { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" },
       );
     }
-    const { password } = await readBody(req, 4096);
-    const ok = (!(req.socket instanceof TLSSocket) && !(await passwordRequired())) || (await passwordMatches(password));
-    if (!ok) {
+    if (check.result === "wrong") {
       console.warn(`failed login from ${ip}${device ? " (known device)" : ""}`);
       const error = locale === "en" ? "wrong password" : tr(locale, "gateway.error.loginWrongPassword");
       return send(
         res,
         401,
-        { error, ...(attempt.delayMs > 0 ? { retryAfterMs: attempt.delayMs } : {}) },
+        { error, ...(check.delayMs > 0 ? { retryAfterMs: check.delayMs } : {}) },
         { "cache-control": "no-store" },
       );
     }
@@ -130,7 +145,9 @@ export function createAuthRoutes({
     return send(res, 200, { authenticated: await authed(req), passwordRequired: needsPassword, accessLogin });
   });
 
-  router.any("/api/logout", ({ res }) => {
+  router.any("/api/logout", ({ req, res }) => {
+    // The app signs out with a GET, which another site's image tag can send too.
+    if (!["same-origin", "none"].includes(String(req.headers["sec-fetch-site"] ?? "none"))) return send(res, 403, { error: "bad origin" });
     return send(res, 200, { ok: true }, { "set-cookie": `${cookieName}=; Path=/; Max-Age=0` });
   });
 

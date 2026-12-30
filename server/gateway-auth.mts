@@ -96,12 +96,30 @@ export async function createGatewayAuth({
   // BOT_PASSWORD changes with a restart, not through Settings, so sessions from before it are ended here. The file
   // holds a salted hash of the password the last start had, or null when the environment set none.
   const lastPasswordPath = path.join(appDir, "last-env-password.json");
-  const lastPassword = await fs.readFile(lastPasswordPath, "utf8").then((text) => JSON.parse(text) as StoredPassword | null, () => undefined);
-  const passwordKept = envPassword ? await verifyPassword(envPassword, lastPassword) : !lastPassword;
-  // The first start with this file has nothing to compare with, and signs nobody out.
-  if (lastPassword !== undefined && !passwordKept) await rotateSessionSecret();
-  if (lastPassword === undefined || !passwordKept) {
-    await fs.writeFile(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), { mode: 0o600 });
+  /** Undefined when the file is missing or damaged: there is nothing to compare with, and nobody is signed out. */
+  async function readLastPassword(): Promise<StoredPassword | null | undefined> {
+    try {
+      const last = JSON.parse(await fs.readFile(lastPasswordPath, "utf8")) as Partial<StoredPassword> | null;
+      return last === null || (typeof last.salt === "string" && typeof last.hash === "string") ? last as StoredPassword | null : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  const lastPassword = await readLastPassword();
+  const passwordKept = envPassword ? await verifyPassword(envPassword, lastPassword) : lastPassword === null;
+  if (!passwordKept) {
+    try {
+      if (lastPassword !== undefined) {
+        // Linked machines share this secret. Working the new one out from the old one and the password keeps them the
+        // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
+        sessionSecret = createHmac("sha256", sessionSecret).update(`password:${envPassword ?? ""}`).digest("hex");
+        await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
+      }
+      await fs.writeFile(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), { mode: 0o600 });
+    } catch (error) {
+      // A folder that can't be written must not stop the gateway from starting.
+      console.warn("couldn't save the new sign-in secret after BOT_PASSWORD changed:", (error as Error).message);
+    }
   }
 
   async function reloadSessionSecret() {

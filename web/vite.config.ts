@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
-import type { ClientRequest, IncomingMessage } from "node:http";
-import { defineConfig, type ProxyOptions } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { asGatewayPage } from "./plugins/asGatewayPage.ts";
 import { katexWoff2 } from "./plugins/katexWoff2.ts";
 import { pwaPrecache } from "./plugins/pwaPrecache.ts";
 import { retryDynamicImport } from "./plugins/retryDynamicImport.ts";
@@ -25,18 +25,6 @@ function chatChunk(id: string, context: { getModuleInfo(id: string): { importedI
   }
   return chatModules.has(slashes(id)) && !id.includes("node_modules") ? "chat" : null;
 }
-
-/**
- * The gateway only takes requests from its own pages. The dev server's page is on another port, so its own requests,
- * and nobody else's, carry the gateway's origin.
- */
-const asGatewayPage: NonNullable<ProxyOptions["configure"]> = (proxy) => {
-  const rewrite = (out: ClientRequest, req: IncomingMessage) => {
-    if (req.headers.origin === `http://${req.headers.host}`) out.setHeader("origin", new URL(gateway).origin);
-  };
-  proxy.on("proxyReq", rewrite);
-  proxy.on("proxyReqWs", rewrite);
-};
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), katexWoff2(), retryDynamicImport(), pwaPrecache(),
@@ -67,8 +55,8 @@ export default defineConfig({
   server: {
     port: 5180,
     proxy: {
-      "/api": { target: gateway, changeOrigin: true, headers: devCookie, configure: asGatewayPage },
-      "/t3": { target: gateway, changeOrigin: true, ws: true, headers: devCookie, configure: asGatewayPage },
+      "/api": { target: gateway, changeOrigin: true, headers: devCookie, configure: asGatewayPage(gateway) },
+      "/t3": { target: gateway, changeOrigin: true, ws: true, headers: devCookie, configure: asGatewayPage(gateway) },
     },
   },
 });

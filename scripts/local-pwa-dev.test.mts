@@ -46,6 +46,10 @@ test('actual HMR frontend, API/RPC proxy and built PWA assets share only disposa
     assert.deepEqual(await (await fetch(loop.hmrUrl + '/api/session')).json(), { authenticated: true, passwordRequired: false, accessLogin: false });
     const bots = await (await fetch(loop.hmrUrl + '/api/bots')).json();
     assert.deepEqual(bots.bots.map((bot: { slug: string }) => bot.slug).sort(), ['alpha', 'beta', 'gamma']);
+    // The gateway takes writes from the HMR page, and not from another local page that goes through it.
+    const write = async (origin: string) => (await fetch(loop.hmrUrl + '/api/session', { method: 'POST', headers: { origin } })).status;
+    assert.equal(await write(loop.hmrUrl), 200);
+    assert.equal(await write('http://127.0.0.1:9'), 403);
     const environment = await (await fetch(loop.hmrUrl + '/t3/.well-known/t3/environment')).json();
     assert.equal(environment.label, 'Disposable local fixture (fake T3)');
     await rpc.connect();

@@ -16,6 +16,7 @@ test("other websites are refused, including lookalikes and opaque origins", () =
 
 test("a browser request marked cross-site is refused even without an Origin", () => {
   assert.equal(sameOriginRequest(request({ "sec-fetch-site": "cross-site" })), false);
+  assert.equal(sameOriginRequest(request({ "sec-fetch-site": "same-site" })), false, "another port of this machine");
   assert.equal(sameOriginRequest(request({ "sec-fetch-site": "same-origin" })), true);
 });
 

@@ -10,7 +10,7 @@ export function allowedOrigins(env = process.env) {
 export function sameOriginRequest(req: { headers: IncomingHttpHeaders }, { allowed = new Set() }: { allowed?: ReadonlySet<string> } = {}): boolean {
   const origin = req.headers.origin;
   // Scripts, curl and the Bots' tools send no Origin. They still need a valid credential.
-  if (origin === undefined) return req.headers["sec-fetch-site"] !== "cross-site";
+  if (origin === undefined) return !["cross-site", "same-site"].includes(String(req.headers["sec-fetch-site"]));
   if (allowed.has(origin)) return true;
   let parsed;
   try { parsed = new URL(origin); } catch { return false; }

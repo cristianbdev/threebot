@@ -47,7 +47,8 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
     } as RequestInit);
     const out: Record<string, string> = {};
     upstream.headers.forEach((v, k) => {
-      if (!["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k)) out[k] = v;
+      // T3 lets any page read its answers. Passed on, that would let another app on this machine read chats.
+      if (!k.startsWith("access-control-") && !["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k)) out[k] = v;
     });
     // A page of chat history is about 800 kB of JSON, and nothing between here and a phone compresses it.
     if (req.method === "GET" && t3Path.startsWith("/api/orchestration/") && upstream.status === 200 && /^application\/json(;|$)/.test(out["content-type"] ?? "")) {
