@@ -1,6 +1,7 @@
 import {
   Children,
   createContext,
+  createElement,
   isValidElement,
   memo,
   useContext,
@@ -10,6 +11,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithoutRef,
+  type CSSProperties,
   type ElementType,
   type ReactNode,
 } from "react";
@@ -106,14 +108,14 @@ function MathMarkup({ source, display }: { source: string; display: boolean }) {
         : null,
     [katex, source, display],
   );
-  if (html === null) return <code className="rich-math-literal">{source}</code>;
-  return <span className={display ? "rich-math rich-math-display" : "rich-math"} dangerouslySetInnerHTML={{ __html: html }} />;
+  if (html === null) return <code className="rich-math-literal" dir="ltr">{source}</code>;
+  return <span className={display ? "rich-math rich-math-display" : "rich-math"} dir="ltr" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function RichCode({ node, children, className, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
   if (className?.split(/\s+/).includes("math-inline")) return <MathMarkup source={literalCode(node)} display={false} />;
   return (
-    <code {...props} className={className}>
+    <code {...props} className={className} dir="ltr">
       {children}
     </code>
   );
@@ -181,6 +183,9 @@ function textOfNode(node: ReactNode): string {
   return "";
 }
 
+/** Right-to-left content starts at 0 and scrolls to negative positions. */
+const scrolledToEnd = (element: HTMLElement) => Math.abs(element.scrollLeft) + element.clientWidth >= element.scrollWidth - 1;
+
 /**
  * A wide table scrolls inside its own box. Only an overflowing table becomes a
  * focusable group, so short tables add no tab stop; the hint under it is the
@@ -193,6 +198,8 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   const tableRef = useRef<HTMLTableElement>(null);
   const [scrollable, setScrollable] = useState(false);
   const [atEnd, setAtEnd] = useState(true);
+  const [rtl, setRtl] = useState(false);
+  const insideAuto = useContext(InAutoDirection);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(null);
   const [pngState, setPngState] = useState<"idle" | "copying" | "copied" | "error">("idle");
@@ -261,7 +268,8 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
     if (!element) return;
     const overflows = element.scrollWidth > element.clientWidth + 1;
     setScrollable(overflows);
-    setAtEnd(!overflows || element.scrollLeft + element.clientWidth >= element.scrollWidth - 1);
+    setRtl(getComputedStyle(element).direction === "rtl");
+    setAtEnd(!overflows || scrolledToEnd(element));
   };
 
   useEffect(() => {
@@ -300,7 +308,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
   }
 
   return (
-    <div className="md-table" data-scrollable={scrollable ? "true" : undefined} data-at-end={atEnd ? "true" : "false"}>
+    <div className="md-table" data-scrollable={scrollable ? "true" : undefined} data-at-end={atEnd ? "true" : "false"} data-rtl={rtl ? "true" : undefined}>
       {interactive ? (
         <div className="md-table-toolbar flex items-center justify-between gap-2 border-b border-line bg-card px-2.5 py-1.5">
           <input
@@ -325,6 +333,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
       )}
       <div
         ref={scroll}
+        dir={insideAuto ? undefined : "auto"}
         className="md-table-scroll"
         role={scrollable ? "group" : undefined}
         aria-label={scrollable ? "Table" : undefined}
@@ -332,7 +341,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
         tabIndex={scrollable ? 0 : undefined}
         onScroll={() => {
           const element = scroll.current;
-          if (element) setAtEnd(element.scrollLeft + element.clientWidth >= element.scrollWidth - 1);
+          if (element) setAtEnd(scrolledToEnd(element));
         }}
       >
         {interactive ? (
@@ -343,6 +352,7 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
                   <th
                     key={idx}
                     className="cursor-pointer select-none"
+                    style={isValidElement<{ style?: CSSProperties }>(cell) ? cell.props.style : undefined}
                     onClick={() => setSort((s) => (s?.col === idx ? { col: idx, dir: s.dir === "asc" ? "desc" : "asc" } : { col: idx, dir: "asc" }))}
                   >
                     {isValidElement<{ children?: ReactNode }>(cell) ? cell.props.children : cell}
@@ -365,6 +375,20 @@ function RichTable({ children, node: _node, sortable = true, ...props }: Compone
     </div>
   );
 }
+
+// Bullets, numbers and the bar beside a quote follow the first letter of what they hold. Only the outermost of these
+// containers gets `dir="auto"`: the browser skips children that have their own `dir` when it looks for that letter, so
+// the text inside (paragraphs, headings, items, cells) finds its direction through `unicode-bidi: plaintext` in
+// styles/chat.css, and a list or table inside another one keeps its side.
+const InAutoDirection = createContext(false);
+function autoDirection(Tag: "ul" | "ol" | "blockquote") {
+  return function AutoDirection({ node: _node, ...props }: ComponentPropsWithoutRef<"ul"> & ExtraProps) {
+    const inside = useContext(InAutoDirection);
+    const element = createElement(Tag, inside ? props : { ...props, dir: "auto" });
+    return inside ? element : <InAutoDirection value>{element}</InAutoDirection>;
+  };
+}
+const AUTO_DIRECTION: Components = { ul: autoDirection("ul"), ol: autoDirection("ol"), blockquote: autoDirection("blockquote") as Components["blockquote"] };
 
 function shallowEqualRecord(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
   if (a === b) return true;
@@ -472,6 +496,7 @@ export function RichMarkdown({
 
   const renderers = useMemo<Components>(
     () => ({
+      ...AUTO_DIRECTION,
       table,
       ...stableComponents,
       a: linkRenderer,

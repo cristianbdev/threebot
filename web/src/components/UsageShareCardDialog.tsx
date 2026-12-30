@@ -42,6 +42,8 @@ export function UsageShareCardDialog({ data, onClose }: { data: UsageShareCardDa
       cacheHitRate: t("settings.usage.shareCacheHitRate"),
       labShare: t("settings.usage.shareLabShare"),
       dailyActivity: t("settings.usage.shareDailyActivity"),
+      watermark: t("settings.usage.shareWatermark"),
+      license: t("settings.usage.shareLicense"),
       otherLab: t("settings.usage.otherModels"),
       formatNumber: (value: number) => formatNumber(value),
       formatDay: (ymd: string) => usageDay(ymd, locale),

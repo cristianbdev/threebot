@@ -43,6 +43,16 @@
 .md ol ol ol { list-style-type: lower-roman; }
 .md li::marker { color: var(--fg-muted); }
 .md li p { white-space: normal; }
+/* Each line of text takes its direction from its own first letter, so Hebrew or Arabic and English can share a message.
+   Items and cells keep the edge of their list or table, whose direction comes from dir="auto" in RichMarkdown.tsx. */
+.md :is(p, h1, h2, h3, h4, h5, h6, li, th, td),
+[data-message-body="plain"],
+[data-message-body="plain"] :is(.chat-citation, .chat-citation-text) { unicode-bidi: plaintext; }
+.md :is(ul, ol, blockquote) { text-align: start; }
+.md li { text-align: -webkit-match-parent; text-align: match-parent; }
+/* Code, formulas and diagrams read left to right wherever they are. */
+.md :is(pre, code, .md-code-block, .code-block-preview-shell, .rich-math) { direction: ltr; unicode-bidi: isolate; }
+.md pre { text-align: left; }
 /* Links in messages are underlined: several palettes make the accent the text colour, and colour
    alone is no cue (WCAG 1.4.1), so a link must never read as plain text. */
 .md-link {
@@ -317,10 +327,14 @@
   .md-table-scroll::-webkit-scrollbar-track { background: transparent; }
   .md-table-scroll::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--border-strong); }
 }
-/* While columns sit out of view the right edge fades; the hint below the table says so in words. */
+/* While columns sit out of view the far edge fades (the left one in a right-to-left table); the hint below the table says so in words. */
 .md-table[data-scrollable="true"]:not([data-at-end="true"]) .md-table-scroll {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+.md-table[data-rtl="true"][data-scrollable="true"]:not([data-at-end="true"]) .md-table-scroll {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
 }
 /* Once a table scrolls anyway, its last column (usually the prose one) keeps room for a phrase
    instead of shrinking to its longest word and stacking every row several lines tall. */
@@ -339,7 +353,8 @@
 .md td {
   border-bottom: 1px solid var(--border-strong);
   padding: 8px;
-  text-align: start;
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
   vertical-align: top;
   /* Keep columns at whole words: `anywhere` from the bubble would shrink the
      min-content width to one character and break "Precio" into "Prec/io". */
@@ -352,7 +367,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 2px 2px 2px 12px;
+  padding-block: 2px;
+  padding-inline: 12px 2px;
   margin: 0;
 }
 .md blockquote::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 2px; width: 2px; border-radius: 2px; background: var(--border-strong); }

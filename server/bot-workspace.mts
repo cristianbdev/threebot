@@ -17,6 +17,7 @@ import {
   claimAdoptedMirrors,
   excludePatterns,
   gitRepo,
+  hideTempFiles,
   inspectAllowedMirrorDir,
   mergeJsonFile,
   planAdoption,
@@ -598,7 +599,7 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
         localT3McpSupported = false;
       }
     }
-    if (t3SyncOutcome === "unsupported") browserState = "unsupported";
+    if (t3SyncOutcome === "unsupported" || (!isRemote && localT3McpSupported === false)) browserState = "unsupported";
     if (browserOn !== null) setBrowserTools(slug, browserOn ? browserState : null);
     if (isRemote && t3SyncOutcome === "managed") {
       return Boolean(servers.executor);
@@ -766,6 +767,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     const adoption = bot.adopted ? (await readAdopted(botsRoot)).find((entry) => entry.slug === bot.slug) : undefined;
     if (bot.adopted && !adoption) return;
     const dir = bot.workspaceRoot;
+    // A repo whose exclude file can't be written keeps its Bot working, as before this line existed.
+    if (adoption?.git) await hideTempFiles(adoption.git.exclude, bot.slug).catch(() => {});
     const executorReady = await writeMcpConfig(dir, bot.slug, adoption, bot.executorApproval, {
       environmentId: bot.activeEnvironmentId ?? bot.environmentId,
       projectId: bot.projectId,

@@ -7,6 +7,7 @@ import { HelpTip } from "./HelpTip";
 import { QrCode } from "./QrCode";
 import { Address } from "./RemoteAccessPane";
 import { Modal, Pill, Spinner } from "./ui";
+import { useT } from "../i18n";
 
 /** Opens Settings › Remote access in place of this dialog. */
 function openRemoteAccess() {
@@ -46,42 +47,43 @@ function Option({ title, badge, text, items, topic }: { title: string; badge?: s
 }
 
 function LinkView({ link }: { link: MobileLink }) {
+  const t = useT();
   if (link.kind === "none") return <>
     <div className="min-h-0 overflow-y-auto p-4">
-      <p className="text-[13px] leading-5 text-muted">This puts Threebot on your phone's Home Screen. Your phone needs an https address that reaches this computer, and there isn't one yet. Pick one.</p>
+      <p className="text-[13px] leading-5 text-muted">{t("settings.mobile.noLinkIntro")}</p>
       <div className="mt-3 space-y-3">
-        <Option title="Tailscale" topic="tailscale" badge="Recommended" text="Private and fixed link, free for personal use."
-          items={["Install Tailscale on this computer and your phone, same account.", "In the Tailscale admin, turn on HTTPS certificates.", "Turn on Tailscale in Remote access."]} />
-        <Option title="Cloudflare link" topic="cloudflareLink" text="No account needed. Public link behind your Threebot password; it changes on every restart."
-          items={["Set a password in Remote access.", "Turn on Cloudflare link."]} />
+        <Option title="Tailscale" topic="tailscale" badge={t("common.recommended")} text={t("settings.mobile.tailscaleOptionDesc")}
+          items={[t("settings.mobile.tailscaleStepInstall"), t("settings.mobile.tailscaleStepHttps"), t("settings.mobile.tailscaleStepEnable")]} />
+        <Option title={t("settings.remoteAccess.cloudflareLinkTitle")} topic="cloudflareLink" text={t("settings.mobile.cloudflareOptionDesc")}
+          items={[t("settings.mobile.cloudflareStepPassword"), t("settings.mobile.cloudflareStepEnable")]} />
       </div>
       <Guidance items={[
-        ["Where:", "Both options are switched on in Settings → Remote access on this computer. Tailscale also needs the Tailscale app on your phone."],
-        ["What happens next:", "Come back here and a QR code appears. Scan it with your phone's camera."],
-        ["If it fails:", <>Remote access shows what's missing. The <GuideLink href={REMOTE_DOCS.phone}>step-by-step guide</GuideLink> covers each device.</>],
+        [t("settings.mobile.guideWhere"), t("settings.mobile.guideWhereDesc")],
+        [t("settings.mobile.guideNext"), t("settings.mobile.guideNextDesc")],
+        [t("settings.mobile.guideIfFails"), <>{t("settings.mobile.guideIfFailsBefore")} <GuideLink href={REMOTE_DOCS.phone}>{t("settings.mobile.stepByStepGuide")}</GuideLink> {t("settings.mobile.guideIfFailsAfter")}</>],
       ]} />
     </div>
     <div className="shrink-0 border-t border-line p-3">
-      <Pill className="h-10 w-full" onClick={openRemoteAccess}>Open Remote access</Pill>
+      <Pill className="h-10 w-full" onClick={openRemoteAccess}>{t("settings.mobile.openRemoteAccess")}</Pill>
     </div>
   </>;
   return <div className="min-h-0 overflow-y-auto p-4">
-    <p className="mb-4 text-[13px] leading-5 text-muted">Scan with your phone's camera.</p>
+    <p className="mb-4 text-[13px] leading-5 text-muted">{t("settings.mobile.scanPrompt")}</p>
     <div className="flex flex-col items-center gap-2"><QrCode url={link.url} className="size-[184px]" /><Address url={link.url} /></div>
     {link.kind === "tailscale" ? <>
-      <div className="mt-4"><Steps items={["Install Tailscale on your phone and sign in with the same account.", "Scan the code and open the link.", "Add it to your Home Screen from the browser's Share or ⋮ menu, so it opens like an app."]} /></div>
-      <p className="mt-4 text-[12.5px] leading-5 text-muted">Private: only you can open it, from devices on your tailnet. Works while this computer is awake.</p>
-      <p className="mt-2 text-[12.5px] text-muted">Can't use Tailscale on this phone? <button type="button" onClick={openRemoteAccess} className="text-accent underline-offset-2 hover:underline">Use a Cloudflare link instead</button></p>
+      <div className="mt-4"><Steps items={[t("settings.mobile.tailscaleQrStepInstall"), t("settings.mobile.qrStepScan"), t("settings.mobile.qrStepAddHome")]} /></div>
+      <p className="mt-4 text-[12.5px] leading-5 text-muted">{t("settings.mobile.tailscalePrivateNote")}</p>
+      <p className="mt-2 text-[12.5px] text-muted">{t("settings.mobile.tailscaleCantUse")} <button type="button" onClick={openRemoteAccess} className="text-accent underline-offset-2 hover:underline">{t("settings.mobile.useCloudflareInstead")}</button></p>
       <Guidance items={[
-        ["What this is:", <>This computer's private Tailscale address<HelpTip topic="tailscale" />. Only devices signed in to your Tailscale account can open it.</>],
-        ["If it doesn't open:", <>Check Tailscale is on and signed in on the phone with the same account, and that this computer is awake. See <GuideLink href={REMOTE_DOCS.troubleshooting}>troubleshooting</GuideLink>.</>],
+        [t("settings.mobile.guideWhatIs"), <>{t("settings.mobile.tailscaleWhatIsBefore")}<HelpTip topic="tailscale" />{t("settings.mobile.tailscaleWhatIsAfter")}</>],
+        [t("settings.mobile.guideIfNotOpen"), <>{t("settings.mobile.tailscaleIfNotOpenBefore")} <GuideLink href={REMOTE_DOCS.troubleshooting}>{t("settings.mobile.troubleshooting")}</GuideLink>{t("settings.mobile.sentenceEnd")}</>],
       ]} />
     </> : <>
-      <div className="mt-4"><Steps items={["Scan the code and sign in with your Threebot password.", "Add it to your Home Screen from the browser's Share or ⋮ menu."]} /></div>
-      <p className="mt-4 text-[12.5px] leading-5 text-muted">Public link: anyone who has it sees the sign-in page. It changes each time Threebot restarts, so scan again then. For a fixed private link, set up Tailscale.</p>
+      <div className="mt-4"><Steps items={[t("settings.mobile.cloudflareQrStepScan"), t("settings.mobile.qrStepAddHomeShort")]} /></div>
+      <p className="mt-4 text-[12.5px] leading-5 text-muted">{t("settings.mobile.cloudflarePublicNote")}</p>
       <Guidance items={[
-        ["What this is:", <>A public Cloudflare link<HelpTip topic="cloudflareLink" /> to this computer, protected by your Threebot password.</>],
-        ["If it doesn't open:", <>Scan the newest code (old links stop working after a restart) and check this computer is awake. See <GuideLink href={REMOTE_DOCS.troubleshooting}>troubleshooting</GuideLink>.</>],
+        [t("settings.mobile.guideWhatIs"), <>{t("settings.mobile.cloudflareWhatIsBefore")}<HelpTip topic="cloudflareLink" />{t("settings.mobile.cloudflareWhatIsAfter")}</>],
+        [t("settings.mobile.guideIfNotOpen"), <>{t("settings.mobile.cloudflareIfNotOpenBefore")} <GuideLink href={REMOTE_DOCS.troubleshooting}>{t("settings.mobile.troubleshooting")}</GuideLink>{t("settings.mobile.sentenceEnd")}</>],
       ]} />
     </>}
   </div>;
@@ -89,26 +91,27 @@ function LinkView({ link }: { link: MobileLink }) {
 
 /** Account menu → "Get Threebot for mobile": a QR code that opens Threebot on the phone. */
 export function MobileDialog() {
+  const t = useT();
   const [state, setState] = useState<AccessState | null>(null);
   const [error, setError] = useState("");
   const load = async () => {
     try { setState(await api.access()); setError(""); }
-    catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); }
+    catch (e) { setError(e instanceof Error ? e.message : t("common.error")); }
   };
   useEffect(() => { void load(); }, []);
 
-  return <Modal title="Get Threebot for mobile" onClose={() => openDialog(null)} className="w-[420px] max-w-full">
+  return <Modal title={t("nav.getMobileApp")} onClose={() => openDialog(null)} className="w-[420px] max-w-full">
     {!state
       ? <div className="min-h-0 overflow-y-auto p-4">
         {error
           ? <div className="flex flex-col items-center gap-3 py-6 text-center">
             <p role="alert" className="text-[13px] text-danger">{error}</p>
-            <Pill onClick={() => void load()}>Retry</Pill>
+            <Pill onClick={() => void load()}>{t("common.retry")}</Pill>
           </div>
           : <div role="status" className="grid h-24 place-items-center"><Spinner size={18} /></div>}
       </div>
       : state.localOnly
-        ? <div className="min-h-0 overflow-y-auto p-4"><p className="text-[13px] leading-5 text-muted">This profile is only available on this device. Switch to the Personal profile to set up mobile access.</p></div>
+        ? <div className="min-h-0 overflow-y-auto p-4"><p className="text-[13px] leading-5 text-muted">{t("settings.mobile.localOnlyNote")}</p></div>
         : <LinkView link={mobileLink(state)} />}
   </Modal>;
 }

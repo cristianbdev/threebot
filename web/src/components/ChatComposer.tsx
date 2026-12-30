@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
-import { ArrowUp, AudioLines, Eraser, GraduationCap, MessageCircle, Mic, Sparkles, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AudioLines, Eraser, GraduationCap, MessageCircle, Mic, Sparkles, Terminal, TriangleAlert, X } from "lucide-react";
 import { ChatLimits } from "./ChatLimits";
 import { workspaceEnvironment } from "../lib/workspaceTransport";
 import { PendingAttachments } from "./ChatAttachments";
@@ -27,12 +27,15 @@ import { useComposerStack } from "../lib/composerStack";
 import { chatDraft } from "../lib/chatDrafts";
 import { botMainThreadKey } from "../lib/botThreads";
 import { citation, parseReply, replyLabel, replyText } from "../lib/reply";
-import { messageCommand, useWorkCommand } from "../lib/runtimeApi";
+import { messageCommand, useRuntimeGoal, useWorkCommand } from "../lib/runtimeApi";
 import { StopAllButton, useThreadRunning } from "./RunControls";
 import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
+import { SlashCommandMenu } from "./SlashCommandMenu";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
+import { activeSlashQuery, applySlashCommand, isCompleteCommand, previewSlashMenuOpen, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuContext, type SlashMenuMatch } from "../lib/slashCommands";
 import { matchingPromptSuggestion, watchPromptSuggestion, type PromptSuggestion } from "../lib/promptSuggestion";
+import { useThreadProviders } from "../lib/useThreadProviders";
 import "../mobile-chat.css";
 import { useT } from "../i18n";
 
@@ -91,6 +94,11 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     : shell?.modelSelection ?? project?.defaultModelSelection ?? null;
   const showChatLimits = useApp((s) => s.settings?.showChatLimits === true);
   const usageProvider = providers.find(p => p.instanceId === currentModel?.instanceId);
+  // A Bot on a linked machine runs that machine's providers; read them once a command is being typed.
+  const { providers: threadProviders, loading: threadProvidersLoading } = useThreadProviders(threadId, text.trimStart().startsWith("/"));
+  const goalProvider = threadProviders.find((p) => p.instanceId === currentModel?.instanceId);
+  const activeDriver = goalProvider?.driver ?? null;
+  const goalSupport = threadProvidersLoading ? "loading" : resolveGoalSupport(goalProvider);
   const visionGuard = useMemo(
     () => evaluateVisionGuard({ selection: currentModel, providers, attachments: atts }),
     [currentModel, providers, atts],
@@ -176,11 +184,44 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
       current.abort?.(reason);
     }
   }, []);
+  const slashMenuCtx = useMemo<SlashMenuContext>(
+    () => ({
+      freshOn,
+      sideChatsOn,
+      embedded,
+      hasAttachments: atts.length > 0,
+      driver: activeDriver,
+      goalSupport,
+      goal: null,
+      goalDriver: null,
+    }),
+    [freshOn, sideChatsOn, embedded, atts.length, activeDriver, goalSupport],
+  );
+  const canOpenSlashCommands = useMemo(
+    () => previewSlashMenuOpen(text, slashMenuCtx) !== null,
+    [text, slashMenuCtx],
+  );
+  const openSlashMenu = () => {
+    slashDismissed.current = null;
+    const cur = draft.getSnapshot().text;
+    const plan = previewSlashMenuOpen(cur, slashMenuCtx);
+    if (!plan) return;
+    if (plan.nextText !== cur) setText(plan.nextText);
+    requestAnimationFrame(() => {
+      const el = ta.current;
+      if (!el) return;
+      focus.onPointerDown(el);
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(plan.caret, plan.caret);
+      recomputeSlash(plan.nextText, plan.caret);
+    });
+  };
   // The screen's own lines in the composer's menu; the files belong to the shared component.
   const composerActions: ComposerAction[] = [
     ...(threadId && !embedded && !inVoiceChat && !listening && !transcribing && !running && !text.trim() && !atts.length
       ? [{ key: "voice-chat", label: t("chat.voice.startCall"), icon: AudioLines, onSelect: () => { cancelDictation("voice-chat"); onVoiceChat(); } }] : []),
     ...(!embedded ? [{ key: "teach-task", label: t("chat.composer.teach"), icon: GraduationCap, onSelect: teachTask }] : []),
+    ...(canOpenSlashCommands ? [{ key: "commands", label: t("chat.composer.slash.menuAction"), icon: Terminal, onSelect: openSlashMenu }] : []),
     ...(sideChatsOn ? [{ key: "side-chat", label: t("chat.composer.sideChat"), icon: MessageCircle, onSelect: () => void startSideChat(bot, threadId!) }] : []),
     ...(freshOn && !fresh ? [{ key: "start-fresh", label: t("chat.composer.startFresh"), icon: Eraser, onSelect: startFresh }] : []),
   ];
@@ -216,10 +257,110 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const isComposing = useRef(false);
   const composingData = useRef("");
   const mentionListId = useId();
+  const slashListId = useId();
   const [mention, setMention] = useState<{ start: number; query: string; index: number } | null>(null);
+  const [slash, setSlash] = useState<{ match: SlashMenuMatch; index: number; navigated: boolean } | null>(null);
+  const goalSource = useRuntimeGoal(slash?.match.goalSubquery !== null && slash ? threadId : null);
   /** The exact text the menu was dismissed for with Escape; cleared on the next edit. */
   const mentionDismissed = useRef<string | null>(null);
+  const slashDismissed = useRef<string | null>(null);
   const suggestions = useMemo(() => (mention ? mentionSuggestions(mention.query, mentionCandidates) : []), [mention, mentionCandidates]);
+  const slashResult = useMemo(
+    () =>
+      slash
+        ? resolveSlashMenu(slash.match, {
+            freshOn,
+            sideChatsOn,
+            embedded,
+            hasAttachments: atts.length > 0,
+            driver: activeDriver,
+            goalSupport,
+            goal: goalSource?.goal ?? null,
+            goalDriver: goalSource?.driver ?? null,
+          })
+        : { commands: [], disabledNoticeKey: null, noticeKey: null },
+    [slash, freshOn, sideChatsOn, embedded, atts.length, activeDriver, goalSupport, goalSource],
+  );
+  const mentionOpen = !archived && Boolean(mention) && suggestions.length > 0;
+  const slashOpen = !archived && !mentionOpen && Boolean(slash) && (slashResult.commands.length > 0 || slashResult.noticeKey !== null);
+  const slashHasListbox = slashOpen && slashResult.commands.length > 0;
+  const selectableSlashIndices = useMemo(
+    () =>
+      slashResult.commands.reduce<number[]>((acc, cmd, idx) => {
+        if (!cmd.disabled) acc.push(idx);
+        return acc;
+      }, []),
+    [slashResult.commands],
+  );
+  const activeSlashIndex = useMemo(() => {
+    if (!slashHasListbox || selectableSlashIndices.length === 0) return -1;
+    const raw = slash?.index ?? 0;
+    return selectableSlashIndices.includes(raw) ? raw : selectableSlashIndices[0];
+  }, [slashHasListbox, selectableSlashIndices, slash?.index]);
+
+  const recomputeSlash = useCallback((value: string, cursor: number | null) => {
+    if (archived || cursor === null || value === slashDismissed.current) {
+      setSlash(null);
+      return;
+    }
+    const match = activeSlashQuery(value, cursor);
+    if (!match) {
+      setSlash(null);
+      return;
+    }
+    setSlash((previous) =>
+      previous &&
+      previous.match.query === match.query &&
+      previous.match.goalSubquery === match.goalSubquery
+        ? { match, index: previous.index, navigated: previous.navigated }
+        : { match, index: 0, navigated: false },
+    );
+  }, [archived]);
+
+  useEffect(() => {
+    setSlash(null);
+    slashDismissed.current = null;
+  }, [threadId]);
+
+  useEffect(() => {
+    if (!text) setSlash(null);
+  }, [text]);
+
+  const pickSlashCommand = useCallback((picked: SlashCommand) => {
+    const el = ta.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const cursor = mentionCursor(el, isComposing.current) ?? el.selectionStart;
+    const liveMatch = activeSlashQuery(el.value, cursor) ?? slash?.match;
+    if (!liveMatch) return;
+    const result = applySlashCommand(el.value, liveMatch, picked);
+    const edit = { from: liveMatch.start, to: liveMatch.end, insert: result.text.slice(liveMatch.start, result.text.length - (el.value.length - liveMatch.end)) };
+    if (picked.insertText.endsWith(" ")) {
+      slashDismissed.current = null;
+    } else {
+      // Dismiss for the exact inserted text so the trailing selectionchange/onSelect doesn't reopen the menu.
+      slashDismissed.current = result.text;
+    }
+    if (isComposing.current) {
+      isComposing.current = false;
+      composingData.current = "";
+      el.setRangeText(edit.insert, edit.from, edit.to, "end");
+      el.setSelectionRange(result.caret, result.caret);
+      setText(el.value);
+    } else {
+      replaceText(el, edit, setText);
+      el.setSelectionRange(result.caret, result.caret);
+    }
+    if (picked.insertText.endsWith(" ")) {
+      slashDismissed.current = null;
+      recomputeSlash(result.text, result.caret);
+    } else {
+      // Set AFTER replaceText (whose execCommand fires onChange and clears slashDismissed)
+      // so the trailing selectionchange/onSelect does not reopen the menu.
+      slashDismissed.current = result.text;
+      setSlash(null);
+    }
+  }, [slash, setText, recomputeSlash]);
 
   const recomputeMention = useCallback((value: string, cursor: number | null) => {
     if (archived || cursor === null || value === mentionDismissed.current) {
@@ -642,7 +783,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
           <ChatLimits instanceId={usageProvider.instanceId} />
         )}
         <div ref={shellRef} className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
-          {mention && !archived && suggestions.length > 0 && (
+          {mentionOpen && mention && (
             <MentionMenu
               id={mentionListId}
               bots={suggestions}
@@ -650,6 +791,17 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
               activeIndex={mention.index}
               onPick={pickMention}
               onHover={(index) => setMention((current) => current ? { ...current, index } : null)}
+            />
+          )}
+          {slashOpen && (
+            <SlashCommandMenu
+              id={slashListId}
+              commands={slashResult.commands}
+              disabledNoticeKey={slashResult.disabledNoticeKey}
+              noticeKey={slashResult.noticeKey}
+              activeIndex={activeSlashIndex}
+              onPick={pickSlashCommand}
+              onHover={(index) => setSlash((current) => current ? { ...current, index } : null)}
             />
           )}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
@@ -724,9 +876,15 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
               readOnly={mobile}
               enterKeyHint={mobile ? "enter" : undefined}
               aria-autocomplete="list"
-              aria-controls={mention && suggestions.length > 0 ? mentionListId : undefined}
-              aria-expanded={mention && suggestions.length > 0 ? true : undefined}
-              aria-activedescendant={mention && suggestions.length > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
+              aria-controls={mentionOpen ? mentionListId : slashHasListbox ? slashListId : undefined}
+              aria-expanded={mentionOpen || slashHasListbox ? true : undefined}
+              aria-activedescendant={
+                mentionOpen && mention
+                  ? `${mentionListId}-opt-${mention.index}`
+                  : slashHasListbox && activeSlashIndex >= 0
+                    ? `${slashListId}-opt-${activeSlashIndex}`
+                    : undefined
+              }
               onPointerDown={(e) => focus.onPointerDown(e.currentTarget)}
               onPointerCancel={(e) => focus.onPointerCancel(e.currentTarget)}
               onClick={(e) => focus.onClick(e.currentTarget)}
@@ -734,8 +892,10 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
               onBlur={(e) => {
                 focus.onBlur(e.currentTarget);
                 setMention(null);
+                setSlash(null);
               }}
               value={text}
+              dir="auto"
               rows={1}
               onCompositionStart={() => {
                 isComposing.current = true;
@@ -744,20 +904,31 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
               onCompositionUpdate={(e) => {
                 composingData.current = e.data ?? "";
                 const target = e.currentTarget;
-                recomputeMention(target.value, mentionCursor(target, true));
+                const cursor = mentionCursor(target, true);
+                recomputeMention(target.value, cursor);
+                recomputeSlash(target.value, cursor);
               }}
               onCompositionEnd={(e) => {
                 isComposing.current = false;
                 composingData.current = "";
-                recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, false));
+                const cursor = mentionCursor(e.currentTarget, false);
+                recomputeMention(e.currentTarget.value, cursor);
+                recomputeSlash(e.currentTarget.value, cursor);
               }}
-              onSelect={(e) => recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, isComposing.current))}
+              onSelect={(e) => {
+                const cursor = mentionCursor(e.currentTarget, isComposing.current);
+                recomputeMention(e.currentTarget.value, cursor);
+                recomputeSlash(e.currentTarget.value, cursor);
+              }}
               onChange={(e) => {
                 const target = e.currentTarget;
                 // Typing ends the Escape dismissal.
                 mentionDismissed.current = null;
+                slashDismissed.current = null;
                 setText(target.value);
-                recomputeMention(target.value, mentionCursor(target, isComposing.current));
+                const cursor = mentionCursor(target, isComposing.current);
+                recomputeMention(target.value, cursor);
+                recomputeSlash(target.value, cursor);
               }}
               onPaste={(e) => {
                 const files = Array.from(e.clipboardData.files);
@@ -795,6 +966,42 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                     e.preventDefault();
                     mentionDismissed.current = e.currentTarget.value;
                     setMention(null);
+                    return;
+                  }
+                }
+                if (slashOpen) {
+                  // With a modifier key, more lines or text after a whole command, the arrow keys move the caret.
+                  const arrows = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.currentTarget.value.includes("\n")
+                    && !(slash?.match.hasTrailingText && isCompleteCommand(e.currentTarget.value.slice(slash.match.start, slash.match.end)));
+                  if (arrows && e.key === "ArrowDown" && selectableSlashIndices.length > 0) {
+                    e.preventDefault();
+                    const pos = selectableSlashIndices.indexOf(activeSlashIndex);
+                    const nextIdx = selectableSlashIndices[(pos + 1) % selectableSlashIndices.length];
+                    setSlash((current) => current ? { ...current, index: nextIdx, navigated: true } : null);
+                    return;
+                  }
+                  if (arrows && e.key === "ArrowUp" && selectableSlashIndices.length > 0) {
+                    e.preventDefault();
+                    const pos = selectableSlashIndices.indexOf(activeSlashIndex);
+                    const prevIdx = selectableSlashIndices[(pos - 1 + selectableSlashIndices.length) % selectableSlashIndices.length];
+                    setSlash((current) => current ? { ...current, index: prevIdx, navigated: true } : null);
+                    return;
+                  }
+                  if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && activeSlashIndex >= 0 && slash) {
+                    const picked = slashResult.commands[activeSlashIndex];
+                    const typed = e.currentTarget.value.slice(slash.match.start, slash.match.end).toLowerCase();
+                    // A whole command sends on the first Enter, as it did before this menu, unless an arrow key chose another row.
+                    const sendsAsTyped = typed === picked?.insertText || (!slash.navigated && isCompleteCommand(typed));
+                    if (picked && !picked.disabled && !sendsAsTyped) {
+                      e.preventDefault();
+                      pickSlashCommand(picked);
+                      return;
+                    }
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    slashDismissed.current = e.currentTarget.value;
+                    setSlash(null);
                     return;
                   }
                 }

@@ -54,7 +54,7 @@ import { TopicsButton, TopicsPopover, useTopics } from "./Topics";
 import type { Topic } from "../lib/topics";
 import { MOBILE_LAYOUT_QUERY } from "../lib/layout";
 import { ContextMeter, type ContextUsage } from "./ContextMeter";
-import { detectEmptyTurnFromTranscript } from "../lib/turnRecovery";
+import { detectEmptyTurnFromTranscript, emptyTurnRetryPayload } from "../lib/turnRecovery";
 import type { VerifiedOutputFile } from "./TurnRecovery";
 import { ListenButton, type ListenHighlight } from "./ListenButton";
 import { SnoozeIndefinitelyButton, ThreadTagsBar } from "./ThreadTagsBar";
@@ -72,6 +72,7 @@ import type { PlanMessage as PlanMessageView } from "./PlanMessage";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { UserMessageText } from "./UserMessageText";
 import { EXTERNAL_LINK_REL, safeExternalHref } from "../lib/messageLinks";
+import { addressDirection } from "./SafeMarkdownLink";
 import { initialVisibleCount, useChatScroll } from "../lib/chatScroll";
 import { requestEntryId, requestStatus, secretStatus } from "../lib/runtimeRequests";
 import "../mobile-chat.css";
@@ -740,7 +741,10 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
                   failed={failed}
                   runId={emptyTurn.runId}
                   disabled={offline}
-                  onRetry={({ idempotencyKey }) => sendMessage(bot.slug, emptyTurn.promptText || "Please try again.", [], threadId, idempotencyKey)}
+                  onRetry={({ idempotencyKey }) => {
+                    const retry = emptyTurnRetryPayload(emptyTurn, threadTarget(threadId).environmentId);
+                    return sendMessage(bot.slug, retry.text, retry.attachments, threadId, idempotencyKey);
+                  }}
                 />
               )}
             </RetryableCard>
@@ -1244,7 +1248,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     return <ExecutorConnectCard url={external} name={label} loading={fallbackLink} failed={fallbackLink} />;
   }
   return (
-    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL}>
+    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL} dir={addressDirection(children)}>
       {/^https?:/i.test(external) && <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />}{children}
     </a>
   );

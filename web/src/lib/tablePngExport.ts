@@ -28,6 +28,10 @@ export type ExtractedTableData = {
   headers: string[];
   rows: string[][];
   alignments: TableCellAlign[];
+  /** The table reads right to left, so its first column is on the right. */
+  rtl?: boolean;
+  /** Which cells' own text reads right to left, in the order of `headers` and `rows`. */
+  rtlCells?: { headers: boolean[]; rows: boolean[][] };
 };
 
 export type TablePngOptions = {
@@ -72,19 +76,35 @@ export function resolveTableExportTheme(theme?: Partial<TableExportTheme>): Tabl
   };
 }
 
-function readCellAlign(cell: Element | undefined): TableCellAlign {
-  if (!cell) return "left";
+/** Text whose first letter is Hebrew, Arabic or another right-to-left script, as `unicode-bidi: plaintext` reads it. */
+const RTL_TEXT = /^\P{L}*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/** The chat sets a table's direction on a parent (`dir="auto"`), which the exported copy leaves behind. */
+function isRightToLeft(tableEl: HTMLTableElement): boolean {
+  const view = tableEl.ownerDocument?.defaultView;
+  return view?.getComputedStyle?.(tableEl)?.direction === "rtl";
+}
+
+function readCellAlign(cell: Element | undefined, start: TableCellAlign): TableCellAlign {
+  if (!cell) return start;
   const attr = cell.getAttribute("align")?.trim().toLowerCase();
   const styleAlign =
     cell instanceof HTMLElement ? cell.style.textAlign.trim().toLowerCase() : "";
   const raw = styleAlign || attr || "";
-  if (raw === "right" || raw === "end") return "right";
-  if (raw === "center") return "center";
-  return "left";
+  if (raw === "right" || raw === "center" || raw === "left") return raw;
+  if (raw === "end") return start === "left" ? "right" : "left";
+  return start;
 }
 
 function cleanCellText(cell: Element): string {
   return (cell.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** Whether a cell's text reads right to left. Code, formulas and addresses have their own direction and don't count. */
+function cellReadsRightToLeft(cell: Element): boolean {
+  const copy = cell.cloneNode(true) as Element;
+  for (const skipped of Array.from(copy.querySelectorAll('[dir="ltr"]'))) skipped.remove();
+  return RTL_TEXT.test(cleanCellText(copy));
 }
 
 /** Extract normalized headers, body rows, and column alignments from an HTML `<table>`. */
@@ -112,23 +132,24 @@ export function extractTableData(tableEl: HTMLTableElement): ExtractedTableData 
     }
   }
 
-  const headers = headerCells.map(cleanCellText);
-  const rows = bodyRows.map((row) =>
-    Array.from(row.children)
-      .filter((el) => el.tagName.toLowerCase() === "td" || el.tagName.toLowerCase() === "th")
-      .map(cleanCellText),
+  const bodyCells = bodyRows.map((row) =>
+    Array.from(row.children).filter((el) => el.tagName.toLowerCase() === "td" || el.tagName.toLowerCase() === "th"),
   );
+  const headers = headerCells.map(cleanCellText);
+  const rows = bodyCells.map((cells) => cells.map(cleanCellText));
+  const rtlCells = { headers: headerCells.map(cellReadsRightToLeft), rows: bodyCells.map((cells) => cells.map(cellReadsRightToLeft)) };
 
   const colCount = Math.max(headers.length, ...rows.map((r) => r.length), 0);
+  const rtl = isRightToLeft(tableEl);
   const alignments: TableCellAlign[] = [];
   for (let col = 0; col < colCount; col++) {
     const sampleCell =
       headerCells[col] ??
       (bodyRows[0] ? Array.from(bodyRows[0].children)[col] : undefined);
-    alignments.push(readCellAlign(sampleCell));
+    alignments.push(readCellAlign(sampleCell, rtl ? "right" : "left"));
   }
 
-  return { headers, rows, alignments };
+  return { headers, rows, alignments, rtl, rtlCells };
 }
 
 function sanitizeClonedTable(tableEl: HTMLTableElement): HTMLTableElement {
@@ -202,6 +223,7 @@ export function buildTableSvgMarkup(
   const { width, height } = estimateTableDimensions(tableEl, data, padding, maxWidth);
 
   const sanitizedTable = sanitizeClonedTable(tableEl);
+  sanitizedTable.setAttribute("dir", data.rtl ? "rtl" : "ltr");
   const xhtmlTable = new XMLSerializer().serializeToString(sanitizedTable);
   const headerBg = blendColor(theme.surface, theme.accent, theme.dark ? 0.14 : 0.08);
   const stripeBg = blendColor(theme.background, theme.surface, 0.45);
@@ -213,8 +235,9 @@ export function buildTableSvgMarkup(
     `.tbl-card{width:100%;height:100%;padding:${padding}px;background:${theme.background};font-family:${safeSans};color:${theme.foreground};-webkit-font-smoothing:antialiased}`,
     `.tbl-frame{border:1px solid ${theme.borderStrong};border-radius:12px;overflow:hidden;background:${theme.surface}}`,
     `table{width:100%;border-collapse:collapse;font-size:13px;line-height:19px;margin:0}`,
-    `thead th{background:${headerBg};color:${theme.foreground};font-weight:600;border-bottom:1px solid ${theme.borderStrong};padding:9px 12px;text-align:left;vertical-align:top}`,
+    `thead th{background:${headerBg};color:${theme.foreground};font-weight:600;border-bottom:1px solid ${theme.borderStrong};padding:9px 12px;vertical-align:top}`,
     `tbody td,tbody th{padding:8px 12px;border-bottom:1px solid ${theme.border};color:${theme.foreground};vertical-align:top;overflow-wrap:break-word}`,
+    `th,td{unicode-bidi:plaintext;text-align:-webkit-match-parent;text-align:match-parent}`,
     `tbody tr:nth-child(even) td{background:${stripeBg}}`,
     `tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}`,
     `code{font-family:${safeMono};font-size:0.92em;background:${theme.elevated};padding:1px 4px;border-radius:4px}`,
@@ -337,17 +360,17 @@ export async function renderTableToCanvasFallback(
 
   const innerWidth = Math.max(240, colWidths.reduce((a, b) => a + b, 0));
 
-  const layoutRow = (cells: string[], bold: boolean) => {
+  const layoutRow = (cells: string[], bold: boolean, rtlCells: boolean[] = []) => {
     mctx.font = `${bold ? "600 " : ""}${fontSize}px ${theme.fontSans}`;
     const wrapped = Array.from({ length: colCount }, (_, c) =>
       wrapTextLines(mctx, cells[c] ?? "", Math.max(36, colWidths[c] - cellPadX * 2)),
     );
     const maxLines = Math.max(1, ...wrapped.map((lines) => lines.length));
-    return { wrapped, height: maxLines * lineHeight + cellPadY * 2 };
+    return { wrapped, rtlCells, height: maxLines * lineHeight + cellPadY * 2 };
   };
 
-  const laidOutHeader = data.headers.length > 0 ? layoutRow(data.headers, true) : null;
-  const laidOutRows = data.rows.map((row) => layoutRow(row, false));
+  const laidOutHeader = data.headers.length > 0 ? layoutRow(data.headers, true, data.rtlCells?.headers) : null;
+  const laidOutRows = data.rows.map((row, index) => layoutRow(row, false, data.rtlCells?.rows[index]));
 
   const innerHeight =
     (laidOutHeader?.height ?? 0) + laidOutRows.reduce((sum, r) => sum + r.height, 0);
@@ -385,7 +408,7 @@ export async function renderTableToCanvasFallback(
   let y = frameY;
 
   const paintRow = (
-    laidOut: { wrapped: string[][]; height: number },
+    laidOut: { wrapped: string[][]; rtlCells: boolean[]; height: number },
     bold: boolean,
     bgFill: string | null,
     borderColor: string | null,
@@ -397,17 +420,19 @@ export async function renderTableToCanvasFallback(
     ctx.fillStyle = theme.foreground;
     ctx.font = `${bold ? "600 " : ""}${fontSize}px ${theme.fontSans}`;
     ctx.textBaseline = "top";
-    let x = frameX;
+    let x = data.rtl ? frameX + frameW : frameX;
     for (let c = 0; c < colCount; c++) {
       const colW = colWidths[c];
-      const align = data.alignments[c] ?? "left";
+      if (data.rtl) x -= colW;
+      const align = data.alignments[c] ?? (data.rtl ? "right" : "left");
       ctx.textAlign = align;
       const textX =
         align === "right" ? x + colW - cellPadX : align === "center" ? x + colW / 2 : x + cellPadX;
+      ctx.direction = laidOut.rtlCells[c] ? "rtl" : "ltr";
       laidOut.wrapped[c].forEach((line, lineIdx) => {
         ctx.fillText(line, textX, y + cellPadY + lineIdx * lineHeight);
       });
-      x += colW;
+      if (!data.rtl) x += colW;
     }
     if (borderColor) {
       ctx.strokeStyle = borderColor;

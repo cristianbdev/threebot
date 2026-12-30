@@ -140,7 +140,9 @@ function mockCanvasApi() {
   const originalGetContext = window.HTMLCanvasElement.prototype.getContext;
   const originalToBlob = window.HTMLCanvasElement.prototype.toBlob;
 
+  const directions: Record<string, string> = {};
   const fakeCtx = {
+    direction: "ltr",
     save: () => drawCalls.push("save"),
     restore: () => drawCalls.push("restore"),
     scale: () => drawCalls.push("scale"),
@@ -155,7 +157,7 @@ function mockCanvasApi() {
     clip: () => drawCalls.push("clip"),
     fill: () => drawCalls.push("fill"),
     stroke: () => drawCalls.push("stroke"),
-    fillText: (text: string) => drawCalls.push(`fillText:${text}`),
+    fillText: (text: string) => { directions[text] = fakeCtx.direction; drawCalls.push(`fillText:${text}`); },
     strokeText: (text: string) => drawCalls.push(`strokeText:${text}`),
     drawImage: () => drawCalls.push("drawImage"),
     measureText: (text: string) => ({ width: text.length * 8 }),
@@ -182,6 +184,7 @@ function mockCanvasApi() {
 
   return {
     drawCalls,
+    directions,
     restore: () => {
       Object.defineProperty(window.HTMLCanvasElement.prototype, "getContext", {
         configurable: true,
@@ -438,6 +441,27 @@ test("tablePngExport extracts data, sanitizes SVG foreignObject, renders Canvas 
     assert.equal(pngBlob.type, "image/png");
     assert.ok(canvasMock.drawCalls.some((c) => c === "fillText:Metric"));
     assert.ok(canvasMock.drawCalls.some((c) => c === "fillText:42ms"));
+
+    // A right-to-left table keeps its first column on the right, although its direction came from a parent.
+    const rtlBox = document.createElement("div");
+    rtlBox.style.direction = "rtl";
+    const rtlTable = table.cloneNode(true) as HTMLTableElement;
+    rtlTable.querySelector("th")?.removeAttribute("align");
+    // What the direction skips on screen, it skips in the image: code and addresses carry their own.
+    rtlTable.querySelectorAll("td")[3].innerHTML = '<code dir="ltr">npm</code> מותקן!';
+    rtlTable.querySelectorAll("td")[4].textContent = "\u{1e900}\u{1e901}";
+    rtlBox.append(rtlTable);
+    document.body.append(rtlBox);
+    const rtlData = extractTableData(rtlTable);
+    assert.equal(rtlData.rtl, true);
+    assert.deepEqual(rtlData.alignments, ["right", "right", "center"]);
+    assert.match(buildTableSvgMarkup(rtlTable, theme).svg, /<table[^>]* dir="rtl"/);
+    assert.match(svg, /<table[^>]* dir="ltr"/);
+    await exportTableAsPng(rtlTable, theme, { preferCanvasFallback: true });
+    assert.equal(canvasMock.directions["npm מותקן!"], "rtl");
+    assert.equal(canvasMock.directions["\u{1e900}\u{1e901}"], "rtl", "Adlam");
+    assert.equal(canvasMock.directions.Green, "ltr");
+    rtlBox.remove();
 
     const writes: unknown[] = [];
     class MockClipboardItem {

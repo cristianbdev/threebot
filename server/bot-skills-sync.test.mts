@@ -448,6 +448,8 @@ test("de-adoption removes only the copies Threebot still owns", async (t) => {
   await canonical(root, "review", { "notes.md": "one\n" });
   await syncBotSkills({ workspaceRoot: root, adopted: entry, git: fakeGit([]) });
   await put(root, ".agents/skills/review/notes.md", "edited by hand\n");
+  // A write that was killed before its rename left this one.
+  await put(root, ".claude/skills/review/.SKILL.md.1.ab.threebot.tmp", "half");
 
   const cleanup = await cleanupAdoptedSkills({ entry, git: fakeGit([]) });
   assert.deepEqual(cleanup.preserved, [".agents/skills/review/notes.md"]);

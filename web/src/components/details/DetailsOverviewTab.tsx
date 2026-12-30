@@ -462,7 +462,10 @@ function CodingWorkSection({ bot }: { bot: Bot }) {
   const machines = useApp((s) => s.machines);
   const global = useApp((s) => s.settings?.codingWork ?? null);
   if (!machines || machines.length < 2) return null;
-  const inherit = t("bots.details.codingWorkInherit", { machine: global?.preferred?.label ?? t("bots.create.thisMachine") });
+  const preferredMachine = global?.preferred && global.preferred.environmentId !== "local"
+    ? global.preferred.label
+    : t("bots.create.thisMachine");
+  const inherit = t("bots.details.codingWorkInherit", { machine: preferredMachine });
   return <div className="details-coding-work"><DetailsSection title={t("bots.details.codingWorkTitle")}><div className="overflow-hidden rounded-2xl bg-card">
     <CodingWorkRows value={bot.codingWork ?? null} machines={machines} inherit={inherit}
       onChange={(codingWork) => void updateBot(bot.slug, { codingWork })} />
