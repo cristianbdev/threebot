@@ -120,6 +120,23 @@ function stripCssComments(input: string): string {
   return out;
 }
 
+const MAX_STRIP_PASSES = 8;
+
+/**
+ * Repeats `strip` until it finds nothing more, since removing a match can join the text around it into a new one.
+ * CSS still changing after that many passes is nested to get past them, so none of it is kept.
+ */
+function stripNested(source: string, strip: (css: string) => string, onRemoved: () => void): string {
+  let css = source;
+  for (let pass = 0; pass <= MAX_STRIP_PASSES; pass++) {
+    const cleaned = strip(css);
+    if (cleaned === css) return css;
+    onRemoved();
+    css = cleaned;
+  }
+  return "";
+}
+
 /** Find matching closing `)` for a CSS function call starting at `openParenIndex`, respecting quotes & escapes. */
 function findMatchingParen(source: string, openParenIndex: number): number {
   let depth = 0;
@@ -183,16 +200,16 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
   //    because HTML parsers close `<style>` even inside CSS comments! Loop to fixed point so nested
   //    smuggling like `</st</style>yle>` cannot reassemble a breakout tag.
   let css = raw.replace(/\0/g, "");
-  const stripStyleBreakouts = (source: string, label: string): string => {
-    let next = source;
-    for (let pass = 0; pass < 8; pass++) {
-      const cleaned = next.replace(/<\/?\s*style\b[^>]*>?/gi, "").replace(/<\/\s*style/gi, "");
-      if (cleaned === next) break;
-      addViolation("style-breakout", label);
-      next = cleaned;
-    }
-    return next;
-  };
+  const stripStyleBreakouts = (source: string, label: string): string => stripNested(
+    source,
+    (next) => next.replace(/<\/?\s*style\b[^>]*>?/gi, "").replace(/<\/\s*style/gi, ""),
+    () => addViolation("style-breakout", label),
+  );
+  const stripImports = (source: string, label: string): string => stripNested(
+    source,
+    (next) => next.replace(/@import\b[^;\r\n]*(?:;|\r?\n|$)/gi, ""),
+    () => addViolation("at-import", label),
+  );
   css = stripStyleBreakouts(css, "Removed `<style>` / `</style>` breakout sequence.");
 
   // 2–3. Strip CSS comments and canonicalize backslash escapes to a fixed point together so
@@ -207,12 +224,7 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
   css = stripStyleBreakouts(css, "Removed obfuscated `</style>` breakout sequence.");
 
   // 4. Strip `@import` rules to fixed point (prevents nested `@imp@import ;ort` reassembly).
-  for (let pass = 0; pass < 8; pass++) {
-    const cleaned = css.replace(/@import\b[^;\r\n]*(?:;|\r?\n|$)/gi, "");
-    if (cleaned === css) break;
-    addViolation("at-import", "Removed `@import` rule (external stylesheet loading is blocked).");
-    css = cleaned;
-  }
+  css = stripImports(css, "Removed `@import` rule (external stylesheet loading is blocked).");
 
   // 5. Inspect every `url(...)`, `src(...)`, `image-set(...)`, and `-webkit-image-set(...)` call.
   //    Only `data:image/(png|jpeg|jpg|webp|gif|avif);base64,...` is allowed inside `url(...)`.
@@ -322,12 +334,7 @@ export function sanitizeCustomCss(input: string, maxBytes = CUSTOM_CSS_MAX_BYTES
 
   // 9. Final hard defense-in-depth assertion: never allow `</style` or `@import` to survive transformations.
   css = stripStyleBreakouts(css, "Removed residual `</style` sequence.");
-  for (let pass = 0; pass < 8; pass++) {
-    const cleaned = css.replace(/@import\b[^;\r\n]*(?:;|\r?\n|$)/gi, "");
-    if (cleaned === css) break;
-    addViolation("at-import", "Removed residual `@import` rule.");
-    css = cleaned;
-  }
+  css = stripImports(css, "Removed residual `@import` rule.");
 
   const finalCss = css.trim();
   const finalBytes = utf8ByteLength(finalCss);

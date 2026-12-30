@@ -335,6 +335,18 @@ test("Custom CSS sanitizer blocks @import, external url(), javascript:, expressi
   const doubleCodes = new Set(doubleEscaped.violations.map((v: { code: string }) => v.code));
   assert.ok(doubleCodes.has("at-import"));
   assert.ok(doubleCodes.has("external-url"));
+
+  // Rules nested to outlast the passes leave nothing behind, however deep they go.
+  for (const depth of [1, 5, 8, 9, 20, 200]) {
+    const imports = sanitizeCustomCss("@imp".repeat(depth) + '@import "x";' + 'ort "https://evil.example/a.css";'.repeat(depth));
+    assert.doesNotMatch(imports.css, /@import|evil\.example/i, `@import nested ${depth} deep`);
+    assert.deepEqual(imports.violations.map((v: { code: string }) => v.code), ["at-import"]);
+    const styles = sanitizeCustomCss("</st".repeat(depth) + "</style>" + "yle>".repeat(depth));
+    assert.doesNotMatch(styles.css, /<\/\s*style/i, `</style> nested ${depth} deep`);
+  }
+  // A few ordinary rules beside each other are not nesting.
+  const flat = sanitizeCustomCss('@import "a.css";\n'.repeat(40) + ".ok { color: #22c55e; }");
+  assert.equal(flat.css, ".ok { color: #22c55e; }");
 });
 
 test("applyThemePreferences applies typography, density, per-Bot accent tint, imported vars, and custom CSS cleanly", () => {
