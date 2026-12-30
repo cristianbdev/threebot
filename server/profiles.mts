@@ -40,6 +40,8 @@ type ProfileColor = typeof PROFILE_COLORS[number];
 const PROFILE_AVATARS = ["initials", "person", "work", "book", "code", "star"] as const;
 type ProfileAvatar = typeof PROFILE_AVATARS[number];
 const BACKOFF_MS = [5_000, 10_000, 30_000, 60_000] as const;
+/** How long a profile gateway may take to close by itself. On Windows it first waits for its I/O to close, which takes a slow PC longer. */
+const CLOSE_GRACE_MS = process.platform === "win32" ? 6_000 : 2_000;
 const HEALTHY_RESET_MS = 30_000;
 function profileStyle(value: { name?: unknown; color?: unknown; avatar?: unknown }) {
   if (typeof value.name !== "string" || !value.name.trim() || value.name.trim().length > 40) throw new Error("Profile names must be 1–40 characters");
@@ -1456,7 +1458,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       const done = new Promise<void>(resolve => {
         const fallback = setTimeout(() => {
           if (child.exitCode === null && child.signalCode === null) child.kill();
-        }, 2000);
+        }, CLOSE_GRACE_MS);
         fallback.unref();
         child.once("exit", () => {
           clearTimeout(fallback);
@@ -1517,7 +1519,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     restarting.add(child);
     const fallback = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
-    }, 2000);
+    }, CLOSE_GRACE_MS);
     fallback.unref();
     child.once("exit", () => clearTimeout(fallback));
     if (child.connected) child.disconnect();
