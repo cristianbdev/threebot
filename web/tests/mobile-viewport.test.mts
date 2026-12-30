@@ -16,7 +16,7 @@ const bundle = await buildOnce({
   plugins: [{
     name: 'mobile-viewport-test', resolveId: (id) => id.endsWith('virtual:mobile-viewport') ? '\0mobile-viewport' : undefined,
     load: (id) => id === '\0mobile-viewport' ? `
-      export { appViewport, trackAppViewport, KEYBOARD_MIN_HEIGHT } from ${JSON.stringify(`${src}lib/appViewport.ts`)};
+      export { appViewport, trackAppViewport, KEYBOARD_MIN_HEIGHT, SETTLE_DELAYS } from ${JSON.stringify(`${src}lib/appViewport.ts`)};
       export { bottomAnchoredTop, NEAR_LATEST } from ${JSON.stringify(`${src}lib/chatScroll.ts`)};
       export { requestEntryId } from ${JSON.stringify(`${src}lib/runtimeRequests.ts`)};
       export { composerStacked } from ${JSON.stringify(`${src}lib/composerStack.ts`)};
@@ -63,6 +63,15 @@ test('a shorter viewport without a text field focused is browser chrome, not a k
   lib.appViewport(phone, tallest);
   assert.equal(lib.appViewport({ ...phone, height: 500 }, tallest).keyboard, false, 'nothing focused');
   assert.equal(lib.appViewport({ ...phone, height: 844 - lib.KEYBOARD_MIN_HEIGHT + 1, editing: true }, tallest).keyboard, false, 'the toolbar showing');
+});
+
+test('with nothing focused a shorter visual viewport is a stale keyboard reading: the shell takes the full height', () => {
+  const tallest = new Map();
+  lib.appViewport(phone, tallest);
+  // iOS can keep reporting the keyboard-height visual viewport after the keyboard has closed (#668).
+  assert.deepEqual(lib.appViewport({ ...phone, height: 508, offsetTop: 12 }, tallest), { height: 844, top: 0, keyboard: false });
+  // An iframe or <select> may have its own keyboard or picker up: keep the visible viewport.
+  assert.deepEqual(lib.appViewport({ ...phone, height: 508, offsetTop: 12, covered: true }, tallest), { height: 508, top: 12, keyboard: false });
 });
 
 test('pinch zoom leaves the shell alone, and a rotation starts its own baseline', () => {
@@ -279,6 +288,56 @@ test('dismissing the keyboard resets stuck scroll and settles delayed viewport c
   assert.equal(timers.size, 1);
   stop();
   assert.equal(timers.size, 0, 'stop cancels pending settle timer');
+  await window.happyDOM.close();
+});
+
+test('the shell grows back to full height when the keyboard closes, even if iOS never reports the final height', async () => {
+  const window = domWindow(new Window({ url: 'http://viewport-stale.test', width: 390, height: 844 }));
+  for (const key of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement']) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+  const visual = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: visual });
+  const query = Object.defineProperty(new window.EventTarget(), 'matches', { get: () => true });
+  window.matchMedia = (() => query) as unknown as typeof window.matchMedia;
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let nextTimer = 1;
+  window.setTimeout = ((fn: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; }) as unknown as typeof window.setTimeout;
+  window.clearTimeout = ((id: number) => { timers.delete(id); }) as unknown as typeof window.clearTimeout;
+  const runTimers = () => { const pending = [...timers.entries()]; for (const [id, { fn }] of pending) { timers.delete(id); fn(); } return pending.map(([, { ms }]) => ms); };
+  const root = window.document.documentElement;
+  const frame = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
+  const stop = lib.trackAppViewport(window);
+
+  const input = window.document.createElement('textarea');
+  window.document.body.append(input);
+  input.focus();
+  Object.assign(visual, { height: 500, offsetTop: 0 });
+  visual.dispatchEvent(new window.Event('resize'));
+  await frame();
+  assert.equal(root.style.getPropertyValue('--app-height'), '500px');
+  assert.equal(root.dataset.keyboard, 'open');
+  assert.equal(timers.size, 0, 'a shrinking viewport does not schedule settle checks');
+
+  // The keyboard closes but the visual viewport keeps its keyboard height and no event says otherwise.
+  input.blur();
+  await frame();
+  assert.equal(root.style.getPropertyValue('--app-height'), '844px', 'the stale keyboard height is not kept');
+  assert.equal(root.style.getPropertyValue('--app-top'), '0px');
+  assert.equal(root.dataset.keyboard, undefined);
+
+  // Growing back schedules re-checks across the whole keyboard animation, one timer at a time.
+  input.focus();
+  visual.dispatchEvent(new window.Event('resize'));
+  await frame();
+  assert.equal(root.dataset.keyboard, 'open');
+  Object.assign(visual, { height: 700 });
+  visual.dispatchEvent(new window.Event('resize'));
+  assert.equal(timers.size, 1, 'a growing viewport settles');
+  const delays: number[] = [];
+  while (timers.size) { assert.equal(timers.size, 1); delays.push(...runTimers()); }
+  assert.deepEqual(delays.reduce<number[]>((at, ms) => [...at, (at.at(-1) ?? 0) + ms], []), lib.SETTLE_DELAYS);
+
+  stop();
+  assert.equal(timers.size, 0);
   await window.happyDOM.close();
 });
 
