@@ -736,6 +736,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                 setMention(null);
               }}
               value={text}
+              dir="auto"
               rows={1}
               onCompositionStart={() => {
                 isComposing.current = true;

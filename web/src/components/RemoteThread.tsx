@@ -389,7 +389,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         </div>
       </div>
       <form className="mx-auto mb-3 flex w-full max-w-[760px] items-end gap-2 px-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label={`Message this thread on ${machine?.label ?? "the other machine"}`} value={draft} onChange={(e) => setDrafts((current) => ({ ...current, [threadId]: e.target.value }))} rows={1} placeholder={`Message on ${machine?.label ?? "the other machine"}`}
+        <textarea aria-label={`Message this thread on ${machine?.label ?? "the other machine"}`} value={draft} onChange={(e) => setDrafts((current) => ({ ...current, [threadId]: e.target.value }))} rows={1} dir="auto" placeholder={`Message on ${machine?.label ?? "the other machine"}`}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
           className="min-h-10 flex-1 resize-none rounded-[20px] border border-line bg-elevated px-3.5 py-2 text-[14px] outline-none" />
         <IconButton type="submit" aria-label="Send" disabled={!draft.trim() || sending} className={clsx("size-10", sending && "opacity-50")}><Send size={16} /></IconButton>

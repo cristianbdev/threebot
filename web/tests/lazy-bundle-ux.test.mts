@@ -557,6 +557,7 @@ test("closing or switching a pending side chat before its sheet mounts never sen
 });
 
 test("switching to a new thread within the same bot during a reconnect retry holds its first paint", async () => {
+  (globalThis as { __toolActivityWaitMs?: number }).__toolActivityWaitMs = 10_000; // The hold must outlast a slow machine; the retry ends it here.
   const firstAttempt = deferred();
   const secondAttempt = deferred();
   let calls = 0;
