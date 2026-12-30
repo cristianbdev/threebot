@@ -35,10 +35,10 @@ if (-not (Test-Path $vi)) {
 
 # Only one .syso may be linked: Go merges every .rsrc section into one, so emitting an icon
 # resource with rsrc and a version resource with goversioninfo fails with "too many .rsrc
-# sections". goversioninfo writes both into a single resource section.
+# sections". goversioninfo writes both, and the DPI manifest, into a single resource section.
 $syso = "rsrc_windows_amd64.syso"
 try {
-  & $vi -o $syso -icon $ico `
+  & $vi -o $syso -icon $ico -manifest Threebot.manifest `
     -ver-major $parts[0] -ver-minor $parts[1] -ver-patch $parts[2] -ver-build $parts[3] `
     -product-ver-major $parts[0] -product-ver-minor $parts[1] -product-ver-patch $parts[2] -product-ver-build $parts[3] `
     -file-version $version -product-version $version versioninfo.json
