@@ -22,7 +22,7 @@ import { excludePattern, excludePatterns, runGit, writeExcludeBlock, type Adopte
 import { CANONICAL_SKILL_ROOT, SKILL_ROOTS, SKILLS_MANIFEST_PATH } from "./bot-archive.mts";
 import { parseSkillFrontmatter } from "./bot-skills.mts";
 import { withFileLock } from "./file-lock.mts";
-import { TEMP_SUFFIX } from "./fs-safe.mts";
+import { renameWithRetry, TEMP_SUFFIX } from "./fs-safe.mts";
 
 /** The folders the gateway projects canonical skills into. Each is read by at least one harness. */
 export const PROJECTION_ROOTS = [".agents/skills", ".claude/skills"] as const;
@@ -192,18 +192,6 @@ async function readManifest(workspaceRoot: string): Promise<{ manifest: SkillMan
   try { parsed = JSON.parse(bytes.toString("utf8")); } catch { return { manifest: emptyManifest(), error: true }; }
   const manifest = validateManifest(parsed);
   return manifest ? { manifest, error: false } : { manifest: emptyManifest(), error: true };
-}
-
-/** Windows briefly refuses to replace a file another process holds, as in `gateway.mts`'s `writeJson`. */
-async function renameWithRetry(from: string, to: string) {
-  for (let attempt = 1; ; attempt++) {
-    try { await fs.rename(from, to); return; }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
-  }
 }
 
 /** Replaces a file in one step: a reader sees the old bytes or the new ones, never half of either. */

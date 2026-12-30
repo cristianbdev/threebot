@@ -1138,7 +1138,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     const status = async () => {
       for (let tries = 0; ; tries++) {
         const now = git('status', '--porcelain', '--untracked-files=all');
-        if (tries === 20 || !/^(\?\? \S*\.\d+\.[0-9a-f]{12}\.tmp\n)+$/.test(now)) return now;
+        if (tries === 20 || !/^(\?\? \S*\.\d+\.[0-9a-f]{12}(\.threebot)?\.tmp\n)+$/.test(now)) return now;
         await new Promise((r) => setTimeout(r, 50));
       }
     };

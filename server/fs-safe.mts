@@ -317,6 +317,18 @@ async function ensureDirsInside(
 /** Ends every temporary file that may sit in a project's own repo, so one line in its `.git/info/exclude` hides them all. */
 export const TEMP_SUFFIX = ".threebot.tmp";
 
+/** Windows briefly refuses to replace a file another process holds, as in `gateway.mts`'s `writeJson`. */
+export async function renameWithRetry(from: string, to: string) {
+  for (let attempt = 1; ; attempt++) {
+    try { await fs.rename(from, to); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+    }
+  }
+}
+
 /**
  * Atomically write `content` to `relPath` strictly inside `root`.
  * Rejects absolute paths, path traversal (`..`), symlink escapes, and symlinks by default.
