@@ -22,6 +22,7 @@ import { excludePattern, excludePatterns, runGit, writeExcludeBlock, type Adopte
 import { CANONICAL_SKILL_ROOT, SKILL_ROOTS, SKILLS_MANIFEST_PATH } from "./bot-archive.mts";
 import { parseSkillFrontmatter } from "./bot-skills.mts";
 import { withFileLock } from "./file-lock.mts";
+import { TEMP_SUFFIX } from "./fs-safe.mts";
 
 /** The folders the gateway projects canonical skills into. Each is read by at least one harness. */
 export const PROJECTION_ROOTS = [".agents/skills", ".claude/skills"] as const;
@@ -208,7 +209,7 @@ async function renameWithRetry(from: string, to: string) {
 /** Replaces a file in one step: a reader sees the old bytes or the new ones, never half of either. */
 async function writeFileAtomic(file: string, bytes: Buffer | string, mode = 0o644) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`);
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}${TEMP_SUFFIX}`);
   try {
     await fs.writeFile(temp, bytes, { flag: "wx", mode });
     await renameWithRetry(temp, file);

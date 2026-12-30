@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import {
   resolveAllowedMirrorDir, projectAgentsMd, stripManaged, syncMirrorExcludes, undoAdoptionFiles, unregisterAdopted, withProjectAgents, writeExcludeBlock, type AdoptedBot, type AdoptedFile,
 } from './adopted-bots.mts';
 import { createBotWorkspace, type BotWorkspaceDeps } from './bot-workspace.mts';
+import { writeInside } from './fs-safe.mts';
 import { createMainBotRegistry, type Bot } from './main-bot.mts';
 import { mergeManaged, renderAgentsMd, MANAGED_END, MANAGED_START } from './bot-template.mts';
 
@@ -133,6 +134,14 @@ test('adoption keeps a git repo clean, never touches tracked files, and undo res
   await mergeJsonFile(path.join(dir, '.pi', 'mcp.json'), { 'mcpServers.bot': { url: 'x' } }, files.find((f) => f.path === '.pi/mcp.json')!);
 
   assert.equal(status(dir), '', 'git status stays clean while the folder is a Bot');
+  // An agent may run git while Threebot replaces one of these files: the temporary copy, which can hold the Bot's token, never shows.
+  const during: string[] = [];
+  for (const file of ['.mcp.json', '.codex/config.toml', '.claude/settings.local.json']) {
+    await writeInside(dir, file, await readFile(path.join(dir, file), 'utf8'), {
+      renameImpl: async (from, to) => { during.push(status(dir)); await rename(from, to); },
+    });
+  }
+  assert.deepEqual(during, ['', '', ''], 'a write in progress is not visible to git');
   assert.equal(git(dir, 'ls-files', '-s'), before.tracked);
   assert.equal(await readFile(path.join(dir, 'CLAUDE.md'), 'utf8'), '# Repo rules for Claude\n');
   assert.equal(await readFile(path.join(dir, 'AGENTS.md'), 'utf8'), '# Repo rules\nRun the tests before you push.\n');
@@ -196,7 +205,7 @@ test('the exclude block is replaced in place and removed without touching other 
   await writeExcludeBlock(file, 'a', ['/.bot/', '/CLAUDE.local.md']);
   const text = await readFile(file, 'utf8');
   assert.equal(text.match(/threebot:a:start/g)!.length, 1);
-  assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n# threebot:a:end\n$/);
+  assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\.\*\.threebot\.tmp\n# threebot:a:end\n$/);
   const { removeExcludeBlock } = await import('./adopted-bots.mts');
   await removeExcludeBlock(file, 'a');
   assert.equal(await readFile(file, 'utf8'), '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n');

@@ -314,6 +314,9 @@ async function ensureDirsInside(
   return canonicalDir;
 }
 
+/** Ends every temporary file that may sit in a project's own repo, so one line in its `.git/info/exclude` hides them all. */
+export const TEMP_SUFFIX = ".threebot.tmp";
+
 /**
  * Atomically write `content` to `relPath` strictly inside `root`.
  * Rejects absolute paths, path traversal (`..`), symlink escapes, and symlinks by default.
@@ -399,7 +402,7 @@ export async function writeInside(
   const mode = options.mode ?? existingMode ?? 0o644;
   const tempPath = path.join(
     verifiedParent,
-    `.${fileName}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+    `.${fileName}.${process.pid}.${randomBytes(6).toString("hex")}${TEMP_SUFFIX}`,
   );
 
   const openFlags =

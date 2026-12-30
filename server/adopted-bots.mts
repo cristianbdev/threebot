@@ -16,7 +16,7 @@ import path from "node:path";
 import { locateManaged, MANAGED_END, MANAGED_START } from "./bot-template.mts";
 import { assertInside } from "./fs-safe.mts";
 import { withFileLock } from "./file-lock.mts";
-import { isPathInside, writeInside } from "./fs-safe.mts";
+import { isPathInside, TEMP_SUFFIX, writeInside } from "./fs-safe.mts";
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -381,12 +381,14 @@ export function excludePattern(prefix: string, relative: string) {
 /**
  * Adds (or replaces) this Bot's block in the exclude file. One writer per exclude file: adoption, a skill sync
  * and the release all rewrite this block, and the last writer must not drop another's lines.
+ * Its last line hides the temporary files Threebot writes beside these paths: `git status` or `git add -A` can run
+ * at any moment, and some of them hold the Bot's token.
  */
 export async function writeExcludeBlock(exclude: string, slug: string, patterns: string[]) {
   await withFileLock(exclude, async () => {
     const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
     const base = removeBlock(current, slug);
-    const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
+    const block = [EXCLUDE_START(slug), ...patterns, `.*${TEMP_SUFFIX}`, EXCLUDE_END(slug)].join("\n") + "\n";
     await fs.mkdir(path.dirname(exclude), { recursive: true });
     await fs.writeFile(exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
   });
@@ -546,8 +548,7 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     else delete entry.originals;
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(`${file}.tmp`, JSON.stringify(current, null, 2) + "\n", { mode: 0o600 });
-  await fs.rename(`${file}.tmp`, file);
+  await writeInside(path.dirname(file), path.basename(file), JSON.stringify(current, null, 2) + "\n", { mode: 0o600, allowSymlinks: true });
 }
 
 /** Removes the keys adoption added to a user's JSON file, and puts back the values it replaced. */
