@@ -2045,7 +2045,7 @@ export const catalog: MessageCatalog = {
   "settings.vault.importButtonEmpty": "导入",
   "settings.vault.importContactCount": "{count} 条联系信息",
   "settings.vault.importCsvTitle": "从 CSV 导入",
-  "settings.vault.importDeleteNote": "导出后请删除该文件，其中包含明文密码。",
+  "settings.vault.importDeleteNote": "导入后请删除导出的文件，其中包含明文密码。",
   "settings.vault.importEmpty": "该文件中未找到登录凭据或联系信息。请从密码管理器导出 CSV 后重试。",
   "settings.vault.importFormatExport": "{format} 导出",
   "settings.vault.importIntro": "请从 1Password、Chrome 或 Edge、Safari 或 Apple Passwords、Firefox、Bitwarden 或 LastPass 导出 CSV，然后在此选择。",

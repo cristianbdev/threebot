@@ -1708,7 +1708,7 @@ export const catalog: MessageCatalog = {
   "settings.machines.syncFailed": "Échec de la synchronisation",
   "settings.machines.syncNow": "Synchroniser maintenant",
   "settings.machines.syncedAt": "Synchronisé {when}",
-  "settings.machines.syncedToast": "Synchronisé avec {ok}/{total} nœuds",
+  "settings.machines.syncedToast": "Synchronisé avec {ok}/{total} {total, plural, one {nœud} other {nœuds}}",
   "settings.machines.t3Version": "T3 Code {version}",
   "settings.machines.t3VersionUnknown": "Version de T3 inconnue",
   "settings.machines.threebotStatusUnknown": "État de Threebot inconnu",

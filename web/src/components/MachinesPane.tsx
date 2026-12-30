@@ -20,11 +20,12 @@ import { useFormat, useT, type Formatters, type MessageKey, type TranslateFn } f
 
 export const LOCAL: CodingMachine = { environmentId: "local", label: "This machine" };
 
+/** How long ago, to follow words such as "Last seen". Only the stand-alone labels are lowercased: units and months keep their case. */
 function ago(at: string | null, t: TranslateFn, format: Formatters) {
-  if (!at) return t("common.never");
+  if (!at) return t("common.never").toLowerCase();
   const minutes = Math.round((Date.now() - Date.parse(at)) / 60_000);
-  if (!Number.isFinite(minutes)) return t("common.never");
-  if (minutes < 2) return t("common.justNow");
+  if (!Number.isFinite(minutes)) return t("common.never").toLowerCase();
+  if (minutes < 2) return t("common.justNow").toLowerCase();
   if (minutes < 60) return t("settings.machines.minAgo", { minutes });
   const hours = Math.round(minutes / 60);
   if (hours < 48) return t("settings.machines.hoursAgo", { hours });
@@ -89,7 +90,7 @@ function MachineRow({ machine }: { machine: Machine }) {
     : machine.local ? null : t("settings.machines.noThreebot");
   const machineLabel = machine.local && machine.label === "This machine" ? t("bots.create.thisMachine") : machine.label;
   const details = [
-    machine.local ? t("bots.create.thisMachine") : machine.status === "online" ? t("settings.machines.seenJustNow") : t("settings.machines.lastSeen", { when: ago(machine.lastSeenAt, t, format).toLowerCase() }),
+    machine.local ? t("bots.create.thisMachine") : machine.status === "online" ? t("settings.machines.seenJustNow") : t("settings.machines.lastSeen", { when: ago(machine.lastSeenAt, t, format) }),
     machine.t3Version ? t("settings.machines.t3Version", { version: machine.t3Version }) : t("settings.machines.t3VersionUnknown"),
     gateway,
     machine.tailscaleHost ? "Tailscale" : null,
@@ -202,7 +203,7 @@ function ClusterSyncGroup({ machines, cluster, joinCode, setJoinCode, reload, bu
       <div key={peer.url} className="flex items-start gap-3 border-t border-line px-5 py-3 text-[13px]">
         <div className="min-w-0 flex-1">
           <div className="font-medium">{peer.label}</div>
-          <div className="truncate font-mono text-[11.5px] text-muted">{peer.url}{!peer.lastError && ` · ${t("settings.machines.syncedAt", { when: ago(peer.lastSyncedAt, t, format).toLowerCase() })}`}</div>
+          <div className="truncate font-mono text-[11.5px] text-muted">{peer.url}{!peer.lastError && ` · ${t("settings.machines.syncedAt", { when: ago(peer.lastSyncedAt, t, format) })}`}</div>
           {peer.lastError && <div className="mt-1 break-words text-[12px] leading-4 text-danger" data-peer-error>
             {peer.lastError}
             <PeerDiagnosticMeta diagnostic={peer.lastDiagnostic} />
