@@ -31,14 +31,18 @@ export function useProviderSetup(provider: Provider | undefined, name: string): 
   const [install, setInstall] = useState<ProviderInstallState | null>(null);
   /** The install clicked here, or seen running here. */
   const followed = useRef<string | null>(null);
+  /** The last install update, so the same one sent again after a reconnect isn't taken for news. */
+  const seen = useRef("");
 
-  useEffect(() => { setInstall(null); setFailed(null); followed.current = null; }, [instanceId]);
+  useEffect(() => { setInstall(null); setFailed(null); followed.current = null; seen.current = ""; }, [instanceId]);
   useEffect(() => {
     if (need !== "install" || !instanceId) return;
     return watchProviderInstall(instanceId, (state) => {
       if (isInstalling(state)) followed.current = state.operationId;
       // T3's own word on an install outranks a call that got no answer.
-      if (state.operationId) setFailed(null);
+      const update = `${state.operationId}:${state.phase}`;
+      if (state.operationId && update !== seen.current) setFailed(null);
+      seen.current = update;
       setInstall(state);
     });
   }, [need, instanceId]);

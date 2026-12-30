@@ -415,7 +415,8 @@ const cardText = () => document.querySelector('[data-provider="claudeAgent"]')?.
 test("a missing app is installed only on click, by its instance, and then leads into the usual sign-in", async () => {
   const state = (phase: string, extra = {}) => ({ driver: "claudeAgent", operationId: "op-1", phase, downloadedBytes: 0, totalBytes: null, message: null, ...extra });
   let record = claude();
-  const fake = fakeT3({ "provider.install.start": () => state("downloading"), "server.refreshProviders": () => ({}), "server.getConfig": () => ({ providers: [record] }) });
+  let offline = false;
+  const fake = fakeT3({ "provider.install.start": () => { if (offline) throw new Error("Connection lost."); return state("downloading"); }, "server.refreshProviders": () => ({}), "server.getConfig": () => ({ providers: [record] }) });
   useApp.setState({ providers: [], allProviders: [record] });
   script[START] = [{ body: { supported: true, session: session("signed-in", { kind: "done", account: null }, { provider: "claudeAgent" }) } }];
   const root = await openFor();
@@ -433,8 +434,17 @@ test("a missing app is installed only on click, by its instance, and then leads 
     await click(document.querySelector('[data-provider="claudeAgent"] [data-provider-setup]')!);
     assert.equal(fake.of("provider.install.start").length, 2);
 
+    // A click T3 never got: the old state, sent again on reconnect, doesn't hide it. News about an install does.
+    await fake.push("provider.install.subscribe", state("cancelled"));
+    offline = true;
+    await click(button("Install Claude Code"));
+    await fake.push("provider.install.subscribe", state("cancelled"));
+    assert.match(cardText(), /Connection lost\./);
+    await fake.push("provider.install.subscribe", state("downloading", { operationId: "op-2" }));
+    assert.doesNotMatch(cardText(), /Connection lost/);
+
     record = claude({ installed: true, auth: { status: "unauthenticated" } });
-    await fake.push("provider.install.subscribe", state("succeeded"));
+    await fake.push("provider.install.subscribe", state("succeeded", { operationId: "op-2" }));
     assert.match(cardText(), /Claude Code is installed\. Now connect your account\./);
     assert.equal(calls.some((call) => call.path === START), false, "sign-in waits for its own click");
     await click(button("Connect Claude"));
