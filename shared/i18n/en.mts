@@ -683,6 +683,9 @@ export const en = {
   "chat.preview.resize": "Resize preview",
   "chat.preview.showUpdate": "Show updated page",
   "chat.preview.unavailable": "Couldn't open the preview. Try again in a moment.",
+  "chat.saveFile.ready": "The file is ready. Tap Save.",
+  "chat.saveFile.failed": "Couldn't save the file. Try again.",
+  "chat.saveFile.unsupported": "This file can't be saved from the Home Screen app. Open Threebot in Safari to download it.",
 
   // ── cards ───────────────────────────────────────────────────────────────────
   "cards.status.waiting": "Waiting for you",

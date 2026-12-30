@@ -4,6 +4,7 @@ import { CloudDownload, Download, FileText, LoaderCircle, Pencil, X } from "luci
 import { assetUrl, machineSigns, threadTarget, toast, useApp } from "../store";
 import { assetKey, assetSource, isAssetSource } from "../lib/assetCopies";
 import { fileGlyphKind, fileTypeLabel, formatSize } from "../lib/fileCards";
+import { saveFileNote, savesByShare, useSaveFile } from "../lib/saveFile";
 import { FileCard } from "./FileCard";
 import { workspaceFileKind } from "../lib/workspaceLinks";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
@@ -78,6 +79,7 @@ function Attachment({ attachment, onOpen, owner, threadId }: { threadId?: string
   const [thumbnail, setThumbnail] = useState<string | null>(attachment.previewUrl ?? null);
   const [downloadState, setDownloadState] = useState<"idle" | "preparing" | "started" | "error">("idle");
   const operation = useRef<symbol | null>(null);
+  const t = useT();
   /** The picture on screen: its machine starting or ceasing to sign leaves it as it is. */
   const loaded = useRef<string | null>(null);
   const loadKey = JSON.stringify([attachment.id, attachment.name, attachment.previewUrl, attachment.type, environmentId, threadId, owner]);
@@ -102,14 +104,22 @@ function Attachment({ attachment, onOpen, owner, threadId }: { threadId?: string
     }
     return () => { live = false; };
   }, [loadKey, signs]);
+  const saving = useSaveFile(loadKey);
+  const saveNote = saveFileNote(saving.state);
+  const preparing = downloadState === "preparing" || saving.state === "saving";
+  // A download is the original, signed now: a kept copy is only ever drawn, never handed out.
+  const signOriginal = async () => {
+    const url = await assetUrl({ _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" }, environmentId);
+    if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+    return url;
+  };
   const download = async () => {
+    if (savesByShare()) { await saving.save(attachment.name, signOriginal, attachment.fileKind); return; }
     if (operation.current) return;
     const token = Symbol(); operation.current = token; setDownloadState("preparing");
     try {
-      // A download is the original, signed now: a kept copy is only ever drawn, never handed out.
-      const url = await assetUrl({ _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" }, environmentId);
+      const url = await signOriginal();
       if (operation.current !== token) return;
-      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
       const link = document.createElement("a");
       link.href = url; link.download = attachment.name; link.hidden = true;
       document.body.appendChild(link);
@@ -124,15 +134,16 @@ function Attachment({ attachment, onOpen, owner, threadId }: { threadId?: string
   const { ref, open, viewer } = useOpenImage(attachment.fileKind === "image" ? { scopeThreadId: threadId, key: `attachment:${attachment.id}`, alt: attachment.name, name: attachment.name,
     resource: { _tag: "attachment", attachmentId: attachment.id, disposition: "inline" }, download: { _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" } } : null);
   const { name, detail } = presentation(attachment);
-  const DownloadIcon = downloadState === "preparing" ? LoaderCircle : image ? Download : CloudDownload;
+  const DownloadIcon = preparing ? LoaderCircle : image ? Download : CloudDownload;
   const downloadButton = (
-    <button type="button" onClick={download} disabled={downloadState === "preparing"} aria-label={`Download ${name}`} title={`Download ${name}`}
+    <button type="button" onClick={download} disabled={preparing} aria-label={saving.state === "ready" ? `${t("common.save")} ${name}` : `Download ${name}`} title={`Download ${name}`}
       className={clsx(
-        "grid size-9 shrink-0 place-items-center rounded-full text-muted hover:text-fg hover:inset-ring hover:inset-ring-fg/60 focus-visible:outline-2 focus-visible:outline-fg disabled:opacity-50 pointer-coarse:size-11",
+        "grid shrink-0 place-items-center rounded-full text-muted hover:text-fg hover:inset-ring hover:inset-ring-fg/60 focus-visible:outline-2 focus-visible:outline-fg disabled:opacity-50",
+        saving.state === "ready" ? "h-9 min-w-9 px-3 pointer-coarse:h-11 pointer-coarse:min-w-11" : "size-9 pointer-coarse:size-11",
         image ? "absolute right-1 bottom-1 border border-line bg-elevated hover:bg-chat focus-visible:-outline-offset-4"
           : "hover:bg-hover focus-visible:outline-offset-2",
       )}>
-      <DownloadIcon size={image ? 15 : 18} aria-hidden="true" className={downloadState === "preparing" ? "motion-safe:animate-spin" : undefined} />
+      {saving.state === "ready" ? <span className="text-[12px] font-medium text-fg">{t("common.save")}</span> : <DownloadIcon size={image ? 15 : 18} aria-hidden="true" className={preparing ? "motion-safe:animate-spin" : undefined} />}
     </button>
   );
   return <div className="min-w-0 max-w-full">
@@ -146,8 +157,9 @@ function Attachment({ attachment, onOpen, owner, threadId }: { threadId?: string
         {downloadButton}
       </FileCard>}
     {downloadState === "error" && <p role="alert" className="px-2 pt-1 text-[12px] text-muted">Couldn't download. Try again.</p>}
+    {saveNote && <p role={saving.state === "ready" ? "status" : "alert"} className="px-2 pt-1 text-[12px] text-muted">{t(saveNote)}</p>}
     {viewer}
-    <span role="status" className="sr-only">{downloadState === "started" ? "Download started." : downloadState === "preparing" ? "Preparing download…" : ""}</span>
+    <span role="status" className="sr-only">{downloadState === "started" ? "Download started." : preparing ? "Preparing download…" : ""}</span>
   </div>;
 }
 

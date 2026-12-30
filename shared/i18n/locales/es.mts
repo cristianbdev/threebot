@@ -683,6 +683,9 @@ export const catalog: MessageCatalog = {
   "chat.preview.resize": "Cambiar el tamaño de la vista previa",
   "chat.preview.showUpdate": "Mostrar la página actualizada",
   "chat.preview.unavailable": "No se pudo abrir la vista previa. Inténtalo de nuevo en un momento.",
+  "chat.saveFile.ready": "El archivo está listo. Toca Guardar.",
+  "chat.saveFile.failed": "No se pudo guardar el archivo. Inténtalo de nuevo.",
+  "chat.saveFile.unsupported": "Este archivo no se puede guardar desde la app de la pantalla de inicio. Abre Threebot en Safari para descargarlo.",
 
   // ── cards ───────────────────────────────────────────────────────────────────
   "cards.status.waiting": "Esperando por ti",

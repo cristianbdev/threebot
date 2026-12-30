@@ -231,6 +231,30 @@ test("Download uses the attachment disposition and handles signing failure with 
   assert.match(document.querySelector('[role="status"]').textContent, /Download started/);
 });
 
+test("in the iPhone Home Screen app, Download opens the share sheet and reports a failure", async (t) => {
+  const shared = [];
+  const share = async ({ files }) => { shared.push(files[0]); };
+  const properties = { standalone: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15", canShare: () => true, share };
+  for (const [key, value] of Object.entries(properties)) Object.defineProperty(navigator, key, { configurable: true, value });
+  t.after(() => { for (const key of Object.keys(properties)) Reflect.deleteProperty(navigator, key); });
+  fetchResponse = () => new Response("Expired", { status: 403 });
+  await renderAttachments([file]); await click(button("Download report.pdf"));
+  assert.match(document.querySelector('[role="alert"]').textContent, /Couldn't save the file/);
+  fetchResponse = () => new Response("pdf", { headers: { "content-type": "application/pdf" } });
+  await click(button("Download report.pdf"));
+  assert.deepEqual(downloads, [], "a download link would replace the only window");
+  assert.deepEqual(calls.map((call) => call.payload.resource.disposition), ["attachment", "attachment"]);
+  assert.deepEqual(shared.map((entry) => [entry.name, entry.type]), [["report.pdf", "application/pdf"]]);
+  assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
+  fetchResponse = () => new Response("<p>Page</p>", { headers: { "content-type": "text/html" } });
+  await click(button("Download report.pdf"));
+  assert.match(document.querySelector('[role="alert"]')?.textContent ?? "no message", /Couldn't save the file/, "a sign-in page is not the file");
+  for (const page of [{ ...file, id: "page", name: "page.html" }, { ...file, id: "export", name: "export", mimeType: "text/html" }]) {
+    await renderAttachments([page]); await click(button(`Download ${page.name}`));
+    assert.equal(shared.at(-1).name, page.name, "a real HTML file still saves");
+  }
+});
+
 for (const kind of ["user", "bot"]) for (const threadId of ["main", "child"]) test(`${kind} message marks its actual ${threadId} conversation unread with pending and success feedback`, async () => {
   const pending = defer(); dispatch = () => pending.promise;
   await render(kind, "Keep the original message", [], threadId); await click(button("Message actions"));

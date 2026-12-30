@@ -27,11 +27,11 @@ const FETCH_PATIENCE_MS = 15_000;
  * slow, the kept copy answers instead.
  */
 const SIGN_PATIENCE_MS = 5_000;
-export function promptly(sign: () => Promise<string>): Promise<string> {
+export function promptly<T>(work: () => Promise<T>, patience = SIGN_PATIENCE_MS): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(new Error("Offline"));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Signing timed out")), SIGN_PATIENCE_MS); });
-  return Promise.race([sign(), late]).finally(() => clearTimeout(timer));
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Timed out")), patience); });
+  return Promise.race([work(), late]).finally(() => clearTimeout(timer));
 }
 /** A workspace or host file can change under the same path; attachments and tool images never do. */
 const immutable = (key: string) => !key.startsWith("workspace:") && !key.startsWith("media:");

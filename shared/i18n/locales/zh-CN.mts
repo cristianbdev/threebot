@@ -683,6 +683,9 @@ export const catalog: MessageCatalog = {
   "chat.preview.resize": "调整预览宽度",
   "chat.preview.showUpdate": "显示更新后的页面",
   "chat.preview.unavailable": "无法打开预览。请稍后重试。",
+  "chat.saveFile.ready": "文件已准备好。请点按“保存”。",
+  "chat.saveFile.failed": "无法保存文件。请重试。",
+  "chat.saveFile.unsupported": "无法从主屏幕应用保存此文件。请在 Safari 中打开 Threebot 下载。",
 
   // ── cards ───────────────────────────────────────────────────────────────────
   "cards.status.waiting": "等待你处理",
