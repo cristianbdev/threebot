@@ -9,6 +9,7 @@ import { contrastRatio, formatHex, mixRgba, type Rgba } from "../src/lib/color.t
 const ALL_PALETTES = [
   "grokbot", "midnight", "amoled", "graphite", "t3",
   "t3-chat", "grove", "ocean", "ember", "iris",
+  "warm-parchment", "studio-slate", "midnight-glass",
 ] as const;
 
 const rawTokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");

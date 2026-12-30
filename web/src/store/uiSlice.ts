@@ -67,12 +67,25 @@ export function openRoutineHandoff(focus: { slug: string; routineId: string; han
   setDetailsOpen(true);
 }
 
+/** Focus mode borrows the layout for a while: the saved panel preferences stay as they are. */
+export function toggleFocusMode() {
+  const { focusMode, detailsOpen, detailsBeforeFocus } = get();
+  const narrow = typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches;
+  set(focusMode
+    ? { focusMode: false, detailsOpen: detailsBeforeFocus && !narrow }
+    : { focusMode: true, detailsBeforeFocus: detailsOpen, detailsOpen: false });
+  localStorage.setItem("bot.focus", focusMode ? "0" : "1");
+}
+
 export function setDetailsOpen(open: boolean) {
+  if (open && get().focusMode) toggleFocusMode();
   set({ detailsOpen: open });
   localStorage.setItem("bot.details", open ? "1" : "0");
 }
 
 export function setSidebarCompact(compact: boolean) {
+  // Focus mode hides the sidebar, so a toggle there brings it back as it was.
+  if (get().focusMode) { toggleFocusMode(); return; }
   set({ sidebarCompact: compact });
   localStorage.setItem("bot.sidebar.compact", compact ? "1" : "0");
 }

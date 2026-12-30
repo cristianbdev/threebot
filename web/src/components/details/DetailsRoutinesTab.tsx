@@ -9,7 +9,7 @@ import type { Bot, ModelSelection, ScheduledTask } from "../../lib/types";
 import { pushDeviceStatus, type PushDeviceStatus } from "../../lib/push";
 import "../routines.css";
 import { anyAlert, effectiveAlerts, isLocalRoutineTask, observedFailureStreak, REPEATED_FAILURE_THRESHOLD, routineOwner, routinePlace } from "../../lib/routineAlerts";
-import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, clearRoutineProgress, copyWebhookUrl, displayTimezone, isCompletedOneShotRoutine, isLocalBot, isRoutineRunning, localDateTime, moveRoutineToChat, forgetRoutineChain, loadRoutineChains, readRoutineProgress, removeRoutine, reportedRoutineRunStatus, routineDate, routineDestination, routineHistory, routineScheduleDraft, routineScheduleFromDraft, routineScheduleSame, saveRoutineModel, scheduleText, setRoutineModel, testRoutine, testRoutineGate, threadMode, updateRoutineDetails, type RoutineProgressNote, type RoutineSchedule, type RoutineScheduleDraft, type RoutineScheduleInput, type RoutineScheduleUnit } from "../../lib/routines";
+import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, clearRoutineProgress, copyWebhookUrl, dateLocale, displayTimezone, isCompletedOneShotRoutine, isFrequentContinueRoutine, isLocalBot, isRoutineRunning, localDateTime, moveRoutineToChat, forgetRoutineChain, loadRoutineChains, readRoutineProgress, removeRoutine, reportedRoutineRunStatus, routineDate, routineDestination, routineHistory, routineScheduleDraft, routineScheduleFromDraft, routineScheduleSame, saveRoutineModel, scheduleText, setRoutineModel, testRoutine, testRoutineGate, threadMode, updateRoutineDetails, type RoutineProgressNote, type RoutineSchedule, type RoutineScheduleDraft, type RoutineScheduleInput, type RoutineScheduleUnit } from "../../lib/routines";
 import { modelSelectionsEqual } from "../../lib/botModel";
 import { shellWithCard } from "../../lib/t3Cards";
 import { threadKey } from "../../lib/t3";
@@ -30,8 +30,8 @@ export function DetailsSection({ title, children, action, headingRef, headingTab
   return (
     <div className="mb-5">
       <div ref={headingRef} tabIndex={headingTabIndex} className="mb-1.5 flex items-center rounded px-1 text-[12.5px] text-muted outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
-        {title}
-        <span className="ml-auto">{action}</span>
+        {title && <h3 className="font-medium">{title}</h3>}
+        {action && <span className="ml-auto">{action}</span>}
       </div>
       {children}
     </div>
@@ -54,6 +54,7 @@ export function DetailsRoutinesTab({
   const t = useT();
   // One read for every row's handoff badge; nothing is shown until a routine has handed something off.
   const handoffs = useRoutineHandoffs(tasks.length ? { bot: bot.slug } : null, tasks.map((task) => task.lastRunAt ?? "").join("|")).data?.handoffs;
+  const tasksLoaded = useApp((s) => s.tasksLoaded);
   const [starterOpen, setStarterOpen] = useState(false);
   const [completedOpen, setCompletedOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -132,18 +133,20 @@ export function DetailsRoutinesTab({
             onClick={onCreate}
             disabled={!bot.projectId}
             aria-label={t("bots.routines.newAria")}
-            className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
+            className={clsx("flex min-h-9 items-center gap-1 rounded-lg px-1 text-fg enabled:hover:bg-hover disabled:opacity-40 pointer-coarse:min-h-11", !routinesOnly && "-my-1.5")}
           >
-            <Plus size={14} /> {t("common.new")}
+            <Plus size={14} aria-hidden="true" /> {t("common.new")}
           </button>
         }
       >
-        {tasks.length === 0 ? (
+        {tasks.length === 0 && !tasksLoaded ? (
+          <div role="status" className="rounded-2xl bg-card px-3.5 py-3 text-[13px] text-muted">{t("common.loading")}</div>
+        ) : tasks.length === 0 ? (
           <div className={clsx("rounded-2xl px-3.5 py-3 leading-relaxed text-muted", routinesOnly ? "flex min-h-[calc(100dvh-322px)] flex-col items-center justify-center gap-4 text-center text-[18px]" : "bg-card text-[13px]")}>
             <span>{t("bots.routines.empty")}</span>
             {starterReady && (
               <button type="button" data-starter-routines="" onClick={() => setStarterOpen(true)}
-                className={clsx("inline-flex h-8 items-center gap-1.5 rounded-full bg-pill-soft px-3 text-[12.5px] font-medium text-fg hover:bg-active", !routinesOnly && "mt-2")}>
+                className={clsx("inline-flex min-h-9 items-center gap-1.5 rounded-full bg-pill-soft px-3 pointer-coarse:min-h-11 text-[12.5px] font-medium text-fg hover:bg-active", !routinesOnly && "mt-2")}>
                 <Clock size={13} aria-hidden="true" />{t("bots.routines.pickStarter")}
               </button>
             )}
@@ -163,7 +166,7 @@ export function DetailsRoutinesTab({
                     aria-expanded={completedOpen}
                     aria-controls={completedListId}
                     onClick={() => setCompletedOpen((open) => !open)}
-                    className="flex min-h-8 items-center gap-1.5 text-[12.5px] text-muted hover:text-fg"
+                    className="flex min-h-9 items-center gap-1.5 rounded-md px-1 text-[12.5px] text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-fg pointer-coarse:min-h-11"
                   >
                     <ChevronRight size={14} aria-hidden="true" className={clsx("shrink-0 transition-transform", completedOpen && "rotate-90")} />
                     <span>{t("bots.routines.completedDisclosure", { count: completedTasks.length })}</span>
@@ -172,7 +175,7 @@ export function DetailsRoutinesTab({
                     type="button"
                     disabled={clearing}
                     onClick={() => { setClearError(""); setConfirmClear((open) => !open); }}
-                    className="ml-auto min-h-8 px-1.5 text-[12px] text-muted hover:text-fg disabled:opacity-40"
+                    className="ml-auto min-h-9 px-1.5 text-[12px] text-muted hover:text-fg disabled:opacity-40 pointer-coarse:min-h-11"
                   >
                     {t("bots.routines.clearCompleted")}
                   </button>
@@ -189,7 +192,7 @@ export function DetailsRoutinesTab({
                 {clearError && <p role="alert" className="mt-1.5 px-1 text-[12px] text-danger">{clearError}</p>}
                 {completedOpen && (
                   <div id={completedListId} className="mt-1.5 overflow-hidden rounded-2xl bg-card">
-                    {completedTasks.map((task) => <RoutineRow key={task.id} task={task} onOpen={() => onOpenRoutine(task.id)} handoffs={handoffs} botSlug={bot.slug} />)}
+                    {completedTasks.map((task) => <RoutineRow key={task.id} task={task} completed onOpen={() => onOpenRoutine(task.id)} handoffs={handoffs} botSlug={bot.slug} />)}
                   </div>
                 )}
               </div>
@@ -201,10 +204,10 @@ export function DetailsRoutinesTab({
   );
 }
 
-export function RoutineRow({ task, onOpen, handoffs, botSlug }: { task: ScheduledTask; onOpen: () => void; handoffs?: readonly RoutineHandoff[]; botSlug?: string }) {
+export function RoutineRow({ task, completed = false, onOpen, handoffs, botSlug }: { task: ScheduledTask; /** Listed as a finished one-shot, which T3 turned off itself: nobody paused it. */ completed?: boolean; onOpen: () => void; handoffs?: readonly RoutineHandoff[]; botSlug?: string }) {
   const t = useT();
   const { meta } = useLocale();
-  const locale = meta.bcp47;
+  const locale = dateLocale(meta);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -237,15 +240,15 @@ export function RoutineRow({ task, onOpen, handoffs, botSlug }: { task: Schedule
   const showStale = stale && !!knownRun && !active && !dispatchFailed;
   // One line, most specific first: a verified wait on the current run comes first, then stale
   // run evidence when idle, then policy/pause, then live queued/running state, then failures.
-  const statusLabel = needsAttention ? t("bots.routines.statusNeedsAttention")
+  const stateText = needsAttention ? t("bots.routines.statusNeedsAttention")
     : showStale ? t("bots.routines.runStateUnavailable")
       : task.blockedByPolicy ? t("common.blocked")
-        : !task.enabled ? t("common.paused")
-          : active ? (queued ? t("bots.routines.stateQueued") : t("bots.routines.stateRunning"))
-            : streak >= REPEATED_FAILURE_THRESHOLD ? t("bots.routines.failureStreak", { count: streak })
-              : failed ? t("bots.routines.statusFailed")
-                : "";
-  const stateText = statusLabel ? `${statusLabel} · ` : "";
+        : completed ? t("bots.routines.statusCompleted")
+          : !task.enabled ? t("common.paused")
+            : active ? (queued ? t("bots.routines.stateQueued") : t("bots.routines.stateRunning"))
+              : streak >= REPEATED_FAILURE_THRESHOLD ? t("bots.routines.failureStreak", { count: streak })
+                : failed ? t("bots.routines.statusFailed")
+                  : "";
   const showingFailure = !needsAttention && !showStale && !task.blockedByPolicy && task.enabled && !active && (streak >= REPEATED_FAILURE_THRESHOLD || failed);
   const stateTone = needsAttention ? "text-attention" : showingFailure ? "text-danger" : "text-muted";
   const toggle = async (enabled: boolean) => {
@@ -257,8 +260,12 @@ export function RoutineRow({ task, onOpen, handoffs, botSlug }: { task: Schedule
     finally { busy.current = false; setPending(false); }
   };
   return <div className="border-b border-line last:border-0">
-    <div className="flex items-center gap-3 px-3.5 py-2.5">
-      <button onClick={onOpen} className="min-w-0 flex-1 text-left hover:text-muted"><span className="block truncate text-[13.5px]">{task.title}</span><span className={clsx("block text-[12px]", stateTone)}>{stateText}{scheduleText(task, timezone, t, locale)}</span>{handoffs && botSlug && <RoutineHandoffBadge handoffs={handoffs} routineId={task.id} botSlug={botSlug} />}</button>
+    <div className="details-routine-row flex items-center gap-3 px-3.5 py-2">
+      <button type="button" onClick={onOpen} className="group min-h-11 min-w-0 flex-1 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-fg">
+        <span className="block truncate text-[13.5px] group-hover:underline">{task.title}</span>
+        <span className={clsx("block text-[12px]", stateTone)}>{stateText && `${stateText} · `}{scheduleText(task, timezone, t, locale)}</span>
+        {handoffs && botSlug && <RoutineHandoffBadge handoffs={handoffs} routineId={task.id} botSlug={botSlug} />}
+      </button>
       <span className={pending ? "opacity-50" : ""}><Switch checked={task.enabled} disabled={pending} busy={pending} onChange={(v) => void toggle(v)} label={t("bots.routines.enabledSwitchAria", { title: task.title })} /></span>
     </div>
     {error && <p role="alert" className="px-3.5 pb-2 text-[12px] text-danger">{error}</p>}
@@ -301,7 +308,7 @@ const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 /** The draft as T3 would store it, or why it cannot be stored yet: a form still being typed is not an error shown on open. */
 function asSchedule(draft: RoutineScheduleDraft, stored: RoutineScheduleInput, t: TranslateFn): { schedule: RoutineSchedule } | { error: string } {
-  try { return { schedule: routineScheduleFromDraft(draft, stored) }; }
+  try { return { schedule: routineScheduleFromDraft(draft, stored, t) }; }
   catch (cause) { return { error: cause instanceof Error ? cause.message : t("bots.routines.invalidScheduleError") }; }
 }
 
@@ -336,7 +343,7 @@ function errorPreview(error: string): string | null {
 export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bot; task: ScheduledTask; onBack: () => void; onEdit: () => void; leaveRef?: { current: ((next: () => void) => void) | null } }) {
   const t = useT();
   const { meta } = useLocale();
-  const locale = meta.bcp47;
+  const locale = dateLocale(meta);
   const weekdayShort = useMemo(() => EVERY_DAY.map((day) => new Intl.DateTimeFormat(meta.bcp47, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + day)))), [meta.bcp47]);
   const weekdayLong = useMemo(() => EVERY_DAY.map((day) => new Intl.DateTimeFormat(meta.bcp47, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + day)))), [meta.bcp47]);
   const [confirm, setConfirm] = useState(false);
@@ -590,7 +597,7 @@ export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bo
       }
       const t3Patch = { ...(title === undefined ? {} : { title }), ...(prompt === undefined ? {} : { prompt }), ...(schedule === undefined ? {} : { schedule }), ...(chainOnGateway ? t3Advanced : advancedPatch ?? {}) };
       // Only the chain changed: T3's task is untouched, so it stays as shown.
-      const saved = Object.keys(t3Patch).length > 0 ? await updateRoutineDetails(baseline, t3Patch) : task;
+      const saved = Object.keys(t3Patch).length > 0 ? await updateRoutineDetails(baseline, t3Patch, t) : task;
       if (advancedPatch && !chainOnGateway) {
         const persisted = routineAdvancedOf(saved);
         // T3 has the chain now: the gateway's older copy would otherwise run next to it.
@@ -762,13 +769,16 @@ export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bo
         : (task.runCount ?? 0) > 0
           ? t("bots.routines.destNewThreadWithSummary", { bot: bot.name })
           : t("bots.routines.destNewThread");
+  const frequentContinue = isFrequentContinueRoutine(task);
   const freshNote = mode === "fresh_session"
     ? destination === "chat"
       ? t("bots.routines.freshChat", { bot: bot.name })
       : t("bots.routines.freshOwn")
-    : destination === "chat"
-      ? t("bots.routines.continueChat")
-      : t("bots.routines.continueOwn");
+    : frequentContinue
+      ? t("bots.routines.continueFrequent")
+      : destination === "chat"
+        ? t("bots.routines.continueChat")
+        : t("bots.routines.continueOwn");
   // A routine T3 accepted with a sub-minute or non-minute interval keeps its exact seconds unit in the form instead of being rounded.
   const intervalUnits: RoutineScheduleUnit[] = (scheduleDraft?.type === "interval" && scheduleDraft.unit === "seconds") || (task.schedule.type === "interval" && task.schedule.everyMs % 60_000 !== 0) ? ["minutes", "hours", "days", "seconds"] : ["minutes", "hours", "days"];
   const weekdayNote = !scheduleDraft || scheduleDraft.type !== "fixed_time" ? "" : scheduleDraft.weekdays.length === EVERY_DAY.length ? t("bots.routines.everyDay") : scheduleDraft.weekdays.length === 0 ? t("bots.routines.chooseOneDay") : scheduleDraft.weekdays.slice().sort((a, b) => a - b).map((day) => weekdayLong[day]).join(", ");
@@ -890,7 +900,7 @@ export function RoutineDetail({ bot, task, onBack, onEdit, leaveRef }: { bot: Bo
             announce(on ? t("bots.routines.freshOnAnnouncement") : t("bots.routines.freshOffAnnouncement"));
           })} />
         </div>
-        <p id="routine-fresh-note" className="mt-1 text-[12px] leading-relaxed text-muted">{freshNote}</p>
+        <p id="routine-fresh-note" className={clsx("mt-1 text-[12px] leading-relaxed", frequentContinue ? "border-l-2 border-accent pl-2.5 text-fg" : "text-muted")}>{freshNote}</p>
       </>}
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" ref={status} />
     </div></DetailsSection>
@@ -981,7 +991,7 @@ function progressKb(bytes: number): string {
 function RoutineProgress({ bot, task, fresh, ambiguous, announce }: { bot: Bot; task: ScheduledTask; fresh: boolean; ambiguous: boolean; announce: (text: string) => void }) {
   const t = useT();
   const { meta } = useLocale();
-  const locale = meta.bcp47;
+  const locale = dateLocale(meta);
   const machines = useApp((s) => s.machines);
   const timezone = displayTimezone(useApp((s) => s.settings?.timezone ?? ""));
   const local = isLocalBot(bot, machines);
@@ -1200,7 +1210,7 @@ const ACTIVE_HISTORY_STATUSES = new Set(["preparing", "queued", "starting", "run
 function RoutineHistory({ task, timezone, bot, local, headingRef }: { task: ScheduledTask; timezone: string; bot: Bot; local: boolean; headingRef?: React.Ref<HTMLDivElement> }) {
   const t = useT();
   const { meta } = useLocale();
-  const locale = meta.bcp47;
+  const locale = dateLocale(meta);
   const [result, setResult] = useState<Awaited<ReturnType<typeof routineHistory>> | null>(null);
   const [error, setError] = useState(""); const [revision, refresh] = useState(0);
   const [lagRetry, setLagRetry] = useState(0);
@@ -1244,7 +1254,7 @@ function RoutineHistory({ task, timezone, bot, local, headingRef }: { task: Sche
       {!local ? <p>{t("bots.routines.historyRemote")}</p> : error ? <p role="status">{error}</p> : !result ? <p role="status">{t("common.loading")}</p> : <>
         {!result.observing && <p role="status" className="mb-2">{t("bots.routines.historyUnavailable")}</p>}
         {!result.rows.length && <p>{t("bots.routines.historyEmpty")}</p>}
-        {result.rows.map((row) => <div key={row.id} className="border-b border-line py-2 last:border-0"><span className="capitalize text-fg">{historyStatusLabel(row.status, t)}</span><div className="mt-1 text-[12px]">{routineDate(row.at, timezone, locale)}</div>{row.threadId && row.runId && <button className="mt-1 min-h-10 text-fg hover:underline max-sm:min-h-11" onClick={() => { if (row.threadId) selectThread(bot, row.threadId); }}>{t("bots.routines.openConversation")}</button>}</div>)}
+        {result.rows.map((row) => <div key={row.id} className="border-b border-line py-2 last:border-0"><span className="text-fg">{historyStatusLabel(row.status, t)}</span><div className="mt-1 text-[12px]">{routineDate(row.at, timezone, locale)}</div>{row.threadId && row.runId && <button className="mt-1 min-h-10 text-fg hover:underline max-sm:min-h-11" onClick={() => { if (row.threadId) selectThread(bot, row.threadId); }}>{t("bots.routines.openConversation")}</button>}</div>)}
         {result.incomplete && <p className="mt-2 text-[12px]">{t("bots.routines.historyIncomplete")}</p>}
       </>}
     </div>

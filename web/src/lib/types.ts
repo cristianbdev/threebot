@@ -313,6 +313,8 @@ export type Provider = {
   displayName: string;
   enabled: boolean;
   status: string;
+  version?: string | null;
+  slashCommands?: ReadonlyArray<{ name: string }>;
   accentColor?: string;
   auth?: ProviderAuth;
   message?: string;

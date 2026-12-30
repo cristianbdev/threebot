@@ -29,6 +29,7 @@ import { botTextColor } from "../lib/character";
 import { roomCards, type RoomCard } from "../lib/roomCards";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
+import { useComposerStack } from "../lib/composerStack";
 import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
 import { mentionsInText } from "../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn } from "../lib/rooms";
@@ -539,6 +540,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
   const isComposing = useRef(false);
   const composingData = useRef("");
   const ta = useRef<HTMLTextAreaElement>(null);
+  const stacked = useComposerStack(ta, text, roomId);
   const listId = useId();
 
   const candidates = useMemo<MentionBot[]>(() => [
@@ -653,14 +655,6 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     }
     setMention(null);
   };
-
-  useEffect(() => {
-    const element = ta.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
-    element.style.overflowY = element.scrollHeight > 120 ? "auto" : "hidden";
-  }, [text]);
 
   const submit = async () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
@@ -791,7 +785,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
           {offline && (
             <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("chat.composer.offlineDraftNotice")}</p>
           )}
-          <div className="composer-controls flex items-end gap-1.5 p-1.5">
+          <div className="composer-controls flex items-end gap-1.5 p-1.5" data-stacked={stacked}>
             <ComposerActions
               mobile={mobile}
               onFiles={attachments.addFiles}
@@ -802,6 +796,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
             <textarea
               ref={ta}
               value={text}
+              dir="auto"
               rows={1}
               placeholder={t("rooms.composer.placeholder")}
               aria-label={t("rooms.composer.placeholder")}

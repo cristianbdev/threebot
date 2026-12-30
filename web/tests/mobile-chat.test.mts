@@ -150,7 +150,10 @@ test("the real composer renders mobile tap protection while retaining each threa
   assert.match(main, /<textarea[^>]*readOnly=""[^>]*>A saved main draft<\/textarea>/);
   assert.match(child, /<textarea[^>]*readOnly=""[^>]*>A saved child draft<\/textarea>/);
   assert.match(main, /enterkeyhint="enter"/i);
-  assert.ok(queries.every((query) => query === MOBILE_CHAT_QUERY));
+  // Tap protection reads the chat query; the stacked action row reads the shared layout breakpoint.
+  const layoutQuery = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px)";
+  assert.ok(queries.includes(MOBILE_CHAT_QUERY));
+  assert.ok(queries.every((query) => query === MOBILE_CHAT_QUERY || query === layoutQuery));
   assert.match(MOBILE_CHAT_QUERY, /max-width: 760px/);
   assert.match(MOBILE_CHAT_QUERY, /pointer: coarse/);
   globalThis.window = { matchMedia: () => ({ matches: false }) as MediaQueryList } as Partial<BrowserWindow> as BrowserWindow;
@@ -241,6 +244,8 @@ test("rich message markup preserves full URLs, code, tables, images and attachme
   const markup = render(h(BotBubble, { text: `${longUrl}\n\n\`\`\`text\n${code}\n\`\`\`\n\n| Name | Value |\n| --- | --- |\n| Wide | ${"cell".repeat(100)} |\n\n![Example](https://example.test/image.png)` }));
   assert.ok(markup.includes(`href="${longUrl}"`), "long links are preserved");
   assert.ok(markup.includes(code), "wide code stays intact inside pre/code");
+  const addresses = render(h(BotBubble, { text: "ראו https://example.com/docs/ ואת [המדריך](https://example.com/a/)" }));
+  assert.deepEqual([...addresses.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((link) => [link[1], link[0].includes('dir="ltr"')]), [["https://example.com/docs/", true], ["https://example.com/a/", false]], "only an address shown as it is reads left to right by itself");
   assert.match(markup, /<pre><code/);
   assert.match(markup, /<table>/);
   assert.match(markup, /<img[^>]*src="https:\/\/example.test\/image.png"/);
@@ -270,7 +275,7 @@ test("display math and both code fence styles survive bubble grouping verbatim",
     assert.deepEqual(splitBubbles(text), [text], `${open} math keeps its internal blank lines`);
     const markup = render(h(BotBubble, { text }));
     // A static render runs no effects, so KaTeX isn't loaded and the formula shows the source it was given.
-    assert.deepEqual(markup.match(/(?<=rich-math-literal">)[^<]*/g), ["x^2 +\n\ny^2"], `${open} reaches the real math parser intact`);
+    assert.deepEqual(markup.match(/(?<=rich-math-literal" dir="ltr">)[^<]*/g), ["x^2 +\n\ny^2"], `${open} reaches the real math parser intact`);
     assert.ok(markup.includes("Before.") && markup.includes("After."));
     assert.deepEqual(splitBubbles(`Before.\n\n${open}\nx^2\n\ny^2`), [`Before.\n\n${open}\nx^2\n\ny^2`], "streaming math stays together before its closing delimiter arrives");
   }

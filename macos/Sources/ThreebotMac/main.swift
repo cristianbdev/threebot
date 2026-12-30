@@ -121,10 +121,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     let host = LocalHost()
     var remote: GatewayOrigin?
     var statusItem: NSStatusItem?
+    /// The status item's menu, opened by a right click; a left click opens quick compose.
+    var statusMenu: NSMenu?
+    var quickCompose: QuickComposeController?
+    /// The Bots waiting for the person, and how many of them the menu bar icon says.
+    var unread = QuickComposeUnread()
+    var shownUnread = 0
+    var unreadDelay: Task<Void, Never>?
+    var pageObservations: [NSKeyValueObservation] = []
+    let hotKey = GlobalHotKey()
+    /// The shortcut macOS accepted, nil when it is off or was refused.
+    var activeShortcut: QuickComposeHotKey?
+    /// Stop Hosting on This Mac ended the local gateway; nothing may be sent to it until a launch.
+    var hostingStopped = false
     var busy = false
     var signingIn = false
 
-    func applicationWillTerminate(_ notification: Notification) { host.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        endMenuBarWork()
+        host.stop()
+    }
     private var notificationPermission = "default"
     // Set once macOS has answered for notifications; until then the page keeps WebKit's own Notification.
     private var notificationScriptEnabled = false
@@ -140,6 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var downloads: [ObjectIdentifier: WKDownload] = [:]
     private var downloadDestinations: [ObjectIdentifier: (temporary: URL, chosen: URL)] = [:]
     private var userNavigation = false
+    /// Whether the main page's latest load is the same page again or a new one.
+    var mainLoad = QuickComposeMainLoad()
     private var showingLoadError = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -173,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             window.center()
         }
         window.setFrameAutosaveName("ThreebotMainWindow")
+        watchPageForMenuBar()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         // UserNotifications needs an app bundle; a bare `swift run` binary loads without it.
@@ -280,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             cancelAvatarLoads(shown.cancelled)
             dropShownNotifications(shown.cancelled)
             replyHandler(nil, nil)
+            menuBarNoticed(tag: tag)
             showNotification(ticket: shown.ticket, identifier: identifier, content: content, avatar: avatar)
         case "close":
             if let id = body["id"] as? String {
@@ -533,11 +553,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let topLevel = action.targetFrame?.isMainFrame ?? true
         let clicked = action.navigationType == .linkActivated || action.navigationType == .formSubmitted
         if !popup && topLevel && clicked { userNavigation = true }
+        if view === webView && action.targetFrame?.isMainFrame == true {
+            mainLoad.asked(for: url, again: action.navigationType == .reload || action.navigationType == .backForward,
+                           unprompted: action.navigationType == .other)
+        }
 
         let blankPopup = url.absoluteString == "about:blank" && (popup || action.targetFrame == nil)
         let inlineDocument = !topLevel && ["about:blank", "about:srcdoc"].contains(url.absoluteString)
         if let remote, view === webView, topLevel, WebPolicy(origin: remote).isSignInPage(url) { signingIn = true }
         if view === webView && signingIn && url.scheme == "https" && !isSameOrigin(url) && action.targetFrame != nil {
+            if action.targetFrame?.isMainFrame == true && !action.shouldPerformDownload { mainPageLeaves(for: url) }
             decisionHandler(.allow)
         } else if blankPopup || inlineDocument {
             decisionHandler(.allow)
@@ -554,6 +579,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 }
                 if popup { disposePopup(view) }
             } else {
+                if view === webView && action.targetFrame?.isMainFrame == true && !action.shouldPerformDownload && isSameOrigin(url) {
+                    mainPageLeaves(for: url)
+                }
                 decisionHandler(action.shouldPerformDownload ? .download : .allow)
             }
         } else if topLevel && (popup || clicked || userNavigation) && ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
@@ -564,6 +592,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         } else {
             decisionHandler(.cancel)
             if popup { disposePopup(view) }
+        }
+    }
+
+    /// The main page is allowed to load `url`. Sign out has ended the session by now, so quick compose
+    /// drops the account here: the load itself may stall or fail and never commit.
+    private func mainPageLeaves(for url: URL) {
+        let load = mainLoad.load(of: url, sameOrigin: isSameOrigin(url))
+        if load == .leftAccount {
+            menuBarLeft()
+            quickCompose?.pageLoaded(load)
         }
     }
 
@@ -620,11 +658,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // On reload or navigation (not an in-page route change), flush any remaining pending alerts
     // text-only so unrelated Bots' notices are preserved without waiting on the old page's loads.
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
-        if view === webView { flushPendingNotifications() }
+        guard view === webView else { return }
+        flushPendingNotifications()
+        // Again, for what an open quick compose took from the page while this load was on its way, and
+        // for a plain reload, which counts only once it is there.
+        mainLoad.arrived()
+        menuBarPageArrived()
+        quickCompose?.pageLoaded(mainLoad.load(of: view.url, sameOrigin: view.url.map { isSameOrigin($0) } ?? false))
     }
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-        if view === webView { userNavigation = false }
+        guard view === webView else { return }
+        userNavigation = false
+        quickCompose?.pageReady()
     }
 
     func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
@@ -653,7 +699,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         userNavigation = false
         let failure = error as NSError
         guard !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled),
-              !(failure.domain == "WebKitErrorDomain" && failure.code == 102), !showingLoadError else { return }
+              !(failure.domain == "WebKitErrorDomain" && failure.code == 102) else { return }
+        // A load cancelled by the one that takes its place is not among these. A relaunch that failed
+        // confirmed no sign-in, so quick compose drops the account.
+        if let load = mainLoad.failed() {
+            menuBarLeft()
+            quickCompose?.pageLoaded(load)
+        }
+        guard !showingLoadError else { return }
         showingLoadError = true
         let alert = NSAlert()
         alert.messageText = "Threebot could not load"

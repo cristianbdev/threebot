@@ -2,6 +2,7 @@ import { createElement, memo, useMemo } from "react";
 import { mentionSegments } from "../../../server/mention-rules.mts";
 import { BotMention } from "./BotMention";
 import { optionalView } from "./optionalView";
+import { addressDirection } from "./SafeMarkdownLink";
 import { EXTERNAL_LINK_REL, findMessageLinks, messagePieces } from "../lib/messageLinks";
 import type { Bot } from "../lib/types";
 import { useApp } from "../store";
@@ -39,7 +40,7 @@ export const UserMessageText = memo(function UserMessageText({ text, muted = fal
       {pieces.map((piece, index) => {
         if (piece.kind === "link") {
           return (
-            <a key={index} className="message-link" href={piece.href} target="_blank" rel={EXTERNAL_LINK_REL} title={piece.text === piece.address ? undefined : piece.href}>
+            <a key={index} className="message-link" href={piece.href} target="_blank" rel={EXTERNAL_LINK_REL} title={piece.text === piece.address ? undefined : piece.href} dir={addressDirection(piece.text)}>
               {piece.text}
             </a>
           );

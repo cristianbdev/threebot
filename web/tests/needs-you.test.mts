@@ -70,6 +70,27 @@ const button = (name) => [...document.querySelectorAll("button")].find((el) => e
 const click = async (el) => { assert.ok(el, "control exists"); await act(async () => el.click()); };
 const key = (k) => act(async () => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
+// One empty-state pattern: a decorative icon beside muted text, inline at the start of a list.
+const emptyStates = () => [...host.querySelectorAll("[data-empty-state]")] as HTMLElement[];
+const assertQuietEmpty = (el: HTMLElement, text: string) => {
+  assert.equal(el.textContent, text);
+  assert.equal(el.dataset.emptyState, "compact", `${text} sits at the start of its list, not centered`);
+  assert.ok(el.classList.contains("text-muted") && !el.classList.contains("text-fg"), `${text} is muted`);
+  const icon = el.firstElementChild;
+  assert.equal(icon?.getAttribute("aria-hidden"), "true", "the icon is decorative");
+  assert.ok(icon?.querySelector("svg"), "an icon renders");
+};
+
+test("with no Bots, the Rooms and Bots empty states share one layout and Rooms does not suggest group chat", async () => {
+  useApp.setState({ bots: {}, rooms: {} });
+  await render(Sidebar, { wide: false }, []);
+  const states = emptyStates();
+  assert.deepEqual(states.map((el) => el.textContent), ["No rooms yet", "No Bots yet."]);
+  for (const el of states) assertQuietEmpty(el, el.textContent);
+  assert.ok(!host.textContent.includes("group chat"), "no group chat suggestion without Bots to invite");
+  assert.ok(button("Create your first Bot") && button("Browse Templates"), "both first-run actions stay");
+});
+
 test("the sidebar shows Needs you with the live count only while something waits, and opens Work", async () => {
   await render(Sidebar, { wide: false }, rows);
   const work = button("Work");
@@ -277,6 +298,12 @@ test("phone header CSS: one 72px row that wraps, 44px targets, and no fixed clea
   assert.match(rule(mobile, ".mobile-home .mobile-work"), /min-height:\s*44px/);
   assert.match(rule(grokbot, 'html[data-ui-style="grokbot"] .mobile-home .sidebar-header > .mobile-work'), /min-height:\s*44px/, "the grokbot theme's 30px desktop header buttons don't shrink Work");
   assert.doesNotMatch(grokbot, /\.mobile-home \.sidebar-header\s*\{[^}]*height:\s*\d+px/);
+  for (const [css, selector] of [[threebot, ".mobile-home .bot-section-title"], [grokbot, 'html[data-ui-style="grokbot"] .mobile-home .bot-section-title']]) {
+    const title = rule(css, selector);
+    assert.match(title, /height:\s*44px/, "phone section headers have a full touch row");
+    assert.match(title, /padding:\s*0 \d+px;/, "block padding would shrink the full-height Rooms button");
+  }
+  assert.match(rule(threebot, ".mobile-home .room-list button[aria-expanded]"), /min-height:\s*44px/, "nested Room sections are touch targets too");
   // The desktop sidebar header and the iPhone safe area (the root pads it) are untouched.
   assert.match(layout, /\.sidebar-header \{ height: 60px; padding-inline: 16px; \}/);
   assert.doesNotMatch(header, /safe-area/);
@@ -316,6 +343,34 @@ test("Work filters by group with counts, and j/k move between rows", async () =>
   await render(WorkPage, {}, rows.filter((row) => row.group !== "needs"));
   await click(button("Needs you 0"));
   assert.match(host.textContent, /Nothing needs you\./);
+});
+
+test("Work gives inline requests the row width and keeps verified actions outside the thread link", async () => {
+  const style = document.createElement("style");
+  style.textContent = await readFile(join(src, "components/Work.css"), "utf8");
+  document.body.append(style);
+  const question = { ...approvalItem("other"), type: "user_input_request", questions: [
+    { id: "day", question: "Which day?", options: [{ label: "Tuesday" }, { label: "Thursday" }] },
+  ] };
+  useApp.setState({ threadData: { ...useApp.getState().threadData, other: {
+    loaded: true, items: { "other-item": question }, requests: { "other-request": { ...pending("other"), kind: "user_input" } },
+  } } });
+  await render(WorkPage, {}, rows);
+  const prompt = document.querySelector('[data-question-status="pending"]');
+  assert.ok(prompt?.querySelector("button"));
+  assert.equal(getComputedStyle(prompt).maxWidth, "none");
+  assert.equal(getComputedStyle(prompt).boxShadow, "none");
+  const seal = document.querySelector('[data-threebot-seal="verified"][data-request-kind="approval"]');
+  assert.ok(seal);
+  const card = seal.parentElement;
+  assert.ok(card.querySelector("[data-approval-actions]"));
+  assert.equal(card.closest("a"), null);
+  assert.equal(getComputedStyle(card).maxWidth, "none");
+  assert.equal(getComputedStyle(card).boxShadow, "none");
+  assert.equal(getComputedStyle(seal).backgroundColor, "transparent");
+  const inner = card.querySelector(":scope > .bg-card-inner");
+  if (inner) assert.equal(getComputedStyle(inner).backgroundColor, "transparent");
+  assert.equal(getComputedStyle(button("Idle 0").querySelector("span")).fontVariantNumeric, "tabular-nums");
 });
 
 test("approvals are answered inline from the inbox", async () => {

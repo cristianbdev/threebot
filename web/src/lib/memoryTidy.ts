@@ -1,5 +1,6 @@
 import type { TidyFrequency } from "./memory";
 import type { Bot, ScheduledTask } from "./types";
+import type { TranslateFn } from "../i18n";
 
 /** The title T3 stores for the routine; the link is normally the id in bot.json. */
 export const MEMORY_TIDY_TITLE = "Tidy memory";
@@ -21,4 +22,24 @@ export function tidyState(task: ScheduledTask | undefined): TidyState {
   if (Array.isArray(days) && days.length === 1 && days[0] === 1) return "weekly";
   if (!Array.isArray(days) || days.length === 0 || days.length === 7) return "nightly";
   return "custom";
+}
+
+const TIME_OF_DAY = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+/** Valid HH:MM time from a tidy routine's schedule (normalizing H:MM), or null when missing/non-fixed. */
+export function tidyScheduleTime(schedule: unknown): string | null {
+  if (!schedule || typeof schedule !== "object") return null;
+  const s = schedule as { type?: unknown; timeOfDay?: unknown };
+  if (s.type !== undefined && s.type !== "fixed_time") return null;
+  if (typeof s.timeOfDay !== "string") return null;
+  const match = TIME_OF_DAY.exec(s.timeOfDay.trim());
+  return match ? `${match[1]!.padStart(2, "0")}:${match[2]}` : null;
+}
+
+export function tidyScheduleText(state: TidyState, task: ScheduledTask | undefined, t: TranslateFn): string {
+  const time = tidyScheduleTime(task?.schedule);
+  if (state === "weekly") return time ? t("bots.memory.tidyScheduleWeekly", { time }) : t("bots.memory.tidyScheduleWeeklyNoTime");
+  if (state === "nightly") return time ? t("bots.memory.tidyScheduleNightly", { time }) : t("bots.memory.tidyScheduleNightlyNoTime");
+  if (state === "custom") return t("bots.memory.tidyScheduleCustom");
+  return t("bots.memory.tidyScheduleOff");
 }

@@ -14,6 +14,54 @@ the gateway this app started. T3 Code has its own lifecycle. Use **Open at
 Login** to start the app when signing into macOS. **Show Host Log** opens
 the location of `~/.threebot/logs/mac-host.log`.
 
+## Quick compose from the menu bar
+
+Click the menu bar icon, or press Control-Shift-Space anywhere, to message a
+Bot without opening the window. Right-click the icon for the menu, where
+**Global Shortcut** changes or turns off the shortcut. It needs no Accessibility
+permission.
+
+Your Bots stand in the order of the sidebar: the main Bot, the pinned ones, then
+the rest. The popover opens on the first pinned Bot (else the main Bot). Click
+another one, press Command-1 to Command-9, or use Tab or, with nothing typed,
+the left and right arrow keys. When they do not all fit, the unpinned Bots with
+something new come before the quiet ones. A thought bubble means a Bot is
+working, a dot a new reply, a mark that it needs you or failed, and closed eyes
+that it is idle. Reduce Motion keeps them still, and Reduce Transparency swaps
+the glass for solid backgrounds.
+
+Type and press Return (Shift-Return adds a line). The message goes to the Bot's
+main conversation, and its chat opens below so you see the reply as it is
+written. **Recent chat**, a click on the chosen Bot, the down arrow or a swipe
+down opens the chat as well; the up arrow, a swipe up or Escape closes it. Then
+Escape or another swipe up closes the popover. Each Bot keeps its own draft. The arrow button in the top right corner
+shows the Bot in the window. Use the window to attach files or to switch to
+a backup model automatically when the current model runs out of usage.
+Quick Compose sends with the current model.
+
+Keep the popover open until the message has left the composer: closing it, or
+being offline, sends nothing later. A message that did not go through stays in
+the composer, and sending it again never delivers it twice. If the Bot moved to
+another conversation or computer in between, the popover says so first and sends
+nothing until you press Send again.
+
+The icon's badge counts the Bots with a new reply or a question for you, as the
+page's title does (`(3) Threebot`). A reply you read in the popover is read in
+the window and on your other devices too. The page does not count the Bot open in
+its own window; while the window is hidden, that Bot's notification counts
+instead, so it needs notifications to be on.
+
+The popover uses the signed-in Threebot page for Bot lists, chats and sends.
+Its connection opens and closes with the popover. Statuses cover the Bots on
+the chosen Bot's computer. The app reads the page's cookies to load avatars
+and check whether the sign-in has changed. If a request is refused, Quick
+Compose hides your drafts and checks the Bot list once more when it can
+verify the same session. If the check fails because the server is offline,
+reopen the popover to try again. Press Send again to retry the message.
+Without a recognizable session, drafts survive normal popover openings
+within the same page, but a page reload or sign-in refusal clears them.
+Signing out, switching servers or stopping hosting clears the popover's Bots, drafts and chats.
+
 ## Pair an iPhone
 
 1. On the Mac choose **Threebot → Pair iPhone**.

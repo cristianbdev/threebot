@@ -40,12 +40,13 @@ after(async () => { for (const channel of channels) { channel.port1.close(); cha
 
 const bot = { slug: "alpha", name: "Alpha", mainThreadId: "t-alpha" };
 const revision = (text: string) => `r${text.length}:${text.slice(-8)}`;
-let root, host, disk, puts, tidies, notes;
+let root, host, disk, puts, tidies, notes, tidySchedule;
 beforeEach(() => {
   useApp.setState({ tasks: [] });
   disk = { bot: "# Alpha memory\n\n## People\n- **Ana** runs payroll.\n", shared: "", instructionsSize: undefined as { file: string; bytes: number; warnAt: number; cutAt?: number; clipped?: string[] } | undefined };
   puts = [];
   tidies = [];
+  tidySchedule = {};
   notes = {};
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     if (/^\/api\/bots\/[^/]+\/memory\/notes$/u.test(String(url))) return new Response(JSON.stringify({ notes: Object.keys(notes) }), { status: 200 });
@@ -56,7 +57,7 @@ beforeEach(() => {
     if (String(url) === "/api/memory/tidy") {
       const body = JSON.parse(String(init.body));
       tidies.push(body);
-      return new Response(JSON.stringify({ frequency: body.frequency, task: { id: "task-1", enabled: body.frequency !== "off", threadId: null, schedule: {} } }), { status: 200 });
+      return new Response(JSON.stringify({ frequency: body.frequency, task: { id: "task-1", enabled: body.frequency !== "off", threadId: null, schedule: tidySchedule } }), { status: 200 });
     }
     if (init.method === "PUT") {
       const body = JSON.parse(String(init.body));
@@ -699,4 +700,19 @@ test("the Memory tab and its editor render in zh-CN", async () => {
   assert.match(section("Alpha")?.textContent ?? "", /草稿 · 新会话自动加载/);
   assert.ok(button("保存", section("Alpha")!));
   assert.ok(button("取消", section("Alpha")!));
+});
+
+test("the tidy schedule and its notice show the routine's own time in zh-CN, and no placeholder without one", async () => {
+  const task = (schedule) => ({ id: "task-9", title: "Tidy memory", projectId: "p-alpha", enabled: true, threadId: "t-tidy", schedule: { type: "fixed_time", ...schedule } });
+  useApp.setState({ tasks: [task({ timeOfDay: "04:12" })] });
+  await act(async () => {
+    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(MemoryTab, { bot: { ...bot, projectId: "p-alpha" } })));
+  });
+  await settle();
+  assert.match(host.textContent ?? "", /每晚 04:12 · 在独立对话中运行/);
+  await click(button("每周"));
+  assert.equal(useApp.getState().toast?.message ?? useApp.getState().toast, "将于每周一自动整理");
+  tidySchedule = { type: "fixed_time", timeOfDay: "3:47", weekdays: [1] };
+  await click(button("每周"));
+  assert.equal(useApp.getState().toast?.message ?? useApp.getState().toast, "将于每周一 03:47 自动整理");
 });

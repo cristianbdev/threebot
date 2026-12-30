@@ -6,7 +6,7 @@ import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { appendPrompt } from "../lib/chatDrafts";
 import { memoryApi, type MemoryFile, type MemoryFiles, type TidyFrequency } from "../lib/memory";
 import { measureMemorySnapshot, type MemoryProximity, type MemoryScope, type MemorySnapshotStats, type MemoryTruncation } from "../../../shared/memory-snapshot.mts";
-import { findTidyTask, tidyState, type TidyState } from "../lib/memoryTidy";
+import { findTidyTask, tidyScheduleText, tidyScheduleTime, tidyState } from "../lib/memoryTidy";
 import { saveRoutineModel, setRoutineModel } from "../lib/routines";
 import { modelSelectionsEqual } from "../lib/botModel";
 import { threadKey } from "../lib/t3";
@@ -19,19 +19,6 @@ import type { Bot, ModelSelection } from "../lib/types";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
-
-function localizedTidySchedule(state: TidyState, t: TranslateFn): string {
-  const schedule = state === "weekly"
-    ? t("bots.memory.tidyScheduleWeekly")
-    : state === "nightly"
-      ? t("bots.memory.tidyScheduleNightly")
-      : state === "custom"
-        ? t("bots.memory.tidyScheduleCustom")
-        : t("bots.memory.tidyScheduleOff");
-  return state !== "off" && state !== "custom"
-    ? t("bots.memory.tidyOwnConversation", { schedule })
-    : schedule;
-}
 
 /** Details › Memory: the Bot's memory file and the shared one, as Markdown that both of you edit. */
 export function MemoryTab({ bot }: { bot: Bot }) {
@@ -115,8 +102,15 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     if (tidyBusy || modelBusy) return;
     setTidyBusy(next);
     try {
-      await memoryApi.tidy(bot.slug, next);
-      toast(next === "off" ? t("bots.memory.tidyOffToast") : next === "weekly" ? t("bots.memory.tidyWeeklyToast") : t("bots.memory.tidyNightlyToast"));
+      const result = await memoryApi.tidy(bot.slug, next);
+      const time = tidyScheduleTime(result.task?.schedule);
+      toast(
+        next === "off"
+          ? t("bots.memory.tidyOffToast")
+          : next === "weekly"
+            ? (time ? t("bots.memory.tidyWeeklyToast", { time }) : t("bots.memory.tidyWeeklyToastNoTime"))
+            : (time ? t("bots.memory.tidyNightlyToast", { time }) : t("bots.memory.tidyNightlyToastNoTime")),
+      );
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : t("bots.memory.tidyScheduleError"));
     } finally { setTidyBusy(null); }
@@ -174,18 +168,18 @@ export function MemoryTab({ bot }: { bot: Bot }) {
 
       <div className="memory-tidy mt-1 rounded-xl border border-line bg-card p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-24 flex-1">
             <div className="text-[13px]">{t("bots.memory.tidyNow")}</div>
             <div className="text-[12px] text-muted">{t("bots.memory.tidyNowDesc", { bot: bot.name })}</div>
           </div>
           <Pill variant="soft" onClick={tidy}><Sparkles size={13} aria-hidden="true" /> {t("bots.memory.tidyAsk", { bot: bot.name })}</Pill>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-24 flex-1">
             <div className="text-[13px]">{t("bots.memory.tidyAuto")}</div>
-            <div className="text-[12px] text-muted">{localizedTidySchedule(frequency, t)}</div>
+            <div className="text-[12px] text-muted">{frequency === "weekly" || frequency === "nightly" ? t("bots.memory.tidyOwnConversation", { schedule: tidyScheduleText(frequency, routine, t) }) : tidyScheduleText(frequency, routine, t)}</div>
           </div>
-          <div role="radiogroup" aria-label={t("bots.memory.tidyFrequencyAria")} className="flex items-center gap-1.5">
+          <div role="radiogroup" aria-label={t("bots.memory.tidyFrequencyAria")} className="flex flex-wrap items-center gap-1.5">
             {(["off", "weekly", "nightly"] as const).map((value) => (
               <Pill key={value} role="radio" aria-checked={frequency === value} variant={frequency === value ? "primary" : "soft"} disabled={Boolean(tidyBusy) || !bot.mainThreadId} onClick={() => void changeTidy(value)} title={!bot.mainThreadId ? t("bots.memory.noMainThread") : undefined}>
                 {value === "off" ? t("bots.memory.tidyOff") : value === "weekly" ? t("bots.memory.tidyWeekly") : t("bots.memory.tidyNightly")}
@@ -194,7 +188,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
           </div>
         </div>
         {routine && <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-24 flex-1">
             <div className="text-[13px]">{t("bots.memory.tidyModel")}</div>
             <p id="tidy-model-note" className="text-[12px] text-muted">{t("bots.memory.tidyModelDesc")}</p>
           </div>

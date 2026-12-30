@@ -29,8 +29,8 @@ function pictureKey(path: string, workspaceRoot: string): string | null {
   return /^[a-z]:/i.test(workspaceRoot) ? file.path.toLowerCase() : file.path;
 }
 
-/** The picture a finished file read opened, or null when the item is anything else. `returned`: T3 keeps a picture the item gave back. */
-export function readImage(item: TurnItem, name: string, input: unknown, returned: boolean, workspaceRoot: string): ReadImage | null {
+/** The picture a finished file read opened, or null when the item is anything else. `returned`: whether T3 keeps a picture the item gave back, asked only for a read picture (it reads the whole output). */
+export function readImage(item: TurnItem, name: string, input: unknown, returned: () => boolean, workspaceRoot: string): ReadImage | null {
   if (item.status !== "completed" || !READ_FILE_TOOL.test(name)) return null;
   // The path T3 resolved stands even when it is one we refuse: the input only names it again, maybe in another spelling.
   const viewed = typeof item.viewedImagePath === "string" && item.viewedImagePath;
@@ -43,7 +43,7 @@ export function readImage(item: TurnItem, name: string, input: unknown, returned
   const alt = file.path.split(/[\\/]/).at(-1)!;
   const key = pictureKey(file.path, workspaceRoot) ?? file.path;
   // A returned picture is drawn as it was then. For one the item viewed, T3 serves the file itself instead.
-  return returned && !viewed
+  return !viewed && returned()
     ? { kind: "tool-output", itemId: item.id, index: 0, alt, key }
     : { ...file, alt, key };
 }

@@ -178,8 +178,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   // null marks an ambiguous key (two command items for one call): such approvals keep their own text.
   const commandInputs = new Map<string, { input: string; title: string | null } | null>();
   for (const item of items) {
+    if (item.type !== "command_execution" || typeof item.input !== "string" || !item.input.trim()) continue;
     const key = commandKey(item);
-    if (item.type === "command_execution" && key && typeof item.input === "string" && item.input.trim()) {
+    if (key) {
       commandInputs.set(key, commandInputs.has(key) ? null : { input: item.input, title: item.title });
     }
   }
@@ -199,6 +200,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const filesSeen = new Set<string>();
   const fillsSeen = new Set<string>();
   const unknownSeen = new Set<string>();
+  // The checklists and pages now in `out`, so a later one finds the row it replaces without reading every row.
+  const checklists: Extract<Entry, { kind: "plan" }>[] = [];
+  const pages = new Map<string, Entry>();
   let peerIds = new Set<string>();
   // The machine the shown thread runs on, by its canonical id when known.
   const senderEnvironmentId = ctx.environmentId ?? ctx.localEnvironmentId ?? null;
@@ -403,19 +407,16 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         // Keep only the latest snapshot for a given checklist (by planId, or within the same run),
         // placed at its latest position so continuing the same checklist in a new turn stays visible.
         const planKey = typeof i.planId === "string" && i.planId ? i.planId : null;
-        const previousIndex = out.findLastIndex(
+        const previousIndex = checklists.findLastIndex(
           (entry) =>
-            entry.kind === "plan" &&
-            entry.item.type === "todo_list" &&
-            ((planKey && entry.item.planId === planKey) ||
-              (!planKey && i.runId && entry.item.runId === i.runId)),
+            (planKey && entry.item.planId === planKey) ||
+            (!planKey && i.runId && entry.item.runId === i.runId),
         );
-        if (previousIndex >= 0) {
-          const [previous] = out.splice(previousIndex, 1);
-          out.push({ kind: "plan", id: previous.id, item: i });
-        } else {
-          out.push({ kind: "plan", id: i.id, item: i });
-        }
+        const previous = previousIndex >= 0 ? checklists.splice(previousIndex, 1)[0] : undefined;
+        if (previous) out.splice(out.lastIndexOf(previous), 1);
+        const checklist = { kind: "plan" as const, id: previous?.id ?? i.id, item: i };
+        checklists.push(checklist);
+        out.push(checklist);
         break;
       }
       case "proposed_plan":
@@ -525,9 +526,12 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           if (i.runId) pageRuns.add(i.runId);
           // One spelling per file, so a re-render replaces its card; Windows paths match case-insensitively.
           const path = (typeof input?.path === "string" && canonicalHostPath(input.path)) || undefined;
-          const previous = path ? out.findIndex((entry) => entry.kind === "page" && entry.artifactPath !== undefined && hostPathKey(entry.artifactPath) === hostPathKey(path)) : -1;
+          const key = path && hostPathKey(path);
+          const shown = key ? pages.get(key) : undefined;
+          const previous = shown ? out.lastIndexOf(shown) : -1;
           const card: Extract<Entry, { kind: "page" }> = { kind: "page", id: previous >= 0 ? out[previous].id : i.id, attachmentId: page.attachmentId, artifactPath: path, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 };
           if (previous >= 0) out[previous] = card; else out.push(card);
+          if (key) pages.set(key, card);
           break;
         }
         if (i.status === "completed") {
@@ -542,7 +546,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           addToolCall(i);
           break;
         }
-        const image = ctx.readImages ? readImage(i, name, input, hasImage(i), ctx.bot.workspaceRoot) : null;
+        const image = ctx.readImages ? readImage(i, name, input, () => hasImage(i), ctx.bot.workspaceRoot) : null;
         if (image) out.push({ kind: "read-images", id: `read-images-${i.id}`, at: i.completedAt ?? i.startedAt ?? i.updatedAt, runId: i.runId ?? null, images: [image] });
         else addToolCall(i);
         break;

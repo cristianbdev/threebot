@@ -555,10 +555,23 @@ function ShellOutputPreview({ output }: { output: string }) {
   const tailId = useId();
   const sliced = useMemo(() => tailShellOutput(output, SHELL_OUTPUT_TAIL_LINES), [output]);
   if (!sliced.totalLines) return null;
+  const t = useT();
+  const showingTail = sliced.truncated && !showFull;
   return (
     <div className="tool-shell-wrap">
-      <pre id={tailId} className="tool-shell-output scroll-thin" dir="ltr" data-output-truncated={sliced.truncated && !showFull ? "true" : "false"}>
-        <code>{showFull || !sliced.truncated ? sliced.full : sliced.tail}</code>
+      <div id={`${tailId}-label`} className="tool-section-label">
+        {showingTail ? t("chat.tools.outputTail", { shown: SHELL_OUTPUT_TAIL_LINES, count: sliced.totalLines }) : t("chat.tools.outputLines", { count: sliced.totalLines })}
+      </div>
+      <pre
+        id={tailId}
+        role="region"
+        tabIndex={0}
+        className="tool-shell-output scroll-thin"
+        dir="ltr"
+        aria-labelledby={`${tailId}-label`}
+        data-output-truncated={showingTail}
+      >
+        <code>{showingTail ? sliced.tail : sliced.full}</code>
       </pre>
       {sliced.truncated && (
         <button
@@ -693,6 +706,7 @@ export const ToolCallGroup = memo(function ToolCallGroup({
   /** True when hydrating an already-painted placeholder slot, to omit the opacity-0 entrance animation. */
   hydrated?: boolean;
 }) {
+  const t = useT();
   const ordered = useMemo(() => orderToolCallsErrorsFirst(entry.calls), [entry.calls]);
   const failedCalls = useMemo(() => ordered.filter((call) => call.status === "failed"), [ordered]);
   const completedCalls = useMemo(() => ordered.filter((call) => call.status !== "failed"), [ordered]);
@@ -718,6 +732,7 @@ export const ToolCallGroup = memo(function ToolCallGroup({
   if (!entry.calls.length) return null;
 
   const primaryCategory = ordered[0].category;
+  const mixedCategories = ordered.some((call) => call.category !== primaryCategory);
   const showMixedErrorSurface = hasErrors && !errorsOnly;
   const showCompleted = expanded && completedCalls.length > 0;
   const showFailedInList = expanded && hasErrors && !showMixedErrorSurface;
@@ -739,6 +754,7 @@ export const ToolCallGroup = memo(function ToolCallGroup({
         <span className="tool-group-icon">
           <CategoryIcon category={primaryCategory} failed={hasErrors} />
         </span>
+        {mixedCategories && <span className="tool-group-count">{t("chat.tools.count", { count: ordered.length })}</span>}
         <span className="tool-group-summary" title={summary}>
           {summary}
         </span>

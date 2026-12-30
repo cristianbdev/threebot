@@ -140,6 +140,9 @@ export type State = {
   selectedThreadId: string | null;
   sidebarDrop?: { target: string; files: File[] };
   exchangeBotSlug: string | null;
+  /** Focus mode: only the conversation shows. `detailsBeforeFocus` is what leaving it puts back. */
+  focusMode: boolean;
+  detailsBeforeFocus: boolean;
   detailsOpen: boolean;
   sidebarCompact: boolean;
   sidebarWidth: number;
@@ -176,6 +179,9 @@ export type State = {
   /** T3 Code's own prompt suggestions. Off, or an older T3 without the setting, means no subscription at all. */
   promptSuggestions: boolean;
 };
+
+const savedFocus = localStorage.getItem("bot.focus") === "1";
+const savedDetails = localStorage.getItem("bot.details") !== "0";
 
 export const useApp = create<State>(() => ({
   runtimeFeatures: { shellOlderSettled: false, threadFind: false, threadResumeCompletionMarker: false, sideChats: false, threadForceStop: false, voiceTranscription: false, freshContext: false, scheduledTaskThreadModes: false, scheduledTaskGateScripts: false, htmlPreviewTheme: false },
@@ -226,8 +232,10 @@ export const useApp = create<State>(() => ({
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,
   exchangeBotSlug: null,
+  focusMode: savedFocus,
+  detailsBeforeFocus: savedDetails,
   // A phone starts with details closed (the shell closes them there anyway), so it never loads them at startup.
-  detailsOpen: localStorage.getItem("bot.details") !== "0" && !(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches),
+  detailsOpen: !savedFocus && savedDetails && !(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches),
   sidebarCompact: localStorage.getItem("bot.sidebar.compact") === "1",
   sidebarWidth: columnWidth("sidebar", localStorage.getItem("bot.sidebar.width")),
   detailsWidth: columnWidth("details", localStorage.getItem("bot.details.width")),

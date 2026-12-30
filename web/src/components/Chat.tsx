@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef } from "react";
 import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps, type UrlTransform } from "react-markdown";
-import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Copy, Download, Globe, Monitor, Ellipsis, Hash, Share2, Sparkles } from "lucide-react";
+import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Copy, Download, Globe, Monitor, Ellipsis, Focus, Hash, Share2, Sparkles } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
@@ -35,7 +35,8 @@ import { isExecutorUrl } from "../lib/executor";
 import { IconButton, Menu, Spinner, type MenuItem } from "./ui";
 import { copyText } from "../lib/t3";
 import { ActivityAvatar } from "./ActivityAvatar";
-import { botMainThreadKey, botReferenceKey, cancelSideChatOpen, canStartFresh, dropInvalidExchange, openDialog, openExchange, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, machineSigns, markVisibleThreadRead, backToThread, selectThread, sendMessage, setDetailsOpen, signsFiles, toast, topicsOf, useApp, useProjectsOn, watchThread } from "../store";
+import { FocusExit } from "./FocusExit";
+import { botMainThreadKey, botReferenceKey, cancelSideChatOpen, canStartFresh, dropInvalidExchange, openDialog, openExchange, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, machineSigns, markVisibleThreadRead, backToThread, selectThread, sendMessage, setDetailsOpen, toggleFocusMode, signsFiles, toast, topicsOf, useApp, useProjectsOn, watchThread } from "../store";
 import { localEnvironment, threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
@@ -53,7 +54,7 @@ import { TopicsButton, TopicsPopover, useTopics } from "./Topics";
 import type { Topic } from "../lib/topics";
 import { MOBILE_LAYOUT_QUERY } from "../lib/layout";
 import { ContextMeter, type ContextUsage } from "./ContextMeter";
-import { detectEmptyTurnFromTranscript } from "../lib/turnRecovery";
+import { detectEmptyTurnFromTranscript, emptyTurnRetryPayload } from "../lib/turnRecovery";
 import type { VerifiedOutputFile } from "./TurnRecovery";
 import { ListenButton, type ListenHighlight } from "./ListenButton";
 import { SnoozeIndefinitelyButton, ThreadTagsBar } from "./ThreadTagsBar";
@@ -71,6 +72,7 @@ import type { PlanMessage as PlanMessageView } from "./PlanMessage";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { UserMessageText } from "./UserMessageText";
 import { EXTERNAL_LINK_REL, safeExternalHref } from "../lib/messageLinks";
+import { addressDirection } from "./SafeMarkdownLink";
 import { initialVisibleCount, useChatScroll } from "../lib/chatScroll";
 import { requestEntryId, requestStatus, secretStatus } from "../lib/runtimeRequests";
 import "../mobile-chat.css";
@@ -145,12 +147,16 @@ function ChatActions({ bot, threadId, topics, archived, offline, entries }: { bo
   const [guestOpen, setGuestOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const focusMode = useApp((s) => s.focusMode);
   const items: MenuItem[] = [
     // Where the header has no room for the Topics button.
     ...(menuPos && topics.length && matchMedia(MOBILE_LAYOUT_QUERY).matches
       ? [{ label: t("chat.topics.buttonLabel", { count: topics.length }), icon: <Hash size={14} />, onSelect: () => setTopicsOpen(true) }]
       : []),
     { label: t("chat.openComputer"), icon: <Monitor size={14} />, onSelect: () => openDialog({ kind: "computer", slug: bot.slug }) },
+    ...(menuPos && !(typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches)
+      ? [{ label: t(focusMode ? "chat.exitFocus" : "chat.enterFocus"), icon: <Focus size={14} />, onSelect: toggleFocusMode }]
+      : []),
     "divider",
     ...(guestShareSupported && threadId && !archived && !offline
       ? [{ label: t("chat.share.guest"), icon: <Share2 size={14} />, onSelect: () => setGuestOpen(true) }]
@@ -289,6 +295,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const timer = window.setTimeout(() => setRoutineRetry((count) => count + 1), 6_000);
     return () => window.clearTimeout(timer);
   }, [laggingRoutineReport, routineRetry, ownRoutineKey]);
+  const focusMode = useApp((s) => s.focusMode);
   const detailsOpen = useApp((s) => s.detailsOpen);
   const dialog = useApp((s) => s.dialog);
   const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
@@ -663,6 +670,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       <span className="sr-only" role="status">{jumpStatus}</span>
       {!embedded && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center gap-2 bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         <div className="chat-header-start flex min-w-max flex-1 items-center">
+          {focusMode && !onBack && <FocusExit />}
           {(onBack || isChild) && (
             <IconButton onClick={isChild ? () => backToThread(bot, isTopic ? null : shell?.lineage.parentThreadId ?? null) : onBack} className="chat-back pointer-events-auto shrink-0" aria-label={isChild && !isTopic ? t("chat.backToParentThread") : t("common.back")}>
               <ChevronLeft size={24} />
@@ -733,7 +741,10 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
                   failed={failed}
                   runId={emptyTurn.runId}
                   disabled={offline}
-                  onRetry={({ idempotencyKey }) => sendMessage(bot.slug, emptyTurn.promptText || "Please try again.", [], threadId, idempotencyKey)}
+                  onRetry={({ idempotencyKey }) => {
+                    const retry = emptyTurnRetryPayload(emptyTurn, threadTarget(threadId).environmentId);
+                    return sendMessage(bot.slug, retry.text, retry.attachments, threadId, idempotencyKey);
+                  }}
                 />
               )}
             </RetryableCard>
@@ -799,7 +810,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           onNotify={toast}
         />
       )}
-      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">{t("chat.archivedReadOnly")}</div> : <ChatComposer key={threadId ?? bot.slug} bot={bot} threadId={threadId} latestRun={latestRun ?? null} citeTo={citeTo} restoreTo={restoreTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat || startingVoiceChat} suppressEntryFocus={suppressEntryFocus} onVoiceChat={async () => {
+      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-fg">{t("chat.archivedReadOnly")}</div> : <ChatComposer key={threadId ?? bot.slug} bot={bot} threadId={threadId} latestRun={latestRun ?? null} citeTo={citeTo} restoreTo={restoreTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat || startingVoiceChat} suppressEntryFocus={suppressEntryFocus} onVoiceChat={async () => {
         if (!threadId || voiceChat || startingVoiceChat || !voiceChatSupported()) return;
         const token = ++voiceChatToken.current;
         setStartingVoiceChat(true);
@@ -1237,7 +1248,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     return <ExecutorConnectCard url={external} name={label} loading={fallbackLink} failed={fallbackLink} />;
   }
   return (
-    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL}>
+    <a className="md-link" href={external} target="_blank" rel={EXTERNAL_LINK_REL} dir={addressDirection(children)}>
       {/^https?:/i.test(external) && <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />}{children}
     </a>
   );

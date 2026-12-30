@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { singleFlight } from "./single-flight.mts";
+import { scheduledTaskIdFromMessageId } from "./thread-meta.mts";
 
 export type UsageSource = "you" | "routine" | "bot";
 export type UsageEntry = { key: string; day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number };
@@ -30,6 +31,7 @@ const LEGACY_ID_MAX = 200;
 const MAX_KEY_LENGTH = 500;
 const HASHED_KEY = /^sha256\.([0-9a-f]{64})\.[0-9a-f]{64}$/;
 const legacyKeys = new WeakMap<UsageEntry, string>();
+const unresolvedSource = new WeakSet<UsageEntry>();
 const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 const cost = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 const nonEmptyString = (value: unknown): string | null => typeof value === "string" && value.length > 0 ? value : null;
@@ -98,8 +100,19 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
     const run = runId ? runOfId.get(runId) : undefined;
     const userMessageId = run ? nonEmptyString(run.userMessageId) : null;
     const message = userMessageId ? messageOfId.get(userMessageId) : undefined;
-    const source: UsageSource = message?.scheduledTaskId != null && typeof message.scheduledTaskId === "string" ? "routine"
-      : message?.createdBy === "agent" || message?.creationSource === "server" ? "bot" : "you";
+    // Trust the triggering message when present; when T3's projection window drops it, recover
+    // routine attribution from `run.userMessageId` (same fallback as thread-meta and routine-history).
+    let source: UsageSource;
+    let sourceFallback = false;
+    if (message) {
+      source = nonEmptyString(message.scheduledTaskId) ? "routine"
+        : message.createdBy === "agent" || message.creationSource === "server" ? "bot" : "you";
+    } else if (scheduledTaskIdFromMessageId(userMessageId)) {
+      source = "routine";
+    } else {
+      source = "you";
+      sourceFallback = true;
+    }
     const reported = Array.isArray(u.models) ? u.models.map(cleanModel).filter((m): m is string => !!m) : [];
     const model = reported.length === 1 ? reported[0] : reported.length > 1 ? "multiple"
       : cleanModel(run?.modelSelection?.model) ?? "unknown";
@@ -114,6 +127,7 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
       cached: count(u.cachedInputTokens), cacheWrite: count(u.cacheCreationTokens),
       output: count(u.outputTokens) + count(u.otherUsage?.outputTokens),
     };
+    if (sourceFallback) unresolvedSource.add(entry);
     if (!plainKey || plainKey.length > MAX_KEY_LENGTH) {
       const legacyId = rawTurnId ? rawTurnId.slice(0, LEGACY_ID_MAX) : `${(attemptId ?? "").slice(0, LEGACY_ID_MAX)}:${completedAt}`;
       const legacyKey = `${threadId.slice(0, LEGACY_ID_MAX)}:${legacyId}`;
@@ -243,14 +257,28 @@ export function createUsageLedger({ file, now = Date.now }: { file: string; now?
       const byKey = new Map(s.entries.map((entry) => [entry.key, entry]));
       const cutoff = new Date(now() - PRUNE_DAYS).toISOString().slice(0, 10);
       const freshEntries = entries.filter((entry) => validEntry(entry) && entry.day >= cutoff);
+      const preservedLegacy = new WeakMap<UsageEntry, UsageEntry>();
       // Supersede obsolete legacy 200-char truncated keys once on first ingestion of a matching hashed entry.
       for (const entry of freshEntries) {
         const legacyKey = legacyKeys.get(entry);
         if (!legacyKey || legacyKey === entry.key || byKey.has(entry.key)) continue;
         const existing = byKey.get(legacyKey);
-        if (existing && sameLegacyTurn(existing, entry)) byKey.delete(legacyKey);
+        if (existing && sameLegacyTurn(existing, entry)) {
+          preservedLegacy.set(entry, existing);
+          byKey.delete(legacyKey);
+        }
       }
-      for (const entry of freshEntries) byKey.set(entry.key, entry);
+      for (const entry of freshEntries) {
+        const existing = byKey.get(entry.key) ?? preservedLegacy.get(entry);
+        // Never downgrade a previously attributed routine/bot turn to "you" or a known model to
+        // "unknown" when a later projection no longer contains its triggering message or run metadata.
+        const keepSource = Boolean(existing && existing.source !== "you" && entry.source === "you" && unresolvedSource.has(entry));
+        const keepModel = Boolean(existing && existing.model !== "unknown" && entry.model === "unknown");
+        const merged = keepSource || keepModel
+          ? { ...entry, ...(keepSource ? { source: existing!.source } : {}), ...(keepModel ? { model: existing!.model } : {}) }
+          : entry;
+        byKey.set(entry.key, merged);
+      }
       // An entry's key is the record that its turn was counted, so it goes when the entry does.
       s.entries = [...byKey.values()].filter((entry) => entry.day >= cutoff);
     },

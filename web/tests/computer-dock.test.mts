@@ -306,6 +306,64 @@ test('on a phone, closing the viewer leaves a quiet way back to the same tab and
   assert.equal(host.querySelector('select').value, 'a', 'the pinned tab comes back with the viewer');
 });
 
+test('the panel reports a live preview only after decode and reserves ownership for a server grant', async () => {
+  mockT3();
+  await openShell();
+  const status = () => host.querySelector('footer [role="status"]').textContent;
+  const socket = sockets.at(-1);
+  assert.match(host.textContent, /Connecting…/);
+  assert.doesNotMatch(status(), /Live/);
+  assert.match(host.querySelector('select').title, /https:\/\/a.test/);
+  await settle(() => socket.onmessage({ data: new Blob(['jpeg']) }));
+  assert.doesNotMatch(status(), /Live/);
+  await settle(() => host.querySelector('.computer-screen img').onload());
+  assert.match(status(), /Watching.*Live/);
+  await settle(() => useApp.setState({ threads: { thread: { id: 'thread', pendingRuntimeRequest: { id: 'question', kind: 'user_input', blocking: true } } },
+    threadData: { thread: { items: { card: { type: 'user_input_request', requestId: 'question', questions: [{ id: 'login', question: 'Sign in to continue', options: [] }] } } } } }));
+  assert.match(status(), /Needs you/);
+  assert.equal(sockets.length, 1);
+  await settle(() => button('Take control').click());
+  assert.match(status(), /Requesting control/);
+  const controller = sockets.at(-1);
+  await settle(() => controller.receive({ type: 'control', controller: 'you', canOperate: true }));
+  assert.equal(status(), "You're in control");
+  await settle(() => controller.onclose({ code: 1006 }));
+  assert.match(status(), /Disconnected/);
+  assert.equal(host.querySelector('[data-controlling]'), null);
+  assert.ok(button('Reconnect browser'));
+});
+
+test('the full-screen viewer recovers from a failed listing and opens a tab from empty', async () => {
+  narrow = true;
+  mockT3([]);
+  const first = deferred();
+  let lists = 0;
+  let opened = null;
+  t3.call = async tag => {
+    if (tag === 'preview.open') { opened = tab(opened ? 'b' : 'a'); return opened; }
+    assert.equal(tag, 'preview.list');
+    if (++lists === 1) return first.promise;
+    return { sessions: opened ? [opened] : [], revision: lists, serverEpoch: 'server-a' };
+  };
+  await openShell();
+  assert.match(host.textContent, /Checking browser/);
+  await settle(() => first.reject(new Error('unformatted RPC failure')));
+  assert.match(host.querySelector('[role="alert"]').textContent, /Browser unavailable/);
+  assert.match(host.querySelector('.computer-notice p').textContent, /unformatted RPC failure/);
+  await settle(() => button('Retry').click());
+  assert.match(host.textContent, /No browser tabs open/);
+  await settle(() => button('Open browser').click());
+  assert.equal(interactiveParam(sockets.at(-1)), 'false');
+  await settle(() => sockets.at(-1).onclose({ code: 4404 }));
+  assert.match(host.textContent, /This page was closed/);
+  assert.ok(button('Take control').disabled);
+  const reopen = host.querySelector('.computer-notice button');
+  assert.equal(reopen.textContent, 'Open browser tab');
+  await settle(() => reopen.click());
+  assert.equal(tabParam(sockets.at(-1)), 'b');
+  assert.equal(button('Take control').disabled, false);
+});
+
 test('a dropped feed reconnects while watching, keeps the last frame, and stops when the page is hidden', async () => {
   const screen = document.createElement('div'); document.body.append(screen); const screenRoot = createRoot(screen);
   try {

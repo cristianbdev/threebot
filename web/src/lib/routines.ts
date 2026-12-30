@@ -1,5 +1,7 @@
 import { environmentT3, uuid } from "./t3";
-import type { MessageKey, TranslateFn } from "../i18n";
+import type { LocaleMeta, MessageKey, TranslateFn } from "../i18n";
+import { createTranslator } from "../../../shared/i18n/format.mts";
+import { en } from "../../../shared/i18n/en.mts";
 import { botScopedKey } from "./botThreads";
 import { tagTask } from "./remoteTasks";
 import { ROUTINE_THREAD_PREFIX } from "./routineAlerts";
@@ -9,6 +11,9 @@ import { modelSelectionsEqual } from "./botModel";
 import { chatModelFrom, nonempty, record, reportedRoutineRunStatus, string, threadMode, type ThreadMode } from "./routineBasics";
 export { chatModelFrom, isRoutineRunning, reportedRoutineRunStatus, routineHistory, threadMode, type RoutineHistoryRow, type ScheduledRunStatusFields, type ThreadMode } from "./routineBasics";
 import type { GateTestResult } from "../../../shared/routine-advanced.mts";
+
+/** For callers with no language of their own. */
+const english = createTranslator("en", en);
 
 /**
  * True when a one-shot routine has already run, disabled itself, and has nothing actionable left
@@ -25,6 +30,17 @@ export function isCompletedOneShotRoutine(
   const reported = reportedRoutineRunStatus(task);
   if (reported === "queued" || reported === "running" || task.lastRunStatus === "failed") return false;
   return true;
+}
+
+export const FREQUENT_CONTINUE_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * True when a routine continues its conversation on a short interval (<= 6h), where each run
+ * re-reads a growing history and can quietly accumulate token usage over time.
+ */
+export function isFrequentContinueRoutine(task: Pick<ScheduledTask, "threadId" | "threadMode" | "schedule">): boolean {
+  if (threadMode(task) !== "continue" || task.schedule.type !== "interval") return false;
+  return typeof task.schedule.everyMs === "number" && Number.isFinite(task.schedule.everyMs) && task.schedule.everyMs > 0 && task.schedule.everyMs <= FREQUENT_CONTINUE_MAX_MS;
 }
 
 export type WorkspaceStrategy = { type: "root"; branch?: string } | { type: "existing_worktree"; worktreePath: string; branch?: string } | { type: "worktree"; baseRef: string; branch?: string; startFromOrigin?: boolean };
@@ -162,7 +178,7 @@ export function routineScheduleDraft(schedule: RoutineScheduleInput): RoutineSch
  * The form's draft as a schedule. Strict about a new value, exact about one the routine already has,
  * so an inherited interval under a minute, an all-days week or an untouched date stays untouched.
  */
-export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: RoutineScheduleInput): RoutineSchedule {
+export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: RoutineScheduleInput, t: TranslateFn = english): RoutineSchedule {
   if (draft.type === "interval") {
     // An untouched inherited interval (even sub-second or under a minute) stays exactly as T3 stored it.
     if (stored.type === "interval") {
@@ -170,23 +186,23 @@ export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: Ro
       if (baseline.type === "interval" && baseline.unit === draft.unit && baseline.amount === draft.amount.trim()) return stored;
     }
     const amount = Number(draft.amount.trim());
-    if (!/^\d+$/.test(draft.amount.trim()) || !Number.isSafeInteger(amount) || amount < 1) throw new Error("Enter a whole number of at least 1.");
+    if (!/^\d+$/.test(draft.amount.trim()) || !Number.isSafeInteger(amount) || amount < 1) throw new Error(t("bots.routines.scheduleWholeNumberError"));
     const everyMs = amount * UNIT_MS[draft.unit];
-    if (!Number.isSafeInteger(everyMs)) throw new Error("Enter a whole number of at least 1.");
+    if (!Number.isSafeInteger(everyMs)) throw new Error(t("bots.routines.scheduleWholeNumberError"));
     if (stored.type === "interval" && stored.everyMs === everyMs) return stored;
-    if (everyMs < 60_000) throw new Error("Choose an interval of at least 1 minute.");
+    if (everyMs < 60_000) throw new Error(t("bots.routines.scheduleMinIntervalError"));
     return { type: "interval", everyMs };
   }
   if (draft.type === "fixed_time") {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.timeOfDay)) throw new Error("Choose a valid time.");
-    if (!draft.weekdays.length) throw new Error("Choose at least one day.");
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.timeOfDay)) throw new Error(t("bots.routines.scheduleTimeError"));
+    if (!draft.weekdays.length) throw new Error(t("bots.routines.chooseOneDay"));
     const weekdays = [...new Set(draft.weekdays)].sort((a, b) => a - b);
     return weekdays.length === everyDay.length ? { type: "fixed_time", timeOfDay: draft.timeOfDay } : { type: "fixed_time", timeOfDay: draft.timeOfDay, weekdays };
   }
   if (stored.type === "once" && draft.local === localDateTime(stored.runAt)) return stored;
   const date = draft.local ? new Date(draft.local) : new Date(Number.NaN);
-  if (Number.isNaN(date.getTime())) throw new Error("Choose a valid date and time.");
-  if (date.getTime() <= Date.now()) throw new Error("Choose a date and time in the future.");
+  if (Number.isNaN(date.getTime())) throw new Error(t("bots.routines.scheduleDateTimeError"));
+  if (date.getTime() <= Date.now()) throw new Error(t("bots.routines.scheduleFutureError"));
   return { type: "once", runAt: localOffsetIso(date) };
 }
 /** Whether two schedules say the same thing to T3, including an omitted every-day list and an offset spelling. */
@@ -270,16 +286,15 @@ export type RoutineDetailsPatch = { title?: string; prompt?: string; schedule?: 
  * different field in the meantime survives. A change to the very field being edited is refused, not
  * overwritten: the caller keeps the draft and says so.
  */
-export async function updateRoutineDetails(task: ScheduledTask, patch: RoutineDetailsPatch): Promise<RoutineTask> {
+export async function updateRoutineDetails(task: ScheduledTask, patch: RoutineDetailsPatch, t: TranslateFn = english): Promise<RoutineTask> {
   if (patch.title === undefined && patch.prompt === undefined && patch.schedule === undefined && patch.fallbackModels === undefined && patch.gateScript === undefined) throw new Error("There is nothing to save.");
   const stored = parseRoutineTask(task);
   const latest = useApp.getState().tasks.find((t) => sameTask(t, task)) ?? task;
   const current = parseRoutineTask(latest);
-  const conflict = (what: string) => new Error(`This routine’s ${what} changed somewhere else while you were editing. Your draft is still here; review it and save again.`);
-  if (patch.title !== undefined && current.title !== stored.title) throw conflict("name");
-  if (patch.prompt !== undefined && current.prompt !== stored.prompt) throw conflict("instructions");
-  if (patch.schedule !== undefined && !routineScheduleSame(current.schedule, stored.schedule)) throw conflict("schedule");
-  if (patch.gateScript !== undefined && (current.gateScript ?? null) !== (stored.gateScript ?? null)) throw conflict("gate script");
+  if (patch.title !== undefined && current.title !== stored.title) throw new Error(t("bots.routines.conflictName"));
+  if (patch.prompt !== undefined && current.prompt !== stored.prompt) throw new Error(t("bots.routines.conflictInstructions"));
+  if (patch.schedule !== undefined && !routineScheduleSame(current.schedule, stored.schedule)) throw new Error(t("bots.routines.conflictSchedule"));
+  if (patch.gateScript !== undefined && (current.gateScript ?? null) !== (stored.gateScript ?? null)) throw new Error(t("bots.routines.conflictGateScript"));
   return saveThrough(routineSaveInput(current, patch), latest.environmentId);
 }
 /** Runs keep posting in the same thread; a fresh session drops the earlier conversation from the model's context. Needs T3's `scheduledTaskThreadModes`. */
@@ -326,6 +341,9 @@ const INTERVAL_UNITS = [
   [60000, "minute", "bots.routines.scheduleEveryMinutes"],
   [1000, "second", "bots.routines.scheduleEverySeconds"],
 ] as const;
+
+/** English keeps the browser's regional date format (day first, 24-hour); other languages format in their own. */
+export const dateLocale = (meta: Pick<LocaleMeta, "code" | "bcp47">) => (meta.code === "en" ? undefined : meta.bcp47);
 
 export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto", t?: TranslateFn, locale?: string) {
   const s = task.schedule;

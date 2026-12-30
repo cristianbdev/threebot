@@ -18,10 +18,11 @@
 import { constants, promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import { excludePattern, excludePatterns, runGit, writeExcludeBlock, type AdoptedBot, type Git } from "./adopted-bots.mts";
+import { excludePattern, excludePatterns, hideTempFiles, removeTempFiles, runGit, writeExcludeBlock, type AdoptedBot, type Git } from "./adopted-bots.mts";
 import { CANONICAL_SKILL_ROOT, SKILL_ROOTS, SKILLS_MANIFEST_PATH } from "./bot-archive.mts";
 import { parseSkillFrontmatter } from "./bot-skills.mts";
 import { withFileLock } from "./file-lock.mts";
+import { renameWithRetry, TEMP_SUFFIX } from "./fs-safe.mts";
 
 /** The folders the gateway projects canonical skills into. Each is read by at least one harness. */
 export const PROJECTION_ROOTS = [".agents/skills", ".claude/skills"] as const;
@@ -193,22 +194,10 @@ async function readManifest(workspaceRoot: string): Promise<{ manifest: SkillMan
   return manifest ? { manifest, error: false } : { manifest: emptyManifest(), error: true };
 }
 
-/** Windows briefly refuses to replace a file another process holds, as in `gateway.mts`'s `writeJson`. */
-async function renameWithRetry(from: string, to: string) {
-  for (let attempt = 1; ; attempt++) {
-    try { await fs.rename(from, to); return; }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
-  }
-}
-
 /** Replaces a file in one step: a reader sees the old bytes or the new ones, never half of either. */
 async function writeFileAtomic(file: string, bytes: Buffer | string, mode = 0o644) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`);
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}${TEMP_SUFFIX}`);
   try {
     await fs.writeFile(temp, bytes, { flag: "wx", mode });
     await renameWithRetry(temp, file);
@@ -765,6 +754,7 @@ async function runSync({ workspaceRoot, adopted, git, appDir, sharedSlugs, disab
     return { ...state, manifestError: true, managedPaths: [], summary };
   }
   const manifest = read.manifest;
+  if (adopted?.git) await hideTempFiles(adopted.git.exclude, adopted.slug).catch(() => {});
   const tracked = await trackedLookup(workspaceRoot, adopted, effectiveSkills(read).length > 0 || Object.keys(manifest.projections).length > 0, git);
   const createdDirs = new Set(manifest.createdDirs);
   // Every destination a readable skill still wants: a copy that is not written here is never treated as obsolete.
@@ -1165,6 +1155,7 @@ export async function cleanupAdoptedSkills({ entry, git, appDir }: { entry: Adop
     const tracked = await trackedLookup(workspace, entry, destinations.length > 0, git);
     const removed: string[] = [];
     const preserved: string[] = [];
+    await removeTempFiles(workspace, destinations);
     for (const dest of destinations.sort()) {
       const projection = manifest.projections[dest];
       // A file the user already had stays with them; only the tracking entry goes.

@@ -7,6 +7,7 @@ import { needsYouCount } from "../lib/workOverview";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Avatar } from "./Avatar";
+import { EmptyState } from "./EmptyState";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { ChatLimits } from "./ChatLimits";
 import { chatModelFrom } from "../lib/routineBasics";
@@ -415,7 +416,7 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
                   className={clsx("pinned-bot flex w-[76px] flex-col items-center gap-1.5 rounded-2xl pt-2.5 pb-2 transition-colors", selected === b.slug ? "bg-active" : "hover:bg-hover")}
                 >
                   <span className="relative">
-                    <ActivityAvatar threadId={b.mainThreadId} status={st} quietWaiting={wide} shape={b.shape} color={b.color} material={b.material} picture={b.avatarImage} petdex={b.avatarPetdex} animation={b.avatarAnimation} size={wide ? 52 : 60} role={role} />
+                    <ActivityAvatar keepFace threadId={b.mainThreadId} status={st} quietWaiting={wide} shape={b.shape} color={b.color} material={b.material} picture={b.avatarImage} petdex={b.avatarPetdex} animation={b.avatarAnimation} size={wide ? 52 : 60} role={role} />
                     {dot && <SemanticDot dot={dot} className="absolute -top-0.5 -right-0.5" />}
                   </span>
                   <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">{b.name}{role && <span className="pinned-role-label block text-[10px] text-muted">{role}</span>}</span>
@@ -450,12 +451,12 @@ export function Sidebar({ wide = false, quiet = false }: { wide?: boolean; quiet
         <RoomsSection large={wide} />
 
         {Object.keys(bots).length === 0 && (
-          <div className="px-3 pt-6 text-center text-[13px] text-muted">
-            {t("nav.noBotsYet")}
-            <button onClick={() => openDialog("new-bot")} className="mt-3 block w-full rounded-xl bg-hover py-2 text-fg hover:bg-active">
+          <div className="px-3 pt-4 text-center text-[13px]">
+            <EmptyState compact icon={BotIcon} className="-ms-3">{t("nav.noBotsYet")}</EmptyState>
+            <button onClick={() => openDialog("new-bot")} className="mt-3 block min-h-9 w-full rounded-xl pointer-coarse:min-h-11 bg-hover py-2 text-fg hover:bg-active">
               {t("nav.createFirstBot")}
             </button>
-            <button onClick={() => openDialog("templates")} className="mt-2 block w-full rounded-xl border border-line py-2 text-fg hover:bg-hover">
+            <button onClick={() => openDialog("templates")} className="mt-2 block min-h-9 w-full rounded-xl pointer-coarse:min-h-11 border border-line py-2 text-fg hover:bg-hover">
               {t("nav.templates")}
             </button>
           </div>

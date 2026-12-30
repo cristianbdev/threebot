@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, LoaderCircle, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { isPermanentAssetError, workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, localAssetUrl, promptly } from "../lib/assetCopies";
 import { copyImage, CopyImageError } from "../lib/copyImage";
+import { saveFileNote, savesByShare, useSaveFile } from "../lib/saveFile";
 import { workspaceFileSnapshot } from "../lib/fileSnapshots";
 import type { LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
+import { useT } from "../i18n";
 import type { ViewerImage } from "./ImageViewer";
+import { ArtifactAction } from "./ArtifactAction";
 import { useCanSign } from "./WorkspaceResource";
 import "./ImageViewer.css";
 
@@ -60,6 +63,9 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<View>(REST);
   const [gesturing, setGesturing] = useState(false);
+  const t = useT();
+  const saving = useSaveFile(`${index} ${image.key}`);
+  const saveNote = saveFileNote(saving.state);
   const [actionError, setActionError] = useState<"unavailable" | "failed" | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied" | "error">("idle");
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -305,12 +311,24 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
   const act = async (mode: "open" | "download") => {
     setActionError(null);
     if (!image.resource) { if (image.src) window.open(image.src, "_blank", "noopener,noreferrer"); return; }
+    const target = mode === "download" ? image.download ?? image.resource : image.resource;
+    const name = image.name ?? image.alt ?? "image";
+    if (mode === "download" && savesByShare()) {
+      let gone = false;
+      const finished = await saving.save(name, (signal) => resourceUrl(image, target, scopeThreadId, () => !signal.aborted && canSignRef.current).catch((error) => {
+        gone = !signal.aborted && error instanceof SnapshotUnavailableError;
+        throw error;
+      }));
+      // The save's own outcome replaces the failure of an Open original that was still running.
+      if (finished) setActionError(gone ? "unavailable" : null);
+      return;
+    }
     // Open the tab inside the click so pop-up blockers allow it, then point it at the fresh URL.
     const opening = mode === "open" ? { tab: window.open("", "_blank") } : null;
     if (opening) pendingOpens.current.add(opening);
     const cancelled = () => opening !== null && !pendingOpens.current.has(opening);
     try {
-      const url = await resourceUrl(image, mode === "download" ? image.download ?? image.resource : image.resource, scopeThreadId, () => mounted.current && canSignRef.current && !cancelled());
+      const url = await resourceUrl(image, target, scopeThreadId, () => mounted.current && canSignRef.current && !cancelled());
       if (opening) {
         if (cancelled()) return;
         const { tab } = opening;
@@ -318,7 +336,7 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
         return;
       }
       const link = document.createElement("a");
-      link.href = url; link.download = image.name ?? image.alt ?? "image"; link.hidden = true;
+      link.href = url; link.download = name; link.hidden = true;
       document.body.appendChild(link);
       try { link.click(); } finally { link.remove(); }
     } catch (error) {
@@ -353,6 +371,7 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
     }
   };
 
+  const { resource, snapshot } = image;
   const label = image.alt || image.name || "Image";
   return createPortal(
     <div ref={panel} data-bot-modal role="dialog" aria-modal="true" aria-label={`Image viewer: ${label}`} tabIndex={-1} className="image-viewer">
@@ -365,7 +384,12 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
         </div>
         <button type="button" className="image-viewer-button" onClick={() => void copyShown()} aria-label="Copy image" title="Copy image" disabled={state.kind !== "ready" || copyState === "copying"}><Copy size={18} aria-hidden="true" /></button>
         <button type="button" className="image-viewer-button" onClick={() => void act("open")} aria-label="Open original" title="Open original"><ExternalLink size={18} aria-hidden="true" /></button>
-        {image.resource && <button type="button" className="image-viewer-button" onClick={() => void act("download")} aria-label="Download" title="Download"><Download size={18} aria-hidden="true" /></button>}
+        {image.resource && <button type="button" className="image-viewer-button" onClick={() => void act("download")} aria-label={saving.state === "ready" ? undefined : "Download"} aria-busy={saving.state === "saving"} data-ready={saving.state === "ready" || undefined} title="Download">{saving.state === "ready" ? t("common.save") : saving.state === "saving" ? <LoaderCircle size={18} aria-hidden="true" className="motion-safe:animate-spin" /> : <Download size={18} aria-hidden="true" />}</button>}
+        {image.resource && <ArtifactAction className="image-viewer-button" size={18} onOpen={requestClose} artifact={{
+          title: image.name || label, resource: image.resource, scopeThreadId, fileKind: "image",
+          loadSnapshot: snapshot && resource?._tag === "workspace-file" && !resource.threadId.startsWith("environment:")
+            ? () => workspaceFileSnapshot(snapshot.workspaceRoot, snapshot.threadId, snapshot.itemId, resource.path) : undefined,
+        }} />}
         <button type="button" data-viewer-close className="image-viewer-button" onClick={requestClose} aria-label="Close" title="Close"><X size={20} aria-hidden="true" /></button>
       </div>
       {(copyState !== "idle" || copyError) && <p className="image-viewer-status" data-copy={copyState} role={copyState === "error" ? "alert" : "status"}>
@@ -391,7 +415,7 @@ export function ImageViewerModal({ images, initialIndex, onClose, scopeThreadId:
           <button type="button" className="image-viewer-button image-viewer-nav" data-side="next" onClick={() => go(1)} aria-label="Next image" title="Next image"><ChevronRight size={22} aria-hidden="true" /></button>
         </>}
       </div>
-      {(image.alt || actionError) && <p className="image-viewer-caption">{actionError === "unavailable" ? "This file's saved snapshot is no longer available." : actionError ? "Couldn't get the original. Try again." : image.alt}</p>}
+      {(image.alt || actionError || saveNote) && <p role={saveNote ? saving.state === "ready" ? "status" : "alert" : undefined} className="image-viewer-caption">{saveNote && saving.state === "ready" ? t(saveNote) : actionError === "unavailable" ? "This file's saved snapshot is no longer available." : actionError ? "Couldn't get the original. Try again." : saveNote ? t(saveNote) : image.alt}</p>}
     </div>, document.body,
   );
 }

@@ -9,7 +9,7 @@ import { Window } from 'happy-dom';
 import { fileURLToPath } from "node:url";
 
 const window = domWindow(new Window({ url: 'https://bot.example/', settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false } }));
-for (const key of ['window', 'document', 'localStorage', 'location', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'IntersectionObserver', 'ResizeObserver']) globalThis[key] = key === 'window' ? window : window[key];
+for (const key of ['window', 'history', 'document', 'localStorage', 'location', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'IntersectionObserver', 'ResizeObserver']) globalThis[key] = key === 'window' ? window : window[key];
 globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
 const channels = [];
@@ -29,6 +29,7 @@ const bundle = await buildOnce({
       export * from ${JSON.stringify(source('lib/workspaceLinks.ts'))};
       export * from ${JSON.stringify(source('lib/library.ts'))};
       export * from ${JSON.stringify(source('components/WorkspaceResource.tsx'))};
+      export { ArtifactHost } from ${JSON.stringify(source('components/ArtifactHost.tsx'))};
       export { Library } from ${JSON.stringify(source('components/Library.tsx'))};
       export { Chat, MessageContent } from ${JSON.stringify(chat)};
       export { useApp } from ${JSON.stringify(source('store.ts'))};
@@ -49,7 +50,7 @@ try {
   await writeFile(file, entry.code);
   loaded = await import(pathToFileURL(file).href);
 } finally { await rm(temporary, { force: true, recursive: true }); }
-const { libraryAge, libraryGroups, workspaceLinkPath, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, useApp, t3, createElement: h, createRoot, act } = loaded;
+const { libraryAge, libraryGroups, workspaceLinkPath, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, ArtifactHost, useApp, t3, createElement: h, createRoot, act } = loaded;
 const rootPath = '/workspace/bots/example';
 const bot = { slug: 'example', workspaceRoot: rootPath, name: 'Example', mainThreadId: 'main', projectId: 'project', shape: 'blob', color: 'teal' };
 const workspace = { workspaceRoot: rootPath, threadId: 'main' };
@@ -390,6 +391,158 @@ test('a file sheet signs nothing while its machine cannot, then loads once it ca
   assert.equal(signings(), 0);
 });
 
+/** The installed iPhone app: its one window has no way back, so files go to the share sheet. `share` answers each call. */
+async function homeScreenApp(share, run) {
+  const shared = [];
+  const properties = {
+    standalone: true, onLine: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    canShare: () => true, share: async ({ files }) => { shared.push(files[0]); await share(shared.length); },
+  };
+  for (const [key, value] of Object.entries(properties)) Object.defineProperty(navigator, key, { configurable: true, writable: true, value });
+  try { await run(shared); } finally { for (const key of Object.keys(properties)) delete navigator[key]; }
+}
+const download = () => document.querySelector('[aria-label="Download original file"]');
+const fileSheet = (path, extra = {}) => mount(h(WorkspaceResourceViewer, { key: path, resource: { _tag: 'workspace-file', threadId: 'main', path }, title: 'A title', onClose() {}, ...extra }));
+const named = (name) => Object.assign(new Error(name), { name });
+
+test('the iPhone Home Screen app saves a file with the share sheet, freshly signed, instead of leaving the app', async () => {
+  fetchResponse = () => new Response('# Notes', { headers: { 'content-type': 'text/markdown; charset=utf-8' } });
+  await homeScreenApp(async () => {}, async (shared) => {
+    await fileSheet('library/Meeting notes.md');
+    assert.equal(Boolean(document.querySelector('a[target="_blank"]')), false, 'no link that would replace the only window');
+    const signed = calls.length;
+    await click(download());
+    await act(flush);
+    assert.equal(calls.length, signed + 1, 'the URL on screen may have expired');
+    assert.deepEqual(shared.map((file) => [file.name, file.type]), [['Meeting notes.md', 'text/markdown']]);
+    assert.equal(await shared[0].text(), '# Notes');
+    assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
+    await fileSheet('library/page.html');
+    assert.equal(Boolean(download()), false, 'a page still has no download');
+  });
+});
+
+test('outside the iPhone Home Screen app the download stays an ordinary link', async () => {
+  for (const changed of [{ standalone: false }, { standalone: undefined }, { userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36' }]) {
+    await homeScreenApp(async () => {}, async (shared) => {
+      Object.assign(navigator, changed);
+      await fileSheet('library/notes.md');
+      assert.equal(download().tagName, 'A');
+      assert.equal(download().getAttribute('target'), '_blank');
+      assert.deepEqual(shared, []);
+    });
+    await mount(null);
+  }
+});
+
+test('a download that outlives the tap asks for a second one, and closing the share sheet is not an error', async () => {
+  await homeScreenApp(async (attempt) => { throw named(attempt === 1 ? 'NotAllowedError' : 'AbortError'); }, async (shared) => {
+    await fileSheet('library/notes.txt');
+    await click(download());
+    await act(flush);
+    assert.match(document.querySelector('[role="status"]').textContent, /file is ready. Tap Save/);
+    const fetched = fetches.length;
+    await click(button('Save'));
+    assert.equal(fetches.length, fetched, 'the second tap uses the file it already has');
+    assert.equal(shared.length, 2);
+    assert.equal(shared[0], shared[1]);
+    assert.equal(Boolean(document.querySelector('[role="alert"], [role="status"]')), false);
+    assert.ok(download());
+  });
+});
+
+test('a file that cannot be saved says why and leaves the viewer open', async () => {
+  await homeScreenApp(async () => {}, async (shared) => {
+    const refusals: [string, RegExp, () => void][] = [
+      ['expired', /Couldn't save the file/, () => { fetchResponse = () => new Response('Expired', { status: 403 }); }],
+      ['a sign-in page', /Couldn't save the file/, () => { fetchResponse = () => new Response('<title>Sign in</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }); }],
+      ['part of the file', /Couldn't save the file/, () => { fetchResponse = () => new Response('par', { status: 206 }); }],
+      ['a dropped request', /Couldn't save the file/, () => { fetchResponse = () => Promise.reject(named('AbortError')); }],
+      ['offline', /Couldn't save the file/, () => { Object.assign(navigator, { onLine: false }); }],
+      ['too big', /can't be saved from the Home Screen app/, () => { Object.assign(navigator, { onLine: true }); fetchResponse = () => new Response('x', { headers: { 'content-length': String(200 * 1024 * 1024) } }); }],
+      ['too big under a malformed size', /can't be saved from the Home Screen app/, () => {
+        const chunk = new Uint8Array(1024 * 1024);
+        let sent = 0;
+        fetchResponse = () => new Response(new ReadableStream({ pull(stream) { if (sent++ < 101) stream.enqueue(chunk); else stream.close(); } }), { headers: { 'content-length': '5, 5' } });
+      }],
+      ['not shareable', /can't be saved from the Home Screen app/, () => { fetchResponse = () => new Response('x'); navigator.canShare = () => false; }],
+    ];
+    await fileSheet('library/notes.txt');
+    for (const [name, message, arrange] of refusals) {
+      arrange();
+      await click(download());
+      await settled(() => download().getAttribute('aria-busy') === 'false');
+      assert.match(document.querySelector('[role="alert"]')?.textContent ?? 'no message', message, name);
+      assert.ok(document.querySelector('pre'), `${name}: the file stays on screen`);
+    }
+    Object.assign(navigator, { canShare: undefined });
+    const fetched = fetches.length;
+    await click(download());
+    assert.equal(fetches.length, fetched, 'nothing is fetched for a browser that cannot share it');
+    navigator.canShare = () => true;
+    await click(download());
+    await act(flush);
+    assert.equal(shared.length, 1, 'trying again works');
+    assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
+  });
+});
+
+test('a double tap saves once, and closing the viewer drops the save', async () => {
+  await homeScreenApp(async () => {}, async (shared) => {
+    for (const close of [false, true]) {
+      await fileSheet('library/notes.txt');
+      let release;
+      fetchResponse = () => new Promise((resolve) => { release = () => resolve(new Response('late')); });
+      const fetched = fetches.length;
+      await click(download());
+      await click(download());
+      assert.equal(fetches.length, fetched + 1);
+      assert.equal(download().getAttribute('aria-busy'), 'true');
+      if (close) await mount(null);
+      await act(async () => { release(); await flush(); await flush(); });
+      assert.equal(shared.length, 1, close ? 'nothing opens over the chat' : 'one share sheet');
+    }
+  });
+});
+
+test('a stalled download gives up, but an open share sheet can stay open', async (t) => {
+  await homeScreenApp(() => new Promise(() => {}), async (shared) => {
+    await fileSheet('library/notes.txt');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const wait = (ms) => act(async () => { t.mock.timers.tick(ms); await flush(); });
+    let stream;
+    fetchResponse = () => new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+    await click(download());
+    for (const part of ['a', 'b']) { await wait(20_000); await act(async () => { stream.enqueue(new TextEncoder().encode(part)); await flush(); }); }
+    assert.equal(download().getAttribute('aria-busy'), 'true', 'a slow download that keeps moving goes on');
+    await wait(31_000);
+    assert.match(document.querySelector('[role="alert"]')?.textContent ?? 'no message', /Couldn't save the file/);
+    fetchResponse = () => new Response('whole');
+    await click(download());
+    await act(flush);
+    assert.equal(shared.length, 1);
+    await wait(300_000);
+    assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
+  });
+});
+
+test('closing the viewer during a snapshot lookup signs nothing for its download', async () => {
+  await homeScreenApp(async () => {}, async () => {
+    let answer: () => Response | Promise<Response> = () => new Response('Older gateway', { status: 501 });
+    fetchResponse = () => fetches.at(-1) === '/api/file-snapshots' ? answer() : new Response('Words');
+    await mount(h(WorkspaceFileContext, { value: { ...workspace, openFile() {} } },
+      h(WorkspaceResourceViewer, { resource: { _tag: 'workspace-file', threadId: 'main', path: 'library/notes.txt' }, title: 'notes.txt', itemId: 'closed', onClose() {} })));
+    const [signed, looked] = [calls.length, fetches.length];
+    let release;
+    answer = () => new Promise<Response>((resolve) => { release = () => resolve(new Response('Older gateway', { status: 501 })); });
+    await click(download());
+    assert.deepEqual(fetches.slice(looked), ['/api/file-snapshots']);
+    await mount(null);
+    await act(async () => { release(); await flush(); });
+    assert.equal(calls.length, signed);
+  });
+});
+
 test('a file sheet signs nothing when its machine stops signing during a lookup, on load or Retry', async () => {
   mock.method(console, 'error', () => {});
   const signings = () => calls.filter((call) => call.tag === 'assets.createUrl').length;
@@ -657,8 +810,13 @@ test('HTML previews keep scripts sandboxed with strict CSP, no raw new-tab escap
   assert.equal(document.querySelector('a[aria-label="Download original file"]'), null, 'raw HTML must not expose a direct same-origin download/new-tab link');
   assert.match(frame.srcdoc, /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"><style id="bot-workspace-theme">/);
   assert.match(frame.srcdoc, /color-scheme:dark/); assert.match(frame.srcdoc, /window.counter=0/); assert.equal(document.querySelector('pre'), null);
+  // A theme switch reaches the open page as a message: a new srcdoc would reload it and lose what was typed into it.
+  const opened = frame.srcdoc;
+  const posted = [];
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage: (message) => posted.push(message) } });
   await act(async () => { document.documentElement.classList.remove('dark'); await flush(); });
-  assert.match(frame.srcdoc, /color-scheme:light/);
+  assert.equal(frame.srcdoc, opened);
+  assert.match(posted.at(-1).css, /color-scheme:light/);
 
   // Commented-out <head> must not trap the injected CSP inside an HTML comment.
   fetchResponse = () => new Response('<!-- <head> --><img src="https://evil.example/exfil">', { status: 200 });
@@ -689,6 +847,11 @@ test('a completed Library listing does not wait indefinitely for transcript hist
   await mount(h(Library, { bot }));
   assert.doesNotMatch(container.textContent, /Loading…/);
   assert.match(container.textContent, /Files and Pages shared with Example appear here/);
+  const empty = container.querySelector('[data-empty-state]');
+  assert.equal(empty?.dataset.emptyState, 'centered', 'an empty Library centers its explanation on the canvas');
+  assert.equal(empty.getAttribute('role'), 'status');
+  assert.ok(empty.classList.contains('text-muted'), 'the explanation stays muted');
+  assert.equal(empty.firstElementChild?.getAttribute('aria-hidden'), 'true', 'the icon is decorative');
 });
 
 test('Library ages and groups use actual timestamps and leave undated rows unlabeled', () => {
@@ -700,3 +863,104 @@ test('Library ages and groups use actual timestamps and leave undated rows unlab
   assert.equal(workspaceListingEntries({entries:[{path:'library/undated.wav',kind:'file'}]}, workspace)[0].at, '');
 });
 function workspaceLibraryFixture(id) { return {kind:'file', id:String(id), title:'sample.txt', detail:'File', resource:{_tag:'workspace-file',threadId:'main',path:'library/sample.txt'}}; }
+
+/** Opens `path` in the sheet, then beside the chat. */
+async function dockFile(path, renderText = undefined) {
+  const viewer = (open) => h(ArtifactHost, { narrow: false, threadId: 'main' }, h('textarea', { defaultValue: 'draft' }),
+    open && h(WorkspaceFileContext.Provider, { value: { ...workspace, openFile: () => {} } },
+      h(WorkspaceResourceViewer, { resource: { _tag: 'workspace-file', threadId: 'main', path }, title: path, renderText, onClose: () => {} })));
+  await mount(viewer(true));
+  await settled(() => document.querySelector('[role=dialog] [aria-label="Open beside chat"]'));
+  await click(document.querySelector('[role=dialog] [aria-label="Open beside chat"]'));
+  await mount(viewer(false));
+  await settled(() => container.querySelector('aside .chat-file-content, aside iframe'));
+  return container.querySelector('aside');
+}
+async function settled(ready) {
+  for (let i = 0; i < 200 && !ready(); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  assert.ok(ready());
+}
+const finishRun = async (at) => {
+  await act(async () => { useApp.setState({ threads: { main: { ...useApp.getState().threads.main, id: 'main', latestRunCompletedAt: at } } }); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+};
+
+test('a live file beside the chat follows finished runs, keeps its Markdown, and survives a failed re-read', async () => {
+  rpc = async () => ({ relativeUrl: '/api/assets/note' });
+  fetchResponse = async () => new Response('First');
+  const panel = await dockFile('note.md', (text) => h('strong', null, text));
+  assert.equal(panel.querySelector('.chat-file-content strong')?.textContent, 'First');
+  fetchResponse = async () => new Response('Second');
+  await finishRun('2026-12-01T00:00:00Z');
+  assert.equal(panel.querySelector('strong').textContent, 'Second');
+  fetchResponse = async () => new Response('gone', { status: 404 });
+  await finishRun('2026-12-02T00:00:00Z');
+  assert.equal(panel.querySelector('strong').textContent, 'Second');
+  assert.equal(panel.querySelector('[role=alert]'), null);
+});
+
+test('a file ready to save is dropped when a newer version replaces it on screen', async () => {
+  rpc = async () => ({ relativeUrl: '/api/assets/note' });
+  fetchResponse = async () => new Response('First');
+  await homeScreenApp(async (attempt) => { if (attempt === 1) throw named('NotAllowedError'); }, async (shared) => {
+    const panel = await dockFile('note.md', (text) => h('strong', null, text));
+    await click(download());
+    await act(flush);
+    assert.ok(button('Save'));
+    fetchResponse = async () => new Response('Second');
+    await finishRun('2026-12-05T00:00:00Z');
+    assert.equal(panel.querySelector('strong').textContent, 'Second');
+    await click(button('Save') ?? download());
+    await act(flush);
+    assert.equal(await shared.at(-1).text(), 'Second');
+  });
+});
+
+test('a picture ready to save stays ready when a finished run leaves it as it was', async () => {
+  rpc = async () => ({ relativeUrl: '/assets/pic' });
+  fetchResponse = async () => new Response('png', { headers: { 'content-type': 'image/png' } });
+  await homeScreenApp(async () => { throw named('NotAllowedError'); }, async () => {
+    const viewer = (open) => h(ArtifactHost, { narrow: false, threadId: 'main' },
+      open && h(WorkspaceResourceViewer, { resource: { _tag: 'workspace-file', threadId: 'main', path: 'pic.png' }, title: 'pic.png', onClose() {} }));
+    await mount(viewer(true));
+    await settled(() => document.querySelector('[aria-label="Open beside chat"]'));
+    await click(document.querySelector('[aria-label="Open beside chat"]'));
+    await mount(viewer(false));
+    await act(flush);
+    const panel = container.querySelector('aside');
+    await click(download());
+    await act(flush);
+    assert.ok(button('Save'));
+    const url = panel.querySelector('img').src;
+    await finishRun('2026-12-06T00:00:00Z');
+    assert.equal(panel.querySelector('img').src, url);
+    assert.ok(button('Save'), 'the same picture is on screen');
+    rpc = async () => ({ relativeUrl: '/assets/pic-2' });
+    await finishRun('2026-12-07T00:00:00Z');
+    assert.notEqual(panel.querySelector('img').src, url);
+    assert.equal(Boolean(button('Save')), false, 'a new picture is not the prepared one');
+  });
+});
+
+test('a changed HTML file beside the chat waits for a click, and an unchanged one offers nothing', async () => {
+  rpc = async () => ({ relativeUrl: '/api/assets/page' });
+  fetchResponse = async () => new Response('<p>One</p>');
+  const panel = await dockFile('page.html');
+  assert.equal(panel.querySelector('iframe').getAttribute('sandbox'), 'allow-scripts');
+  await finishRun('2026-12-03T00:00:00Z');
+  assert.equal(panel.querySelector('.preview-update'), null);
+  fetchResponse = async () => new Response('<p>Two</p>');
+  await finishRun('2026-12-04T00:00:00Z');
+  assert.match(panel.querySelector('iframe').srcdoc, /One/);
+  await click(panel.querySelector('.preview-update'));
+  assert.match(panel.querySelector('iframe').srcdoc, /Two/);
+});
+
+test('a phone keeps the ordinary sheet: nothing offers to open beside the chat', async () => {
+  rpc = async () => ({ relativeUrl: '/api/assets/note' });
+  fetchResponse = async () => new Response('First');
+  await mount(h(ArtifactHost, { narrow: true, threadId: 'main' }, h(WorkspaceFileContext.Provider, { value: { ...workspace, openFile: () => {} } },
+    h(WorkspaceResourceViewer, { resource: { _tag: 'workspace-file', threadId: 'main', path: 'note.txt' }, title: 'note.txt', onClose: () => {} }))));
+  await settled(() => document.querySelector('[role=dialog] .chat-file-content'));
+  assert.equal(document.querySelector('[aria-label="Open beside chat"]'), null);
+});

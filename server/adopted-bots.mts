@@ -16,7 +16,7 @@ import path from "node:path";
 import { locateManaged, MANAGED_END, MANAGED_START } from "./bot-template.mts";
 import { assertInside } from "./fs-safe.mts";
 import { withFileLock } from "./file-lock.mts";
-import { isPathInside, writeInside } from "./fs-safe.mts";
+import { isPathInside, renameWithRetry, TEMP_SUFFIX, writeInside } from "./fs-safe.mts";
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -378,18 +378,42 @@ export function excludePattern(prefix: string, relative: string) {
   return "/" + full.replace(/[\\*?[\]!#]/g, (c) => `\\${c}`).replace(/ $/, "\\ ");
 }
 
+const TEMP_PATTERN = `.*${TEMP_SUFFIX}`;
+
 /**
  * Adds (or replaces) this Bot's block in the exclude file. One writer per exclude file: adoption, a skill sync
  * and the release all rewrite this block, and the last writer must not drop another's lines.
+ * Its last line hides the temporary files Threebot writes beside these paths: `git status` or `git add -A` can run
+ * at any moment, and some of them hold the Bot's token.
  */
 export async function writeExcludeBlock(exclude: string, slug: string, patterns: string[]) {
   await withFileLock(exclude, async () => {
     const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
     const base = removeBlock(current, slug);
-    const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
+    const block = [EXCLUDE_START(slug), ...patterns, TEMP_PATTERN, EXCLUDE_END(slug)].join("\n") + "\n";
     await fs.mkdir(path.dirname(exclude), { recursive: true });
     await fs.writeFile(exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
   });
+}
+
+/** Adds the line for temporary files to a block an older version wrote. Runs before the Bot's files are rewritten. */
+export async function hideTempFiles(exclude: string, slug: string) {
+  await withFileLock(exclude, async () => {
+    const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
+    const start = current.indexOf(EXCLUDE_START(slug));
+    const end = start === -1 ? -1 : current.indexOf(EXCLUDE_END(slug), start);
+    if (end === -1 || current.slice(start, end).includes(`\n${TEMP_PATTERN}\n`)) return;
+    await fs.writeFile(exclude, `${current.slice(0, end)}${TEMP_PATTERN}\n${current.slice(end)}`);
+  });
+}
+
+/** Deletes temporary files a killed write left beside these files, before the line that hides them goes. */
+export async function removeTempFiles(dir: string, files: readonly string[]) {
+  for (const folder of new Set(files.map((file) => path.dirname(path.join(dir, file))))) {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+      if (entry.isFile() && entry.name.startsWith(".") && entry.name.endsWith(TEMP_SUFFIX)) await fs.rm(path.join(folder, entry.name), { force: true }).catch(() => {});
+    }
+  }
 }
 
 export async function removeExcludeBlock(exclude: string, slug: string) {
@@ -546,8 +570,17 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     else delete entry.originals;
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(`${file}.tmp`, JSON.stringify(current, null, 2) + "\n", { mode: 0o600 });
-  await fs.rename(`${file}.tmp`, file);
+  // A link is replaced, never followed: it may lead to a file git tracks, and this one can hold the Bot's token.
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomBytes(6).toString("hex")}${TEMP_SUFFIX}`);
+  try {
+    await fs.writeFile(temp, JSON.stringify(current, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    await renameWithRetry(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+  // The name older versions used, in case one was stopped mid-write: git can see it.
+  await fs.rm(`${file}.tmp`, { force: true }).catch(() => {});
 }
 
 /** Removes the keys adoption added to a user's JSON file, and puts back the values it replaced. */
@@ -712,6 +745,8 @@ export async function undoAdoptionFiles(
   for (const file of [BRIDGE_CONFIG, `${BRIDGE_CONFIG}.tmp`, T3_MANAGED_MCP_FILE, `${T3_MANAGED_MCP_FILE}.tmp`]) {
     await removeInsideFile(entry.path, file);
   }
+  await removeTempFiles(entry.path, entry.files.map((file) => file.path));
+  for (const mirror of entry.mirrors ?? []) if (!uncleanedMirrors.includes(mirror)) await removeTempFiles(mirror.dir, mirror.files.map((file) => file.path));
   for (const folder of entry.createdDirs) await fs.rmdir(path.join(entry.path, folder)).catch(() => {});
   if (entry.git) await removeExcludeBlock(entry.git.exclude, entry.slug);
   const allMirrorExcludes = new Set<string>();

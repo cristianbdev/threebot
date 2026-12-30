@@ -176,6 +176,10 @@ test("the banner explains a turned-away token, stays quiet while connected, and 
   assert.equal(banner?.getAttribute("data-t3-health"), "token-rejected");
   assert.match(banner!.textContent ?? "", /threebot up/);
   assert.equal(button("Reconnect"), undefined, "no fix this device can't run");
+  // A phone is often that remote device, so the instructions can't be hidden or cut off there.
+  const steps = [...banner!.querySelectorAll("p, p *")];
+  assert.ok(steps.some((el) => /threebot up/.test(el.textContent ?? "")));
+  for (const el of steps) assert.doesNotMatch(el.className, /sr-only|hidden|truncate|line-clamp/);
   await act(async () => useApp.setState({ connection: "open" }));
   assert.equal(shown("[data-t3-health]"), false, "the connection came back on its own");
   // A gateway that doesn't answer is the app's offline state, not a T3 problem.
@@ -299,4 +303,26 @@ test("× puts the checklist away for good; an established install never sees it"
   await act(async () => useApp.setState({ tasks: [], tasksLoaded: true }));
   await act(async () => root.render(h(SidebarReminders, { suppressed: true })));
   assert.equal(shown(".quickstart-card"), false, "quiet while the first-run wizard is open");
+});
+
+test("a dropped connection stays quiet for the grace period, then offers an immediate retry without claiming T3 stopped", async () => {
+  setupAnswers = [];
+  useApp.setState({ needsT3Setup: false, connection: "closed", offline: true });
+  await act(async () => root.render(h(T3HealthBanner, { graceMs: 60_000, pollMs: 60_000 })));
+  await wait(20);
+  assert.equal(shown(".t3-health-banner"), false, "a blip leaves only the header's Offline status");
+  await act(async () => root.render(h(T3HealthBanner, { graceMs: 1, pollMs: 60_000 })));
+  await wait(20);
+  const banner = document.querySelector(".t3-health-banner");
+  assert.match(banner?.textContent ?? "", /Reconnecting/);
+  assert.equal(banner?.getAttribute("data-tone"), "info", "not an alarm");
+  assert.equal(shown("[data-t3-health]"), false, "no T3 problem without the gateway saying so");
+  await click(button("Retry"));
+  assert.deepEqual(reconnects, ["checkAlive"]);
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]'));
+  assert.equal(shown(".t3-health-banner"), false);
+  await act(async () => useApp.setState({ offline: false, connection: "open" }));
+  await act(async () => useApp.setState({ offline: true, connection: "closed" }));
+  await wait(20);
+  assert.equal(shown(".t3-health-banner"), true, "a later drop shows again");
 });

@@ -1747,6 +1747,65 @@ test('chat reports and RoutineRow never misclassify lagging post-completion or p
   globalThis.fetch = async () => new Response('{}', { status: 404 });
 });
 
+test('Details folds only finished one-shots and keeps their routine pages reachable', async () => {
+  const once = { ...original, schedule: { type: 'once', runAt: original.lastRunAt }, runCount: 1 };
+  const tasks = [
+    { ...once, id: 'finished', title: 'Sent reminder' },
+    { ...original, id: 'paused', title: 'Paused weekdays' },
+    { ...once, id: 'pending', title: 'Future reminder', enabled: true },
+    { ...once, id: 'blocked', title: 'Policy check', blockedByPolicy: 'Policy' },
+    { ...once, id: 'unused', title: 'Never fired', runCount: 0, lastRunAt: null, lastRunStatus: null },
+    { ...once, id: 'failed', title: 'Dispatch failed', lastRunStatus: 'failed' },
+    { ...once, id: 'running', title: 'In progress', lastRunInProgress: true },
+    { ...once, id: 'queued', title: 'In queue', lastRunQueued: true },
+    { ...once, id: 'second', title: 'Second reminder', lastRunStatus: 'completed' },
+  ];
+  useApp.setState({ tasks, routineRuns: {}, routineRunsStale: {} });
+  await render(h(Details, { bot: { ...bot, shape: 'blob', color: 'blue' }, threadId: null }));
+  const names = () => [...host.querySelectorAll('[role="switch"][aria-label^="Routine enabled: "]')]
+    .map(el => el.getAttribute('aria-label').slice('Routine enabled: '.length));
+  const visible = ['Paused weekdays', 'Future reminder', 'Policy check', 'Never fired', 'Dispatch failed', 'In progress', 'In queue'];
+  assert.deepEqual(names(), visible);
+  const toggle = button('Completed (2)');
+  assert.equal(toggle?.getAttribute('aria-expanded'), 'false');
+  await click(toggle);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(names(), [...visible, 'Sent reminder', 'Second reminder']);
+  // T3 turned these off after they ran; nobody paused them.
+  assert.match(host.querySelector('[data-completed-routines]').textContent, /Completed · Once/);
+  assert.doesNotMatch(host.querySelector('[data-completed-routines]').textContent, /Paused/);
+  await click(toggle);
+  assert.deepEqual(names(), visible);
+  await click(toggle);
+  await click([...host.querySelectorAll('button')].find(el => el.textContent.startsWith('Sent reminder')));
+  assert.ok(button('Edit in chat'));
+});
+
+test('Details waits for the task stream before offering an empty routine list', async () => {
+  useApp.setState({ tasks: [], tasksLoaded: false });
+  await render(h(Details, { bot: { ...bot, shape: 'blob', color: 'blue' }, threadId: null }));
+  assert.match(host.querySelector('.routine-section [role="status"]')?.textContent ?? '', /Loading/);
+  assert.doesNotMatch(host.textContent, /Routines are recurring/);
+  await act(async () => useApp.setState({ tasksLoaded: true }));
+  assert.match(host.textContent, /Routines are recurring/);
+  assert.equal(button('Completed (0)'), undefined);
+});
+
+test('the phone Routines page folds quiet passes and brings re-enabled reminders back', async () => {
+  const task = { ...original, id: 'quiet-once', schedule: { type: 'once', runAt: original.lastRunAt } };
+  const run = { threadId: 'quiet-thread', runId: 'quiet-run', at: task.lastRunAt, status: 'passed' };
+  globalThis.fetch = async url => String(url).startsWith('/api/routine-history/latest')
+    ? Response.json({ tasks: { [task.id]: run } }) : new Response('{}', { status: 404 });
+  useApp.setState({ tasks: [task], routineRuns: {}, routineRunsStale: {} });
+  await render(h(Details, { bot: { ...bot, shape: 'blob', color: 'blue' }, threadId: null }));
+  await click(host.querySelector('.profile-actions button'));
+  assert.equal(button('Completed (1)')?.getAttribute('aria-expanded'), 'false');
+  assert.doesNotMatch(host.textContent, /Check example/);
+  await act(async () => useApp.setState({ tasks: [{ ...task, enabled: true }] }));
+  assert.match(host.textContent, /Check example/);
+  assert.equal(button('Completed (1)'), undefined);
+});
+
 test('isCompletedOneShotRoutine separates completed one-shots from recurring, pending, and actionable tasks', () => {
   const baseOnce = {
     ...original,
@@ -1894,7 +1953,102 @@ test('routine detail and row render in zh-CN', async () => {
     await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineRow, { task: { ...original, enabled: true, lastRunStatus: 'failed' }, onOpen() {} })));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     assert.match(host.textContent ?? '', /失败 · 工作日/);
+    const zh = (node: any) => render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, node));
+    await zh(h(RoutineRow, { task: { ...original, enabled: false }, completed: true, onOpen() {} }));
+    assert.match(host.textContent ?? '', /已完成 · 工作日/, 'a finished one-shot is not called paused');
+    // main's token guardrail, and the errors the schedule form raises itself, follow the language too.
+    useApp.setState({ runtimeFeatures: { ...useApp.getState().runtimeFeatures, scheduledTaskThreadModes: true } });
+    await zh(h(RoutineDetail, { bot, task: { ...original, threadId: bot.mainThreadId, threadMode: 'continue', schedule: { type: 'interval', everyMs: 3_600_000 } }, onBack() {}, onEdit() {} }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(host.querySelector('#routine-fresh-note')?.textContent, zhCN['bots.routines.continueFrequent']);
+    const translate = (key: string) => zhCN[key];
+    assert.throws(() => r.routineScheduleFromDraft({ type: 'interval', amount: '0', unit: 'hours' }, original.schedule, translate), new RegExp(zhCN['bots.routines.scheduleWholeNumberError']));
+    assert.throws(() => r.routineScheduleFromDraft({ type: 'interval', amount: '0', unit: 'hours' }, original.schedule), /Enter a whole number of at least 1\./);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('isFrequentContinueRoutine enforces the 6h boundary, legacy fallback threadMode, and schedule/mode exclusions', () => {
+  const SIX_H = 6 * 60 * 60 * 1000;
+  // Included: continue (explicit or omitted on a bound thread) with 0 < everyMs <= 6h.
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: 30_000 } }), true);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: SIX_H } }), true);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', schedule: { type: 'interval', everyMs: 3_600_000 } }), true);
+  // Excluded: > 6h, non-positive/non-finite, unbound omitted threadMode (resolves to new_thread), fresh_session, new_thread, non-interval.
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: SIX_H + 1 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: 0 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: -1000 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'interval', everyMs: Number.NaN } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: null, schedule: { type: 'interval', everyMs: 3_600_000 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'new_thread', schedule: { type: 'interval', everyMs: 3_600_000 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'fresh_session', schedule: { type: 'interval', everyMs: 3_600_000 } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'fixed_time', timeOfDay: '09:00' } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'once', runAt: '2026-12-30T09:00:00Z' } }), false);
+  assert.equal(r.isFrequentContinueRoutine({ threadId: 't1', threadMode: 'continue', schedule: { type: 'webhook', signature: null } }), false);
+});
+
+test('frequent interval routines in continue mode show a calm guardrail under Start fresh each run', async () => {
+  const SIX_H = 6 * 60 * 60 * 1000;
+  const activeChatAtBoundary = {
+    ...original,
+    id: 'routine-chat-6h',
+    enabled: true,
+    threadId: bot.mainThreadId,
+    // Omit threadMode to exercise legacy continue fallback on bound tasks.
+    schedule: { type: 'interval' as const, everyMs: SIX_H },
+  };
+  useApp.setState({
+    tasks: [structuredClone(activeChatAtBoundary)],
+    threads: { [bot.mainThreadId]: { id: bot.mainThreadId, projectId: 'project', title: 'Main', latestRunId: 'run-1' } as any },
+    runtimeFeatures: { ...useApp.getState().runtimeFeatures, scheduledTaskThreadModes: true },
+  });
+  transport = async (_tag, payload) => {
+    const next = { ...useApp.getState().tasks[0], ...payload };
+    useApp.setState({ tasks: [next] });
+    return { task: next };
+  };
+
+  await render(h(LiveRoutine, { bot, task: activeChatAtBoundary }));
+  const note = host.querySelector('#routine-fresh-note');
+  const toggle = host.querySelector('[role="switch"][aria-labelledby="routine-fresh-label"]');
+  assert.ok(note && toggle);
+  assert.equal(toggle.getAttribute('aria-describedby'), 'routine-fresh-note');
+  assert.equal(note.getAttribute('role'), null);
+  assert.equal(note.getAttribute('aria-live'), null);
+  assert.match(note.className, /border-accent/);
+  assert.match(note.className, /text-fg/);
+  assert.equal(note.textContent, 'Each run re-reads the conversation. Frequent runs can use more tokens over time. Start fresh each run to limit this.');
+
+  // Paused routine in its own conversation also shows the guardrail (Test still runs paused routines).
+  await act(async () => {
+    useApp.setState({ tasks: [{ ...activeChatAtBoundary, enabled: false, threadId: 'own-thread', threadMode: 'continue', schedule: { type: 'interval', everyMs: 60 * 60 * 1000 } }] });
+  });
+  assert.equal(host.querySelector('#routine-fresh-note')?.textContent, 'Each run re-reads the conversation. Frequent runs can use more tokens over time. Start fresh each run to limit this.');
+
+  // Toggling Start fresh each run ON clears the guardrail and visual emphasis immediately.
+  await click(host.querySelector('[role="switch"][aria-labelledby="routine-fresh-label"]'));
+  const freshEl = host.querySelector('#routine-fresh-note');
+  assert.match(freshEl?.textContent ?? '', /starts a fresh session/);
+  assert.doesNotMatch(freshEl?.className ?? '', /border-accent/);
+
+  // Toggling back to continue restores the guardrail; widening interval to 6h + 1ms clears it to neutral copy.
+  await click(host.querySelector('[role="switch"][aria-labelledby="routine-fresh-label"]'));
+  assert.match(host.querySelector('#routine-fresh-note')?.textContent ?? '', /Frequent runs can use more tokens/);
+  await act(async () => {
+    useApp.setState({ tasks: [{ ...useApp.getState().tasks[0], schedule: { type: 'interval', everyMs: SIX_H + 1 } }] });
+  });
+  assert.equal(host.querySelector('#routine-fresh-note')?.textContent, 'Each run continues the conversation, re-reading the earlier runs.');
+
+  // Non-interval schedules (fixed_time, once, webhook) never trigger the guardrail.
+  for (const schedule of [
+    { type: 'fixed_time', timeOfDay: '09:00', weekdays: [0, 1, 2, 3, 4, 5, 6] },
+    { type: 'once', runAt: '2026-12-30T09:00:00Z' },
+    { type: 'webhook', signature: null },
+  ]) {
+    await act(async () => {
+      useApp.setState({ tasks: [{ ...activeChatAtBoundary, schedule }] });
+    });
+    assert.doesNotMatch(host.querySelector('#routine-fresh-note')?.textContent ?? '', /Frequent runs can use more tokens/);
   }
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -175,6 +175,41 @@ test("code, GFM, Bot references and caller navigation survive the math extension
   assert.equal(clicked, "bot:beta");
 });
 
+test("code, preview and table actions keep usable targets in both table layouts", async () => {
+  const style = document.createElement("style");
+  style.textContent = await readFile(join(src, "styles/chat.css"), "utf8") + "\n" +
+    await readFile(join(src, "components/HtmlRender.css"), "utf8");
+  host.className = "md";
+  document.body.append(style);
+  await render([
+    "```html\n<p>Sample</p>\n```",
+    "```js\nconsole.log(42)\n```",
+    "| Item |\n| --- |\n| Alpha |",
+    "| Item |\n| --- |\n| A |\n| B |\n| C |\n| D |",
+  ].join("\n\n"));
+  await waitFor(() => host.querySelector(".code-block-preview-tabs"));
+  const actions = [...host.querySelectorAll('.code-block-preview-tab, .code-copy-button, [aria-label="Copy table as PNG"]')];
+  assert.equal(actions.length, 6);
+  for (const action of actions) {
+    assert.ok(parseFloat(getComputedStyle(action).minHeight) >= 30, action.outerHTML);
+  }
+
+  // jsdom has no pointer hardware. Apply the coarse-pointer declarations to the same controls.
+  const touch = document.createElement("style");
+  touch.textContent = Array.from(style.sheet!.cssRules)
+    .filter((rule): rule is CSSMediaRule => rule instanceof window.CSSMediaRule)
+    .filter((rule) => /pointer:\s*coarse/.test(rule.conditionText))
+    .flatMap((rule) => Array.from(rule.cssRules, (child) => child.cssText)).join("\n");
+  document.body.append(touch);
+  for (const action of actions) {
+    assert.ok(parseFloat(getComputedStyle(action).minHeight) >= 40, action.outerHTML);
+  }
+  const copy = host.querySelector(".code-block-preview-code .code-copy-button");
+  await click(copy);
+  assert.equal(copy.getAttribute("aria-label"), "Copied");
+  assert.deepEqual(copied, ["<p>Sample</p>"]);
+});
+
 test("only a table that overflows becomes a focusable group with a visible hint", async () => {
   const observers: Array<() => void> = [];
   const previous = globalThis.ResizeObserver;
@@ -205,6 +240,26 @@ test("only a table that overflows becomes a focusable group with a visible hint"
     assert.equal(box.dataset.atEnd, "true", "the edge fade stops once the last column shows");
     assert.equal(hint.isConnected, true, "the hint stays for screen readers");
   } finally { globalThis.ResizeObserver = previous; }
+});
+
+test("lists, quotes and tables take their direction from what they hold, and code stays left to right", async () => {
+  // The browser skips children with their own `dir` when it resolves an ancestor's `dir="auto"`, so only the outermost container, code and bare addresses may have one.
+  await render("שלום\n\n- פריט\n\n  ```sh\n  cd /home\n  ```\n\n  - תת פריט\n\n1. צעד\n\n> ציטוט\n\n| שם | ערך |\n| --- | --- |\n| א | ב |\n\n### כותרת\n\n`npm` מריץ את https://example.com/docs/ ואת [המדריך](https://example.com/a/)");
+  assert.deepEqual([...document.querySelectorAll("[dir]")].map((element) => `${element.localName}.${element.getAttribute("dir")}`),
+    ["ul.auto", "div.ltr", "code.ltr", "ol.auto", "blockquote.auto", "div.auto", "code.ltr", "a.ltr"]);
+  await render("> - פריט\n>\n> > ציטוט\n>\n> | א | ב |\n> | --- | --- |\n> | 1 | 2 |");
+  assert.deepEqual([...document.querySelectorAll("[dir]")].map((element) => element.localName), ["blockquote"], "a list, quote or table inside a quote keeps the quote's side");
+  await render("| שם | ערך |\n| --- | --- |\n| א | ב |");
+  const box = document.querySelector<HTMLElement>(".md-table");
+  const scroll = box.querySelector<HTMLElement>(".md-table-scroll");
+  Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 300 });
+  Object.defineProperty(scroll, "scrollWidth", { configurable: true, value: 520 });
+  // Right-to-left content starts at 0 and scrolls to negative positions.
+  for (const [left, atEnd] of [[-100, "false"], [-220, "true"], [0, "false"]] as const) {
+    scroll.scrollLeft = left;
+    await act(async () => { scroll.dispatchEvent(new window.Event("scroll", { bubbles: true })); });
+    assert.equal(box.dataset.atEnd, atEnd, `scrolled to ${left}`);
+  }
 });
 
 test("interactive tables keep filtering, sorting and overflow scrolling when growing past three rows", async () => {
@@ -492,4 +547,9 @@ test("1-frame turn-item batcher coalesces bursts per animation frame and structu
     Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: originalRaf });
     Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: originalCancel });
   }
+});
+
+test("the headers of a sortable table keep their column's alignment", async () => {
+  await render("| Name | Price |\n| --- | ---: |\n| Fig | 1 |\n| Plum | 2 |\n| Pear | 3 |\n| Apple | 4 |");
+  assert.deepEqual([...document.querySelectorAll<HTMLElement>(".md-table thead th")].map((header) => header.style.textAlign), ["", "right"]);
 });

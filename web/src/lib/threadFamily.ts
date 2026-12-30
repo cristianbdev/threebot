@@ -58,20 +58,26 @@ export function supplementSubagents(
   runFloor: number | null = null,
   excludeIds?: readonly string[] | ReadonlySet<string>,
 ): TurnItem[] {
+  if (!agents.length) return items;
   const excluded = excludeIds ? (excludeIds instanceof Set ? excludeIds : new Set(excludeIds)) : null;
   const represented = new Set(items.filter(item => item.type === "subagent").map(item => item.subagentId));
-  const timeline = items.flatMap(item => {
-    if (excluded?.has(item.id)) return [];
-    const at = Date.parse(item.startedAt ?? "");
-    return Number.isFinite(at) ? [[at, item.ordinal] as const] : [];
-  }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const last = Math.max(0, ...items.map(item => item.ordinal));
+  // Usually every record has its row. The rows' times are only read and sorted for one that doesn't.
+  let placed: { timeline: (readonly [number, number])[]; last: number } | undefined;
+  const placement = () => placed ??= {
+    timeline: items.flatMap(item => {
+      if (excluded?.has(item.id)) return [];
+      const at = Date.parse(item.startedAt ?? "");
+      return Number.isFinite(at) ? [[at, item.ordinal] as const] : [];
+    }).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    last: items.reduce((last, item) => Math.max(last, item.ordinal), 0),
+  };
   const additions: TurnItem[] = [];
   for (const value of agents) {
     const agent = record(value);
     if (!agent || typeof agent.id !== "string" || typeof agent.status !== "string" || represented.has(agent.id) || !value || typeof value !== "object") continue;
     if (runFloor !== null && (runOrdinal(agent.runId) ?? Infinity) < runFloor) continue;
     const at = Date.parse(typeof agent.startedAt === "string" ? agent.startedAt : "");
+    const { timeline, last } = placement();
     let ordinal = last + additions.length + 1;
     if (Number.isFinite(at) && timeline.length) {
       let before: number | null = null;
