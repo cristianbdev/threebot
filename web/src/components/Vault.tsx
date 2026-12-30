@@ -457,7 +457,7 @@ function EditDialog({ item, type, onClose }: { item: VaultItem | null; type?: "l
         if (!item || password) body.password = password;
         saved = item ? await vaultApi.update(item.id, body) : await vaultApi.create({ type: "login", ...body });
       } else {
-        const title = contact.label || contact.name || contact.email || t("settings.vault.contactInfo");
+        const title = contact.label || contact.name || contact.email || "Contact info"; // Saved with the item, so not translated: the server's own default.
         saved = item ? await vaultApi.update(item.id, { ...contact, title }) : await vaultApi.create({ type: "contact", ...contact, title });
       }
       useApp.setState((s) => ({ vault: [...(s.vault ?? []).filter((entry) => entry.id !== saved.id), saved] }));

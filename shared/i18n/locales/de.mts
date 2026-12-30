@@ -2173,7 +2173,7 @@ export const catalog: MessageCatalog = {
   "settings.mobile.cloudflareWhatIsBefore": "Ein öffentlicher Cloudflare-Link",
   "settings.mobile.guideIfFails": "Wenn es fehlschlägt:",
   "settings.mobile.guideIfFailsAfter": "erklärt jedes Gerät.",
-  "settings.mobile.guideIfFailsBefore": "Unter Fernzugriff siehst du, was fehlt. Der",
+  "settings.mobile.guideIfFailsBefore": "Unter Fernzugriff siehst du, was fehlt. Die",
   "settings.mobile.guideIfNotOpen": "Wenn er sich nicht öffnet:",
   "settings.mobile.guideNext": "Wie es weitergeht:",
   "settings.mobile.guideNextDesc": "Komm hierher zurück, dann erscheint ein QR-Code. Scanne ihn mit der Kamera deines Smartphones.",
