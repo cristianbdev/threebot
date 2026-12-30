@@ -4,14 +4,18 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { Cpu } from "lucide-react";
 import { t3Extensions, type HostResources } from "../lib/t3Extensions";
+import { useT, type TranslateFn } from "../i18n";
 
 const GB = 1024 ** 3;
 /** "CPU 23% · RAM 8.1/16 GB", leaving out whatever T3 didn't report. */
-export function describeResources(resources: HostResources): string {
+export function describeResources(resources: HostResources, t?: TranslateFn): string {
   const parts: string[] = [];
   if (resources.cpuPercent !== null) parts.push(`CPU ${Math.round(resources.cpuPercent)}%`);
   if (resources.memoryUsedBytes !== null && resources.memoryTotalBytes) parts.push(`RAM ${(resources.memoryUsedBytes / GB).toFixed(1)}/${Math.round(resources.memoryTotalBytes / GB)} GB`);
-  if (resources.diskFreeBytes !== null) parts.push(`${Math.round(resources.diskFreeBytes / GB)} GB free`);
+  if (resources.diskFreeBytes !== null) {
+    const gb = Math.round(resources.diskFreeBytes / GB);
+    parts.push(t ? t("settings.machines.gbFree", { gb }) : `${gb} GB free`);
+  }
   return parts.join(" · ");
 }
 /** Busy when the CPU or memory is above 85%. */
@@ -21,6 +25,7 @@ export function resourcesBusy(resources: HostResources): boolean {
 }
 
 export function HostResourcesBadge({ refreshMs = 30_000, className }: { refreshMs?: number; className?: string }) {
+  const t = useT();
   const [resources, setResources] = useState<HostResources | null>(null);
   useEffect(() => {
     let live = true;
@@ -34,10 +39,10 @@ export function HostResourcesBadge({ refreshMs = 30_000, className }: { refreshM
     timer = setInterval(load, refreshMs);
     return () => { live = false; clearInterval(timer); };
   }, [refreshMs]);
-  const text = resources ? describeResources(resources) : "";
+  const text = resources ? describeResources(resources, t) : "";
   if (!resources || !text) return null;
   return (
-    <span role="status" aria-label={`Machine load: ${text}`} title={text}
+    <span role="status" aria-label={t("settings.machines.machineLoadAria", { load: text })} title={text}
       className={clsx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px]", resourcesBusy(resources) ? "bg-danger/15 text-danger" : "bg-pill-soft text-muted", className)}>
       <Cpu size={11} aria-hidden="true" />{text}
     </span>

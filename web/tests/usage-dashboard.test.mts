@@ -102,6 +102,7 @@ const {
   I18nProvider,
 } = await import(pathToFileURL(file).href);
 const { catalog: esCatalog } = await import("../../shared/i18n/locales/es.mts");
+const { catalog: zhCnCatalog } = await import("../../shared/i18n/locales/zh-CN.mts");
 
 after(async () => {
   for (const c of channels) {
@@ -1100,6 +1101,61 @@ test("the Bot usage chart header is tokens-only in English and Spanish, while Pr
   }
 });
 
+test("Usage dashboard renders localized zh-CN limits, source labels, share button, and rolling 7/30-day views", async () => {
+  resetT3Features();
+  clearUsageDashboardCache();
+  const makePayload = (days: number) => buildUsageDashboard({
+    rows: [
+      { day: "2026-12-10", bot: "scout", source: "you", model: "claude-opus-5-5", input: 100_000, cached: 0, cacheWrite: 0, output: 20_000, turns: 3 },
+      { day: "2026-12-11", bot: "chief", source: "routine", model: "gpt-6.1-sol", input: 80_000, cached: 0, cacheWrite: 0, output: 20_000, turns: 2 },
+    ],
+    providerUsageLimits: {
+      providers: [
+        { instanceId: "claude-main", driver: "claudeAgent", displayName: "Claude", enabled: true, usageLimits: { windows: [{ id: "weekly", label: "Weekly", usedPercent: 86, resetsAt: "2026-12-15T00:00:00Z" }] } },
+      ],
+    },
+    days,
+    timeZone: "UTC",
+    now: NOW,
+  });
+  const requests: number[] = [];
+  const fetchDashboard = async (params: { lab: string; days: number }) => {
+    requests.push(params.days);
+    return makePayload(params.days);
+  };
+  await act(async () => {
+    root.render(
+      h(
+        I18nProvider,
+        { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
+        h(UsagePanel, { fetchDashboard, now: () => NOW }),
+      ),
+    );
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+  const text = (sel: string) => host.querySelector(sel)?.textContent?.trim() ?? "";
+
+  const weeklyRow = host.querySelector('[data-limit-row="claude-main:weekly"]')!;
+  assert.match(weeklyRow.textContent ?? "", /剩余 14%/);
+  assert.equal(weeklyRow.querySelector('[data-usage-warning="true"]')?.textContent, "偏低");
+
+  const legendText = text('[data-usage-legend="true"]');
+  assert.match(legendText, /你/);
+  assert.match(legendText, /例程/);
+  assert.ok(host.querySelector('select[aria-label="用量分组"]'), "grouping control is localized");
+
+  assert.equal(text('[data-usage-range="7"]'), "7 天");
+  assert.equal(text('[data-usage-range="30"]'), "30 天");
+  assert.equal(text('[data-usage-share-button="true"]'), "分享卡片");
+
+  await click(host.querySelector('[data-usage-range="30"]'));
+  assert.equal(requests.at(-1), 30);
+  assert.equal(host.querySelector('[data-usage-dashboard="ready"]')?.getAttribute("data-usage-days"), "30");
+  assert.equal(host.querySelector('[data-usage-range="30"]')?.getAttribute("aria-pressed"), "true");
+  assert.match(text('[data-usage-legend="true"]'), /你/);
+  assert.match(text('[data-usage-legend="true"]'), /例程/);
+});
+
 test("Share card opens a zero-PII PNG preview with Copy image and Download PNG, even on the By Bot view", async () => {
   // happy-dom has no 2D canvas: record what the card draws and hand back a PNG blob.
   const drawn: string[] = [];
@@ -1173,4 +1229,55 @@ test("Share card is hidden when there is no lab usage", async () => {
   await renderCard({ data: empty });
   assert.ok(host.querySelector('[data-usage-dashboard="ready"]'));
   assert.equal(host.querySelector('[data-usage-share-button="true"]'), null);
+});
+
+test("Share card dialog draws localized zh-CN labels, footer watermark, and license", async () => {
+  resetT3Features();
+  clearUsageDashboardCache();
+  const drawn: string[] = [];
+  const Canvas = window.HTMLCanvasElement.prototype as any;
+  const previous = { getContext: Canvas.getContext, toBlob: Canvas.toBlob };
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get(target, key) {
+      if (key in target) return target[key as string];
+      if (key === "fillText") return (value: string) => { drawn.push(value); };
+      if (key === "measureText") return (value: string) => ({ width: value.length * 10 });
+      if (key === "createRadialGradient" || key === "createLinearGradient") return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, key, value) { target[key as string] = value; return true; },
+  });
+  Canvas.getContext = () => ctx;
+  Canvas.toBlob = (cb: (blob: Blob) => void, type: string) => cb(new Blob(["png"], { type }));
+  (globalThis as any).getComputedStyle = window.getComputedStyle.bind(window);
+  try {
+    const fetchDashboard = async () => multiLabDashboard;
+    await act(async () => {
+      root.render(
+        h(
+          I18nProvider,
+          { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
+          h(UsagePanel, { fetchDashboard, now: () => NOW }),
+        ),
+      );
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    const button = host.querySelector<HTMLButtonElement>('[data-usage-share-button="true"]');
+    assert.ok(button, "share button shows");
+    assert.equal(button.textContent?.trim(), "分享卡片");
+    await click(button);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const dialog = document.querySelector('[data-usage-share-dialog="true"]');
+    assert.ok(dialog, "localized preview dialog opens");
+    assert.match(dialog.textContent ?? "", /仅包含各 AI 实验室的总量、轮次和缓存命中率/);
+    const card = drawn.join("\n");
+    assert.ok(card.includes("AI 用量"), "card heading is localized");
+    assert.ok(card.includes("自托管于 Threebot · "), "card footer watermark is localized");
+    assert.ok(card.includes("MIT 开源"), "card footer license is localized");
+    assert.ok(card.includes("提示词缓存命中率"), "card stat label is localized");
+  } finally {
+    Canvas.getContext = previous.getContext;
+    Canvas.toBlob = previous.toBlob;
+    delete (globalThis as any).getComputedStyle;
+  }
 });
