@@ -2405,8 +2405,14 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return true;
   }
 
+  /** Says which libraries were left out of a sync, by the names of their Bots, and why. */
+  async function pausedMessage(leftOut: ReadonlyMap<string, string>): Promise<string> {
+    const names = await Promise.all([...leftOut.keys()].map((slug) => readFile(path.join(botsRoot, slug, ".bot", "bot.json"), "utf8").then((text) => String(JSON.parse(text).name || slug)).catch(() => slug)));
+    return `The library isn't syncing for ${names.join(", ")}: ${await selfLabel()} can't read or save .botapp/library-sync/${leftOut.size > 1 ? "" : `${[...leftOut.keys()][0]}.json`} (${[...new Set(leftOut.values())].join(", ")}). Everything else syncs.`;
+  }
+
   /** Bidirectional sync with one peer node: pulls newer files and pushes our newer files. */
-  async function syncWithPeer(peer: ClusterPeer, options?: { preferRemote?: boolean }): Promise<{ pulled: number; pushed: number }> {
+  async function syncWithPeer(peer: ClusterPeer, options?: { preferRemote?: boolean }): Promise<{ pulled: number; pushed: number; error?: string }> {
     const preferRemote = Boolean(options?.preferRemote || peer.pendingBootstrap);
     const cfg = await loadConfig();
     const localSyncEnvId = await resolveSelfEnvironmentId();
@@ -2460,7 +2466,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     const localList = await manifest();
     const localMap = new Map(localList.map((e) => [e.path, e]));
     // Deletions first, in both directions: no file moves before both sides know what was deleted on either.
-    const leftOut = new Set([...await deletions.merge(manifestBody.deletions), ...await deletions.look(localList)]);
+    const leftOut = new Map([...await deletions.merge(manifestBody.deletions), ...await deletions.look(localList)]);
     if (Array.isArray(manifestBody.deletions)) await sendDeletions(manifestBody.deletions);
     const remoteList: SyncFileEntry[] = [];
     for (const remote of manifestBody.files as SyncFileEntry[]) {
@@ -3261,8 +3267,9 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
       if (pendingLegacyAgents.size > 0) peer.pendingLegacyAgentsSlugs = [...pendingLegacyAgents];
       else delete peer.pendingLegacyAgentsSlugs;
 
+      const paused = leftOut.size ? await pausedMessage(leftOut) : null;
       peer.lastSyncedAt = new Date(now()).toISOString();
-      peer.lastError = null;
+      peer.lastError = paused;
       peer.lastDiagnostic = null;
       // Clear pendingBootstrap only once critical bot/selection/starter-instruction bootstrap completed cleanly.
       if (peer.pendingStarterMain && (!selectionTransferFailed && (appliedSet.has(".botapp/main-bot.json") || !matchesPendingStarterMain))) {
@@ -3274,7 +3281,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
         delete peer.pendingStarterAgents;
       }
       await saveConfig(cfg);
-      return { pulled, pushed };
+      return { pulled, pushed, ...(paused ? { error: paused } : {}) };
     } catch (error) {
       syncError = error;
       throw error;
@@ -3350,7 +3357,8 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return {
       clusterId: cfg.clusterId,
       peers: cfg.peers,
-      deletionQuestions: await deletions.questions(),
+      // Without them the page still loads, and shows the sync error.
+      deletionQuestions: await deletions.questions().catch(() => []),
       activeJoinCode: ticket && now() < ticket.expiresAt ? { expiresAt: new Date(ticket.expiresAt).toISOString() } : null,
     };
   }
@@ -3365,6 +3373,8 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
   /** The signed-in person's answer to a question about deleted library files. Never call this for a peer. */
   async function answerDeletions(bot: string, choice: "delete" | "keep", files: ReadonlyArray<{ path: string; sha256: string }>) {
     const result = await deletions.answer(bot, choice, files);
+    // What was left alone has changed: another look settles whether there is still something to ask.
+    if (result.left) await manifest().then(deletions.look).catch(() => {});
     scheduleSync();
     return result;
   }

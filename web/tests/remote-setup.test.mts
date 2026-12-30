@@ -1190,7 +1190,7 @@ test("library files deleted on another computer are asked about, and only the li
   let answer: (body: any) => unknown = () => { throw new Error("The disk is full."); };
   gateway = ({ method, url, body }) => {
     if (url.startsWith("/api/machines")) return { machines: [mac], linksSupported: true };
-    if (url === "/api/cluster/status") return { enabled: true, primaryUrl: null, primaryUrlAccess: null, peers: [], deletionQuestions: files.length ? [{ bot: "ada", by: "Laptop", count: files.length }] : [] };
+    if (url === "/api/cluster/status") return { enabled: true, primaryUrl: null, primaryUrlAccess: null, peers: [], deletionQuestions: files.length ? [{ bot: "ada", by: "Laptop", here: "Server", count: files.length }] : [] };
     if (url.startsWith("/api/cluster/deletion-questions")) return method === "POST" ? answer(body) : { files };
     return url.startsWith("/api/access") ? access(onTailnet) : {};
   };
@@ -1201,38 +1201,39 @@ test("library files deleted on another computer are asked about, and only the li
   const result = () => host.querySelector("[data-deletion-result]");
 
   await render(h(MachinesPane, { save: async () => true }));
-  const title = "3 files were deleted from Ada’s library on Laptop. Delete them here too?";
+  const title = "3 files were deleted from Ada’s library on “Laptop”. Delete them on Server too?";
   assert.equal(host.querySelector('[role="status"].sr-only')!.textContent, title);
   assert.equal(document.getElementById(notice()!.querySelector('[role="group"]')!.getAttribute("aria-labelledby")!)!.textContent, title);
   assert.ok(sent.some((request) => request.url === "/api/cluster/deletion-questions?bot=ada&by=Laptop"));
+  assert.match(notice()!.querySelector("a")!.href, /remote-connections\/#files-you-delete$/);
   await click(button("Show files"));
   assert.equal(button("Hide files").getAttribute("aria-expanded"), "true");
   assert.deepEqual([...notice()!.querySelectorAll("[data-deletion-files] li")].map((line) => line.textContent), ["old project/1.md", "old project/2.md", "old project/3.md"]);
 
   // An error stays in the notice, and the button keeps the focus for another try.
-  button("Delete here too").focus();
-  await click(button("Delete here too"));
+  button("Delete on Server too").focus();
+  await click(button("Delete on Server too"));
   assert.equal(notice()!.querySelector('[role="alert"]')!.textContent, "That didn’t work: The disk is full.");
-  assert.equal(document.activeElement, button("Delete here too"));
+  assert.equal(document.activeElement, button("Delete on Server too"));
   let finish!: (value: unknown) => void;
   answer = () => new Promise((resolve) => { finish = resolve; });
   // Two clicks at once, then the other answer: only the first counts while it runs.
-  await act(async () => { button("Delete here too").click(); button("Delete here too").click(); });
+  await act(async () => { button("Delete on Server too").click(); button("Delete on Server too").click(); });
   await click(button("Keep and bring back"));
   const expected = ["/api/cluster/deletion-questions", { bot: "ada", answer: "delete", files: all }];
   assert.deepEqual(posts(), [expected, expected]);
   files = all.slice(2);
   await act(async () => finish({ done: 2, left: 1 }));
   await settle();
-  assert.equal(result()!.textContent, "2 files moved to this computer’s sync trash. 1 file has changed since and was left alone.");
+  assert.equal(result()!.textContent, "2 files moved to Server’s sync trash. 1 file has changed since and was left alone.");
   assert.equal(document.activeElement, result());
-  assert.match(notice()!.textContent!, /^1 file was deleted from Ada’s library on Laptop\. Delete it here too\?/);
+  assert.match(notice()!.textContent!, /^1 file was deleted from Ada’s library on “Laptop”\. Delete it on Server too\?/);
 
   answer = () => { files = []; return { done: 1, left: 0 }; };
   await click(button("Keep and bring back"));
   assert.deepEqual(posts().at(-1), ["/api/cluster/deletion-questions", { bot: "ada", answer: "keep", files: all.slice(2) }]);
   assert.equal(notice(), null);
-  assert.equal(result()!.textContent, "1 file stays and returns to the other computers when they next sync.");
+  assert.equal(result()!.textContent, "1 file stays on Server and returns to the other computers when they next sync.");
 
   // Sync runs by itself, too: a new question shows up without a reload.
   files = all;

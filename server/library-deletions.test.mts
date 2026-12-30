@@ -1,6 +1,7 @@
 // Deletions in a Bot's `library/` between machines that sync (issue #655), with real folders and the real handlers.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import fsp, { appendFile, chmod, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createLibraryDeletions, LIBRARY_SYNC } from "./library-deletions.mts";
 import { createNodeSync, parseSyncCapabilitiesHeader, SYNC_CAPABILITIES, SYNC_CAPABILITIES_HEADER, type NodeSync } from "./node-sync.mts";
-import { SYNC_TRASH } from "./sync-trash.mts";
+import { createSyncTrash, SYNC_TRASH } from "./sync-trash.mts";
 
 const TOKEN = "t".repeat(64);
 const OLD = parseSyncCapabilitiesHeader("portable-bot-json,portable-agents-md");
@@ -18,7 +19,27 @@ const canLock = process.platform !== "win32" && process.getuid?.() !== 0;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const slashes = (file: string) => file.split(path.sep).join("/");
 type Machine = Awaited<ReturnType<typeof cluster>>[number];
-type Options = { settleMs?: number; now?: () => number; beforeCommit?: (rel: string) => Promise<void> };
+type Options = { settleMs?: number; now?: () => number; beforeCommit?: (rel: string) => Promise<void>; /** Where `.botapp` is, if on another disk. */ appBase?: string };
+
+/** Replaces functions of node:fs/promises until the test ends, or until the returned function is called. */
+function patch(t: TestContext, functions: Record<string, unknown>) {
+  const real = Object.fromEntries(Object.keys(functions).map((name) => [name, (fsp as any)[name]]));
+  const set = (all: Record<string, unknown>) => { Object.assign(fsp, all); syncBuiltinESMExports(); };
+  set(functions);
+  t.after(() => set(real));
+  return () => set(real);
+}
+/** Lets a folder answer to any capitals, as most disks of Macs and PCs do. */
+function ignoreCapitals(t: TestContext, root: string) {
+  const actual = (file: string) => path.relative(root, file).split(path.sep).reduce((dir, name) => {
+    const names = existsSync(dir) ? readdirSync(dir) : [];
+    return path.join(dir, names.includes(name) ? name : names.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name);
+  }, root);
+  patch(t, Object.fromEntries(["copyFile", "link", "lstat", "mkdir", "open", "readdir", "readFile", "realpath", "rename", "rm", "rmdir", "stat", "unlink", "utimes", "writeFile"].map((name) => {
+    const real = (fsp as any)[name];
+    return [name, (...args: unknown[]) => real(...args.map((arg) => typeof arg === "string" && arg.startsWith(root + path.sep) ? actual(arg) : arg))];
+  })));
+}
 
 /** Machines that all know each other, each with a Bot named Ada. */
 async function cluster(t: TestContext, names: string[], options: Options = {}) {
@@ -47,9 +68,11 @@ async function cluster(t: TestContext, names: string[], options: Options = {}) {
     return file ? new Response(new Uint8Array(file.bytes)) : new Response("not found", { status: 404 });
   };
   return Promise.all(names.map(async (name) => {
-    const base = await mkdtemp(path.join(tmpdir(), `library-deletions-${name}-`));
-    t.after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }));
-    const root = path.join(base, "bots"), appDir = path.join(root, ".botapp"), library = path.join(root, "ada", "library");
+    // IGNORES_CAPITALS: a folder on a real disk that does, for the machine called "mac".
+    const base = await mkdtemp(path.join(name === "mac" && process.env.IGNORES_CAPITALS || tmpdir(), `library-deletions-${name}-`));
+    const appBase = options.appBase ? await mkdtemp(path.join(options.appBase, `library-deletions-${name}-`)) : path.join(base, "bots");
+    t.after(() => Promise.all([base, appBase].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 }))));
+    const root = path.join(base, "bots"), appDir = path.join(appBase, ".botapp"), library = path.join(root, "ada", "library");
     const at = (rel: string) => path.join(library, ...rel.split("/"));
     const setUp = async () => {
       await mkdir(path.join(root, "ada", ".bot"), { recursive: true });
@@ -291,9 +314,11 @@ test("a state that can't be read leaves that library out of the sync, and counts
     syncBuiltinESMExports();
     try {
       a.restart();
-      assert.deepEqual(await a.sync(), []);
+      const paused = [`The library isn't syncing for Ada: a can't read or save .botapp/library-sync/ada.json (${code}). Everything else syncs.`];
+      assert.deepEqual(await a.sync(), paused);
+      assert.deepEqual((await a.node.status()).peers.map((peer) => peer.lastError), paused, "Settings → Machines says so");
       assert.equal(await b.read("new.md"), code === "EMFILE" ? null : "new");
-      assert.deepEqual([...await b.sync(), ...await a.sync(), ...await b.sync()], [], code);
+      assert.deepEqual([...await b.sync(), ...await a.sync(), ...await b.sync()], paused, code);
       assert.deepEqual(await a.files(), known, code);
       assert.deepEqual(await b.trash(), []);
     } finally { fsp.readFile = real; syncBuiltinESMExports(); }
@@ -301,6 +326,7 @@ test("a state that can't be read leaves that library out of the sync, and counts
     known[code] = "from b";
     assert.deepEqual(await a.files(), known);
     assert.deepEqual(await b.asks(), ["2 from a"]);
+    assert.deepEqual((await a.node.status()).peers.map((peer) => peer.lastError), [null]);
   }
   // Damaged or missing is another matter: this machine then knows nothing, but the others still do.
   for (const damaged of ["{", "{}"]) {
@@ -378,6 +404,53 @@ test("a file that can't be moved to the trash stays, with an error", async (t) =
   assert.deepEqual(await b.asks(), ["1 from a"]);
 });
 
+const isOtherDisk = existsSync("/dev/shm") && statSync("/dev/shm").dev !== statSync(tmpdir()).dev;
+for (const isReal of [false, true]) test(`a library on a disk of its own can be answered about, too (${isReal ? "real" : "simulated"})`, { skip: isReal && !isOtherDisk }, async (t) => {
+  let edit: (() => Promise<void>) | null = null;
+  const [a, b] = await synced(t, ["a", "b"], { appBase: isReal ? "/dev/shm" : undefined, beforeCommit: async (rel) => { if (rel.endsWith("keep.md")) await edit?.(); } });
+  const { copyFile: realCopy, rename: realRename } = fsp;
+  if (!isReal) patch(t, { rename: async (from: string, to: string) => {
+    if (from.startsWith(b.library) && to.startsWith(b.appDir)) throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+    return realRename(from, to);
+  } });
+  const everything = async () => (await readdir(b.library, { recursive: true })).map(slashes).sort();
+  await a.remove("old");
+  await a.remove("keep.md");
+  await rounds([a, b]);
+  const files = await b.node.deletionFiles("ada", "a");
+  const before = await everything();
+
+  // The disk fills up half way: no error is swallowed, and nothing in the trash looks like the file.
+  const halves: string[] = [];
+  const undo = patch(t, { copyFile: async (from: string, to: string) => { await writeFile(to, ""); halves.push(...await b.trash()); throw Object.assign(new Error("full"), { code: "ENOSPC" }); } });
+  await assert.rejects(b.node.answerDeletions("ada", "delete", files), /3 of 3 files couldn't be moved to the sync trash \(ENOSPC\)/);
+  undo();
+  assert.equal(fsp.copyFile, realCopy);
+  assert.deepEqual([await everything(), await b.trash()], [before, []]);
+  assert.ok(halves.length === 3 && halves.every((name) => /\/\.[^/]+\.tmp$/.test(name)), "not even if the computer had stopped there");
+
+  // An edit between the copy and the removal wins.
+  let calls = 0;
+  edit = async () => { if (++calls === 2) await appendFile(b.at("keep.md"), " more"); };
+  assert.deepEqual(await b.node.answerDeletions("ada", "delete", files), { done: 2, left: 1 });
+  assert.deepEqual([calls, await everything(), await b.read("keep.md")], [2, ["keep.md"], "keep more"]);
+  assert.deepEqual(await b.trash(), ["ada/library/old/1.md", "ada/library/old/2.md"]);
+  const [batch] = (await readdir(path.join(b.appDir, SYNC_TRASH))).filter((name) => existsSync(path.join(b.appDir, SYNC_TRASH, name, "ada/library/old/1.md")));
+  const copy = path.join(b.appDir, SYNC_TRASH, batch, "ada", "library", "old", "1.md");
+  assert.deepEqual([await readFile(copy, "utf8"), (await stat(copy)).mtimeMs < Date.now() - DAY / 2], ["1", true], "whole, and with its date");
+});
+
+test("a sync trash that is a link gets nothing", async (t) => {
+  const [a, b] = await synced(t, ["a", "b"]);
+  await a.remove("keep.md");
+  await rounds([a, b]);
+  const elsewhere = path.join(b.root, "elsewhere");
+  await mkdir(elsewhere);
+  if (!await symlink(elsewhere, path.join(b.appDir, SYNC_TRASH), "junction").then(() => true, () => false)) return t.skip("no links here");
+  await assert.rejects(b.answer("delete"), /not a plain folder/);
+  assert.deepEqual([await b.read("keep.md"), await b.asks(), (await readdir(elsewhere, { recursive: true })).filter((name) => name.endsWith(".md"))], ["keep", ["1 from a"], []]);
+});
+
 test("an older Threebot gets no error, brings nothing back, and its edits still sync", async (t) => {
   const [a] = await synced(t, ["a", "b"]);
   await a.remove("old");
@@ -424,6 +497,11 @@ test("a file that sync just brought stays deleted when it is deleted before the 
   await a.sync();
   assert.equal(await b.read("new.md"), null);
   assert.deepEqual(await a.asks(), ["1 from b"]);
+  // Even when it is sent again before anything was written down or looked at.
+  const send = () => b.node.applyIncomingFile("ada/library/again.md", Buffer.from("again"), Date.now() - DAY, undefined, {});
+  assert.equal(await send(), true);
+  await b.remove("again.md");
+  assert.equal(await send(), false);
   await a.write("next.md", "next");
   await a.sync();
   await new Promise((resolve) => setTimeout(resolve, 1300));
@@ -431,6 +509,68 @@ test("a file that sync just brought stays deleted when it is deleted before the 
   await b.remove("next.md");
   await a.sync();
   assert.equal(await b.read("next.md"), null);
+});
+
+const tellsCapitals = !existsSync(import.meta.filename.toUpperCase());
+test("on a disk that ignores capitals, nobody loses a file because its old name was deleted elsewhere", { skip: !tellsCapitals }, async (t) => {
+  const [mac, linux] = await synced(t, ["mac", "linux"]);
+  if (!process.env.IGNORES_CAPITALS) ignoreCapitals(t, mac.root);
+  const respell = async (from: string, to: string) => { await rename(mac.at(from), mac.at("between")); await rename(mac.at("between"), mac.at(to)); };
+  await respell("keep.md", "Keep.md");
+  await respell("old", "Old");
+  assert.equal(await mac.read("keep.md"), "keep", "the disk still answers to the old name");
+  const renamed = { "Old/1.md": "1", "Old/2.md": "2", "Keep.md": "keep" };
+  await rounds([mac, linux]);
+  assert.deepEqual(await linux.files(), { ...all, ...renamed });
+  await linux.remove("keep.md");
+  await linux.remove("old");
+  await rounds([mac, linux]);
+  await assertAll([mac, linux], renamed);
+  // Not even when the trash is told to: the folder has no file that is spelled like this.
+  const trash = createSyncTrash({ botsRoot: mac.root, appDir: mac.appDir, now: Date.now });
+  for (const [rel, text] of [["keep.md", "keep"], ["old/1.md", "1"]]) assert.equal(await trash.move(`ada/library/${rel}`, sha(text), trash.newBatch()), false);
+  assert.deepEqual(await mac.files(), renamed);
+  // Renamed back, it has been put back.
+  await respell("Keep.md", "keep.md");
+  await rounds([mac, linux]);
+  assert.deepEqual(await linux.files(), { ...renamed, "keep.md": "keep" });
+  for (const machine of [mac, linux]) assert.deepEqual(await machine.asks(), []);
+
+  // The other way round, a file that still has the old name gets the new one. That was edited, so the Mac knows both.
+  await rename(linux.at("Old/2.md"), linux.at("Old/Two.md"));
+  await mac.remove("Old/2.md");
+  await mac.write("Old/two.md", "2");
+  await rounds([mac, linux]);
+  await linux.write("Old/Two.md", "two", Date.now() + 1000);
+  await rounds([mac, linux]);
+  await linux.remove("Old/two.md");
+  await rounds([mac, linux]);
+  await mac.answer("delete");
+  await rounds([mac, linux]);
+  assert.deepEqual([(await mac.files())["Old/Two.md"], await linux.asks()], ["two", []]);
+});
+
+test("a copy that sync no longer carries is not asked about", async (t) => {
+  const moved: string[] = [];
+  const [a, b] = await synced(t, ["a", "b"], { beforeCommit: async (rel) => { moved.push(rel); } });
+  await b.write("keep.md", "x".repeat(10 * 1024 * 1024 + 1));
+  await a.remove("keep.md");
+  await rounds([a, b]);
+  assert.deepEqual(await b.asks(), []);
+  // Once it does again, there is something to ask. Nobody put the file back.
+  await b.write("keep.md", "keep", Date.now() - DAY);
+  await rounds([a, b]);
+  assert.deepEqual([await b.asks(), await a.read("keep.md")], [["1 from a"], null]);
+  await b.answer("delete");
+  // Also when it changes while the question is open: then the answer settles that, and doesn't touch the file.
+  await a.remove("old");
+  await rounds([a, b]);
+  assert.deepEqual(await b.asks(), ["2 from a"]);
+  const files = await b.node.deletionFiles("ada", "a");
+  await b.write("old/1.md", "x".repeat(10 * 1024 * 1024 + 1));
+  moved.length = 0;
+  assert.deepEqual(await b.node.answerDeletions("ada", "delete", files), { done: 1, left: 1 });
+  assert.deepEqual([moved, await b.asks()], [["ada/library/old/2.md"], []]);
 });
 
 test("only a file that the disk says doesn't exist counts as deleted", async (t) => {
@@ -474,6 +614,17 @@ test("a library folder that is missing or another one is filled again, except fo
     assert.deepEqual(await b.files(), all);
     assert.deepEqual(await b.asks(), ["1 from a"]);
   }
+  // A new folder often gets the inode of the one that was just deleted; the creation time tells them apart.
+  const { lstat: real } = fsp;
+  let created = 1n;
+  const undo = patch(t, { lstat: async (file: string, options: any) => Object.assign(await real(file, options), file === a.library && options?.bigint ? { ino: 1n, birthtimeNs: created } : {}) });
+  await rounds([a, b]);
+  await rename(a.library, `${a.library}-same-inode`);
+  await mkdir(a.library);
+  created = 2n;
+  await rounds([a, b]);
+  assert.deepEqual([await a.files(), await b.asks()], [left, ["1 from a"]]);
+  undo();
   // A backup that still has the file is asked about, too. It doesn't count as putting it back.
   await rename(a.library, `${a.library}-old`);
   await cp(b.library, a.library, { recursive: true });
@@ -492,9 +643,11 @@ test("a deletion that can't be written down leaves the library out of the sync",
   await a.write("own.md", "own");
   await chmod(path.dirname(a.stateFile), 0o500);
   try {
-    assert.deepEqual(await a.sync(), []);
+    assert.match((await a.sync()).join(), /isn't syncing for Ada: .*\(EACCES\)/);
     assert.deepEqual(await a.files(), { "keep.md": "keep", "own.md": "own" });
     assert.deepEqual(await b.files(), { ...all, "new.md": "new" });
+    await chmod(path.dirname(a.stateFile), 0);
+    assert.deepEqual((await a.node.status()).deletionQuestions, [], "the page still loads");
   } finally { await chmod(path.dirname(a.stateFile), 0o700); }
   await rounds([a, b]);
   assert.deepEqual(await a.files(), { "keep.md": "keep", "new.md": "new", "own.md": "own" });
@@ -525,7 +678,8 @@ test("an answer never follows a link out of the library", async (t) => {
 
 test("a list of files from before an answer changes nothing, and what a peer can store is limited", async (t) => {
   const [a] = await cluster(t, ["a"]);
-  const deletions = createLibraryDeletions({ botsRoot: a.root, appDir: a.appDir, isAllowed: () => true, selfLabel: async () => "a", settleMs: 0 });
+  let asked = 0;
+  const deletions = createLibraryDeletions({ botsRoot: a.root, appDir: a.appDir, isAllowed: () => true, selfLabel: async () => { asked++; return "a"; }, settleMs: 0 });
   await a.write("1.md", "1");
   const file = { path: "ada/library/1.md", sha256: sha("1"), mtimeMs: Math.floor((await stat(a.at("1.md"))).mtimeMs) };
   const entry = { ...file, id: "a".repeat(32), at: Date.now(), by: "b" };
@@ -536,10 +690,19 @@ test("a list of files from before an answer changes nothing, and what a peer can
   assert.deepEqual(await deletions.entries(), [entry]);
   await deletions.merge([{ ...entry, cancelled: true }, entry]);
   assert.equal(await deletions.isRefused(file), false, "cancelled wins, and the file may come back");
-  await deletions.merge(Array.from({ length: 50_010 }, (_, i) => ({ ...entry, id: i.toString(16).padStart(32, "0"), at: Date.now() - 1000 - i })));
+  // A limit for all Bots together, also for those that aren't here yet. The newest stay, and equal dates don't get around it.
+  const flood = (bot: string, from: number, length: number) => deletions.merge(Array.from({ length }, (_, i) => ({ ...entry, path: `${bot}/library/1.md`, id: (from + i).toString(16).padStart(32, "0"), at: entry.at - 1000 })));
+  await flood("not-here", 0, 20_000);
+  await flood("nor-this-one", 20_000, 40_000);
   const kept = await deletions.entries();
   assert.equal(kept.length, 50_000);
-  assert.ok(kept.some(({ id }) => id === entry.id), "the newest stay");
+  assert.ok(kept.some(({ id }) => id === entry.id) && kept.some((one) => one.path.startsWith("not-here/")));
+  // T3 is asked for this machine's name once, however many files are gone.
+  const files = Array.from({ length: 5 }, (_, i) => ({ ...file, path: `ada/library/gone-${i}.md` }));
+  await deletions.look(files);
+  for (const one of files) deletions.noteArrived(one);
+  await deletions.look([]);
+  assert.deepEqual([(await deletions.entries()).filter(({ path: rel }) => rel.includes("gone-")).length, asked], [5, 1]);
 });
 
 test("no file moves in a sync that couldn't exchange the deletions first", async (t) => {
@@ -568,8 +731,8 @@ test("what a peer sends is checked, and can't remove a file or block an edit for
   assert.equal(leftOut.size, 0);
   for (const odd of [undefined, {}, "x"]) await a.node.mergeDeletions(odd);
   assert.deepEqual((await a.node.manifestForPeer(OLD)).deletions, []);
-  await a.node.mergeDeletions([{ ...good, mtimeMs: Date.now() * 2, at: Date.now() * 2, by: `\u202e${"b".repeat(200)}\n`, gone: true, extra: 1 }]);
-  assert.deepEqual(await a.questions(), [{ bot: "ada", by: "b".repeat(80), count: 1 }]);
+  await a.node.mergeDeletions([{ ...good, mtimeMs: Date.now() * 2, at: Date.now() * 2, by: `\u202e”${"b".repeat(200)}\n`, gone: true, extra: 1 }]);
+  assert.deepEqual(await a.questions(), [{ bot: "ada", by: "b".repeat(80), here: "a", count: 1 }]);
   const [entry] = (await a.node.manifestForPeer(OLD)).deletions;
   assert.ok(entry.at <= Date.now() && entry.mtimeMs <= Date.now() + DAY);
   assert.deepEqual(Object.keys(entry).sort(), ["at", "by", "id", "mtimeMs", "path", "sha256"]);

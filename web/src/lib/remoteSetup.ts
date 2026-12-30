@@ -15,8 +15,8 @@ export type RemoteVia = "tailscale" | "cloudflare";
 export type ClusterState = {
   enabled: boolean;
   peers: Array<{ id?: string; label: string; url: string; lastSyncedAt: string | null; lastError: string | null; lastDiagnostic?: PeerDiagnostic | null }>;
-  /** Library files that were deleted on another machine (`by`) and are still here. */
-  deletionQuestions?: Array<{ bot: string; by: string; count: number }>;
+  /** Library files that were deleted on another machine (`by`) and are still on this one (`here`). */
+  deletionQuestions?: Array<{ bot: string; by: string; here: string; count: number }>;
   primaryUrl?: string | null;
   primaryUrlAccess?: "private" | "public" | "unverified" | null;
   activeJoinCode?: { expiresAt: string } | null;

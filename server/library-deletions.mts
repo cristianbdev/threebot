@@ -21,7 +21,7 @@ export const LIBRARY_SYNC = "library-sync";
 const SETTLE_MS = 60_000;
 const DAY = 24 * 60 * 60_000;
 const KEEP_ENTRY_MS = 365 * DAY;
-/** Per Bot, the newest. Nobody deletes that many by hand; it only bounds what a broken peer can store here. */
+/** Of all Bots together, the newest. Nobody deletes that many by hand; it only bounds what a broken peer can store here. */
 const MAX_ENTRIES = 50_000;
 /** Entries per request to a peer: fits the size limit of its route, even with the longest paths. */
 export const ENTRIES_PER_REQUEST = 4000;
@@ -34,12 +34,16 @@ export type Deletion = LibraryFile & { id: string; at: number; by: string; cance
 type State = {
   /** Identity of the `library/` folder that `files` and `gone` are about; empty while there is none. */
   folder: string;
-  /** The files that were here at the last look, or came since. */
-  files: Record<string, Version>;
+  /**
+   * The files that were here at the last look, or came since. `unseen`: the disk still answers to the name, but sync
+   * doesn't see a file there: it has other capitals now (on a disk that ignores them), or is a link, or too large.
+   */
+  files: Record<string, Version & { unseen?: true }>;
   /** By id. `gone`: this machine has seen that it doesn't have the file; if it is here again, somebody put it back. */
   entries: Record<string, Deletion & { gone?: true }>;
 };
-export type DeletionQuestion = { bot: string; by: string; count: number };
+/** `by` is the machine where the files were deleted, `here` this one. */
+export type DeletionQuestion = { bot: string; by: string; here: string; count: number };
 
 export const isLibraryPath = (rel: string) => LIBRARY_PATH.test(rel);
 export const libraryOf = (rel: string) => LIBRARY_PATH.exec(rel)?.[1];
@@ -59,7 +63,7 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
   botsRoot: string;
   appDir: string;
   isAllowed: (rel: string) => boolean;
-  /** What this machine is called in the question on others. */
+  /** What this machine is called, in the questions here and on others. */
   selfLabel: () => Promise<string>;
   settleMs?: number;
   now?: () => number;
@@ -113,7 +117,6 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
       arrived.delete(slug);
       const result = await work(state);
       const entries = Object.values(state.entries).filter((entry) => now() - entry.at < KEEP_ENTRY_MS);
-      if (entries.length > MAX_ENTRIES) entries.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).length = MAX_ENTRIES;
       state.entries = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
       const text = JSON.stringify(state);
       if (text === before) return result;
@@ -144,13 +147,13 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
     return false;
   }
 
-  /** The Bots in `slugs` whose state couldn't be read or saved. Their libraries are left out of this sync. */
-  async function forEach(slugs: Iterable<string>, work: (slug: string) => Promise<unknown>): Promise<Set<string>> {
-    const failed = new Set<string>();
+  /** The Bots in `slugs` whose state couldn't be read or saved, and why. Their libraries are left out of this sync. */
+  async function forEach(slugs: Iterable<string>, work: (slug: string) => Promise<unknown>): Promise<Map<string, string>> {
+    const failed = new Map<string, string>();
     for (const slug of slugs) {
       await work(slug).catch((error) => {
-        failed.add(slug);
-        console.error(`node sync: left out ${slug}'s library`, (error as Error).message);
+        failed.set(slug, error.code ?? error.message);
+        console.error(`node sync: left out ${slug}'s library`, error.message);
       });
     }
     return failed;
@@ -160,7 +163,8 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
     .flatMap((name) => /^([a-z0-9][a-z0-9-]{0,62})\.json$/.exec(name)?.[1] ?? []);
 
   /** Compares the libraries with the last look: makes entries for what was deleted, and cancels those of what is back. */
-  async function look(localList: readonly LibraryFile[]): Promise<Set<string>> {
+  async function look(localList: readonly LibraryFile[]): Promise<Map<string, string>> {
+    let label: Promise<string> | undefined; // Asked for once: T3 may take seconds to say it.
     const libraries = new Map<string, Map<string, Version>>((await knownSlugs()).map((slug) => [slug, new Map()]));
     for (const { path: rel, sha256, mtimeMs } of localList) {
       const slug = libraryOf(rel);
@@ -169,8 +173,14 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
     return forEach(libraries.keys(), (slug) => change(slug, async (state) => {
       const here = libraries.get(slug)!;
       const newNames = new Set([...here.keys()].filter((rel) => !state.files[rel]).map(fold));
+      const names = new Set([...here.keys()].map(fold));
       for (const [rel, file] of Object.entries(state.files)) {
-        if (here.has(rel) || !(await isGone(rel))) { missingSince.delete(rel); continue; }
+        const isHere = here.has(rel);
+        if (isHere || !(await isGone(rel))) {
+          missingSince.delete(rel);
+          if (!isHere) file.unseen = true;
+          continue;
+        }
         // Only its capitals or accents were changed. On another machine both names may be one file, so it is copied back.
         const isRespelled = newNames.has(fold(rel));
         const since = missingSince.get(rel) ?? now();
@@ -180,16 +190,16 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
         delete state.files[rel];
         if (isRespelled) continue;
         // Also when another machine deleted it too: if somebody there puts it back, it is still deleted here.
-        const entry = checked({ id: randomBytes(16).toString("hex"), path: rel, ...file, at: now(), by: await selfLabel() });
+        const entry = checked({ id: randomBytes(16).toString("hex"), path: rel, ...file, at: now(), by: await (label ??= selfLabel()) });
         if (entry) state.entries[entry.id] = entry;
       }
       for (const entry of Object.values(state.entries)) {
-        const file = here.get(entry.path);
+        const file = here.get(entry.path), known = state.files[entry.path];
         if (entry.cancelled) continue;
         if (file) {
           // Put back, or edited: the deletion is over. Looked at again, as it may have gone to the trash since it was listed.
           if ((entry.gone || !covers(entry, file)) && !(await isGone(entry.path))) entry.cancelled = true;
-        } else if (!entry.gone && !state.files[entry.path] && await isGone(entry.path)) entry.gone = true;
+        } else if (!entry.gone && (known ? known.unseen && names.has(fold(entry.path)) : await isGone(entry.path))) entry.gone = true;
       }
       for (const [rel, file] of here) if (state.files[rel] || !(await isGone(rel))) state.files[rel] = file;
     }));
@@ -200,7 +210,7 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
     if (!isObject(raw) || typeof raw.path !== "string" || raw.path.length > 1000 || !isLibraryPath(raw.path) || !isAllowed(raw.path)) return null;
     if (!/^[a-f0-9]{32}$/.test(String(raw.id)) || !/^[a-f0-9]{64}$/.test(String(raw.sha256))) return null;
     if (![raw.at, raw.mtimeMs].every((date) => Number.isFinite(date) && date >= 0) || typeof raw.by !== "string") return null;
-    const by = raw.by.slice(0, 500).replace(/\p{C}/gu, "").trim().slice(0, 80) || "Threebot";
+    const by = raw.by.slice(0, 500).replace(/[\p{C}"“”„«»「」]/gu, "").trim().slice(0, 80) || "Threebot";
     return {
       id: String(raw.id), path: raw.path, sha256: String(raw.sha256), mtimeMs: Math.min(Math.floor(raw.mtimeMs), now() + DAY),
       at: Math.min(raw.at, now()), by, ...(raw.cancelled === true ? { cancelled: true } : {}),
@@ -208,16 +218,20 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
   }
 
   /** Takes over a peer's entries. Nothing in here touches a library. */
-  async function merge(sent: unknown): Promise<Set<string>> {
+  async function merge(sent: unknown): Promise<Map<string, string>> {
     const valid = (Array.isArray(sent) ? sent.slice(0, 2 * MAX_ENTRIES) : []).flatMap((raw) => checked(raw) ?? []);
     const bots = groupBy(valid, (entry) => libraryOf(entry.path)!);
-    return forEach(bots.keys(), (slug) => change(slug, (state) => {
+    const failed = await forEach(bots.keys(), (slug) => change(slug, (state) => {
       for (const entry of bots.get(slug)!) {
         const own = state.entries[entry.id];
         if (!own) state.entries[entry.id] = entry;
         else if (entry.cancelled) own.cancelled = true;
       }
     }));
+    const tooMany = (await entries()).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(MAX_ENTRIES);
+    const oldest = groupBy(tooMany, (entry) => libraryOf(entry.path)!);
+    await forEach(oldest.keys(), (slug) => change(slug, (state) => { for (const { id } of oldest.get(slug)!) delete state.entries[id]; }));
+    return failed;
   }
 
   /** Every entry, for a peer. */
@@ -254,6 +268,7 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
   /** The files here that were deleted on another machine, and which. Each once, for the last entry that came. */
   function asked({ state, active }: { state: State; active: ReturnType<typeof activeIn> }) {
     return Object.entries(state.files).flatMap(([rel, file]) => {
+      if (file.unseen) return [];
       const open = active.get(rel)?.filter((entry) => covers(entry, file)) ?? [];
       return open.length ? [{ path: rel, sha256: file.sha256, by: open.at(-1)!.by }] : [];
     });
@@ -261,13 +276,15 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
 
   /** What Settings → Machines asks, once per Bot and machine. */
   async function questions(): Promise<DeletionQuestion[]> {
-    const found: DeletionQuestion[] = [];
+    const found: Array<Omit<DeletionQuestion, "here">> = [];
     await forEach(await knownSlugs(), async (bot) => {
       const counts = new Map<string, number>();
       for (const { by } of asked(await read(bot))) counts.set(by, (counts.get(by) ?? 0) + 1);
       for (const [by, count] of counts) found.push({ bot, by, count });
     });
-    return found;
+    if (!found.length) return [];
+    const here = await selfLabel();
+    return found.map((question) => ({ ...question, here }));
   }
 
   async function questionFiles(bot: string, by: string) {
@@ -285,12 +302,14 @@ export function createLibraryDeletions({ botsRoot, appDir, isAllowed, selfLabel,
     const done = await change(bot, async (state) => {
       const active = activeIn(state);
       const open = new Map(asked({ state, active }).map((file) => [file.path, file.sha256]));
+      /** Records of the same file under other capitals. They go with it: nobody deleted those names. */
+      const unseen = groupBy(Object.keys(state.files).filter((rel) => state.files[rel].unseen), fold);
       let count = 0;
       for (const { path: rel, sha256 } of files) {
         if (open.get(rel) !== sha256) continue;
         if (choice === "delete" && !(await trash.move(rel, sha256, batch).catch((error) => { failure ??= error; return false; }))) continue;
         for (const entry of active.get(rel)!) Object.assign(entry, choice === "keep" ? { cancelled: true } : { gone: true });
-        if (choice === "delete") delete state.files[rel];
+        if (choice === "delete") for (const name of [rel, ...unseen.get(fold(rel)) ?? []]) delete state.files[name];
         count++;
       }
       return count;

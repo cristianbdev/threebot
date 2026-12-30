@@ -25,6 +25,7 @@ export const REMOTE_DOCS = {
   macWindows: guide("walkthrough-a-mac-and-a-windows-pc"),
   pairing: guide("direct-pairing-with-a-code"),
   twoNodes: guide("walkthrough-two-threebot-nodes"),
+  deletedFiles: guide("files-you-delete"),
   troubleshooting: guide("troubleshooting"),
   http502: guide("threebot-unreachable-http-502"),
   https: guide("tailscale-https-certificates"),

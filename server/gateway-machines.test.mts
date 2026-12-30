@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -301,7 +301,7 @@ test("a file deleted on one computer is asked about on the other, and goes to it
       assert.equal(sent.status, 200);
       await sync();
       const questions = async () => (await right.request("/api/cluster/status")).deletionQuestions;
-      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", count: 2 }]);
+      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", here: hostname(), count: 2 }]);
       const { files } = await right.request("/api/cluster/deletion-questions?bot=ada&by=Laptop");
       assert.deepEqual(files, entries.map(({ path: rel, sha256 }) => ({ path: rel, sha256 })));
 
@@ -316,7 +316,7 @@ test("a file deleted on one computer is asked about on the other, and goes to it
       assert.ok((await readdir(path.join(rightHome, "bots/.botapp/sync-trash"), { recursive: true })).some((name) => name.split(path.sep).join("/").endsWith("/ada/library/one.md")));
       const [entry] = (await right.request("/api/audit")).entries;
       assert.deepEqual([entry.action, entry.details], ["cluster.library_deletions", { answer: "delete", done: 1, left: 1 }]);
-      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", count: 1 }]);
+      assert.deepEqual(await questions(), [{ bot: "ada", by: "Laptop", here: hostname(), count: 1 }]);
       assert.deepEqual(await answer({ bot: "ada", answer: "keep", files: [files[1]] }), [200, { done: 1, left: 0 }]);
       assert.deepEqual(await questions(), []);
     } finally { await right.stop(); }
