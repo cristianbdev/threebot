@@ -727,7 +727,8 @@ function linkedOpen(threadId: string) {
   return Boolean(environmentId) && environmentT3(environmentId).state === "open";
 }
 
-function offline(threadId: string) {
+/** Whether a message for this conversation has to wait. */
+export function threadOffline(threadId: string) {
   return (get().offline && !linkedOpen(threadId)) || (typeof navigator !== "undefined" && navigator.onLine === false);
 }
 
@@ -738,10 +739,10 @@ export async function sendMessage(slug: string, text: string, attachments: Attac
   }
   if (!threadId) throw new Error("This Bot has no conversation yet");
   const entry = { id: messageId, threadId, text: formatOutgoingMessageText(text, get().threads[threadId]), attachments, fresh };
-  if (offline(threadId) || outboxSnapshot().some(item => item.threadId === threadId)) {
+  if (threadOffline(threadId) || outboxSnapshot().some(item => item.threadId === threadId)) {
     checkDestination(entry);
     queueOutboxMessage(entry);
-    if (!offline(threadId)) void flushPendingOutbox(threadId);
+    if (!threadOffline(threadId)) void flushPendingOutbox(threadId);
     return;
   }
   const backup = await backupBeforeSend(threadId);
@@ -770,7 +771,7 @@ async function backupBeforeSend(threadId: string) {
 }
 
 export function flushPendingOutbox(threadId?: string) {
-  return flushOutbox(dispatchMessage, (id) => (get().connection === "open" || linkedOpen(id)) && !offline(id), threadId);
+  return flushOutbox(dispatchMessage, (id) => (get().connection === "open" || linkedOpen(id)) && !threadOffline(id), threadId);
 }
 
 export async function interrupt(threadId: string) {

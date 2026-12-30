@@ -166,11 +166,12 @@ test("a stopped T3 Code gets a banner with a one-click start that reconnects and
 });
 
 test("T3 Code that answers and stops again before the app has reconnected still gets the banner", async () => {
-  setupAnswers = [status({ t3Health: "ready" }), status()];
+  setupAnswers = [status({ t3Health: "ready" }), status({ t3Health: "ready" }), status()];
   useApp.setState({ needsT3Setup: false, connection: "closed" });
   await act(async () => root.render(h(T3HealthBanner, { graceMs: 1, pollMs: 1 })));
-  await wait(30);
+  await wait(40);
   assert.equal(document.querySelector("[data-t3-health]")?.getAttribute("data-t3-health"), "not-running");
+  assert.deepEqual(reconnects.slice(0, 3), ["connect", "checkAlive", "checkAlive"], "the app's data is read again once, not at every check");
 });
 
 test("the banner explains a turned-away token, stays quiet while connected, and only hints on a remote device", async () => {
