@@ -1,4 +1,7 @@
 import { environmentT3, uuid } from "./t3";
+import type { LocaleMeta, MessageKey, TranslateFn } from "../i18n";
+import { createTranslator } from "../../../shared/i18n/format.mts";
+import { en } from "../../../shared/i18n/en.mts";
 import { botScopedKey } from "./botThreads";
 import { tagTask } from "./remoteTasks";
 import { ROUTINE_THREAD_PREFIX } from "./routineAlerts";
@@ -8,6 +11,9 @@ import { modelSelectionsEqual } from "./botModel";
 import { chatModelFrom, nonempty, record, reportedRoutineRunStatus, string, threadMode, type ThreadMode } from "./routineBasics";
 export { chatModelFrom, isRoutineRunning, reportedRoutineRunStatus, routineHistory, threadMode, type RoutineHistoryRow, type ScheduledRunStatusFields, type ThreadMode } from "./routineBasics";
 import type { GateTestResult } from "../../../shared/routine-advanced.mts";
+
+/** For callers with no language of their own. */
+const english = createTranslator("en", en);
 
 /**
  * True when a one-shot routine has already run, disabled itself, and has nothing actionable left
@@ -172,7 +178,7 @@ export function routineScheduleDraft(schedule: RoutineScheduleInput): RoutineSch
  * The form's draft as a schedule. Strict about a new value, exact about one the routine already has,
  * so an inherited interval under a minute, an all-days week or an untouched date stays untouched.
  */
-export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: RoutineScheduleInput): RoutineSchedule {
+export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: RoutineScheduleInput, t: TranslateFn = english): RoutineSchedule {
   if (draft.type === "interval") {
     // An untouched inherited interval (even sub-second or under a minute) stays exactly as T3 stored it.
     if (stored.type === "interval") {
@@ -180,23 +186,23 @@ export function routineScheduleFromDraft(draft: RoutineScheduleDraft, stored: Ro
       if (baseline.type === "interval" && baseline.unit === draft.unit && baseline.amount === draft.amount.trim()) return stored;
     }
     const amount = Number(draft.amount.trim());
-    if (!/^\d+$/.test(draft.amount.trim()) || !Number.isSafeInteger(amount) || amount < 1) throw new Error("Enter a whole number of at least 1.");
+    if (!/^\d+$/.test(draft.amount.trim()) || !Number.isSafeInteger(amount) || amount < 1) throw new Error(t("bots.routines.scheduleWholeNumberError"));
     const everyMs = amount * UNIT_MS[draft.unit];
-    if (!Number.isSafeInteger(everyMs)) throw new Error("Enter a whole number of at least 1.");
+    if (!Number.isSafeInteger(everyMs)) throw new Error(t("bots.routines.scheduleWholeNumberError"));
     if (stored.type === "interval" && stored.everyMs === everyMs) return stored;
-    if (everyMs < 60_000) throw new Error("Choose an interval of at least 1 minute.");
+    if (everyMs < 60_000) throw new Error(t("bots.routines.scheduleMinIntervalError"));
     return { type: "interval", everyMs };
   }
   if (draft.type === "fixed_time") {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.timeOfDay)) throw new Error("Choose a valid time.");
-    if (!draft.weekdays.length) throw new Error("Choose at least one day.");
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.timeOfDay)) throw new Error(t("bots.routines.scheduleTimeError"));
+    if (!draft.weekdays.length) throw new Error(t("bots.routines.chooseOneDay"));
     const weekdays = [...new Set(draft.weekdays)].sort((a, b) => a - b);
     return weekdays.length === everyDay.length ? { type: "fixed_time", timeOfDay: draft.timeOfDay } : { type: "fixed_time", timeOfDay: draft.timeOfDay, weekdays };
   }
   if (stored.type === "once" && draft.local === localDateTime(stored.runAt)) return stored;
   const date = draft.local ? new Date(draft.local) : new Date(Number.NaN);
-  if (Number.isNaN(date.getTime())) throw new Error("Choose a valid date and time.");
-  if (date.getTime() <= Date.now()) throw new Error("Choose a date and time in the future.");
+  if (Number.isNaN(date.getTime())) throw new Error(t("bots.routines.scheduleDateTimeError"));
+  if (date.getTime() <= Date.now()) throw new Error(t("bots.routines.scheduleFutureError"));
   return { type: "once", runAt: localOffsetIso(date) };
 }
 /** Whether two schedules say the same thing to T3, including an omitted every-day list and an offset spelling. */
@@ -280,16 +286,15 @@ export type RoutineDetailsPatch = { title?: string; prompt?: string; schedule?: 
  * different field in the meantime survives. A change to the very field being edited is refused, not
  * overwritten: the caller keeps the draft and says so.
  */
-export async function updateRoutineDetails(task: ScheduledTask, patch: RoutineDetailsPatch): Promise<RoutineTask> {
+export async function updateRoutineDetails(task: ScheduledTask, patch: RoutineDetailsPatch, t: TranslateFn = english): Promise<RoutineTask> {
   if (patch.title === undefined && patch.prompt === undefined && patch.schedule === undefined && patch.fallbackModels === undefined && patch.gateScript === undefined) throw new Error("There is nothing to save.");
   const stored = parseRoutineTask(task);
   const latest = useApp.getState().tasks.find((t) => sameTask(t, task)) ?? task;
   const current = parseRoutineTask(latest);
-  const conflict = (what: string) => new Error(`This routine’s ${what} changed somewhere else while you were editing. Your draft is still here; review it and save again.`);
-  if (patch.title !== undefined && current.title !== stored.title) throw conflict("name");
-  if (patch.prompt !== undefined && current.prompt !== stored.prompt) throw conflict("instructions");
-  if (patch.schedule !== undefined && !routineScheduleSame(current.schedule, stored.schedule)) throw conflict("schedule");
-  if (patch.gateScript !== undefined && (current.gateScript ?? null) !== (stored.gateScript ?? null)) throw conflict("gate script");
+  if (patch.title !== undefined && current.title !== stored.title) throw new Error(t("bots.routines.conflictName"));
+  if (patch.prompt !== undefined && current.prompt !== stored.prompt) throw new Error(t("bots.routines.conflictInstructions"));
+  if (patch.schedule !== undefined && !routineScheduleSame(current.schedule, stored.schedule)) throw new Error(t("bots.routines.conflictSchedule"));
+  if (patch.gateScript !== undefined && (current.gateScript ?? null) !== (stored.gateScript ?? null)) throw new Error(t("bots.routines.conflictGateScript"));
   return saveThrough(routineSaveInput(current, patch), latest.environmentId);
 }
 /** Runs keep posting in the same thread; a fresh session drops the earlier conversation from the model's context. Needs T3's `scheduledTaskThreadModes`. */
@@ -321,15 +326,61 @@ export async function forgetRoutineChain(taskId: string) {
   });
 }
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto") {
+const WEEKDAY_KEYS: readonly MessageKey[] = [
+  "bots.routines.weekdayShort.0",
+  "bots.routines.weekdayShort.1",
+  "bots.routines.weekdayShort.2",
+  "bots.routines.weekdayShort.3",
+  "bots.routines.weekdayShort.4",
+  "bots.routines.weekdayShort.5",
+  "bots.routines.weekdayShort.6",
+];
+const INTERVAL_UNITS = [
+  [86400000, "day", "bots.routines.scheduleEveryDays"],
+  [3600000, "hour", "bots.routines.scheduleEveryHours"],
+  [60000, "minute", "bots.routines.scheduleEveryMinutes"],
+  [1000, "second", "bots.routines.scheduleEverySeconds"],
+] as const;
+
+/** English keeps the browser's regional date format (day first, 24-hour); other languages format in their own. */
+export const dateLocale = (meta: Pick<LocaleMeta, "code" | "bcp47">) => (meta.code === "en" ? undefined : meta.bcp47);
+
+export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto", t?: TranslateFn, locale?: string) {
   const s = task.schedule;
-  if (s.type === "once") return Number.isNaN(Date.parse(s.runAt)) ? "Once" : `Once, ${new Date(s.runAt).toLocaleString([], { timeZone: displayTimezone(zone), dateStyle: "medium", timeStyle: "short" })}`;
-  if (s.type === "interval") { for (const [ms, unit] of [[86400000, "day"], [3600000, "hour"], [60000, "minute"], [1000, "second"]] as const) if (s.everyMs % ms === 0) { const n = s.everyMs / ms; return `Every ${n === 1 ? "" : `${n} `}${unit}${n === 1 ? "" : "s"}`; } return `Every ${s.everyMs} ms`; }
-  if (s.type === "fixed_time") { const [h, m] = s.timeOfDay.split(":").map(Number); const time = new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); const days = s.weekdays ?? []; return `${!days.length || days.length === 7 ? "Every day" : days.length === 5 && [1,2,3,4,5].every((d) => days.includes(d)) ? "Weekdays" : days.map((d) => DAYS[d]).join(", ")} at ${time} (server time)`; }
-  return "When a webhook is called";
+  const intlLocale = locale || undefined;
+  if (s.type === "once") {
+    if (Number.isNaN(Date.parse(s.runAt))) return t ? t("bots.routines.scheduleOnce") : "Once";
+    const when = new Date(s.runAt).toLocaleString(intlLocale, { timeZone: displayTimezone(zone), dateStyle: "medium", timeStyle: "short" });
+    return t ? t("bots.routines.scheduleOnceAt", { when }) : `Once, ${when}`;
+  }
+  if (s.type === "interval") {
+    for (const [ms, unit, key] of INTERVAL_UNITS) {
+      if (s.everyMs % ms === 0) {
+        const count = s.everyMs / ms;
+        return t ? t(key, { count }) : `Every ${count === 1 ? "" : `${count} `}${unit}${count === 1 ? "" : "s"}`;
+      }
+    }
+    return t ? t("bots.routines.scheduleEveryMs", { count: s.everyMs }) : `Every ${s.everyMs} ms`;
+  }
+  if (s.type === "fixed_time") {
+    const [h, m] = s.timeOfDay.split(":").map(Number);
+    const time = new Date(2000, 0, 1, h, m).toLocaleTimeString(intlLocale, { hour: "numeric", minute: "2-digit" });
+    const weekdays = s.weekdays ?? [];
+    if (!t) {
+      const days = !weekdays.length || weekdays.length === 7 ? "Every day" : weekdays.length === 5 && [1,2,3,4,5].every((d) => weekdays.includes(d)) ? "Weekdays" : weekdays.map((d) => DAYS[d]).join(", ");
+      return `${days} at ${time} (server time)`;
+    }
+    const days = !weekdays.length || weekdays.length === 7
+      ? t("bots.routines.scheduleEveryDay")
+      : weekdays.length === 5 && [1,2,3,4,5].every((d) => weekdays.includes(d))
+        ? t("bots.routines.scheduleWeekdays")
+        : weekdays.map((d) => t(WEEKDAY_KEYS[d])).join(t("bots.routines.listComma"));
+    return t("bots.routines.scheduleFixedAt", { days, time });
+  }
+  return t ? t("bots.routines.scheduleWebhook") : "When a webhook is called";
 }
 export function displayTimezone(value: string) { const zone = value === "auto" || value === "" ? Intl.DateTimeFormat().resolvedOptions().timeZone : value; try { new Intl.DateTimeFormat([], { timeZone: zone }); return zone; } catch { return Intl.DateTimeFormat().resolvedOptions().timeZone; } }
-export function routineDate(at: string, zone: string) { return new Date(at).toLocaleString([], { timeZone: displayTimezone(zone), timeZoneName: "short" }); }
+export function routineDate(at: string, zone: string, locale?: string) { return new Date(at).toLocaleString(locale || undefined, { timeZone: displayTimezone(zone), timeZoneName: "short" }); }
 export function dispatchStatus(status?: string | null) { return status === "succeeded" ? "Dispatched" : status === "failed" ? "Dispatch failed" : status === "running" ? "Dispatching" : "No dispatch yet"; }
 /** The Bot's note lives on this machine only when the machine it runs on is this one. */
 export function isLocalBot(bot: Pick<Bot, "activeEnvironmentId" | "environmentId">, machines: { environmentId: string; local: boolean }[] | null | undefined): boolean {

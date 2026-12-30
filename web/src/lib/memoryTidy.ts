@@ -1,5 +1,6 @@
 import type { TidyFrequency } from "./memory";
 import type { Bot, ScheduledTask } from "./types";
+import type { TranslateFn } from "../i18n";
 
 /** The title T3 stores for the routine; the link is normally the id in bot.json. */
 export const MEMORY_TIDY_TITLE = "Tidy memory";
@@ -35,10 +36,10 @@ export function tidyScheduleTime(schedule: unknown): string | null {
   return match ? `${match[1]!.padStart(2, "0")}:${match[2]}` : null;
 }
 
-export function tidyScheduleText(state: TidyState, task?: ScheduledTask): string {
+export function tidyScheduleText(state: TidyState, task: ScheduledTask | undefined, t: TranslateFn): string {
   const time = tidyScheduleTime(task?.schedule);
-  if (state === "weekly") return time ? `Mondays at ${time}` : "Mondays";
-  if (state === "nightly") return time ? `Every night at ${time}` : "Every night";
-  if (state === "custom") return "On its own schedule";
-  return "Only when you ask";
+  if (state === "weekly") return time ? t("bots.memory.tidyScheduleWeekly", { time }) : t("bots.memory.tidyScheduleWeeklyNoTime");
+  if (state === "nightly") return time ? t("bots.memory.tidyScheduleNightly", { time }) : t("bots.memory.tidyScheduleNightlyNoTime");
+  if (state === "custom") return t("bots.memory.tidyScheduleCustom");
+  return t("bots.memory.tidyScheduleOff");
 }

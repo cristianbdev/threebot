@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { memoryApi } from "../src/lib/memory.ts";
 import { tidyScheduleText, tidyScheduleTime } from "../src/lib/memoryTidy.ts";
+import { createTranslator } from "../../shared/i18n/format.mts";
+import { en } from "../../shared/i18n/en.mts";
+import { catalog as zhCN } from "../../shared/i18n/locales/zh-CN.mts";
 
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
@@ -56,12 +59,16 @@ test("tidyScheduleTime and tidyScheduleText read the saved timeOfDay and fall ba
   assert.equal(tidyScheduleTime({ type: "interval", everyMs: 3_600_000 }), null);
   assert.equal(tidyScheduleTime({ type: "fixed_time", timeOfDay: "25:99" }), null);
 
+  const t = createTranslator("en", en);
+  const zh = createTranslator("zh-CN", zhCN);
   const weeklyTask = { schedule: { type: "fixed_time", timeOfDay: "03:47", weekdays: [1] } } as any;
   const nightlyTask = { schedule: { type: "fixed_time", timeOfDay: "04:12" } } as any;
-  assert.equal(tidyScheduleText("weekly", weeklyTask), "Mondays at 03:47");
-  assert.equal(tidyScheduleText("nightly", nightlyTask), "Every night at 04:12");
-  assert.equal(tidyScheduleText("weekly", { schedule: {} } as any), "Mondays");
-  assert.equal(tidyScheduleText("nightly"), "Every night");
-  assert.equal(tidyScheduleText("custom", weeklyTask), "On its own schedule");
-  assert.equal(tidyScheduleText("off", weeklyTask), "Only when you ask");
+  assert.equal(tidyScheduleText("weekly", weeklyTask, t), "Mondays at 03:47");
+  assert.equal(tidyScheduleText("nightly", nightlyTask, t), "Every night at 04:12");
+  assert.equal(tidyScheduleText("weekly", { schedule: {} } as any, t), "Mondays");
+  assert.equal(tidyScheduleText("nightly", undefined, t), "Every night");
+  assert.equal(tidyScheduleText("custom", weeklyTask, t), "On its own schedule");
+  assert.equal(tidyScheduleText("off", weeklyTask, t), "Only when you ask");
+  assert.equal(tidyScheduleText("weekly", weeklyTask, zh), "每周一 03:47");
+  assert.equal(tidyScheduleText("nightly", undefined, zh), "每晚");
 });
