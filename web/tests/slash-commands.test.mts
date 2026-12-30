@@ -291,28 +291,18 @@ test("applySlashCommand replaces full token cleanly without doubling spaces", ()
   const sideCmd = resolveSlashMenu(trailing, baseCtx).commands[0];
   assert.deepEqual(applySlashCommand("/ hola", trailing, sideCmd), { text: "/side hola", caret: 6 });
 
-  // Prose glued to "/" (e.g. from + -> Commands on "hola mundo") is preserved intact (ARGUS-09).
-  const glued = activeSlashQuery("/hola mundo", 1);
-  assert.deepEqual(glued, {
-    start: 0,
-    end: 1,
-    query: "",
-    explicitGoal: false,
-    goalSubquery: null,
-    hasTrailingText: true,
-  });
-  const gluedMenu = resolveSlashMenu(glued, baseCtx);
-  assert.deepEqual(gluedMenu.commands.map((c: any) => c.id), ["side", "goal"]);
-  assert.deepEqual(applySlashCommand("/hola mundo", glued, gluedMenu.commands[0]), {
-    text: "/side hola mundo",
-    caret: 6,
-  });
+  // A caret inside a longer word is the user's own text or T3's command: no menu, so Enter sends it as typed.
+  for (const [text, caret] of [["/hola mundo", 1], ["/status", 2], ["/compact", 1], ["/srv", 2], ["/sidex", 5]] as const) {
+    assert.equal(activeSlashQuery(text, caret), null, `${text} at ${caret}`);
+  }
+  assert.equal(activeSlashQuery("/side", 2)?.end, 5, "a caret inside a command still replaces the whole word");
 
   // previewSlashMenuOpen refuses to mutate drafts when no command/notice can open.
   const clearOnlyCtx = { ...baseCtx, sideChatsOn: false, driver: "pi", goalSupport: "unsupported" as const };
   assert.deepEqual(previewSlashMenuOpen("", clearOnlyCtx), { nextText: "/", caret: 1 });
   assert.equal(previewSlashMenuOpen("hello", clearOnlyCtx), null);
   assert.deepEqual(previewSlashMenuOpen("hello", baseCtx), { nextText: "/ hello", caret: 1 });
+  assert.equal(previewSlashMenuOpen("hello", { ...baseCtx, hasAttachments: true }), null, "every command is off, so the draft stays as it is");
   assert.equal(previewSlashMenuOpen("/home/user", baseCtx), null);
   assert.equal(previewSlashMenuOpen("/side hello", baseCtx), null);
   assert.equal(previewSlashMenuOpen("/goal audit", baseCtx), null);
@@ -518,6 +508,19 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
     dispatches.filter((d) => d.method === "orchestration.dispatchCommand" && d.payload?.type === "message.dispatch" && d.payload?.text === "/goal").length,
     1,
   );
+
+  // 3d. What was typed goes out on the first Enter: a whole command with the caret inside its text, and words that only start like one.
+  for (const [text, caret] of [["/goal fix the bug", 5], ["/status", 2], ["/compact", 1]] as const) {
+    dispatches.length = 0;
+    await setVal(text, caret);
+    await key("Enter");
+    assert.equal(ta().value, "", text);
+    assert.equal(dispatches.filter((d) => d.payload?.type === "message.dispatch" && d.payload?.text === text).length, 1, text);
+  }
+  await setVal("/side");
+  await key("Enter");
+  assert.notEqual(ta().value, "/side ", "/side opens the side chat on the first Enter");
+  await setVal("");
 
   // 4. Escape closes menu without clearing draft.
   await setVal("/go");

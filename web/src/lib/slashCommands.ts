@@ -112,6 +112,13 @@ export function resolveGoalSupport(provider: GoalCapableProvider | null | undefi
   return "unsupported";
 }
 
+const COMMAND_NAMES = ["clear", "side", "btw", "goal"];
+
+/** Whether the token is a command that sends on its own, with or without text after it, so Enter sends instead of completing it. */
+export function isCompleteCommand(token: string): boolean {
+  return ["/side", "/btw", "/goal"].includes(token.toLowerCase());
+}
+
 export function isGoalSupportedDriver(driver: string | null | undefined): boolean {
   return resolveGoalSupport(driver ? { driver } : null) === "supported";
 }
@@ -141,8 +148,8 @@ export function activeSlashQuery(text: string, caret: number): SlashMenuMatch | 
     while (end < text.length && !/[\s/]/.test(text[end])) end++;
     const fullWord = text.slice(start + 1, end).toLowerCase();
     if (text[end] === "/") return null;
-    // Prose glued to the slash (e.g. "/hola" from + -> Commands) is user text, not the command token.
-    if (!["clear", "side", "btw", "goal"].some((name) => name.startsWith(fullWord))) end = caret;
+    // Mid-word in something else (/status, /srv): a pick would cut the user's own word in two.
+    if (end > caret && !COMMAND_NAMES.some((name) => name.startsWith(fullWord))) return null;
     return {
       start,
       end,
@@ -343,5 +350,7 @@ export function previewSlashMenuOpen(
   if (!match) return null;
   const result = resolveSlashMenu(match, ctx);
   if (result.commands.length === 0 && result.noticeKey === null) return null;
+  // Every command is off (an attachment is waiting), so don't put a slash in front of the user's text.
+  if (nextText !== text && text && result.commands.length > 0 && result.commands.every((command) => command.disabled)) return null;
   return { nextText, caret };
 }

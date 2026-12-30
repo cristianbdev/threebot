@@ -33,8 +33,9 @@ import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
-import { activeSlashQuery, applySlashCommand, previewSlashMenuOpen, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuContext, type SlashMenuMatch } from "../lib/slashCommands";
+import { activeSlashQuery, applySlashCommand, isCompleteCommand, previewSlashMenuOpen, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuContext, type SlashMenuMatch } from "../lib/slashCommands";
 import { matchingPromptSuggestion, watchPromptSuggestion, type PromptSuggestion } from "../lib/promptSuggestion";
+import { useScopedModelLabelData } from "../lib/useModelPickerData";
 import "../mobile-chat.css";
 import { useT } from "../i18n";
 
@@ -93,8 +94,11 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     : shell?.modelSelection ?? project?.defaultModelSelection ?? null;
   const showChatLimits = useApp((s) => s.settings?.showChatLimits === true);
   const usageProvider = providers.find(p => p.instanceId === currentModel?.instanceId);
-  const activeDriver = usageProvider?.driver ?? null;
-  const goalSupport = resolveGoalSupport(usageProvider);
+  // A Bot on a linked machine runs that machine's providers; read them once a command is being typed.
+  const { providers: threadProviders } = useScopedModelLabelData({ threadId, watch: text.trimStart().startsWith("/") });
+  const goalProvider = threadProviders.find((p) => p.instanceId === currentModel?.instanceId);
+  const activeDriver = goalProvider?.driver ?? null;
+  const goalSupport = resolveGoalSupport(goalProvider);
   const visionGuard = useMemo(
     () => evaluateVisionGuard({ selection: currentModel, providers, attachments: atts }),
     [currentModel, providers, atts],
@@ -982,11 +986,9 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                   if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && activeSlashIndex >= 0 && slash) {
                     const picked = slashResult.commands[activeSlashIndex];
                     const alreadyComplete = e.currentTarget.value.slice(slash.match.start, slash.match.end) === picked?.insertText;
-                    const bareGoalUnnavigated =
-                      !slash.navigated &&
-                      e.currentTarget.value.trim() === "/goal" &&
-                      !slash.match.hasTrailingText;
-                    if (picked && !picked.disabled && !alreadyComplete && !bareGoalUnnavigated) {
+                    // A whole command sends on the first Enter, as it did before this menu, unless an arrow key chose a row.
+                    const sendsAsTyped = !slash.navigated && slash.match.goalSubquery === null && isCompleteCommand(e.currentTarget.value.slice(slash.match.start, slash.match.end));
+                    if (picked && !picked.disabled && !alreadyComplete && !sendsAsTyped) {
                       e.preventDefault();
                       pickSlashCommand(picked);
                       return;
