@@ -35,7 +35,8 @@ export type SlashMenuMatch = {
   hasTrailingText: boolean;
 };
 
-export type GoalSupport = "supported" | "unsupported" | "unknown";
+/** `loading`: a linked machine has not said yet, so the menu says nothing about goals. */
+export type GoalSupport = "supported" | "unsupported" | "unknown" | "loading";
 
 export type GoalCapableProvider = {
   driver?: string | null;
@@ -114,9 +115,9 @@ export function resolveGoalSupport(provider: GoalCapableProvider | null | undefi
 
 const COMMAND_NAMES = ["clear", "side", "btw", "goal"];
 
-/** Whether the token is a command that sends on its own, with or without text after it, so Enter sends instead of completing it. */
-export function isCompleteCommand(token: string): boolean {
-  return ["/side", "/btw", "/goal"].includes(token.toLowerCase());
+/** Whether the typed text is a whole command, so Enter sends it instead of completing it. */
+export function isCompleteCommand(typed: string): boolean {
+  return /^\/(?:clear|side|btw|goal(?:\s+(?:pause|resume|clear))?)\s*$/i.test(typed);
 }
 
 export function isGoalSupportedDriver(driver: string | null | undefined): boolean {
@@ -153,8 +154,8 @@ export function activeSlashQuery(text: string, caret: number): SlashMenuMatch | 
     return {
       start,
       end,
-      query: lower,
-      explicitGoal: lower === "goal" || fullWord === "goal",
+      query: fullWord,
+      explicitGoal: fullWord === "goal",
       goalSubquery: null,
       hasTrailingText: text.slice(end).trim().length > 0,
     };
@@ -210,7 +211,7 @@ export function resolveSlashMenu(
       noticeKey:
         goalSupport === "unsupported"
           ? "chat.composer.slash.goalUnsupported"
-          : "chat.composer.slash.goalAvailabilityUnknown",
+          : goalSupport === "loading" ? null : "chat.composer.slash.goalAvailabilityUnknown",
     };
   }
 
@@ -350,7 +351,7 @@ export function previewSlashMenuOpen(
   if (!match) return null;
   const result = resolveSlashMenu(match, ctx);
   if (result.commands.length === 0 && result.noticeKey === null) return null;
-  // Every command is off (an attachment is waiting), so don't put a slash in front of the user's text.
-  if (nextText !== text && text && result.commands.length > 0 && result.commands.every((command) => command.disabled)) return null;
+  // Every command is off (an attachment is waiting), so a slash would only be sent as text.
+  if (nextText !== text && result.commands.length > 0 && result.commands.every((command) => command.disabled)) return null;
   return { nextText, caret };
 }

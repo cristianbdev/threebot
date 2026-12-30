@@ -35,7 +35,7 @@ import { SlashCommandMenu } from "./SlashCommandMenu";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
 import { activeSlashQuery, applySlashCommand, isCompleteCommand, previewSlashMenuOpen, resolveGoalSupport, resolveSlashMenu, type SlashCommand, type SlashMenuContext, type SlashMenuMatch } from "../lib/slashCommands";
 import { matchingPromptSuggestion, watchPromptSuggestion, type PromptSuggestion } from "../lib/promptSuggestion";
-import { useScopedModelLabelData } from "../lib/useModelPickerData";
+import { useThreadProviders } from "../lib/useThreadProviders";
 import "../mobile-chat.css";
 import { useT } from "../i18n";
 
@@ -95,10 +95,10 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const showChatLimits = useApp((s) => s.settings?.showChatLimits === true);
   const usageProvider = providers.find(p => p.instanceId === currentModel?.instanceId);
   // A Bot on a linked machine runs that machine's providers; read them once a command is being typed.
-  const { providers: threadProviders } = useScopedModelLabelData({ threadId, watch: text.trimStart().startsWith("/") });
+  const { providers: threadProviders, loading: threadProvidersLoading } = useThreadProviders(threadId, text.trimStart().startsWith("/"));
   const goalProvider = threadProviders.find((p) => p.instanceId === currentModel?.instanceId);
   const activeDriver = goalProvider?.driver ?? null;
-  const goalSupport = resolveGoalSupport(goalProvider);
+  const goalSupport = threadProvidersLoading ? "loading" : resolveGoalSupport(goalProvider);
   const visionGuard = useMemo(
     () => evaluateVisionGuard({ selection: currentModel, providers, attachments: atts }),
     [currentModel, providers, atts],
@@ -969,14 +969,16 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                   }
                 }
                 if (slashOpen) {
-                  if (e.key === "ArrowDown" && selectableSlashIndices.length > 0) {
+                  // In a draft with more lines, or while selecting, the arrow keys move the caret.
+                  const arrows = !e.shiftKey && !e.currentTarget.value.includes("\n");
+                  if (arrows && e.key === "ArrowDown" && selectableSlashIndices.length > 0) {
                     e.preventDefault();
                     const pos = selectableSlashIndices.indexOf(activeSlashIndex);
                     const nextIdx = selectableSlashIndices[(pos + 1) % selectableSlashIndices.length];
                     setSlash((current) => current ? { ...current, index: nextIdx, navigated: true } : null);
                     return;
                   }
-                  if (e.key === "ArrowUp" && selectableSlashIndices.length > 0) {
+                  if (arrows && e.key === "ArrowUp" && selectableSlashIndices.length > 0) {
                     e.preventDefault();
                     const pos = selectableSlashIndices.indexOf(activeSlashIndex);
                     const prevIdx = selectableSlashIndices[(pos - 1 + selectableSlashIndices.length) % selectableSlashIndices.length];
@@ -985,10 +987,10 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                   }
                   if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && activeSlashIndex >= 0 && slash) {
                     const picked = slashResult.commands[activeSlashIndex];
-                    const alreadyComplete = e.currentTarget.value.slice(slash.match.start, slash.match.end) === picked?.insertText;
-                    // A whole command sends on the first Enter, as it did before this menu, unless an arrow key chose a row.
-                    const sendsAsTyped = !slash.navigated && slash.match.goalSubquery === null && isCompleteCommand(e.currentTarget.value.slice(slash.match.start, slash.match.end));
-                    if (picked && !picked.disabled && !alreadyComplete && !sendsAsTyped) {
+                    const typed = e.currentTarget.value.slice(slash.match.start, slash.match.end).toLowerCase();
+                    // A whole command sends on the first Enter, as it did before this menu, unless an arrow key chose another row.
+                    const sendsAsTyped = typed === picked?.insertText || (!slash.navigated && isCompleteCommand(typed));
+                    if (picked && !picked.disabled && !sendsAsTyped) {
                       e.preventDefault();
                       pickSlashCommand(picked);
                       return;

@@ -59,7 +59,8 @@ export * from ${JSON.stringify(src + "lib/slashCommands.ts")};
 export { SlashCommandMenu } from ${JSON.stringify(src + "components/SlashCommandMenu.tsx")};
 export { ChatComposer } from ${JSON.stringify(src + "components/ChatComposer.tsx")};
 export { useApp } from ${JSON.stringify(src + "store.ts")};
-export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};
+export { t3, environmentT3 } from ${JSON.stringify(src + "lib/t3.ts")};
+export { runtimeWork } from ${JSON.stringify(src + "lib/runtimeApi.ts")};
 export { I18nProvider } from ${JSON.stringify(src + "i18n/index.tsx")};
 `
           : undefined,
@@ -87,6 +88,8 @@ const {
   ChatComposer,
   useApp,
   t3,
+  environmentT3,
+  runtimeWork,
   I18nProvider,
 } = await import(pathToFileURL(filename).href);
 
@@ -143,7 +146,7 @@ test("activeSlashQuery detects start-of-draft commands, mid-word carets, trailin
   assert.deepEqual(activeSlashQuery("/goal", 3), {
     start: 0,
     end: 5,
-    query: "go",
+    query: "goal",
     explicitGoal: true,
     goalSubquery: null,
     hasTrailingText: false,
@@ -246,6 +249,8 @@ test("resolveSlashMenu adapts to drivers, capabilities, /btw alias, trailing tex
   // Unknown driver shows availability-unknown notice.
   const unknownGoal = resolveSlashMenu(activeSlashQuery("/goal", 5), { ...baseCtx, driver: null });
   assert.equal(unknownGoal.noticeKey, "chat.composer.slash.goalAvailabilityUnknown");
+  const loadingGoal = resolveSlashMenu(activeSlashQuery("/goal", 5), { ...baseCtx, driver: null, goalSupport: "loading" });
+  assert.deepEqual(loadingGoal, { commands: [], disabledNoticeKey: null, noticeKey: null }, "nothing is claimed before the machine answers");
 
   // Embedded mode omits /side.
   const embedded = resolveSlashMenu(activeSlashQuery("/", 1), { ...baseCtx, embedded: true });
@@ -303,6 +308,7 @@ test("applySlashCommand replaces full token cleanly without doubling spaces", ()
   assert.equal(previewSlashMenuOpen("hello", clearOnlyCtx), null);
   assert.deepEqual(previewSlashMenuOpen("hello", baseCtx), { nextText: "/ hello", caret: 1 });
   assert.equal(previewSlashMenuOpen("hello", { ...baseCtx, hasAttachments: true }), null, "every command is off, so the draft stays as it is");
+  assert.equal(previewSlashMenuOpen("", { ...baseCtx, hasAttachments: true }), null, "a lone slash would go out with the attachment");
   assert.equal(previewSlashMenuOpen("/home/user", baseCtx), null);
   assert.equal(previewSlashMenuOpen("/side hello", baseCtx), null);
   assert.equal(previewSlashMenuOpen("/goal audit", baseCtx), null);
@@ -522,6 +528,49 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
   assert.notEqual(ta().value, "/side ", "/side opens the side chat on the first Enter");
   await setVal("");
 
+  // 3e. With a goal set, "/goal " and "/goal Clear" go out as typed: Enter never turns them into another goal command.
+  const work = runtimeWork(bot.mainThreadId);
+  const leaveWork = work.subscribe(() => {});
+  await act(async () => {
+    work.update({
+      ...work.getSnapshot(),
+      instance: "codex-1",
+      activeProviderThreadId: "provider",
+      goals: [{ id: "provider", driver: "codex", instance: "codex-1", updatedAt: "", goal: { objective: "Keep tests green", status: "active" } }],
+    });
+  });
+  for (const [text, sent] of [["/goal ", "/goal"], ["/goal Clear", "/goal Clear"]]) {
+    dispatches.length = 0;
+    await setVal(text);
+    assert.ok(host.querySelector('[role="listbox"]'), `${text} offers the goal's controls`);
+    await key("Enter");
+    assert.equal(ta().value, "", text);
+    assert.deepEqual(dispatches.filter((d) => d.payload?.type === "message.dispatch").map((d) => d.payload.text), [sent]);
+  }
+  await setVal("/goal ");
+  await key("ArrowDown");
+  await key("Enter");
+  assert.equal(ta().value, "/goal clear", "an arrow key still chooses a row");
+  leaveWork();
+
+  // 3f. Letter case doesn't cost a second Enter, and Enter inside a word completes that word.
+  await setVal("");
+  await setVal("/CLEAR");
+  await key("Enter");
+  assert.equal(ta().value, "");
+  await setVal("/go", 1);
+  await key("Enter");
+  assert.equal(ta().value, "/goal ");
+
+  // 3g. In a draft with more lines, and while selecting, the arrow keys move the caret.
+  await setVal("/goal\nmore", 5);
+  assert.ok(host.querySelector('[role="listbox"]'));
+  assert.equal((await key("ArrowDown")).defaultPrevented, false);
+  await setVal("/goal");
+  assert.equal((await key("ArrowUp", { shiftKey: true })).defaultPrevented, false);
+  assert.equal((await key("ArrowDown")).defaultPrevented, true);
+  await setVal("");
+
   // 4. Escape closes menu without clearing draft.
   await setVal("/go");
   assert.ok(host.querySelector('[role="listbox"]'));
@@ -546,4 +595,50 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
     opts[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(ta().value, "/goal ");
+});
+
+test("a linked machine's providers are read only while a command is typed, and nothing is claimed before they arrive", async () => {
+  const id = ++serial;
+  const threadId = `environment:linked-${id}:thread`;
+  const bot = { slug: `slash-linked-${id}`, name: "Linked", mainThreadId: threadId, color: "teal", shape: "sphere", projectId: null };
+  const client = environmentT3(`linked-${id}`);
+  let answer: (value: unknown) => void = () => {};
+  let reads = 0;
+  let cancelled = 0;
+  client.call = async (method: string) => {
+    if (method !== "server.getConfig") return {};
+    reads++;
+    return new Promise((resolve) => { answer = resolve; });
+  };
+  client.stream = () => ({ done: new Promise(() => {}), cancel: () => { cancelled++; } });
+  useApp.setState({
+    bots: { [bot.slug]: bot },
+    threads: { [threadId]: { id: threadId, status: "idle", lineage: { parentThreadId: null, relationshipToParent: null }, modelSelection: { instanceId: "remote-codex", model: "gpt-6" } } },
+    runtimeFeatures: { sideChats: true, freshContext: true },
+  });
+  await act(async () => {
+    root.render(h(ChatComposer, { bot, threadId, working: false, embedded: false, offline: false, inVoiceChat: false, onVoiceChat: () => {} }));
+  });
+  const setVal = async (value: string) => {
+    const el = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      el.focus();
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+      el.setSelectionRange(value.length, value.length);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  };
+  await setVal("hello");
+  assert.equal(reads, 0, "plain text opens no connection");
+  await setVal("/goal");
+  assert.equal(reads, 1);
+  assert.doesNotMatch(host.textContent ?? "", /unavailable/i);
+  await act(async () => {
+    answer({ providers: [{ instanceId: "remote-codex", driver: "codex", enabled: true, status: "ready", models: [] }] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.match(host.querySelector('[role="listbox"]')?.textContent ?? "", /\/goal/);
+  await setVal("");
+  assert.equal(cancelled, 1, "leaving the command closes the connection");
 });
