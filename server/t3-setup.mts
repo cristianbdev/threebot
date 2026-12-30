@@ -6,7 +6,9 @@ import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { linuxListeners, macListeners } from "./dev-servers.mts";
 import { run } from "./release.mts";
+import { portTaken, systemdRunning } from "./service.mts";
 
 export const T3_INSTALL_SH_URL = "https://t3.codes/install.sh";
 export const T3_INSTALL_PS1_URL = "https://t3.codes/install.ps1";
@@ -31,7 +33,9 @@ export type T3SetupDeps = {
   installScriptUrl?: string;
   installTimeoutMs?: number;
   /** Starts `t3 serve` detached when the background service can't be installed (containers, no user systemd). */
-  spawnDetached?: (command: string, args: string[], options: { env: NodeJS.ProcessEnv; logFile: string }) => void;
+  spawnDetached?: (command: string, args: string[], options: { env: NodeJS.ProcessEnv; logFile: string }) => number | undefined;
+  /** What another program holding T3's port is called, or null when T3 can have the port (see portHolder). */
+  portHolderImpl?: typeof portHolder;
   /** How long to wait for T3 to answer after starting it. */
   startWaitMs?: number;
   /** Where a detached `t3 serve` writes its output. */
@@ -315,8 +319,8 @@ export function serveArgsFor(t3Url: string): string[] {
   return args;
 }
 
-/** Start a command that outlives this process, with its output in `logFile`. */
-export function spawnDetached(command: string, args: string[], { env, logFile }: { env: NodeJS.ProcessEnv; logFile: string }): void {
+/** Start a command that outlives this process, with its output in `logFile`. Returns its process id. */
+export function spawnDetached(command: string, args: string[], { env, logFile }: { env: NodeJS.ProcessEnv; logFile: string }): number | undefined {
   mkdirSync(path.dirname(logFile), { recursive: true });
   const out = openSync(logFile, "a");
   try {
@@ -331,12 +335,51 @@ export function spawnDetached(command: string, args: string[], { env, logFile }:
     // A missing binary surfaces as an unreachable T3 below, not as an unhandled error that ends the gateway.
     child.on("error", () => {});
     child.unref();
+    return child.pid;
   } finally {
     closeSync(out);
   }
 }
 
-export type StartT3Result = T3ProbeResult & { started: boolean; method: "already-running" | "service" | "serve" };
+/**
+ * The program that keeps T3 Code from listening at `t3Url`, as "node (process 123)", or null when the port is
+ * free. Its name only: a command line can hold secrets. Another account's program can't be named.
+ */
+export async function portHolder(t3Url: string): Promise<string | null> {
+  const { hostname, port: written, protocol } = new URL(t3Url);
+  const port = Number(written) || (protocol === "https:" ? 443 : 80);
+  const host = hostname === "localhost" ? "127.0.0.1" : hostname.replace(/^\[|\]$/g, "");
+  if ((await portTaken({ port, host }))?.code !== "EADDRINUSE") return null;
+  try {
+    const mac = process.platform === "darwin";
+    const pid = (await (mac ? macListeners() : linuxListeners())).find((listener) => listener.port === port)!.pid;
+    const name = mac ? await run("ps", ["-o", "comm=", "-p", String(pid)]) : await fs.readlink(`/proc/${pid}/exe`);
+    return `${path.basename(name.trim())} (process ${pid})`;
+  } catch {
+    return "another program";
+  }
+}
+
+/** What a failed command said, without the command line and T3's "ERROR" heading. */
+function saidBy(error: unknown): string {
+  const { stderr, stdout, message } = error as { stderr?: string; stdout?: string; message?: string };
+  return (stderr?.trim() || stdout?.trim() || message || String(error)).replace(/^\s*ERROR\s+/, "").replace(/\s+/g, " ").trim().slice(-600);
+}
+
+export type StartT3Result = T3ProbeResult & {
+  started: boolean; method: "already-running" | "service" | "serve";
+  /** For `serve`: why the background service couldn't be installed, and the process running instead. */
+  serviceError?: string; pid?: number;
+};
+
+/** For T3 Code running as a plain `t3 serve`: why it has no background service, and how to give it one. */
+export function temporaryT3Lines({ serviceError, pid }: Pick<StartT3Result, "serviceError" | "pid">, { platform = process.platform, systemd = systemdRunning() }: { platform?: NodeJS.Platform; systemd?: boolean } = {}): string[] {
+  const lines = ["T3 Code is running for now, but it stops when this machine restarts: its background service couldn't be installed.", `  ${serviceError}`];
+  if (platform === "linux" && !systemd) return [...lines, "systemd isn't running here (a container or WSL?). Add `t3 serve` to your container's start command, or run it under a supervisor."];
+  if (/connect to (?:the )?(?:user )?bus|XDG_RUNTIME_DIR|DBUS_SESSION_BUS/i.test(serviceError ?? "")) lines.push("This login has no systemd session. Log in to this account directly, for example over SSH, not with su or sudo.");
+  const stop = pid ? (platform === "win32" ? `taskkill /PID ${pid} /T /F` : `kill ${pid}`) : "stop `t3 serve`";
+  return [...lines, "Once that's fixed, stop the temporary one and set it up again:", `  ${stop}`, "  threebot up"];
+}
 
 /**
  * Ensure T3 Code is running locally. Installs its user background service; where that isn't possible
@@ -354,9 +397,20 @@ export async function startT3Service(
     env = process.env,
     spawnDetached: spawnImpl = spawnDetached,
     serveLogFile = path.join(tmpdir(), "threebot-t3-serve.log"),
-  }: Pick<T3SetupDeps, "runImpl" | "fetchImpl" | "sleep" | "env" | "spawnDetached" | "serveLogFile"> & { waitMs?: number; pollMs?: number } = {},
+    portHolderImpl = portHolder,
+  }: Pick<T3SetupDeps, "runImpl" | "fetchImpl" | "sleep" | "env" | "spawnDetached" | "serveLogFile" | "portHolderImpl"> & { waitMs?: number; pollMs?: number } = {},
 ): Promise<StartT3Result> {
-  const initial = await probeT3(t3Url, { fetchImpl });
+  let initial = await probeT3(t3Url, { fetchImpl });
+  if (!initial.reachable) {
+    // T3's service would quietly listen on a random free port instead. Threebot doesn't follow it there: its
+    // token only goes to the address it was given.
+    const holder = await portHolderImpl(t3Url);
+    if (holder) {
+      // It may be T3 Code itself, which has only just come up.
+      initial = await probeT3(t3Url, { fetchImpl });
+      if (!initial.reachable && !/^t3\b/i.test(holder)) throw new Error(`T3 Code can't start at ${t3Url}: that port is in use by ${holder}. Stop that program and try again. To keep it, run T3 Code on another port (\`t3 serve --port 3774\`), then \`threebot up --t3-url http://127.0.0.1:3774\`.`);
+    }
+  }
   if (initial.reachable) return { ...initial, started: false, method: "already-running" };
   const childEnv = { ...env, NO_COLOR: "1", TERM: "dumb" };
 
@@ -383,16 +437,17 @@ export async function startT3Service(
     throw new Error(`T3 Code's background service was installed but didn't answer at ${t3Url}. Check it with \`t3 service status\`, or open the T3 Code desktop app.`);
   }
 
-  // No working user service manager (Docker, a VPS without user systemd or D-Bus): run `t3 serve` in the background for now.
+  // Often no user service manager (Docker, a VPS without user systemd or D-Bus): run `t3 serve` in the background for now.
   let serveError: unknown = null;
+  let pid: number | undefined;
   try {
-    spawnImpl(t3Path, serveArgsFor(t3Url), { env: childEnv, logFile: serveLogFile });
+    pid = spawnImpl(t3Path, serveArgsFor(t3Url), { env: childEnv, logFile: serveLogFile });
   } catch (error) {
     serveError = error;
   }
   if (!serveError) {
     const probed = await waitUntilReachable();
-    if (probed) return { ...probed, started: true, method: "serve" };
+    if (probed) return { ...probed, started: true, method: "serve", serviceError: saidBy(serviceError), pid };
   }
 
   const reasons = [serviceError, serveError].filter((e): e is Error => e instanceof Error).map((e) => e.message);
@@ -425,6 +480,8 @@ export type SetupT3Result = {
   started: boolean;
   /** How T3 was started on this run, if it was. */
   method: StartT3Result["method"] | null;
+  serviceError?: string;
+  pid?: number;
   /** Whether T3 Code answered at the end of setup. */
   reachable: boolean;
   version: string | null;
@@ -473,6 +530,7 @@ export async function setupT3({
 
   let started = false;
   let method: SetupT3Result["method"] = null;
+  let temporary: Pick<StartT3Result, "serviceError" | "pid"> = {};
   let warning: string | null = null;
   const probed = await probeT3(t3Url, { fetchImpl: deps.fetchImpl });
   let reachable = probed.reachable;
@@ -488,6 +546,7 @@ export async function setupT3({
         });
         started = result.started;
         method = result.method;
+        temporary = { serviceError: result.serviceError, pid: result.pid };
         reachable = result.reachable;
         version = result.version;
       } catch (error) {
@@ -508,5 +567,5 @@ export async function setupT3({
     throw new Error(`${warning} Threebot also couldn't get a T3 token: ${message}`);
   }
   onProgress("ready", warning ? "Saved the T3 token. T3 Code isn't running yet." : "Connected to T3 Code.");
-  return { t3Path, token, installed, started, method, reachable, version, warning };
+  return { t3Path, token, installed, started, method, ...temporary, reachable, version, warning };
 }

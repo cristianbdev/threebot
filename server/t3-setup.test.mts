@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkT3Token, findT3, installT3, isHeadless, isLoopbackT3Url, issueT3Token, parseT3CliVersion, pickReadyModel, readT3CliVersion, serveArgsFor, setupT3, t3HealthOf, type T3SetupDeps } from "./t3-setup.mts";
+import { checkT3Token, findT3, installT3, isHeadless, isLoopbackT3Url, issueT3Token, parseT3CliVersion, pickReadyModel, readT3CliVersion, serveArgsFor, setupT3, startT3Service, t3HealthOf, temporaryT3Lines, type T3SetupDeps } from "./t3-setup.mts";
 import { createSetupRoutes } from "./routes/setup.mts";
 
 test("findT3 checks PATH, ~/.t3/bin, and ~/.local/bin on Unix and Windows", () => {
@@ -201,7 +202,9 @@ function stoppedT3({ serviceInstall, serveStarts }: { serviceInstall: "ok" | "fa
     spawnDetached: (command, args, { logFile }) => {
       spawned.push({ command, args, logFile });
       if (serveStarts) running = true;
+      return 4242;
     },
+    portHolderImpl: async () => null,
     sleep: async () => {},
     startWaitMs: 50,
   };
@@ -223,7 +226,27 @@ test("setupT3 falls back to a detached `t3 serve` when the service can't be inst
   assert.deepEqual(spawned.map((s) => [s.command, s.args]), [["/home/u/.local/bin/t3", ["serve", "--no-browser", "--host", "127.0.0.1", "--port", "3773"]]]);
   assert.equal(spawned[0].logFile, path.join(dir, "logs", "t3-serve.log"));
   assert.ok(commands.includes("/home/u/.local/bin/t3 service install"));
+  const told = temporaryT3Lines(result, { platform: "linux", systemd: true }).join("\n");
+  assert.match(told, /stops when this machine restarts/);
+  assert.match(told, /No medium found/, "T3's own reason, not a guess");
+  assert.match(told, /not with su or sudo[^]*kill 4242\n  threebot up$/);
   assert.equal((await readFile(tokenFile, "utf8")).trim(), "offline-token");
+});
+
+test("a port held by another program is named at once, without starting T3 or asking that program for anything else", async (t) => {
+  const asked: string[] = [];
+  const other = createServer((req, res) => { asked.push(`${req.url} ${req.headers.authorization ?? "no token"}`); res.writeHead(404).end(); });
+  await new Promise<void>((resolve) => { other.listen(0, "127.0.0.1", resolve); });
+  t.after(() => { other.close(); other.closeAllConnections(); });
+  const t3Url = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  const commands: string[] = [];
+  await assert.rejects(startT3Service("/usr/bin/t3", t3Url, { runImpl: async (command, args) => { commands.push([command, ...args].join(" ")); return ""; } }), (error: Error) => {
+    assert.match(error.message, /that port is in use by/);
+    if (process.platform === "linux") assert.match(error.message, new RegExp(`node \\(process ${process.pid}\\)`));
+    return true;
+  });
+  assert.deepEqual(commands, [], "T3's service would have moved to a random port");
+  assert.deepEqual([...new Set(asked)], ["/.well-known/t3/environment no token"]);
 });
 
 test("setupT3 still saves the token with a warning when T3 can't be started at all", async (t) => {

@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { addLocalProfile, addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl, type AccessState } from "./remote-access.mts";
 import { antigravityBridgeStatus, antigravityBridgeStatusLines, BRIDGE_FILE, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
-import { findT3, isHeadless, isLoopbackT3Url, probeT3, setupT3, startT3Service } from "./t3-setup.mts";
+import { findT3, isHeadless, isLoopbackT3Url, probeT3, setupT3, startT3Service, temporaryT3Lines } from "./t3-setup.mts";
 import { openBrowser, shouldOpenBrowser } from "./open-browser.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -221,10 +221,7 @@ PORT=${port}
     });
     if (result.installed) say(`Installed T3 Code (${result.t3Path})`);
     if (result.method === "service") say(`Started T3 Code's background service at ${t3Url}`);
-    if (result.method === "serve") {
-      say(`Started T3 Code at ${t3Url} with \`t3 serve\` (this machine has no user service manager).`);
-      say("It stops on reboot: run it under tmux, systemd or your container's start command to keep it running.");
-    }
+    if (result.method === "serve") for (const line of temporaryT3Lines(result)) say(line);
     say(`Saved the T3 token to ${tokenPath} (valid for a year)`);
     if (result.warning) say(`Warning: ${result.warning}`);
   } else {
@@ -234,7 +231,8 @@ PORT=${port}
       try {
         say("Starting T3 Code…");
         const started = await startT3Service(t3, t3Url, { serveLogFile: path.join(home, "logs", "t3-serve.log") });
-        say(`Started T3 Code at ${t3Url}${started.method === "serve" ? " with `t3 serve` (it stops on reboot)" : ""}`);
+        say(`Started T3 Code at ${t3Url}`);
+        if (started.method === "serve") for (const line of temporaryT3Lines(started)) say(line);
       } catch (error) {
         say(`Warning: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -686,6 +684,8 @@ async function doctorCommand() {
     home,
     port: portOf(),
     t3Url: settings().T3_URL || "http://127.0.0.1:3773",
+    t3Token: primaryToken(),
+    t3TokenFile: settings().T3_TOKEN ? null : settings().T3_TOKEN_FILE || tokenFile,
     host: hostOf(),
     spec: spec(),
     appDir: appDirOf(),

@@ -37,6 +37,36 @@ test("a healthy server passes every check", () => {
   assert.match(formatDoctor(report), /Everything looks good\.$/);
 });
 
+test("a turned-away token, an old T3 Code and no signed-in provider are each said, with the fix", () => {
+  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", providers: ["Claude"] };
+  const rejected = evaluateDoctor(facts({ t3: { ...t3, token: "rejected", providers: null } }));
+  assert.equal(doctorReport(rejected).ok, false);
+  const failed = rejected.find((c) => c.id === "t3")!;
+  assert.equal(failed.status, "fail");
+  assert.match(failed.fix![0], /^\/home\/me\/\.local\/bin\/t3 auth session issue .* > "\/home\/me\/\.threebot\/t3-token" && threebot service restart/);
+  assert.equal(check(facts({ t3: { ...t3, version: "0.1.5" } }), "t3").status, "warn");
+  for (const version of ["0.1.6", "0.1.6-nightly.20260901.1", null]) assert.equal(check(facts({ t3: { ...t3, version } }), "t3").status, "ok");
+  assert.equal(check(facts({ t3 }), "providers").status, "ok");
+  assert.equal(check(facts({ t3: { ...t3, providers: [] } }), "providers").status, "warn");
+});
+
+test("doctor sends the token only to something that says it is T3 Code, and never reports it", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "threebot-doctor-token-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const sent: string[] = [];
+  const collect = (environmentId: string | null) => collectDoctorFacts({
+    home, port: 3780, t3Url: "http://127.0.0.1:3773", t3Token: "secret-token", host: "127.0.0.1", appDir: home, bridgePath: path.join(home, "bridge.mjs"),
+    spec: serviceSpec({ node: "/usr/bin/node", cli: path.join(home, "cli.mjs"), home, nodeArgs: [] }), botPasswordSet: false, cfAccess: false, user: "me", platform: "win32", env: {}, health: async () => null,
+    probe: async () => ({ reachable: true, environmentId, label: null, version: null }),
+    checkToken: async (_url, token) => { sent.push(token); return "rejected"; },
+  });
+  assert.equal((await collect(null)).t3.token, null);
+  assert.deepEqual(sent, [], "any web server can answer on that port");
+  const found = await collect("env-1");
+  assert.equal(found.t3.token, "rejected");
+  assert.doesNotMatch(JSON.stringify(found), /secret-token/);
+});
+
 test("2 GiB of RAM with no swap is a warning with the commands to add swap", () => {
   const memory = check(facts({ totalMem: 2 * GiB, swapTotal: 0 }), "memory");
   assert.equal(memory.status, "warn");

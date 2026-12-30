@@ -1,7 +1,7 @@
 // Local-only guided setup endpoints for installing/starting T3 Code and activating the local bridge.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tr } from "../i18n.mts";
-import { checkT3Token, findT3, isHeadless, probeT3, setupT3, t3HealthOf, type T3Health, type T3SetupDeps, type T3SetupStep } from "../t3-setup.mts";
+import { checkT3Token, findT3, isHeadless, probeT3, setupT3, t3HealthOf, temporaryT3Lines, type T3Health, type T3SetupDeps, type T3SetupStep } from "../t3-setup.mts";
 import type { SendFn } from "./router.mts";
 
 export type SetupTaskState = {
@@ -122,6 +122,7 @@ export function createSetupRoutes({
           },
         });
         await activateToken(result.token);
+        if (result.method === "serve") console.warn(temporaryT3Lines(result).join("\n"));
         task = result.warning
           ? { state: "done", step: "ready", message: "Saved the T3 token. T3 Code isn't running yet.", error: null, warning: result.warning }
           : {

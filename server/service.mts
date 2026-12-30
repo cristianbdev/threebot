@@ -576,7 +576,7 @@ export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = r
  * listeners: Windows lets it have 127.0.0.1 while another program listens on every address. It tries for a
  * moment, as the port of a process that has just exited can take a little longer to come free.
  */
-async function portTaken({ port, host }: ServiceSpec): Promise<Error | null> {
+export async function portTaken({ port, host }: Pick<ServiceSpec, "port" | "host">): Promise<NodeJS.ErrnoException | null> {
   for (const end = Date.now() + 2_000; ; await new Promise((r) => setTimeout(r, 100))) {
     const server = createServer();
     const error = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
