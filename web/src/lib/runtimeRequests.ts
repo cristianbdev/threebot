@@ -169,6 +169,11 @@ export function questionAnswers(item: TurnItem, request?: RuntimeRequest): Quest
   }));
 }
 
+/** Whether a question asks the user to step into the Bot's browser. */
+export function asksForTakeover(question: Pick<Question, "header" | "question">): boolean {
+  return /take over|sign in|log ?in|2fa|captcha|verify/i.test(`${question.header ?? ""} ${question.question}`);
+}
+
 /** The matching turn answer owns the selection shown in the transcript. */
 export function questionAnswerMessageId(item: TurnItem): string | undefined {
   if (item.type !== "user_input_request") return;

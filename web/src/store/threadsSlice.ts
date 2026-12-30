@@ -188,11 +188,14 @@ export function subscribeShell() {
         return;
       }
       const listed = listedThreads(snap.threads as ThreadShell[]);
-      set((s) => ({
-        projects: { ...s.projects, ...Object.fromEntries(snap.projects.map((p: ProjectShell) => [p.id, p])) },
-        // This machine's snapshot says nothing about another machine's threads: a live remote shell stream's stay.
-        threads: { ...Object.fromEntries(Object.entries(s.threads).filter(([id]) => remoteShellLive(threadTarget(id).environmentId) || storeShared.familyThreadIds.has(id) || mainThreadIds(s).has(id))), ...s.archivedThreads, ...Object.fromEntries(listed.map((t) => [t.id, t])) },
-      }));
+      set((s) => {
+        const main = mainThreadIds(s);
+        return {
+          projects: { ...s.projects, ...Object.fromEntries(snap.projects.map((p: ProjectShell) => [p.id, p])) },
+          // This machine's snapshot says nothing about another machine's threads: a live remote shell stream's stay.
+          threads: { ...Object.fromEntries(Object.entries(s.threads).filter(([id]) => remoteShellLive(threadTarget(id).environmentId) || storeShared.familyThreadIds.has(id) || main.has(id))), ...s.archivedThreads, ...Object.fromEntries(listed.map((t) => [t.id, t])) },
+        };
+      });
       seedShellPendingRequests(listed);
       schedulePreviews();
       closeAnsweredNotifications();

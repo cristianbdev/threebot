@@ -443,12 +443,19 @@ test("the ledger is bounded, atomic, and recovers from a corrupt file without tr
   await writeFile(store.file, JSON.stringify(raw));
   assert.deepEqual(await store.all(), []);
 
-  // A symlinked ledger is refused.
+  // A linked ledger is refused, for reading and for writing. Windows needs a privilege for a file link but
+  // none for a junction, and the guard sees both as a link, so it is checked there too.
   const elsewhere = path.join(root, "elsewhere.json");
   await writeFile(elsewhere, JSON.stringify({ version: 1, groups: [] }));
   await rm(store.file);
-  await symlink(elsewhere, store.file);
+  if (process.platform === "win32") {
+    const folder = path.join(root, "elsewhere");
+    await mkdir(folder);
+    await symlink(folder, store.file, "junction");
+  } else await symlink(elsewhere, store.file);
   await assert.rejects(() => store.all(), /regular file/u);
+  await assert.rejects(() => sendRoutineHandoff(store, pair(), { ...base, evidenceRev: "linked" }, deliver), /regular file/u);
+  assert.deepEqual(JSON.parse(await readFile(elsewhere, "utf8")), { version: 1, groups: [] }, "nothing is written through the link");
 });
 
 test("groups beyond the limit drop the least recently updated", async (t) => {

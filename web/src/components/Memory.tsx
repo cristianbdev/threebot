@@ -6,7 +6,7 @@ import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { appendPrompt } from "../lib/chatDrafts";
 import { memoryApi, type MemoryFile, type MemoryFiles, type TidyFrequency } from "../lib/memory";
 import { measureMemorySnapshot, type MemoryProximity, type MemoryScope, type MemorySnapshotStats, type MemoryTruncation } from "../../../shared/memory-snapshot.mts";
-import { findTidyTask, tidyScheduleText, tidyState } from "../lib/memoryTidy";
+import { findTidyTask, tidyScheduleText, tidyScheduleTime, tidyState } from "../lib/memoryTidy";
 import { saveRoutineModel, setRoutineModel } from "../lib/routines";
 import { modelSelectionsEqual } from "../lib/botModel";
 import { threadKey } from "../lib/t3";
@@ -100,8 +100,15 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     if (tidyBusy || modelBusy) return;
     setTidyBusy(next);
     try {
-      await memoryApi.tidy(bot.slug, next);
-      toast(next === "off" ? "Automatic tidy off" : next === "weekly" ? "Tidying every Monday at 03:30" : "Tidying every night at 03:30");
+      const result = await memoryApi.tidy(bot.slug, next);
+      const time = tidyScheduleTime(result.task?.schedule);
+      toast(
+        next === "off"
+          ? "Automatic tidy off"
+          : next === "weekly"
+            ? (time ? `Tidying every Monday at ${time}` : "Tidying every Monday")
+            : (time ? `Tidying every night at ${time}` : "Tidying every night"),
+      );
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : "Couldn't change the tidy schedule");
     } finally { setTidyBusy(null); }
@@ -168,7 +175,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           <div className="min-w-0 flex-1">
             <div className="text-[13px]">Tidy automatically</div>
-            <div className="text-[12px] text-muted">{tidyScheduleText(frequency)}{frequency !== "off" && frequency !== "custom" && " · in its own conversation"}</div>
+            <div className="text-[12px] text-muted">{tidyScheduleText(frequency, routine)}{frequency !== "off" && frequency !== "custom" && " · in its own conversation"}</div>
           </div>
           <div role="radiogroup" aria-label="Tidy frequency" className="flex items-center gap-1.5">
             {(["off", "weekly", "nightly"] as const).map((value) => (

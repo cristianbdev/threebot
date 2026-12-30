@@ -110,6 +110,11 @@ function withPath(env: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
   return { ...env, [key]: [dir, env[key] ?? ""].filter(Boolean).join(path.delimiter) };
 }
 
+/** An environment whose PATH is only `dir`, so an `op` installed on this machine can't answer. */
+function onlyPath(env: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
+  return { ...Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== "PATH")), PATH: dir };
+}
+
 type Shim = {
   /** Environment for one `op` call; `mode` picks how the fake behaves. */
   env: (mode?: string) => NodeJS.ProcessEnv;
@@ -205,7 +210,7 @@ test("missing op, a rejected token, a read limit, bad JSON and a timeout each ge
   const shim = await fakeOp(t);
   const noCli = await mkdtemp(path.join(tmpdir(), "no-op-"));
   t.after(() => rm(noCli, { recursive: true, force: true }));
-  await assert.rejects(() => listVaults({ token: TOKEN, env: withPath({ ...process.env }, noCli) }), (error: unknown) => {
+  await assert.rejects(() => listVaults({ token: TOKEN, env: onlyPath(process.env, noCli) }), (error: unknown) => {
     assert.equal(statusOf(error), 503);
     assert.match(messageOf(error), /Install it from https:\/\/developer\.1password\.com/);
     assert.ok(messageOf(error).includes(ONEPASSWORD_CLI_URL));

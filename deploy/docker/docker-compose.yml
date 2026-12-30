@@ -29,6 +29,11 @@ services:
       # APP_URL: https://threebot.example.com
       # Extra origins allowed to open WebSockets and make changes (comma-separated), for unusual proxies.
       # ALLOWED_ORIGINS: https://threebot.example.com
+      # Only if T3 Code runs on the host instead of in this container: the exact addresses (no ranges), as
+      # this container sees them, that may call the Bots' tool server, such as the Docker bridge gateway.
+      # Everything that reaches the published port through the bridge can share that address, so keep the
+      # port on loopback. Each call still needs a Bot's own token, and requests with proxy headers are refused.
+      # THREEBOT_BOT_MCP_ALLOWED_IPS: 172.18.0.1
     ports:
       # Loopback only. Never publish 3780 on 0.0.0.0: put a reverse proxy with HTTPS in front instead.
       - "127.0.0.1:3780:3780"

@@ -62,6 +62,9 @@ export function createDoubleEsc(windowMs = DOUBLE_ESC_WINDOW_MS) {
 let nextOwner = 0;
 const owners = new Map<number, () => void>();
 
+/** True while a visible composer has a running turn, so Escape is reserved for double-Esc Stop. */
+export const stopEscapeOwned = () => owners.size > 0;
+
 /** Clears any armed double-Escape stop state when an overlay or pending lazy view consumes Escape. */
 export function disarmDoubleEsc() {
   for (const disarm of owners.values()) disarm();

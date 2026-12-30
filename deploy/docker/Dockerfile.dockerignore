@@ -16,3 +16,16 @@ macos
 **/.t3-token*
 **/*.token
 .npmrc
+# Threebot's own data and other tools' sign-ins, in case someone keeps them inside the checkout.
+**/.threebot
+**/.botapp
+**/.vault-key*
+**/vault*.enc
+**/.bot-mcp-token*
+**/.netrc
+**/.git-credentials
+**/.ssh
+**/.aws
+**/*.p12
+**/*.pfx
+**/*.sqlite*

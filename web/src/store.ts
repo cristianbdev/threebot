@@ -157,6 +157,7 @@ export {
   invalidatingExchange,
   openRoutineHandoff,
   setDetailsOpen,
+  toggleFocusMode,
   setSidebarCompact,
   setColumnWidth,
   useProjectsOn,

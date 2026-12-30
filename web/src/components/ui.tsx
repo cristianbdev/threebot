@@ -75,13 +75,12 @@ export function Switch({ checked, onChange, label, labelledBy, describedBy, busy
   );
 }
 
-export function Modal({ onClose, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName, initialFocus }: { onClose: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string; initialFocus?: RefObject<HTMLElement | null> }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const previousFocus = useRef(document.activeElement);
+/** Focus and keys for the topmost modal panel: focus moves in, Tab stays in, Escape closes. */
+export function useModalPanel(panel: RefObject<HTMLElement | null>, onClose: () => void, { active = true, initialFocus }: { active?: boolean; initialFocus?: RefObject<HTMLElement | null> } = {}) {
   const close = useRef(onClose);
   close.current = onClose;
-  const titleId = useId();
   useEffect(() => {
+    if (!active) return;
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
     if (Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (initialFocus?.current ?? elements()[0] ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -95,12 +94,19 @@ export function Modal({ onClose, onBack, children, className, title, label = "Di
       else if (!e.shiftKey && (document.activeElement === last || !panel.current?.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      // A remembered control restores focus; the page itself was never a trigger, and focusing it would steal
-      // the focus a closing dialog's caller set deliberately.
-      if (previousFocus.current instanceof HTMLElement && previousFocus.current !== document.body && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true });
-    };
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+}
+
+export function Modal({ onClose, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName, initialFocus }: { onClose: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string; initialFocus?: RefObject<HTMLElement | null> }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef(document.activeElement);
+  const titleId = useId();
+  useModalPanel(panel, onClose, { initialFocus });
+  useEffect(() => () => {
+    // A remembered control restores focus; the page itself was never a trigger, and focusing it would steal
+    // the focus a closing dialog's caller set deliberately.
+    if (previousFocus.current instanceof HTMLElement && previousFocus.current !== document.body && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true });
   }, []);
   return createPortal(
     <div style={backdropStyle} className={clsx("bot-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-[var(--overlay)] p-4", backdropClassName)} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

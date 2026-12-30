@@ -246,30 +246,78 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
 
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
 export function createThreadPreviews({ projection, nameFor, localEnvironmentId = async () => null, concurrency = 4 }: { projection: (threadId: string) => Promise<ThreadProjection | null | undefined>; nameFor: () => Promise<NameFor>; localEnvironmentId?: () => Promise<string | null>; concurrency?: number }): (stamps: unknown) => Promise<Record<string, Preview>> {
-  const cache = new Map<string, { stamp: string; preview: Preview | null; retry?: true }>();
+  // Requests order different stamps. For the same stamp, a queued read may start much later.
+  type Entry = { stamp: string; preview: Preview | null; request: number; readOrder: number; retry?: true };
+  const cache = new Map<string, Entry>();
+  let requests = 0, reads = 0;
   // This gateway's environment id never changes: a failed probe keeps the last one it confirmed (#555).
   let confirmedLocal: string | null = null;
-  const load = async (threadId: string, stamp: string) => {
+  type Named = { threadId: string; name: string | null; lookup: Parameters<NameFor> };
+  const load = async (threadId: string, stamp: string, request: number, names: () => Promise<NameFor | null>, named: Named[]): Promise<Entry> => {
     confirmedLocal = (await localEnvironmentId().catch(() => null)) ?? confirmedLocal;
     const seen: { unsure?: boolean } = {};
-    const preview = latestPreview(await projection(threadId), await nameFor(), threadId, confirmedLocal, seen);
-    // Until the gateway has named itself, a send that names a machine may be to this one: recompute it next time.
-    cache.set(threadId, { stamp, preview, ...(seen.unsure ? { retry: true as const } : {}) });
+    const readOrder = ++reads;
+    const read = await projection(threadId);
+    const nameFor = await names();
+    const preview = latestPreview(read, (...lookup) => {
+      if (!nameFor) seen.unsure = true;
+      const name = nameFor?.(...lookup) ?? null;
+      named.push({ threadId, name, lookup });
+      return name;
+    }, threadId, confirmedLocal, seen);
+    // Until the gateway has named itself, a send that names a machine may be to this one, and names that
+    // couldn't be read leave a send unnamed: recompute those next time.
+    const entry: Entry = { stamp, preview, request, readOrder, ...(seen.unsure ? { retry: true as const } : {}) };
+    const cached = cache.get(threadId);
+    if (!cached || (cached.stamp === stamp ? cached.readOrder < readOrder : cached.request < request)) {
+      entry.request = Math.max(request, cached?.request ?? 0);
+      cache.set(threadId, entry);
+    }
+    return entry;
   };
   return async (stamps: unknown) => {
     if (!stamps || typeof stamps !== "object" || Array.isArray(stamps)) throw Object.assign(new Error("stamps must be an object"), { status: 400 });
     const entries = Object.entries(stamps);
     if (entries.length > MAX_STAMPS || entries.some(([id, stamp]) => !THREAD_ID.test(id) || typeof stamp !== "string")) throw Object.assign(new Error("invalid stamps"), { status: 400 });
-    const stale = entries.filter(([id, stamp]) => cache.get(id)?.stamp !== stamp || cache.get(id)?.retry);
+    const request = ++requests;
+    // This request's own previews: another one may replace the cached ones before it answers.
+    const found = new Map<string, Entry>();
+    const stale = entries.filter(([id, stamp]) => {
+      const entry = cache.get(id);
+      if (!entry || entry.stamp !== stamp) return true;
+      found.set(id, entry);
+      if (entry.retry) return true;
+      entry.request = request;
+      return false;
+    });
+    // One read of the Bots' names for the whole request: a roster of many Bots read it again for each of them.
+    // It is tried twice; without it the previews still arrive, with the sends unnamed.
+    let reading: Promise<NameFor | null> | null = null;
+    const names = () => reading ??= nameFor().catch(() => nameFor()).catch(() => null);
+    const named: Named[] = [];
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(concurrency, stale.length) }, async () => {
       while (next < stale.length) {
         const [id, stamp] = stale[next++];
         // A failed thread keeps its earlier preview and is retried with the next request.
-        await load(id, stamp).catch(() => {});
+        await load(id, stamp, request, names, named).then((entry) => found.set(id, entry), () => {});
       }
     }));
-    return Object.fromEntries(entries.flatMap(([id, stamp]) => cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : []));
+    // A Bot renamed while the others were read: the sends that carry its old name are recomputed next time,
+    // and so is every send when the names can't be checked.
+    if (stale.length > 1 && named.length && await reading) {
+      const latest = await nameFor().catch(() => null);
+      for (const { threadId, name, lookup } of named) {
+        const entry = found.get(threadId);
+        if (entry && (!latest || (latest(...lookup) ?? null) !== name)) entry.retry = true;
+      }
+    }
+    return Object.fromEntries(entries.flatMap(([id, stamp]) => {
+      // For the same stamp the cached entry is at least as new as this request's own.
+      const cached = cache.get(id);
+      const preview = (cached?.stamp === stamp ? cached : found.get(id))?.preview;
+      return preview ? [[id, preview]] : [];
+    }));
   };
 }
 

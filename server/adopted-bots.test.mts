@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
-  archiveAdoptedData, excludePattern, excludePatterns, gitRepo, mergeJsonFile, mirrorExcludeKey, planAdoption, readAdopted, registerAdopted,
+  archiveAdoptedData, excludePattern, excludePatterns, gitRepo, hideTempFiles, mergeJsonFile, mirrorExcludeKey, planAdoption, readAdopted, registerAdopted,
   resolveAllowedMirrorDir, projectAgentsMd, stripManaged, syncMirrorExcludes, undoAdoptionFiles, unregisterAdopted, withProjectAgents, writeExcludeBlock, type AdoptedBot, type AdoptedFile,
 } from './adopted-bots.mts';
 import { createBotWorkspace, type BotWorkspaceDeps } from './bot-workspace.mts';
+import { writeInside } from './fs-safe.mts';
 import { createMainBotRegistry, type Bot } from './main-bot.mts';
 import { mergeManaged, renderAgentsMd, MANAGED_END, MANAGED_START } from './bot-template.mts';
 
@@ -133,6 +134,14 @@ test('adoption keeps a git repo clean, never touches tracked files, and undo res
   await mergeJsonFile(path.join(dir, '.pi', 'mcp.json'), { 'mcpServers.bot': { url: 'x' } }, files.find((f) => f.path === '.pi/mcp.json')!);
 
   assert.equal(status(dir), '', 'git status stays clean while the folder is a Bot');
+  // An agent may run git while Threebot replaces one of these files: the temporary copy, which can hold the Bot's token, never shows.
+  const during: string[] = [];
+  for (const file of ['.mcp.json', '.codex/config.toml', '.claude/settings.local.json']) {
+    await writeInside(dir, file, await readFile(path.join(dir, file), 'utf8'), {
+      renameImpl: async (from, to) => { during.push(status(dir)); await rename(from, to); },
+    });
+  }
+  assert.deepEqual(during, ['', '', ''], 'a write in progress is not visible to git');
   assert.equal(git(dir, 'ls-files', '-s'), before.tracked);
   assert.equal(await readFile(path.join(dir, 'CLAUDE.md'), 'utf8'), '# Repo rules for Claude\n');
   assert.equal(await readFile(path.join(dir, 'AGENTS.md'), 'utf8'), '# Repo rules\nRun the tests before you push.\n');
@@ -149,6 +158,54 @@ test('adoption keeps a git repo clean, never touches tracked files, and undo res
   assert.equal(await readFile(path.join(dir, '.git', 'info', 'exclude'), 'utf8'), before.exclude);
   assert.equal(status(dir), before.status);
   assert.equal(git(dir, 'rev-parse', 'HEAD'), before.head);
+});
+
+test('a linked tool config is replaced, never written through to the file it leads to', { skip: process.platform === 'win32' && 'needs symlink rights' }, async (t) => {
+  const dir = await repo(t);
+  const outside = path.join(await tempDir(t, 'adopt-dotfiles-'), 'mcp.json');
+  const own = '{"mcpServers":{"mine":{"url":"http://127.0.0.1/mine"}}}\n';
+  await writeFile(outside, own);
+  await mkdir(path.join(dir, '.cursor'));
+  await writeFile(path.join(dir, '.cursor', 'mcp.json'), own);
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'cursor');
+  const file = path.join(dir, '.mcp.json');
+  for (const target of ['.cursor/mcp.json', outside, 'missing.json']) {
+    await symlink(target, file);
+    await mergeJsonFile(file, { 'mcpServers.bot': { url: 'http://127.0.0.1/mcp/bot', headers: { Authorization: 'Bearer secret' } } }, { path: '.mcp.json', mode: 'merged' });
+    assert.equal((await lstat(file)).isSymbolicLink(), false, target);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).mcpServers.bot.headers.Authorization, 'Bearer secret', target);
+    assert.equal(await readFile(path.join(dir, '.cursor', 'mcp.json'), 'utf8'), own, 'a tracked file never receives the token');
+    assert.equal(await readFile(outside, 'utf8'), own);
+    await rm(file);
+  }
+  assert.equal(status(dir), '');
+});
+
+test("an older version's exclude block learns to hide temporary files, and release removes ones a killed write left", async (t) => {
+  const dir = await repo(t);
+  const info = (await gitRepo(dir))!;
+  const { files, createdDirs } = await planAdoption(dir, info);
+  const entry = entryFor(dir, 'old-bot', { git: info, files, createdDirs });
+  const before = await readFile(info.exclude, 'utf8');
+  await hideTempFiles(info.exclude, entry.slug);
+  assert.equal(await readFile(info.exclude, 'utf8'), before, 'no block, nothing to update');
+  await writeExcludeBlock(info.exclude, entry.slug, [...excludePatterns(entry), '/.claude/skills/review/SKILL.md']);
+  const current = await readFile(info.exclude, 'utf8');
+  await writeFile(info.exclude, current.replace('.*.threebot.tmp\n', ''));
+  await hideTempFiles(info.exclude, entry.slug);
+  await hideTempFiles(info.exclude, entry.slug);
+  assert.equal(await readFile(info.exclude, 'utf8'), current, 'the line is added once and the skill lines stay');
+
+  await mkdir(path.join(dir, '.claude'));
+  await writeFile(path.join(dir, '.mcp.json.tmp'), 'token');
+  await mergeJsonFile(path.join(dir, '.mcp.json'), { 'mcpServers.bot': { url: 'x' } }, files.find((f) => f.path === '.mcp.json')!);
+  assert.equal(status(dir), '', "a refresh takes away an older version's leftover too");
+  const left = ['..mcp.json.1.ab.threebot.tmp', '.claude/.settings.local.json.1.ab.threebot.tmp'];
+  for (const name of left) await writeFile(path.join(dir, name), 'token');
+  await undoAdoptionFiles(entry);
+  assert.equal(status(dir), '', 'nothing Threebot wrote is left to show up');
+  assert.equal(await readFile(info.exclude, 'utf8'), before);
 });
 
 test('a project inside a repo excludes its own paths; tracked files are refused or skipped, never written', async (t) => {
@@ -196,7 +253,7 @@ test('the exclude block is replaced in place and removed without touching other 
   await writeExcludeBlock(file, 'a', ['/.bot/', '/CLAUDE.local.md']);
   const text = await readFile(file, 'utf8');
   assert.equal(text.match(/threebot:a:start/g)!.length, 1);
-  assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n# threebot:a:end\n$/);
+  assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\.\*\.threebot\.tmp\n# threebot:a:end\n$/);
   const { removeExcludeBlock } = await import('./adopted-bots.mts');
   await removeExcludeBlock(file, 'a');
   assert.equal(await readFile(file, 'utf8'), '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n');

@@ -3,6 +3,7 @@
 import { isAvatarColor, isNamedColor, normalizeHex } from "./avatar-color.mts";
 import { avatarMaterial, type AvatarMaterialName } from "./avatar-material.mts";
 import avatarConfig from "./avatar-config.json" with { type: "json" };
+import { redactSecrets } from "./secret-text.mts";
 import fallbackCatalogRaw from "./catalog-fallback.json" with { type: "json" };
 
 export const CATALOG_REPO = "swk-tools/threebot-catalog" as const;
@@ -799,12 +800,10 @@ export function slugifyTemplateId(value: string): string {
 /** High-confidence client/shared secret redaction so exported .threebot.json templates never leak tokens. */
 export function redactTemplateText(text: string): { text: string; redacted: boolean } {
   const secretToken = /-----BEGIN (?:[A-Z ]*PRIVATE KEY)-----[\s\S]*?-----END (?:[A-Z ]*PRIVATE KEY)-----|\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/g;
-  const secretAssignment = /\b((?:password|passwd|pwd|api[_-]?key|secret|access[_-]?token|auth[_-]?token|client[_-]?secret)["']?\s*[:=]\s*)(["']?)[^\s"']{6,}\2/gi;
   let redacted = false;
-  const cleaned = text
-    .replace(secretToken, () => { redacted = true; return "[REDACTED]"; })
-    .replace(secretAssignment, (_match, name: string, quote: string) => { redacted = true; return `${name}${quote}[REDACTED]${quote}`; });
-  return { text: cleaned, redacted };
+  // Shorter tokens count here than in chat text; everything else is the shared rules.
+  const shared = redactSecrets(text.replace(secretToken, () => { redacted = true; return "[REDACTED]"; }));
+  return { text: shared.text, redacted: redacted || shared.redacted };
 }
 
 /** Extracts does/doesNot/style from a Bot's composed markdown AGENTS.md if structured fields weren't passed separately. */

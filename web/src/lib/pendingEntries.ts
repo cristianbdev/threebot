@@ -19,6 +19,15 @@ export function pendingEntryRequestId(entry: PendingThreadEntry): string {
   return entry.request?.id ?? (typeof entry.item.requestId === "string" && entry.item.requestId ? entry.item.requestId : entry.item.id);
 }
 
+/**
+ * The rows a waiting card can come from or depend on: requests, anything else that names a request (it claims
+ * that request's record), and an Antigravity command, whose text its approval shows. The rest of a long
+ * transcript doesn't change the answer, and this runs again on every streamed frame.
+ */
+const mattersToPending = (item: TurnItem) => (typeof item.type === "string" && item.type.endsWith("_request"))
+  || (typeof item.requestId === "string" && item.requestId !== "")
+  || (item.type === "command_execution" && item.nativeItemRef?.driver === "antigravity");
+
 /** All currently pending interactive request entries for a thread, deduplicated in chronological order. */
 export function pendingThreadEntries(
   items: readonly TurnItem[],
@@ -27,7 +36,7 @@ export function pendingThreadEntries(
   threadId: string,
 ): PendingThreadEntry[] {
   const targetThreadId = threadTarget(threadId).threadId;
-  const entries = buildEntries([...items], {
+  const entries = buildEntries(items.filter(mattersToPending), {
     bot,
     botsByThread: new Map(),
     tasks: [],

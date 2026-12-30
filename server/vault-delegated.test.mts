@@ -75,7 +75,7 @@ async function setup(
     findBotByThread: findBotFn,
     mainThreadOf: mainThreadOfFn,
     listTabs: async (threadId, via) => { listed.push([threadId, via]); return tabsByThread[threadId] ?? []; },
-    typeIntoTab: async (input) => { typed.push(input); },
+    typeIntoTab: async ({ confirmPage: _confirmPage, ...input }) => { typed.push(input); },
     threadLineage: async (id, via) => { lineageCalls.push([id, via]); return lineageFn(id, via); },
     secretsDir: path.join(dir, "t3-secrets"),
     tokenDir: path.join(dir, "bot-secrets"),

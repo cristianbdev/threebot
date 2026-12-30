@@ -27,6 +27,9 @@ export const BUILTIN_PALETTE_IDS = [
   "ocean",
   "ember",
   "iris",
+  "warm-parchment",
+  "studio-slate",
+  "midnight-glass",
 ] as const;
 export type BuiltinPaletteId = (typeof BUILTIN_PALETTE_IDS)[number];
 
@@ -203,7 +206,8 @@ const SAFE_CSS_VAR_VALUE = /^[^;{}\r\n\0<>]{1,320}$/;
 export function isSafeCssVariable(key: string, value: string): boolean {
   if (!SAFE_CSS_VAR_NAME.test(key)) return false;
   if (!SAFE_CSS_VAR_VALUE.test(value)) return false;
-  if (/(?:url\s*\(|expression\s*\(|javascript\s*:|@import)/i.test(value)) return false;
+  // A backslash can spell any of these names, and image-set() takes an address without url().
+  if (/\\|(?:url|src|image|image-set|expression)\s*\(|javascript\s*:|@import/i.test(value)) return false;
   return true;
 }
 

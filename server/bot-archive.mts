@@ -161,7 +161,18 @@ export async function exportBotArchive(bot: Bot, { managed = [], sharedSkills: e
     files.set(name, Buffer.from(cleaned.text));
     if (cleaned.redacted) report.redacted.push(name);
   };
-  addText(".bot/bot.json", JSON.stringify(portableBot(bot), null, 2));
+  // Each value on its own, so masking one can't break the JSON around it.
+  let identityRedacted = false;
+  files.set(".bot/bot.json", Buffer.from(JSON.stringify(portableBot(bot), (key, value: unknown) => {
+    if (typeof value !== "string") return value;
+    const cleaned = redactArchiveText(value);
+    if (cleaned.redacted) { identityRedacted = true; return cleaned.text; }
+    // Its name can be what gives a value away (`"password": "…"`).
+    if (!redactArchiveText(JSON.stringify({ [key]: value })).redacted) return value;
+    identityRedacted = true;
+    return "[REDACTED]";
+  }, 2)));
+  if (identityRedacted) report.redacted.push(".bot/bot.json");
   const instructionPath = bot.adopted ? ".bot/INSTRUCTIONS.md" : "AGENTS.md";
   const sourceInstructions = (await readLocalFile(bot.workspaceRoot, instructionPath))?.toString("utf8") ?? "";
   // A Bot's own AGENTS.md: only the owner's text, above the block (or below it in an older file).

@@ -43,7 +43,7 @@ async function gateway(root: string, t3Url = 'http://127.0.0.1:1', allowGlobalCo
       stderr = '';
       const child = processHandle = spawn(process.execPath, [fileURLToPath(new URL('./gateway.mts', import.meta.url))], {
         env: {
-          PATH: process.env.PATH, HOME: root, CODEX_HOME: path.join(root, 'codex'),
+          PATH: process.env.PATH, HOME: root, USERPROFILE: root, CODEX_HOME: path.join(root, 'codex'),
           CLAUDE_CONFIG_DIR: path.join(root, 'claude'), THREEBOT_ALLOW_GLOBAL_CONFIG: allowGlobalConfig ? '1' : undefined,
           HOST: '127.0.0.1', PORT: '0', BOTS_ROOT: path.join(root, 'bots'), T3_URL: t3Url,
           T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '', THREEBOT_TELEMETRY: '0',
@@ -160,7 +160,11 @@ test('at start, the gateway moves an existing Bot\'s standing instructions above
   await app.start();
   let content = '';
   for (const deadline = Date.now() + 15_000; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
-    content = await readFile(agents, 'utf8');
+    // The rewrite moves the old file aside before the new one takes its place, so for a moment there is none.
+    content = await readFile(agents, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || (process.platform === 'win32' && ['EPERM', 'EBUSY'].includes(error.code ?? ''))) return '';
+      throw error;
+    });
     if (content.startsWith(own)) break;
   }
   assert.ok(content.startsWith(`${own}\n\n<!-- bot:managed:start -->\n# You are alpha`), content.slice(0, 300));

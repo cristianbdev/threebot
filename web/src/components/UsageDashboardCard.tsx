@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ImageDown } from "lucide-react";
-import { useFormat, useT, type MessageKey } from "../i18n";
+import { useFormat, useT, type MessageKey, type TranslateFn } from "../i18n";
 import { levelLabel, resetLabel, usageDay } from "../lib/usageLabels";
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -37,6 +37,24 @@ const GROUP_OPTIONS: readonly { id: UsageGroupBy; label: MessageKey }[] = [
 ];
 
 const RANGE_OPTIONS: readonly (7 | 30)[] = [7, 30];
+
+/** Server slice labels are fixed English; translate source and folded-tail buckets locally. */
+function sliceLabel(
+  t: TranslateFn,
+  groupBy: UsageGroupBy,
+  slice: Pick<UsageSlice, "id" | "label">,
+): string {
+  if (groupBy === "source") {
+    if (slice.id === "you") return t("common.you");
+    if (slice.id === "routine") return t("nav.routines");
+    if (slice.id === "bot") return t("settings.usage.otherBots");
+  }
+  if (slice.id === "other") {
+    if (groupBy === "bot") return t("settings.usage.otherBots");
+    if (groupBy === "model" || groupBy === "lab") return t("settings.usage.otherModels");
+  }
+  return slice.label;
+}
 
 /** Limit percentages never read 100% until the window is used up, matching Settings quota rows. */
 function formatLimitPercent(value: number): string {
@@ -263,12 +281,14 @@ export function buildStackedAreaPaths({
 function StackedAreaChart({
   days,
   group,
+  groupBy,
   mode,
   hoveredSliceId,
   onSelectSlice,
 }: {
   days: readonly string[];
   group: UsageGroupView;
+  groupBy: UsageGroupBy;
   mode: "percent" | "tokens";
   hoveredSliceId: string | null;
   onSelectSlice: (sliceId: string | null) => void;
@@ -558,6 +578,7 @@ function StackedAreaChart({
                 const dayPct = mode === "percent"
                   ? (slice.dailyLimitPercent?.[activeDayIndex] ?? 0)
                   : (slice.dailySharePercent[activeDayIndex] ?? 0);
+                const label = sliceLabel(t, groupBy, slice);
                 return (
                   <div key={slice.id} className="flex items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-1.5 text-muted">
@@ -565,7 +586,7 @@ function StackedAreaChart({
                         className="inline-block size-2 shrink-0 rounded-[2px]"
                         style={{ backgroundColor: slice.color }}
                       />
-                      <span className="truncate">{slice.label}</span>
+                      <span className="truncate">{label}</span>
                     </span>
                     <span className="shrink-0 font-medium tabular-nums text-fg">
                       {mode === "percent"
@@ -692,11 +713,13 @@ export function UsageDashboardCard({
   const ledgerSinceDay = data.ledgerSince ? data.ledgerSince.slice(0, 10) : "";
   const showLedgerSince = Boolean(ledgerSinceDay && ledgerSinceDay > activeView.since);
 
+  const resolveSliceLabel = (slice: UsageSlice) => sliceLabel(t, effectiveGroupBy, slice);
+
   // Compute horizontal stacked progress bar segments.
   const barSegments = groupView.slices
     .map((slice) => {
       const pct = activeView.hasLimit ? (slice.limitPercent ?? 0) : slice.sharePercent;
-      return { id: slice.id, label: slice.label, color: slice.color, widthPct: Math.max(0, Math.min(100, pct)) };
+      return { id: slice.id, label: resolveSliceLabel(slice), color: slice.color, widthPct: Math.max(0, Math.min(100, pct)) };
     })
     .filter((seg) => seg.widthPct > 0);
 
@@ -920,6 +943,7 @@ export function UsageDashboardCard({
         >
           {groupView.slices.map((slice) => {
             const dimmed = hoveredSliceId !== null && hoveredSliceId !== slice.id;
+            const label = resolveSliceLabel(slice);
             const primaryMetric = activeView.hasLimit && slice.limitPercent !== null
               ? formatLimitPercent(slice.limitPercent)
               : formatPercent(slice.sharePercent);
@@ -945,8 +969,8 @@ export function UsageDashboardCard({
                       className="inline-block size-2.5 shrink-0 rounded-[3px]"
                       style={{ backgroundColor: slice.color }}
                     />
-                    <span className="truncate text-[13.5px] text-muted" title={slice.label}>
-                      {slice.label}
+                    <span className="truncate text-[13.5px] text-muted" title={label}>
+                      {label}
                     </span>
                   </span>
                   <span className="shrink-0 text-[13.5px] font-medium tabular-nums text-fg">
@@ -973,6 +997,7 @@ export function UsageDashboardCard({
         <StackedAreaChart
           days={activeView.days}
           group={groupView}
+          groupBy={effectiveGroupBy}
           mode={chartMode}
           hoveredSliceId={hoveredSliceId}
           onSelectSlice={setHoveredSliceId}

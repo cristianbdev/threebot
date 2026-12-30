@@ -24,7 +24,7 @@ type Json = any;
 // Each test has its own gateway, ports and temp folder, and mostly waits on them.
 describe('fixture', { concurrency: 4 }, () => {
 
-test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 30000 }, async () => {
+test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 60000 }, async () => {
   const fixture = await createFixture();
   try {
     const html = await (await fetch(fixture.url)).text();
@@ -182,7 +182,7 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
   } finally { await fixture.close(); }
 });
 
-test('foreground CLI restarts/resets on command and SIGTERM removes only its own fixture', { timeout: 20000 }, async () => {
+test('foreground CLI restarts/resets on command and SIGTERM removes only its own fixture', { timeout: 60000 }, async () => {
   const child = spawn(process.execPath, [fileURLToPath(new URL('./fixture.mts', import.meta.url))], { stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '';
   let fixtureRoot;
@@ -192,8 +192,9 @@ test('foreground CLI restarts/resets on command and SIGTERM removes only its own
     for (const waiter of lineWaiters) waiter();
   });
   child.stderr.on('data', (data) => { output += data; });
+  // Each wait covers a gateway start: about 3 s alone, several times that on a busy Windows machine.
   const waitFor = (pattern: RegExp) => new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => { lineWaiters.delete(check); reject(new Error(`CLI output missing ${pattern}\n${output}`)); }, 8000);
+    const timer = setTimeout(() => { lineWaiters.delete(check); reject(new Error(`CLI output missing ${pattern}\n${output}`)); }, 20000);
     const check = () => { if (pattern.test(output)) { clearTimeout(timer); lineWaiters.delete(check); resolve(); } };
     lineWaiters.add(check);
     check();
@@ -509,7 +510,7 @@ test('interactions use exact paired messages and runtime cards through the real 
   await assert.rejects(fetch(`http://127.0.0.1:${t3Port}/api/projects`, { signal: AbortSignal.timeout(1000) }));
 });
 
-test('Executor scenario drives real gateway account completion, restart/reset and all-listener cleanup', { timeout: 30000 }, async () => {
+test('Executor scenario drives real gateway account completion, restart/reset and all-listener cleanup', { timeout: 60000 }, async () => {
   const fixture = await createFixture({ scenario: 'executor' });
   const executorUrl = fixture.executorUrl, t3Port = fixture.t3Port;
   const raw = async (route: string, method = 'GET', body?: unknown) => {
@@ -1137,7 +1138,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     const status = async () => {
       for (let tries = 0; ; tries++) {
         const now = git('status', '--porcelain', '--untracked-files=all');
-        if (tries === 20 || !/^(\?\? \S*\.\d+\.[0-9a-f]{12}\.tmp\n)+$/.test(now)) return now;
+        if (tries === 20 || !/^(\?\? \S*\.\d+\.[0-9a-f]{12}(\.threebot)?\.tmp\n)+$/.test(now)) return now;
         await new Promise((r) => setTimeout(r, 50));
       }
     };

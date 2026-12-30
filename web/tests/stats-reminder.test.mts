@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -49,6 +49,8 @@ const bundle = await buildOnce({
     load: (id) => id === "\0stats-reminder" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
+      export { I18nProvider } from ${JSON.stringify(join(src, "i18n/index.tsx"))};
+      export { catalog as zhCnCatalog } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { SidebarReminders } from ${JSON.stringify(join(src, "components/SidebarReminders.tsx"))};
       export { UsageStatsPane, PUBLIC_STATS_URL } from ${JSON.stringify(join(src, "components/UsageStats.tsx"))};
       export { STATS_ASKED_KEY } from ${JSON.stringify(join(src, "lib/statsReminder.ts"))};
@@ -63,7 +65,7 @@ for (const output of bundle.output) {
   await writeFile(outPath, output.type === "chunk" ? output.code : output.source);
 }
 const file = join(directory, "stats-reminder.mjs");
-const { createElement: h, act, createRoot, SidebarReminders, UsageStatsPane, PUBLIC_STATS_URL, STATS_ASKED_KEY, useApp } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, I18nProvider, zhCnCatalog, SidebarReminders, UsageStatsPane, PUBLIC_STATS_URL, STATS_ASKED_KEY, useApp } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -116,6 +118,30 @@ test("an unanswered install sees the stats card once a Bot has answered, and nev
     assert.match(view.stats()!.textContent ?? "", /Once a day: a random install ID, versions, OS, rough Bot and routine counts, features on, and tokens per model/);
     assert.equal(view.star(), null, "one quiet card at a time");
   } finally { await view.unmount(); }
+});
+
+test("the sidebar stats question keeps all four targets usable on desktop and phone", async () => {
+  const view = await mount(answered);
+  const style = document.createElement("style");
+  const width = window.innerWidth;
+  try {
+    style.textContent = await readFile(new URL("../src/threebot.css", import.meta.url), "utf8");
+    const buttons = [...view.stats()!.querySelectorAll("button")];
+    assert.deepEqual(buttons.map(b => b.getAttribute("aria-label") || b.textContent), ["No thanks", "Share", "Preview payload", "Details"]);
+    for (const [viewport, minimum] of [[1440, 32], [390, 44]]) {
+      window.happyDOM.setViewport({ width: viewport });
+      // Reattach so happy-dom evaluates media queries at the new width.
+      document.head.append(style);
+      for (const button of buttons) {
+        const css = window.getComputedStyle(button);
+        assert.deepEqual([css.minWidth, css.minHeight], [`${minimum}px`, `${minimum}px`], `target at ${viewport}px: ${button.getAttribute("aria-label") || button.textContent}`);
+      }
+    }
+  } finally {
+    window.happyDOM.setViewport({ width });
+    style.remove();
+    await view.unmount();
+  }
 });
 
 test("inline Preview payload toggle shows sanitized JSON directly in the sidebar card", async () => {
@@ -267,4 +293,55 @@ test("Settings → General → Privacy links what's collected and the live publi
     ]);
     assert.match(document.body.textContent ?? "", /off unless you turn them on\. Shared totals also appear in the public charts, without install IDs or model names\./);
   } finally { await act(async () => root.unmount()); }
+});
+
+test("StatsReminder and UsageStatsPane render localized zh-CN copy, links, and blocked state", async () => {
+  const zh = (children: unknown) => h(
+    I18nProvider,
+    { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
+    children as any,
+  );
+  localStorage.setItem("bot.valueSignals", VALUED);
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  try {
+    await act(async () => {
+      useApp.setState({ settings: { sections: [], beta: { projects: false } }, bots: { alpha: bot }, threads: {}, previews: {}, ...answered });
+      root.render(zh(h(SidebarReminders)));
+      await flush();
+    });
+    const card = document.querySelector(".stats-reminder")!;
+    assert.ok(card, "stats card renders");
+    assert.match(card.textContent ?? "", /分享使用统计？/);
+    assert.match(card.textContent ?? "", /绝不包含聊天、提示词或文件名/);
+    const details = [...card.querySelectorAll("button")].find((b) => b.textContent === "详情")!;
+    assert.ok(details);
+    await act(async () => { details.click(); await flush(); });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    assert.match(dialog.textContent ?? "", /愿意分享匿名使用统计吗？/);
+    assert.match(dialog.textContent ?? "", /你可以随时在「设置 → 通用 → 隐私」中更改。/);
+    assert.equal(dialog.querySelector('a[href="https://threebot.dev/stats/"]')?.textContent, "实时统计");
+
+    telemetry = { asked: false, blockedBy: "DO_NOT_TRACK", enabled: false };
+    await act(async () => {
+      root.render(zh(h(UsageStatsPane, { title: "隐私" })));
+      await flush();
+    });
+    const paneText = document.body.textContent ?? "";
+    assert.match(paneText, /分享匿名使用统计/);
+    assert.match(paneText, /由于运行 Threebot 的电脑设置了 DO_NOT_TRACK，统计已关闭。/);
+    assert.match(paneText, /上次发送/);
+    assert.match(paneText, /安装 ID/);
+    assert.match(paneText, /从未/);
+    assert.match(paneText, /下次上报/);
+    assert.match(paneText, /匿名统计有助于我们决定下一步开发哪些功能/);
+    assert.match(paneText, /共享的汇总数据也会显示在公开图表中，不含安装 ID 或模型名称。/);
+    const links = [...document.querySelectorAll("a")].map((a) => a.textContent);
+    assert.deepEqual(links, ["收集的内容", "实时统计"]);
+    const buttons = [...document.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    assert.ok(buttons.includes("重置"));
+    assert.ok(buttons.includes("查看发送内容"));
+  } finally {
+    telemetry = { asked: false, blockedBy: null, enabled: false };
+    await act(async () => root.unmount());
+  }
 });

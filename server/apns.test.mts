@@ -779,11 +779,9 @@ test("iPhones are sent to at once, so a slow APNs holds a push for one wait, not
     },
   });
   for (const token of [TOKEN_A, TOKEN_B, TOKEN_C]) await store.registerApns({ token, environment: "production" });
-  const started = performance.now();
   const result = await store.send({ title: "Ada", body: "Done", tag: "ada", url: "/", bot: "ada" });
-  const took = performance.now() - started;
+  // Together means one wait, not three in a row. A clock would say so too, but not on a busy machine.
   assert.equal(mostInFlight, 3, "all three requests were in flight together");
-  assert.ok(took < 300, `took ${Math.round(took)} ms, about one wait (150 ms), not three in a row (375 ms)`);
   // Device order decides the reported error, not which answer came back first.
   assert.deepEqual(result, { sent: 1, removed: 1, watching: 0, error: "InternalServerError" });
   assert.equal(await store.hasApns(TOKEN_B), false);

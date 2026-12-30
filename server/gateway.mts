@@ -119,7 +119,7 @@ import { withTimeout } from "./timeout.mts";
 import { createUsageLimitsExtraTools } from "./usage-limits-mcp.mts";
 import { createVault } from "./vault.mts";
 import { startLogRotation } from "./log-rotate.mts";
-import { handleMcpHttp } from "./vault-mcp.mts";
+import { handleMcpHttp, parseMcpAllowedIps } from "./vault-mcp.mts";
 import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
 import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
 import { createBrowserTools } from "./browser-mcp.mts";
@@ -1080,6 +1080,12 @@ const browserTools = createBrowserTools({ bridge: browserBridge, botRef: browser
 const browserMcp = (req: http.IncomingMessage, res: http.ServerResponse) =>
   handleMcpHttp(req, res, { tools: browserTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody, requireBot: true });
 
+// Opt-in, for T3 Code on a container's host: exact addresses, besides loopback, that may call /mcp/bot. My Browser stays loopback-only.
+const botMcpAllowed = parseMcpAllowedIps(process.env.THREEBOT_BOT_MCP_ALLOWED_IPS);
+if (botMcpAllowed.ignored.length) console.warn(`THREEBOT_BOT_MCP_ALLOWED_IPS takes exact IP addresses; ignored ${botMcpAllowed.ignored.length} other entr${botMcpAllowed.ignored.length === 1 ? "y" : "ies"}`);
+const botMcp = (req: http.IncomingMessage, res: http.ServerResponse) =>
+  handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody, allowedIps: botMcpAllowed.ips });
+
 // ---------- HTTP server & WebSocket upgrades ----------
 const authenticatedHandlers = [
   machineRoutes.handle, tailscaleServiceRoutes.handle, mcpRoutes.handle, setupRoutes.handle, feedbackRoutes.handle,
@@ -1111,7 +1117,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, version, ...(secondaryProfile ? { profile: profileId } : {}) });
     }
     if (auth.publicPortClosed(req)) {
-      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await botMcp(req, res);
       if (p === "/mcp/browser" && !req.headers["cf-ray"] && (await browserLabOn())) return await browserMcp(req, res);
       if ((p === "/mcp/executor" || p === "/mcp/executor/") && !req.headers["cf-ray"] && (await executorLabOn())) {
         if (await executorProxyRoutes.handle(req, res, url)) return;
@@ -1127,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (await authRoutes.handle(req, res, url)) return;
     if (await webhookRoutes.handle(req, res, url)) return;
-    if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: botWorkspace.resolveMcpAuth, readBody });
+    if (p === "/mcp/bot") return await botMcp(req, res);
     if (p === "/mcp/browser") {
       if (!(await browserLabOn())) return send(res, 404, { error: "My Browser is a Labs feature that is turned off." });
       return await browserMcp(req, res);

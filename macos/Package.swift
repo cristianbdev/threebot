@@ -11,5 +11,7 @@ let package = Package(
         .target(name: "ThreebotMacCore"),
         .executableTarget(name: "ThreebotMac", dependencies: ["ThreebotCore", "ThreebotMacCore"]),
         .testTarget(name: "ThreebotMacCoreTests", dependencies: ["ThreebotMacCore"]),
+        // What only shows in the real views and with the system itself.
+        .testTarget(name: "ThreebotMacTests", dependencies: ["ThreebotMac", "ThreebotMacCore"]),
     ]
 )

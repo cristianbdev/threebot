@@ -39,6 +39,144 @@ test("a turn run by the person, a routine or another Bot is classified so", () =
   assert.equal(lost!.source, "you");
 });
 
+test("a routine turn stays routine when T3's projection window drops its triggering message", () => {
+  const scheduledMsgId = "scheduled-task-message:task-1:1733800000000:scheduled";
+  const manualMsgId = "scheduled-task-message:scheduled-task:command:mcp:abc:1733800000000:manual";
+  const webhookMsgId = "scheduled-task-message:task-1:webhook:delivery:relay:abc-123";
+
+  for (const userMessageId of [scheduledMsgId, manualMsgId, webhookMsgId]) {
+    const [entry] = turnsFromProjection(projection({
+      messages: [],
+      runs: [{ id: "r1", userMessageId, modelSelection: { model: "fallback-model" } }],
+    }), { bot: "scout", timeZone: "UTC" });
+    assert.equal(entry!.source, "routine", `expected routine for ${userMessageId}`);
+  }
+
+  // If the triggering message IS still present without scheduledTaskId, trust the message over its id shape.
+  const [presentNonRoutine] = turnsFromProjection(projection({
+    messages: [{ id: scheduledMsgId, createdBy: "user" }],
+    runs: [{ id: "r1", userMessageId: scheduledMsgId, modelSelection: { model: "fallback-model" } }],
+  }), { bot: "scout", timeZone: "UTC" });
+  assert.equal(presentNonRoutine!.source, "you");
+
+  // Empty scheduledTaskId is not treated as a routine.
+  const [emptyTask] = turnsFromProjection(projection({
+    messages: [{ id: "msg1", scheduledTaskId: "" }],
+  }), { bot: "scout", timeZone: "UTC" });
+  assert.equal(emptyTask!.source, "you");
+});
+
+test("re-scanning a thread after its triggering message or run ages out preserves routine/bot source and heals prior misattribution", async () => {
+  const h = await ledgerHarness();
+  try {
+    // 1. A bot-triggered turn and a routine-triggered turn are recorded when their messages are in the window.
+    const initial = turnsFromProjection({
+      thread: { id: "th1" },
+      attempts: [
+        { id: "a1", runId: "r1" },
+        { id: "a2", runId: "r2" },
+      ],
+      runs: [
+        { id: "r1", userMessageId: "msg-bot" },
+        { id: "r2", userMessageId: "scheduled-task-message:task-1:1733800000000:scheduled" },
+      ],
+      messages: [
+        { id: "msg-bot", createdBy: "agent" },
+        { id: "scheduled-task-message:task-1:1733800000000:scheduled", scheduledTaskId: "task-1" },
+      ],
+      providerTurns: [
+        { id: "t-bot", runAttemptId: "a1", completedAt: "2026-11-16T10:00:00Z", turnTokenUsage: { ...tokens } },
+        { id: "t-routine", runAttemptId: "a2", completedAt: "2026-11-16T10:01:00Z", turnTokenUsage: { ...tokens } },
+      ],
+    }, { bot: "scout", timeZone: "UTC" });
+    await h.ledger.add(initial);
+
+    // 2. Later, both messages (and even r2's run) age out of T3's projection window.
+    const agedOut = turnsFromProjection({
+      thread: { id: "th1" },
+      attempts: [{ id: "a1", runId: "r1" }],
+      runs: [{ id: "r1", userMessageId: "msg-bot" }],
+      messages: [],
+      providerTurns: [
+        { id: "t-bot", runAttemptId: "a1", completedAt: "2026-11-16T10:00:00Z", turnTokenUsage: { ...tokens, outputTokens: 9 } },
+        { id: "t-routine", runAttemptId: "a2", completedAt: "2026-11-16T10:01:00Z", turnTokenUsage: { inputTokens: 10, cachedInputTokens: 2, cacheCreationTokens: 1, outputTokens: 5 } },
+      ],
+    }, { bot: "scout", timeZone: "UTC" });
+    assert.deepEqual(agedOut.map((e) => e.source), ["you", "you"]);
+    assert.equal(agedOut[1]!.model, "unknown");
+    await h.ledger.add(agedOut);
+
+    // 3. A previously misclassified "you" routine entry heals to "routine" once re-scanned with run.userMessageId.
+    await h.ledger.add([entry({ key: "th1:t-heal", source: "you" })]);
+    const healed = turnsFromProjection(projection({
+      messages: [],
+      runs: [{ id: "r1", userMessageId: "scheduled-task-message:task-1:1733800000000:scheduled" }],
+      providerTurns: [{ id: "t-heal", runAttemptId: "a1", completedAt: "2026-11-16T10:02:00Z", turnTokenUsage: { ...tokens } }],
+    }), { bot: "scout", timeZone: "UTC" });
+    await h.ledger.add(healed);
+
+    // 4. An explicit user message present in the projection CAN correct a prior "routine" entry to "you".
+    await h.ledger.add([entry({ key: "th1:t-confirmed-you", source: "routine" })]);
+    const confirmedYou = turnsFromProjection(projection({
+      messages: [{ id: "msg1", createdBy: "user" }],
+      runs: [{ id: "r1", userMessageId: "msg1" }],
+      providerTurns: [{ id: "t-confirmed-you", runAttemptId: "a1", completedAt: "2026-11-16T10:03:00Z", turnTokenUsage: { ...tokens } }],
+    }), { bot: "scout", timeZone: "UTC" });
+    await h.ledger.add(confirmedYou);
+
+    const saved = await h.ledger.load();
+    const byKey = new Map(saved.entries.map((e) => [e.key, e]));
+    assert.equal(byKey.get("th1:t-bot")?.source, "bot");
+    assert.equal(byKey.get("th1:t-bot")?.output, 9);
+    assert.equal(byKey.get("th1:t-routine")?.source, "routine");
+    assert.equal(byKey.get("th1:t-routine")?.model, "model-a");
+    assert.equal(byKey.get("th1:t-heal")?.source, "routine");
+    assert.equal(byKey.get("th1:t-confirmed-you")?.source, "you");
+  } finally { await h.cleanup(); }
+});
+
+test("migrating a legacy 200-char truncated key preserves routine source only when the replay has no triggering message", async () => {
+  const h = await ledgerHarness();
+  try {
+    const prefix = "x".repeat(200);
+    const legacyUnresolvedKey = `th1:${prefix}`;
+    const prefix2 = "y".repeat(200);
+    const legacyConfirmedKey = `th1:${prefix2}`;
+    await mkdir(path.dirname(h.file), { recursive: true });
+    await writeFile(h.file, JSON.stringify({
+      version: 1,
+      since: "2026-11-15T00:00:00.000Z",
+      entries: [
+        entry({ key: legacyUnresolvedKey, bot: "scout", source: "routine", input: 7, cached: 2, cacheWrite: 1, output: 5 }),
+        entry({ key: legacyConfirmedKey, bot: "scout", source: "routine", input: 7, cached: 2, cacheWrite: 1, output: 5 }),
+      ],
+    }));
+
+    // Replay 1: long turn whose triggering message/run aged out -> supersedes legacy key while keeping "routine".
+    const agedReplay = turnsFromProjection(projection({
+      attempts: [],
+      runs: [],
+      messages: [],
+      providerTurns: [{ id: `${prefix}a`, runAttemptId: "a1", completedAt: "2026-11-16T10:00:00Z", turnTokenUsage: { ...tokens } }],
+    }), { bot: "scout", timeZone: "UTC" });
+    // Replay 2: long turn whose triggering message IS present as "user" -> supersedes legacy key and sets "you".
+    const confirmedReplay = turnsFromProjection(projection({
+      messages: [{ id: "msg1", createdBy: "user" }],
+      runs: [{ id: "r1", userMessageId: "msg1" }],
+      providerTurns: [{ id: `${prefix2}b`, runAttemptId: "a1", completedAt: "2026-11-16T10:01:00Z", turnTokenUsage: { ...tokens } }],
+    }), { bot: "scout", timeZone: "UTC" });
+
+    await h.ledger.add([...agedReplay, ...confirmedReplay]);
+    const saved = await h.ledger.load();
+    assert.equal(saved.entries.length, 2);
+    const byKey = new Map(saved.entries.map((e) => [e.key, e]));
+    assert.equal(byKey.has(legacyUnresolvedKey), false);
+    assert.equal(byKey.has(legacyConfirmedKey), false);
+    assert.equal(byKey.get(agedReplay[0]!.key)?.source, "routine");
+    assert.equal(byKey.get(confirmedReplay[0]!.key)?.source, "you");
+  } finally { await h.cleanup(); }
+});
+
 test("the turn's reported model wins, then the run's, then unknown", () => {
   assert.equal(turnsFromProjection(projection(), { bot: "s" })[0]!.model, "model-a");
   assert.equal(turnsFromProjection(projection({ providerTurns: [{ id: "t1", runAttemptId: "a1", completedAt: "2026-11-16T10:00:00Z", turnTokenUsage: { ...tokens, models: ["m1", "m2"] } }] }), { bot: "s" })[0]!.model, "multiple");

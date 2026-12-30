@@ -149,7 +149,7 @@ function fakeDeps(t: TempVault, tabs: BrowserTab[]) {
     vault: t.vault,
     findBotByThread: async (id) => (id === "thread-1" ? { slug: "scout", name: "Scout", mainThreadId: "thread-1" } : null),
     listTabs: async () => tabs,
-    typeIntoTab: async (x) => typed.push(x),
+    typeIntoTab: async ({ confirmPage: _confirmPage, ...input }) => typed.push(input),
     secretsDir: path.join(t.dir, "t3-secrets"),
     tokenDir: path.join(t.dir, "bot-secrets"),
   });

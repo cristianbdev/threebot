@@ -26,21 +26,53 @@ export async function refreshRoutineAlerts(): Promise<void> {
 // Answers can arrive out of order: one asked before the list on screen must not replace it.
 let botsAsked = 0;
 let botsShown = 0;
-export async function refreshBots() {
+// The newest answer dropped under a local edit. Unless the edit showed a newer list, it is read again after it.
+let botsDropped = 0;
+export function refreshBots(): Promise<void> {
+  return readBots(false);
+}
+async function readBots(retry: boolean): Promise<void> {
   const asked = ++botsAsked;
   const revision = storeShared.botsRevision;
   const [bots, historical] = await Promise.all([api.bots(deadline(GATEWAY_PATIENCE_MS)).catch(() => null), api.botIdentities(deadline(GATEWAY_PATIENCE_MS)).catch(() => null)]);
   if (!bots) {
     const session = await api.session().catch(() => null);
     if (session && !session.authenticated) signedOut(session);
+    // A single failed read can hide a whole burst. A newer read or edit already supersedes it.
+    else if (retry && asked === botsAsked && !missedEvent) return readBots(false);
     return;
   }
-  if (revision !== storeShared.botsRevision || storeShared.pendingBotMutations) return;
   if (asked < botsShown) return;
+  if (storeShared.pendingBotMutations) { botsDropped = Math.max(botsDropped, asked); return; }
+  if (revision !== storeShared.botsRevision) return readBots(retry);
   botsShown = asked;
   set({ bots: Object.fromEntries(bots.map((b) => [b.slug, b])) });
   if (historical) set({ historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
   keepBoot({ botsRoot: get().botsRoot, executorUrl: get().executorUrl, settings: get().settings, bots, historical: historical ?? Object.values(get().historicalBots) });
+}
+
+let eventRead = false;
+let missedEvent = false;
+/**
+ * The gateway said its Bots changed. Changes come in runs (a sync, a reorder), and one read answers all that
+ * came before it: the first event reads at once, and those during that read share one more after it. A read
+ * held up by a slow link holds that next one back a second at most.
+ */
+export function refreshBotsAfterEvent() {
+  if (eventRead) { missedEvent = true; return; }
+  eventRead = true;
+  let done = false;
+  const next = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    eventRead = false;
+    if (!missedEvent) return;
+    missedEvent = false;
+    refreshBotsAfterEvent();
+  };
+  const timer = setTimeout(next, 1_000);
+  void readBots(true).then(next, next);
 }
 
 // ---------- roster previews & tasks ----------
@@ -245,7 +277,10 @@ export async function unarchiveBotProject(bot: Bot) {
 
 // ---------- bot mutations ----------
 let botMutations: Promise<unknown> = Promise.resolve();
+let mutationAsked = 0;
+/** Only within an edit: its list answers every read asked before the edit started. */
 function publishBots(bots: Bot[]) {
+  botsShown = Math.max(botsShown, mutationAsked);
   const next = Object.fromEntries(bots.map((bot) => [bot.slug, bot]));
   const live = new Set(bots.map((bot) => botModelKey(bot)));
   set((s) => {
@@ -257,7 +292,13 @@ function publishBots(bots: Bot[]) {
 function mutateBots<T>(operation: () => Promise<T>): Promise<T> {
   storeShared.botsRevision++;
   storeShared.pendingBotMutations++;
-  const result = botMutations.then(operation).finally(() => { storeShared.pendingBotMutations--; storeShared.botsRevision++; });
+  const result = botMutations.then(() => { mutationAsked = ++botsAsked; return operation(); }).finally(() => {
+    storeShared.pendingBotMutations--;
+    storeShared.botsRevision++;
+    if (storeShared.pendingBotMutations || botsDropped <= botsShown) return;
+    botsDropped = 0;
+    void refreshBots();
+  });
   botMutations = result.catch(() => {});
   return result;
 }
