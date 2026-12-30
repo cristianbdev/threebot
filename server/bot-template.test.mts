@@ -108,6 +108,12 @@ test("Bots track multi-step work in open tasks so topic changes pause instead of
   assert.match(text, /don't reopen one Sam closed unless they ask \(`reopen: true`\)/);
 });
 
+test("#654: a Bot knows which threads wake it, and names a failure it met twice instead of retrying for ever", () => {
+  const text = render();
+  assert.match(text, /`t3_thread_launch` with `projectId` and `notifyOnCompletion: true` wakes you once, when that run ends\. A `t3_thread_send` after that wakes nobody: launch another naming it, in its checkout \(`existing_worktree` if any\)\./);
+  assert.match(text, /Finish what you're asked: fix what fails and go on\. The same failure twice is a blocker: name it/);
+});
+
 test("a memory snapshot is rendered as data, and the Bot edits the file itself", () => {
   const text = renderAgentsMd({
     bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" },
