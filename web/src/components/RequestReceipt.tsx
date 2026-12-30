@@ -409,8 +409,9 @@ export function RuleActionMenu({ card, onSaveRule, disabled = false, label = "Ru
     try {
       await onSaveRule(policy);
       setOpen(false);
-    } catch {
-      setError("Couldn't save rule. Try again.");
+    } catch (failure) {
+      // 409: the gateway knows this request can't be a rule, so trying again won't help.
+      setError((failure as { status?: number })?.status === 409 ? t("settings.permissions.ruleNotSaved") : "Couldn't save rule. Try again.");
     } finally {
       lockRef.current = false;
       setSaving(null);

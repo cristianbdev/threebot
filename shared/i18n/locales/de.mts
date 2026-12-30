@@ -2303,6 +2303,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.boundary": "Regeln, die du hier eingibst, sind Anweisungen für deine Bots. Welche Aktionen eine Bestätigung brauchen, legen die Genehmigungsrichtlinien des Anbieters fest.",
   "settings.permissions.ruleSecret": "Eine Regel darf kein Passwort, keinen Schlüssel und keinen Link mit Token enthalten. Beschreibe stattdessen die Aktion.",
   "settings.permissions.ruleAlwaysAsks": "Bei dieser Art von Anfrage wird immer gefragt. „Always“ funktioniert bei einzeiligen Codex-Befehlen, die ihren Ordner anzeigen.",
+  "settings.permissions.ruleNotSaved": "Nicht gespeichert. „Immer fragen“ nennt diesen Befehl, oder eine Regel kann diese Anfrage nicht abdecken. Es wird weiter gefragt.",
   "settings.permissions.ruleCovers": "Genau das für diesen Bot erlauben, mit jedem Zugriff, den Codex anfragt, auch außerhalb der Sandbox",
   "settings.permissions.cardRulesTitle": "Über Karten immer erlaubt",
   "settings.permissions.cardRulesDesc": "Mit „Always“ auf einer Genehmigungskarte gespeichert. Jede Regel genehmigt genau diesen Befehl, in diesem Ordner, für diesen Bot, mit jedem Zugriff, den Codex anfragt, auch außerhalb der Sandbox.",

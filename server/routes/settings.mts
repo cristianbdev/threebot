@@ -24,7 +24,7 @@ import { sameOriginRequest } from "../request-origin.mts";
 import type { AutoApprover } from "../auto-approve.mts";
 import type { BotPolicyStore } from "../bot-policy.mts";
 import type { GatewaySecretMasker } from "../secret-mask.mts";
-import { alwaysAskStops, approvalRuleHoldsSecret, pauseStopped } from "../../shared/approval-rules.mts";
+import { approvalRuleHoldsSecret } from "../../shared/approval-rules.mts";
 import { normalizeDomain, type createSiteIcons } from "../site-icons.mts";
 import type { createThreadMeta } from "../thread-meta.mts";
 import type { WatchdogSignal } from "../watchdog.mts";
@@ -182,6 +182,13 @@ export function createSettingsStore({
     }
   }
 
+  /** Both lists, whatever an edited file left out. */
+  function savedRules(raw: unknown): GatewaySettings["rules"] {
+    const { alwaysAsk, allowWithoutAsking } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const lines = (list: unknown) => Array.isArray(list) ? list.filter((line) => typeof line === "string") : [];
+    return { alwaysAsk: lines(alwaysAsk), allowWithoutAsking: lines(allowWithoutAsking) };
+  }
+
   function hydrate(saved: (SavedSettings & Record<string, unknown>) | undefined): GatewaySettings {
     const raw = saved ?? {};
     const channel = normalizeReleaseChannel(raw.updateChannel, defaultUpdateChannel);
@@ -191,6 +198,7 @@ export function createSettingsStore({
     return {
       ...DEFAULT_SETTINGS,
       ...raw,
+      rules: savedRules(raw.rules),
       beta: betaSettings(raw.beta),
       githubFeedback: normalizeGithubFeedbackMode(raw.githubFeedback),
       locale,
@@ -354,7 +362,7 @@ export function createSettingsRoutes({
   onGithubFeedbackChanged?: (mode: GithubFeedbackMode) => void;
   onAgentsMdChanged: () => Promise<void>;
   approvalRules: {
-    policyStore: Pick<BotPolicyStore, "readApprovalRules" | "updateApprovalRules">;
+    policyStore: Pick<BotPolicyStore, "readApprovalRules" | "updateApprovalRules" | "pauseApprovalRules">;
     instanceOf: (slug: string) => string;
     saveFromCard: AutoApprover["saveFromCard"];
   };
@@ -456,26 +464,14 @@ export function createSettingsRoutes({
     return send(res, answer.status, answer.body, answer.status === 200 ? { "cache-control": "no-store" } : {});
   });
 
-  /**
-   * Pauses the rules that Always Ask stops, as it is or as it will be, for good and before it is saved: another
-   * open page saving its older copy can undo the change, and that must not bring the rules back.
-   */
-  async function pauseStoppedRules(...lists: string[][]): Promise<void> {
-    let saved: ReturnType<typeof approvalRules.policyStore.readApprovalRules>;
-    // Rules that can't be read answer nothing, and mustn't keep a line out of Always Ask.
-    try { saved = approvalRules.policyStore.readApprovalRules(); } catch { return; }
-    for (const [bot, rules] of saved) {
-      if (pauseStopped(rules, ...lists).some((rule, i) => rule !== rules[i])) await approvalRules.policyStore.updateApprovalRules(bot, (now) => pauseStopped(now, ...lists));
-    }
-  }
-
   // What "Always" on an approval card saved. They live in the signed policy file, not in settings.json: one is
   // made only from a card T3 is showing, and deleting one never depends on the rest of a list being resent.
   router.get("/api/approval-rules", async ({ res }) => {
-    const { alwaysAsk } = (await settingsStore.getSettings()).rules;
+    // What this list calls paused stays paused.
+    await approvalRules.policyStore.pauseApprovalRules((await settingsStore.getSettings()).rules.alwaysAsk);
     const rules = [...approvalRules.policyStore.readApprovalRules()].flatMap(([bot, saved]) => saved
       .filter((rule) => rule.instance === approvalRules.instanceOf(bot))
-      .map((rule) => ({ id: rule.id, bot, command: rule.command, cwd: rule.cwd, reason: rule.reason, paused: alwaysAskStops(rule, alwaysAsk) })));
+      .map((rule) => ({ id: rule.id, bot, command: rule.command, cwd: rule.cwd, reason: rule.reason, paused: !!rule.paused })));
     return send(res, 200, { rules }, { "cache-control": "no-store" });
   });
 
@@ -502,7 +498,7 @@ export function createSettingsRoutes({
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
       const next = { ...current, rules: { ...current.rules, alwaysAsk: [...new Set([...current.rules.alwaysAsk, line.trim()])] } };
-      await pauseStoppedRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
+      await approvalRules.policyStore.pauseApprovalRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       await onAgentsMdChanged();
       return send(res, 200, next);
@@ -545,7 +541,7 @@ export function createSettingsRoutes({
       if ("showChatLimits" in patch && typeof patch.showChatLimits !== "boolean") return send(res, 400, { error: "showChatLimits must be true or false" });
       if ("iosStatusBarStyle" in patch && !isIosStatusBarStyle(patch.iosStatusBarStyle)) return send(res, 400, { error: "iosStatusBarStyle must be default, black, or black-translucent" });
       if ("githubFeedback" in patch && !isGithubFeedbackMode(patch.githubFeedback)) return send(res, 400, { error: "githubFeedback must be ask, background, or off" });
-      if ("rules" in patch) await pauseStoppedRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
+      if ("rules" in patch) await approvalRules.policyStore.pauseApprovalRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       if ("updateChannel" in patch) {
         await settingsStore.getSettings().catch(() => {});

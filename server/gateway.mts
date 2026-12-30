@@ -394,6 +394,11 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
   // Uses `rosterBots()` (read-only load without mutating `reconcile()`) so individual `PUT /api/cluster/file`
   // deliveries of `bot.json` + `main-bot.json` cannot prematurely unhide a demoted main bot between requests.
   onApplied: async (paths) => {
+    // Another machine's Always Ask. An unreadable one makes every rule ask by itself.
+    if (paths.includes(".botapp/settings.json")) {
+      await settingsStore.getSettings().then(({ rules }) => botWorkspace.policyStore.pauseApprovalRules(rules.alwaysAsk))
+        .catch((error) => console.error("[approval-rules]", (error as Error).message));
+    }
     const botMetaChanged = paths.some((rel) => rel === ".botapp/main-bot.json" || rel.endsWith("/.bot/bot.json"));
     if (botMetaChanged) botWorkspace.mainBots.invalidate();
     const shouldEmitBots = botMetaChanged || paths.some((rel) =>

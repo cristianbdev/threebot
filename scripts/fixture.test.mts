@@ -1691,6 +1691,10 @@ test("codex-approval scenario: 'Always' answers the card it was saved from, and 
     const older = await fixture.request('/api/settings', 'PUT', { rules: { alwaysAsk: [] } });
     assert.deepEqual([older.body.rules.alwaysAsk, (await rules())[0].paused], [[], true]);
     for (const bad of [null, [], { alwaysAsk: null }, { alwaysAsk: [1] }]) assert.equal((await fixture.request('/api/settings', 'PUT', { rules: bad })).status, 400, JSON.stringify(bad));
+    // Settings.json without the list, as an edited file may leave it, still saves.
+    const settingsFile = path.join(fixture.root, 'bots', '.botapp', 'settings.json');
+    await writeFile(settingsFile, JSON.stringify({ ...JSON.parse(await readFile(settingsFile, 'utf8')), rules: { allowWithoutAsking: [] } }));
+    assert.equal((await fixture.request('/api/settings/always-ask', 'POST', { line: 'command: npm publish' })).status, 200);
     assert.equal((await fixture.request(`/api/approval-rules/${id}`, 'DELETE')).status, 200);
     assert.deepEqual(await rules(), []);
   } finally { await fixture.close(); }

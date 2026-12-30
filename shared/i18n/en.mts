@@ -2303,6 +2303,7 @@ export const en = {
   "settings.permissions.boundary": "Rules you type here are instructions for your Bots. Provider approval policies determine which actions require confirmation.",
   "settings.permissions.ruleSecret": "A rule can’t hold a password, a key or a link with a token in it. Describe the action instead.",
   "settings.permissions.ruleAlwaysAsks": "This kind of request always asks. “Always” works for one-line Codex commands that show their folder.",
+  "settings.permissions.ruleNotSaved": "Not saved. Always Ask names this command, or the request isn’t one a rule can match, so it keeps asking.",
   "settings.permissions.ruleCovers": "Allow exactly this for this Bot, with any access Codex asks for, even outside its sandbox",
   "settings.permissions.cardRulesTitle": "Always allowed from cards",
   "settings.permissions.cardRulesDesc": "Saved with “Always” on an approval card. Each one approves exactly this command, in this folder, for this Bot, with any access Codex asks for, even outside its sandbox.",

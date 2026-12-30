@@ -2303,6 +2303,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.boundary": "ここに入力したルールは Bot への指示です。どのアクションに確認が必要かは、プロバイダーの承認ポリシーで決まります。",
   "settings.permissions.ruleSecret": "パスワード、キー、トークン入りのリンクはルールに保存できません。代わりに操作の内容を書いてください。",
   "settings.permissions.ruleAlwaysAsks": "この種類のリクエストは毎回確認します。「Always」は、フォルダーが表示される 1 行の Codex コマンドで使えます。",
+  "settings.permissions.ruleNotSaved": "保存されませんでした。「常に確認」にこのコマンドが含まれているか、ルールで扱えないリクエストのため、引き続き確認します。",
   "settings.permissions.ruleCovers": "この Bot にこのコマンドだけを許可します。Codex が求めるアクセスは、サンドボックス外も含めてすべて対象です",
   "settings.permissions.cardRulesTitle": "カードから常に許可",
   "settings.permissions.cardRulesDesc": "承認カードの「Always」で保存したルールです。それぞれ、このコマンドを、このフォルダーで、この Bot にだけ許可します。Codex が求めるアクセスは、サンドボックス外も含めてすべて対象です。",

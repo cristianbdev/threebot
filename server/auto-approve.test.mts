@@ -245,6 +245,19 @@ test("a rule paused by a change made outside Settings stays paused when that cha
   assert.equal(t3.store.readApprovalRules().get("alpha")![0]!.paused, true);
 });
 
+test("a pause isn't lost while the policy file is damaged, nor when Always Ask changes and changes back", async (t) => {
+  const t3 = await gateway(t);
+  const file = path.join(t3.dir, "bot-policies.json");
+  await writeFile(file, "{");
+  await t3.store.pauseApprovalRules([], ["Anything that runs tests"]);
+  assert.equal(t3.store.readApprovalRules().get("alpha")![0]!.paused, true);
+  assert.equal(await t3.ask(), 0);
+  await writeFile(file, "{");
+  const fresh = createBotPolicyStore({ file, fsync: false });
+  await fresh.pauseApprovalRules(["Anything"]);
+  assert.equal(await readFile(file, "utf8"), "{", "a file nobody could read is left as it is");
+});
+
 test("a thread that changes while T3 answers is read again before anything is approved", async (t) => {
   const t3 = await gateway(t);
   t3.duringRead = async () => {

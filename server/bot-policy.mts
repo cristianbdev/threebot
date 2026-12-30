@@ -10,7 +10,7 @@ import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { isPathInside, writeInside } from "./fs-safe.mts";
 import { safeEqual } from "./safe-equal.mts";
-import type { ApprovalRule } from "../shared/approval-rules.mts";
+import { pauseStopped, type ApprovalRule } from "../shared/approval-rules.mts";
 
 export const BOT_POLICY_FIELDS = [
   "executorApproval",
@@ -557,6 +557,26 @@ export function createBotPolicyStore(options: BotPolicyStoreOptions = {}) {
         const next = Object.assign(Object.create(null) as Record<string, BotPolicy>, all);
         next[safeSlug] = { ...all[safeSlug], approvalRules, updatedAt: now().toISOString() };
         await saveUnlocked(next);
+      });
+    },
+
+    /**
+     * Pauses, for good, every rule that any of these Always Ask lists stops: undoing a change to Always Ask must
+     * not bring rules back. Works on this process's own copy, so a file damaged meanwhile can't hide a pause.
+     */
+    async pauseApprovalRules(...lists: (readonly string[])[]): Promise<void> {
+      await withFileLock(file, async () => {
+        // Rules that never could be read answer nothing, and mustn't keep a line out of Always Ask.
+        const all = await loadUnlocked().catch(() => null);
+        const next = Object.assign(Object.create(null) as Record<string, BotPolicy>, all);
+        let changed = false;
+        for (const [slug, policy] of Object.entries(next)) {
+          const approvalRules = pauseStopped(policy.approvalRules ?? [], ...lists);
+          if (approvalRules.every((rule, i) => rule === policy.approvalRules![i])) continue;
+          next[slug] = { ...policy, approvalRules, updatedAt: now().toISOString() };
+          changed = true;
+        }
+        if (changed) await saveUnlocked(next);
       });
     },
 

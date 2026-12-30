@@ -2303,6 +2303,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.boundary": "As regras que você digita aqui são instruções para seus Bots. As políticas de aprovação do provedor determinam quais ações exigem confirmação.",
   "settings.permissions.ruleSecret": "Uma regra não pode conter uma senha, uma chave nem um link com um token. Descreva a ação em vez disso.",
   "settings.permissions.ruleAlwaysAsks": "Esse tipo de solicitação sempre pergunta. “Always” funciona com comandos do Codex de uma linha que mostram a pasta.",
+  "settings.permissions.ruleNotSaved": "Não foi salvo. Sempre perguntar cita este comando, ou uma regra não pode cobrir esta solicitação, então ela continuará perguntando.",
   "settings.permissions.ruleCovers": "Permitir exatamente isto para este Bot, com qualquer acesso que o Codex pedir, mesmo fora do sandbox",
   "settings.permissions.cardRulesTitle": "Sempre permitido pelos cartões",
   "settings.permissions.cardRulesDesc": "Salvo com “Always” em um cartão de aprovação. Cada regra aprova exatamente este comando, nesta pasta, para este Bot, com qualquer acesso que o Codex pedir, mesmo fora do sandbox.",

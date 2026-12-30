@@ -214,6 +214,16 @@ test("RuleActionMenu shows an inline alert and stays open when persistence rejec
   }
 });
 
+test("RuleActionMenu says why when the gateway can't make a rule of this request", async () => {
+  const view = await openMenu(codexCard("npm test"), async () => { throw Object.assign(new Error("no"), { status: 409 }); });
+  try {
+    await act(async () => { view.choice("allow").click(); });
+    assert.match(view.container.querySelector("[role='alert']")?.textContent ?? "", /Nicht gespeichert/);
+  } finally {
+    await view.unmount();
+  }
+});
+
 test("RuleActionMenu offers no Always for a request a rule can't match exactly, and says so in the active locale", async () => {
   const cards = [
     codexCard("npm test", { nativeItemRef: { driver: "claudeAgent", nativeId: "call-1" }, prompt: "npm test" }),

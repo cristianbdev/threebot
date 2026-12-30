@@ -2757,14 +2757,14 @@ Everything else, whatever rules you have:
 - **Bots on a linked machine**, and chats that two Bots claim as theirs.
 - **Questions, secrets and sign-ins.** A rule never answers those.
 
-On these cards **Always** is greyed out. Threebot also asks whenever it can't be sure: if it can't read your settings or its rules, if T3 Code doesn't answer, or if the card changed in the meantime.
+On most of these cards **Always** is greyed out. On the rest it saves nothing and says so. Threebot also asks whenever it can't be sure: if it can't read your settings or its rules, if T3 Code doesn't answer, or if the card changed in the meantime.
 
 #### Always Ask wins
 
 A line in **Settings → Permissions → Always Ask** beats every rule:
 
-- A line that contains the command, or is contained in it, stops the rule, and **Always** saves nothing for that command while the line is there. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`.
-- **Any change to Always Ask pauses every rule you saved before it**, also when you remove a line. A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and undoing the change there doesn't bring them back. To use one again, choose **Always** the next time its card asks.
+- A line that contains the command, or is contained in it, stops the rule, and **Always** saves nothing for that command while the line is there. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`. A longer sentence stops only rules saved before you added it, unless it has the whole command in it.
+- **Any change to Always Ask pauses every rule you saved before it**, also when you remove a line. A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and undoing the change doesn't bring them back. (If the list is edited in its file and put back before Threebot looks at it, Threebot sees no change.) To use one again, choose **Always** the next time its card asks.
 
 **Rules → Never** on a card adds that command to Always Ask. It doesn't deny anything for you.
 
@@ -2773,6 +2773,8 @@ A line in **Settings → Permissions → Always Ask** beats every rule:
 Lines you type under **Allow without Asking** are instructions your Bots read. They never answer a card, and neither do rules saved from cards before this version.
 
 #### See and delete rules
+
+If Threebot has no password or other sign-in, any program on this computer can answer cards and save rules as you. Set one before you rely on rules.
 
 **Settings → Permissions → Always allowed from cards** lists each rule with its Bot, command and folder. Delete one there and the next request asks again, even one Threebot is checking at that moment. Deleting a Bot deletes its rules.
 

@@ -2303,6 +2303,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.boundary": "你在这里输入的规则是给 Bot 的指示。哪些操作需要确认由提供方的审批策略决定。",
   "settings.permissions.ruleSecret": "规则里不能保存密码、密钥或带令牌的链接。请改为描述这个操作。",
   "settings.permissions.ruleAlwaysAsks": "这类请求每次都会询问。“Always”只适用于显示了所在文件夹的单行 Codex 命令。",
+  "settings.permissions.ruleNotSaved": "未保存。“始终询问”中提到了此命令，或规则无法匹配此请求，因此仍会询问。",
   "settings.permissions.ruleCovers": "只允许此 Bot 运行这一条命令，并包含 Codex 请求的任何访问权限，包括在沙盒之外运行",
   "settings.permissions.cardRulesTitle": "通过卡片始终允许",
   "settings.permissions.cardRulesDesc": "在审批卡片上选择“Always”保存的规则。每条规则只批准此 Bot 在此文件夹中运行这一条命令，并包含 Codex 请求的任何访问权限，包括在沙盒之外运行。",

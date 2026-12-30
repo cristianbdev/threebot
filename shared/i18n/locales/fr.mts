@@ -2303,6 +2303,7 @@ export const catalog: MessageCatalog = {
   "settings.permissions.boundary": "Les règles que vous saisissez ici sont des instructions pour vos Bots. Les politiques d’approbation du fournisseur déterminent quelles actions nécessitent une confirmation.",
   "settings.permissions.ruleSecret": "Une règle ne peut pas contenir un mot de passe, une clé ou un lien avec un jeton. Décrivez plutôt l’action.",
   "settings.permissions.ruleAlwaysAsks": "Ce type de demande nécessite toujours votre accord. « Always » fonctionne pour les commandes Codex d’une seule ligne qui affichent leur dossier.",
+  "settings.permissions.ruleNotSaved": "Non enregistré. Toujours demander cite cette commande, ou une règle ne peut pas couvrir cette demande : votre accord reste nécessaire.",
   "settings.permissions.ruleCovers": "Autoriser exactement ceci pour ce Bot, avec tout accès demandé par Codex, même hors de sa sandbox",
   "settings.permissions.cardRulesTitle": "Toujours autorisé depuis les cartes",
   "settings.permissions.cardRulesDesc": "Enregistré avec « Always » sur une carte d’approbation. Chaque règle approuve exactement cette commande, dans ce dossier, pour ce Bot, avec tout accès demandé par Codex, même hors de sa sandbox.",
