@@ -174,7 +174,7 @@ test("setup routes enforce loopback-only writes and activate the local token whe
 });
 
 /** A Linux box where `t3` is installed but stopped; `serveStarts` decides whether a detached `t3 serve` comes up. */
-function stoppedT3({ serviceInstall, serveStarts }: { serviceInstall: "ok" | "fail"; serveStarts: boolean }) {
+function stoppedT3({ serviceInstall, serveStarts, serviceSays = "Failed to connect to bus: No medium found" }: { serviceInstall: "ok" | "fail"; serveStarts: boolean; serviceSays?: string }) {
   let running = false;
   const commands: string[] = [];
   const spawned: Array<{ command: string; args: string[]; logFile: string }> = [];
@@ -192,7 +192,7 @@ function stoppedT3({ serviceInstall, serveStarts }: { serviceInstall: "ok" | "fa
     runImpl: async (command, args) => {
       commands.push(`${command} ${args.join(" ")}`);
       if (args[0] === "service" && args[1] === "install") {
-        if (serviceInstall === "fail") throw new Error("Failed to connect to bus: No medium found");
+        if (serviceInstall === "fail") throw Object.assign(new Error(`Command failed: t3 service install\n${serviceSays}`), { stderr: serviceSays });
         running = true;
         return "Installed service";
       }
@@ -231,6 +231,31 @@ test("setupT3 falls back to a detached `t3 serve` when the service can't be inst
   assert.match(told, /No medium found/, "T3's own reason, not a guess");
   assert.match(told, /not with su or sudo[^]*kill 4242\n  threebot up$/);
   assert.equal((await readFile(tokenFile, "utf8")).trim(), "offline-token");
+});
+
+test("T3's reason for having no service is shown without its log heading and stack trace", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "threebot-t3-trace-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // Real output of T3 0.1.18 in a container without systemd, with fewer stack frames.
+  const serviceSays = `[06:22:28.197] ERROR (#1): BootServicePrerequisiteError: [user-manager-unavailable] Cannot reach the systemd user manager. Run \`systemctl --user status\` in a login session for the service user.
+    at file:///home/u/.t3/runtime/versions/0.1.18/service-CStAj5Ly.mjs:1012:22
+    at cli.service.run (definition) (file:///home/u/.t3/runtime/versions/0.1.18/service-CStAj5Ly.mjs:18:12) {
+  [cause]: BootServiceCommandError: Background setup failed while enabling lingering for this user.
+      at runStep (file:///home/u/.t3/runtime/versions/0.1.18/service-CStAj5Ly.mjs:900:11) {
+    [cause]: Error: spawn loginctl ENOENT
+        at ChildProcess._handle.onexit (node:internal/child_process:285:19)
+    }
+  }
+}`;
+  const said = "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. (spawn loginctl ENOENT)";
+  const start = (serveStarts: boolean) => {
+    const { deps } = stoppedT3({ serviceInstall: "fail", serveStarts, serviceSays });
+    return setupT3({ t3Url: "http://127.0.0.1:3773", tokenFile: path.join(dir, "t3-token"), deps });
+  };
+  assert.equal((await start(true)).serviceError, said);
+  const { warning } = await start(false);
+  assert.ok(warning?.includes(`(${said})`), warning ?? "no warning");
+  assert.doesNotMatch(warning ?? "", /file:\/\/|Command failed/);
 });
 
 test("a port held by another program is named at once, without starting T3 or asking that program for anything else", async (t) => {

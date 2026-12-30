@@ -372,10 +372,16 @@ export async function portHolder(t3Url: string): Promise<string | null> {
   }
 }
 
-/** What a failed command said, without the command line and T3's "ERROR" heading. */
+/** What a failed command said, without the command line and, from T3, its log heading and stack trace. */
 function saidBy(error: unknown): string {
   const { stderr, stdout, message } = error as { stderr?: string; stdout?: string; message?: string };
-  return (stderr?.trim() || stdout?.trim() || message || String(error)).replace(/^\s*ERROR\s+/, "").replace(/\s+/g, " ").trim().slice(-600);
+  const lines = (stderr?.trim() || stdout?.trim() || message || String(error)).split("\n").filter((line) => !/^\s+at |^\s*}+$/.test(line));
+  const causes = lines.filter((line) => /^\s*\[cause\]: /.test(line));
+  const said = (causes.length ? lines.slice(0, lines.indexOf(causes[0])) : lines).join(" ")
+    .replace(/^\s*(?:\[[\d:.]+\] )?ERROR(?: \(#\d+\):)?\s+(?:\w+Error: )?(?:\[[a-z-]+\] )?/, "");
+  // T3 names the step that failed first; the last cause is what the system answered.
+  const root = causes.at(-1)?.replace(/^\s*\[cause\]: (?:\w*Error: )?/, "").replace(/ \{$/, "");
+  return (root ? `${said} (${root})` : said).replace(/\s+/g, " ").trim().slice(-600);
 }
 
 export type StartT3Result = T3ProbeResult & {
@@ -463,7 +469,7 @@ export async function startT3Service(
     if (probed) return { ...probed, started: true, method: "serve", serviceError: saidBy(serviceError), pid };
   }
 
-  const reasons = [serviceError, serveError].filter((e): e is Error => e instanceof Error).map((e) => e.message);
+  const reasons = [serviceError, serveError].filter((e): e is Error => e instanceof Error).map(saidBy);
   const reason = reasons.length ? ` (${reasons.join("; ")})` : "";
   throw new Error(`T3 Code didn't start at ${t3Url}${reason}. Start it with \`t3 serve\` (output so far: ${serveLogFile}) or open the T3 Code desktop app.`);
 }
