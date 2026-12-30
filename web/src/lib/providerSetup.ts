@@ -84,9 +84,9 @@ const RECIPES: ProviderRecipe[] = [
   {
     // T3 Code reaches Cursor through Cursor's SDK: no app to install, and only its own sign-in counts.
     driver: "cursor",
-    defaultName: "Cursor / Grok Build",
-    summary: "Use your Cursor or Grok Build account.",
-    docsUrl: "https://cursor.com/cli",
+    defaultName: "Grok Build",
+    summary: "Use your paid Grok Build plan (formerly Cursor), or an API key.",
+    docsUrl: "https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-grok.md",
     steps: () => [],
   },
 ];
