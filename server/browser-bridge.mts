@@ -593,7 +593,11 @@ export function createBrowserBridge(deps: {
     const lease = leases.get(leaseId);
     if (lease && owns(lease.bot) && !expire(lease)) return lease;
     const past = ended.get(leaseId);
-    return past && owns(past.bot) ? deny("lease_ended", { reason: past.reason }) : deny("no_lease");
+    if (!past || !owns(past.bot)) return deny("no_lease");
+    return deny("lease_ended", {
+      reason: past.reason,
+      ...(past.reason === "stopped" ? { message: "The user stopped you. Ask them before opening another." } : {}),
+    });
   }
 
   type Audit = { host: string | null; device?: string; lease?: string };
@@ -614,7 +618,13 @@ export function createBrowserBridge(deps: {
     const connection = online.get(device.id);
     if (!connection) return deny("device_offline");
     let held = 0;
-    for (const lease of [...leases.values()]) if (lease.deviceId === device.id && !expire(lease)) held++;
+    for (const lease of [...leases.values()]) {
+      if (lease.deviceId !== device.id || expire(lease)) continue;
+      if (lease.control === "human" && lease.bot.slug === bot.slug && lease.bot.instance === bot.instance) {
+        return deny("human_in_control");
+      }
+      held++;
+    }
     if (held >= MAX_DEVICE_LEASES) return deny("too_many_leases");
 
     const leaseId = randomBytes(16).toString("base64url");
@@ -937,7 +947,7 @@ export function createBrowserBridge(deps: {
     return closed || !load() ? "unavailable" : null;
   }
 
-  return { overview, createPairingCode, revokeDevice, setBotAllowed, botAllowed, setBlockedHosts, accept, unavailable, status, run, close };
+  return { overview, createPairingCode, revokeDevice, setBotAllowed, botAllowed, setBlockedHosts, accept, unavailable, status, run, sweep, close };
 }
 
 export type BrowserBridge = ReturnType<typeof createBrowserBridge>;

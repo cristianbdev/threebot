@@ -184,6 +184,10 @@ export function createLeases(deps: LeaseDeps) {
       check();
       await chrome.tabs.update(tabId, { url });
       await settle(tabId, abort.signal);
+      const after = await chrome.tabs.get(tabId).catch(() => null);
+      if (after?.url === "about:blank") {
+        throw new Refusal("url_blocked", "That address did not open a web page; if it was a download link, a file may have been saved.");
+      }
       await sync();
       check();
       return snapshotOf(held(leaseId));

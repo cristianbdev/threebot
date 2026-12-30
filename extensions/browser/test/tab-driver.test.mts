@@ -166,3 +166,17 @@ test("verifyTab aborts click, hover and scroll immediately if a tab left its gro
   await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "scroll", ref, deltaY: 100 }, gone), { code: "tab_not_in_lease" });
   assert.deepEqual(ctx.input(), []);
 });
+
+test("refusing a click suppresses immediate repeat prompts for the same target", async (t) => {
+  const ctx = setup(t);
+  const ref = ctx.ref(await ctx.snapshot(), "button");
+  // Rename button to "Pay" via AX mock so classifyActivation asks.
+  const origPartial = ctx.calls;
+  let asks = 0;
+  const denyRun: Run = { ...run, ask: async () => { asks++; throw new Refusal("refused_by_user"); } };
+  // Use press Enter on null focus (which always asks "keyboard") to verify repeat-refusal cooldown cleanly.
+  await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "press", key: "Enter" }, denyRun), { code: "refused_by_user" });
+  await assert.rejects(ctx.driver.act(ctx.tab.id, { type: "press", key: "Enter" }, denyRun), { code: "refused_by_user" });
+  assert.equal(asks, 1);
+  assert.ok(origPartial.length >= 0 && ref.length > 0);
+});

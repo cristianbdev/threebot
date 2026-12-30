@@ -34,6 +34,9 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     }),
   });
 
+  const botKey = (bot: Bot) => `${bot.slug}\n${bot.instance}`;
+  const holdOff = (bot: Bot | null | undefined) => { if (bot) refused.set(botKey(bot), Date.now() + REFUSED_MS); };
+
   const leases = createLeases({
     async load() { return ((await chrome.storage.session.get("leases")).leases ?? []) as LeaseRecord[]; },
     save: (records) => chrome.storage.session.set({ leases: records }),
@@ -44,9 +47,12 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     async authorize(bot: Bot, url: string, leaseId: string) {
       const same = (entry: Bot) => entry.slug === bot.slug && entry.instance === bot.instance;
       openingFor.set(leaseId, bot);
+      const key = botKey(bot);
+      // A Bot the user recently refused or stopped stays held off even if it was previously allowed.
+      if ((refused.get(key) ?? 0) > Date.now()) {
+        throw new Refusal("refused_by_user", "The user stopped you. Ask them before opening another.");
+      }
       if ((await load()).bots.some(same)) return;
-      const key = `${bot.slug}\n${bot.instance}`;
-      if ((refused.get(key) ?? 0) > Date.now()) throw new Refusal("refused_by_user");
       // Asking counts as waiting on this command, so the gateway gives it time.
       await ask(leaseId, bot, { type: "bot", host: URL.parse(url)?.host ?? "" }, () => { refused.set(key, Date.now() + REFUSED_MS); });
       await save({ ...local, bots: [...local.bots.filter((entry) => !same(entry)), bot] });
@@ -242,10 +248,20 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     await leases.ready;
     switch (request.type) {
       case "answer": return questions.answer(request.id, request.yes === true);
-      case "stop": return leases.stop(request.leaseId);
-      case "stopAll": return leases.stopAll();
+      case "stop": {
+        holdOff(leases.bot(request.leaseId) ?? openingFor.get(request.leaseId));
+        return leases.stop(request.leaseId);
+      }
+      case "stopAll": {
+        for (const lease of leases.all()) holdOff(leases.bot(lease.leaseId));
+        for (const bot of openingFor.values()) holdOff(bot);
+        return leases.stopAll();
+      }
       case "takeOver": return leases.setControl(request.leaseId, "human");
-      case "handBack": return leases.setControl(request.leaseId, "bot");
+      case "handBack": {
+        for (const tab of leases.snapshot(request.leaseId)?.tabs ?? []) driver.clearRefusals(tab.tabId);
+        return leases.setControl(request.leaseId, "bot");
+      }
       case "unpair": return link.unpair();
       case "resume": return link.resume();
       case "addTab": {
@@ -318,7 +334,12 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
     void link.ensure();
   });
-  chrome.commands.onCommand.addListener((name) => { if (name === "stop-all") void leases.stopAll(); });
+  chrome.commands.onCommand.addListener((name) => {
+    if (name !== "stop-all") return;
+    for (const lease of leases.all()) holdOff(leases.bot(lease.leaseId));
+    for (const bot of openingFor.values()) holdOff(bot);
+    void leases.stopAll();
+  });
   void link.ensure();
 
   return { link, leases, questions };

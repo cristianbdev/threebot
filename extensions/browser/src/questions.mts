@@ -8,16 +8,21 @@ export type Answer = "yes" | "no" | "timeout" | "cancelled";
 export type Surface = (question: AskedQuestion | null) => void;
 
 export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { timeoutMs?: number; now?: () => number } = {}) {
-  type Entry = { question: AskedQuestion; settle: (answer: Answer) => void };
+  type Entry = { question: AskedQuestion; timer: ReturnType<typeof setTimeout> | null; settle: (answer: Answer) => void };
   const queue: Entry[] = [];
   let surface: Surface | null = null;
   let shown: string | null = null;
 
   function show() {
-    const next = queue[0]?.question ?? null;
-    if ((next?.id ?? null) === shown) return;
-    shown = next?.id ?? null;
-    surface?.(next);
+    const head = queue[0] ?? null;
+    if ((head?.question.id ?? null) === shown) return;
+    shown = head?.question.id ?? null;
+    // Start the timeout only when the question actually reaches the screen, so queued questions keep their full 45 s.
+    if (head && !head.timer) {
+      head.question.expiresAt = now() + timeoutMs;
+      head.timer = setTimeout(() => head.settle("timeout"), timeoutMs);
+    }
+    surface?.(head?.question ?? null);
   }
 
   return {
@@ -33,16 +38,16 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
         const asked: AskedQuestion = { ...question, id: crypto.randomUUID(), bot, leaseId, expiresAt: now() + timeoutMs };
         const entry: Entry = {
           question: asked,
+          timer: null,
           settle(answer) {
             const at = queue.indexOf(entry);
             if (at < 0) return;
             queue.splice(at, 1);
-            clearTimeout(timer);
+            if (entry.timer) clearTimeout(entry.timer);
             show();
             resolve(answer);
           },
         };
-        const timer = setTimeout(() => entry.settle("timeout"), timeoutMs);
         queue.push(entry);
         show();
       });

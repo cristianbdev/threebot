@@ -203,3 +203,22 @@ test("only this extension's own panel is listened to", async (t) => {
   assert.ok((await ctx.chrome.api.storage.local.get("state")).state);
   assert.equal(ctx.app.link.online(), true);
 });
+
+test("after Stop all, reopening for that Bot is refused without asking again", async (t) => {
+  const ctx = await setup(t, { surface: undefined });
+  ctx.socket.say({ type: "policy", policy });
+  const panel = ctx.chrome.connect();
+  const id1 = await ctx.open();
+  await until(() => panel.state()?.question);
+  panel.say({ type: "answer", id: panel.state()!.question!.id, yes: true });
+  assert.equal((await ctx.result(id1)).ok, true);
+  // Stop all holds that Bot off for the cooldown window even though it was previously allowed.
+  panel.say({ type: "stopAll" });
+  await until(() => ctx.app.leases.all().length === 0);
+  const id2 = await ctx.open();
+  const res = await ctx.result(id2);
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, "refused_by_user");
+  assert.match(res.error.message, /stopped/i);
+  assert.equal(ctx.app.questions.current(), null);
+});

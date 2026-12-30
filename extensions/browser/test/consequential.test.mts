@@ -14,8 +14,11 @@ test("clicks", () => {
   assert.equal(classifyActivation({ ...base, link: true, names: ["Buy now"] }), "pay");
   assert.equal(classifyActivation({ ...base, link: true, names: ["Pay $50"] }), "pay");
   assert.equal(classifyActivation({ ...base, link: true, names: ["Delete repository"] }), "delete");
-  // Ordinary non-control text stays quiet; non-semantic controls are classified as controls by page-model.
-  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay $50"] }), null);
+  assert.equal(classifyActivation({ ...base, names: ["Allow"] }), "send");
+  // Plain <div> with exact action text asks; ordinary prose stays quiet.
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay now"] }), "pay");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Delete account"] }), "delete");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay $50 is the total"] }), null);
   assert.equal(classifyActivation({ ...base, control: false, names: ["Plain text"] }), null);
   assert.equal(classifyActivation(base), null);
   assert.equal(classifyActivation({ ...base, names: ["", " "] }), "unnamed");

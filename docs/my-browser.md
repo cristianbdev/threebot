@@ -22,7 +22,7 @@ Use My Browser when the job needs your own session, such as a site behind a seco
 
 ## Install the extension
 
-1. Download `threebot-browser-extension.zip` from the release that matches your Threebot: the [latest release](https://github.com/swk-tools/threebot/releases/latest/download/threebot-browser-extension.zip). Each release also lists it in `SHA256SUMS`.
+1. Download `threebot-browser-extension.zip` from the release that matches your Threebot: on stable, the [latest release](https://github.com/swk-tools/threebot/releases/latest/download/threebot-browser-extension.zip); on the nightly channel, your matching nightly prerelease on the [Releases page](https://github.com/swk-tools/threebot/releases). Each release also lists it in `SHA256SUMS`.
 2. Unzip it into a folder you will keep, such as `~/threebot-browser-extension`.
 3. Open `chrome://extensions` (`brave://extensions` in Brave) and turn on **Developer mode**.
 4. Select **Load unpacked** and choose that folder.
@@ -107,6 +107,7 @@ Download the new zip, unzip it **into the same folder** and select the reload bu
 - A page that another extension has added its own content to can't be used by a Bot. Do that step yourself or turn the other extension off for the site.
 - Pop-up windows a page opens aren't part of the group.
 - Browser pages (`chrome://`), other extensions and local files can't be opened.
+- Direct file download addresses aren't prompted before the browser saves the file.
 - On macOS, choosing from a native drop-down list may not work with every list.
 
 ## Troubleshooting

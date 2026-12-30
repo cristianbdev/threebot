@@ -28,3 +28,20 @@ test("yes, no, no answer, nowhere to ask, and cancelled", async () => {
   questions.setSurface(null);
   assert.equal(await last, "cancelled", "the surface went away");
 });
+
+test("a queued question keeps its full timeout until it is shown", async () => {
+  const shown: Array<AskedQuestion | null> = [];
+  const questions = createQuestions({ timeoutMs: 60 });
+  questions.setSurface((entry) => shown.push(entry));
+  const first = questions.ask(question, bot, "a");
+  const second = questions.ask(question, bot, "b");
+  await new Promise((r) => setTimeout(r, 45));
+  questions.answer(shown[0]!.id, true);
+  assert.equal(await first, "yes");
+  // Even after 45 ms in the queue, the second question still has its full 60 ms window once shown.
+  await new Promise((r) => setTimeout(r, 25));
+  const cur = questions.current();
+  assert.ok(cur, "second question should still be open after 70 ms total");
+  questions.answer(cur.id, true);
+  assert.equal(await second, "yes");
+});

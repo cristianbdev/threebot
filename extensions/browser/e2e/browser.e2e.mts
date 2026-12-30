@@ -197,19 +197,24 @@ test("E7: paying asks first; no means no, and a button renamed during the questi
   await answer(asked.id, false);
   assert.equal(h.code(await running), "refused_by_user");
   assert.equal(await h.inPage("?e7", "window.paid ?? 0"), 0);
+  // Repeating the same refused click right away does not nag again.
+  assert.equal(h.code(await pay()), "refused_by_user");
 
-  running = pay();
+  // On a fresh page load, test that renaming a button while the question is open makes it stale.
+  assert.equal(h.code(await h.act(lease, { type: "navigate", url: `${h.origins.a}/pay?e7b` })), "ok");
+  page = await h.snapshot(lease);
+  running = h.act(lease, { type: "click", ref: h.ref(page, /button "Pay now"/) });
   asked = await question();
-  await h.inPage("?e7", "document.getElementById('pay').textContent = 'Pay 900 now'");
+  await h.inPage("?e7b", "document.getElementById('pay').textContent = 'Pay 900 now'");
   await answer(asked.id, true);
   assert.equal(h.code(await running), "stale_ref");
-  assert.equal(await h.inPage("?e7", "window.paid ?? 0"), 0);
+  assert.equal(await h.inPage("?e7b", "window.paid ?? 0"), 0);
 
   page = await h.snapshot(lease);
   running = h.act(lease, { type: "click", ref: h.ref(page, /button "Pay 900 now"/) });
   await answer((await question()).id, true);
   assert.equal(h.code(await running), "ok");
-  assert.equal(await h.inPage("?e7", "window.paid"), 1);
+  assert.equal(await h.inPage("?e7b", "window.paid"), 1);
 
   // Enter in a POST form asks too.
   running = h.act(lease, { type: "press", key: "Enter", ref: h.ref(page, /textbox "Amount"/) });

@@ -349,7 +349,9 @@ test("17: stop or take over while a command runs drops the late result", async (
     const result = await running;
     assert.equal(code(result), expected);
     assert.ok(!JSON.stringify(result).includes("secret page"));
-    await ctx.bridge.run(ADA, { op: "close", lease });
+    // A human-held lease can't be closed by the Bot and blocks opening another, so end it from the extension side.
+    extension.send({ type: "lease.ended", leaseId: lease, reason: "bot_closed" });
+    await extension.settled();
   }
 });
 
@@ -1079,4 +1081,41 @@ test("tabs moved or swapped between groups online are never left without a group
     assert.deepEqual(await seen(), next.map((lease) => lease.tabs.map((entry) => entry.tabId).sort()));
     now = next;
   }
+});
+
+test("stopped lease tells the Bot to ask the user, and human_in_control blocks opening a second group", async (t) => {
+  const ctx = await setup(t);
+  const { extension } = await ctx.browser();
+  const lease = await ctx.open(extension, ADA);
+  // Take over on lease 1 blocks opening a second group for the same Bot on the same browser.
+  extension.send({ type: "lease.update", lease: snapshotOf(lease, { control: "human", epoch: 2 }) });
+  await extension.settled();
+  assert.equal(code(await ctx.bridge.run(ADA, { op: "open", url: "https://site.example/two" })), "human_in_control");
+
+  // Stopping the lease gives the Bot a clear message not to reopen on its own.
+  extension.send({ type: "lease.ended", leaseId: lease, reason: "stopped" });
+  await extension.settled();
+  const afterStop = await ctx.bridge.run(ADA, snap(lease));
+  assert.equal(afterStop.ok, false);
+  assert.equal(afterStop.error.code, "lease_ended");
+  assert.equal(afterStop.error.message, "The user stopped you. Ask them before opening another.");
+});
+
+test("turning Labs off and sweeping cuts an in-flight waiting command immediately", async (t) => {
+  const ctx = await setup(t, { timing: { sweepMs: 60_000 } });
+  const { extension } = await ctx.browser();
+  const lease = await ctx.open(extension, ADA);
+  const firstSnap = ctx.bridge.run(ADA, snap(lease));
+  extension.answer(await extension.next("cmd"), snapshotOf(lease), "page");
+  await firstSnap;
+
+  const acting = ctx.bridge.run(ADA, click(lease));
+  const cmd = await extension.next("cmd");
+  extension.send({ type: "waiting", id: cmd.id });
+  await extension.settled();
+  ctx.labs.on = false;
+  await ctx.bridge.sweep();
+  const outcome = await acting;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.error.code, "labs_off");
 });

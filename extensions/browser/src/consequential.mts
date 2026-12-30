@@ -22,7 +22,7 @@ export type Target = {
 };
 
 const WORDS: ReadonlyArray<[ActionKind, string[]]> = [
-  ["pay", ["pay", "buy", "purchase", "checkout", "place order", "order now", "subscribe", "donate", "transfer", "withdraw",
+  ["pay", ["pay", "pay now", "buy", "buy now", "purchase", "checkout", "place order", "order now", "subscribe", "donate", "transfer", "withdraw",
     "pagar", "comprar", "realizar pedido", "suscribirse", "donar", "transferir",
     "bezahlen", "zahlen", "kaufen", "bestellen", "abonnieren", "spenden", "überweisen",
     "payer", "acheter", "commander", "s'abonner", "virer",
@@ -36,11 +36,11 @@ const WORDS: ReadonlyArray<[ActionKind, string[]]> = [
     "slett", "slett konto", "fjern", "forkast"]],
   ["publish", ["publish", "post", "tweet", "go live", "deploy", "merge", "release",
     "publicar", "desplegar", "fusionar", "veröffentlichen", "posten", "publier", "déployer", "postar", "publiser", "legg ut"]],
-  ["send", ["send", "reply", "forward", "submit", "apply", "book", "confirm", "accept", "authorize", "approve", "grant access",
-    "enviar", "responder", "reenviar", "confirmar", "firmar", "aceptar", "autorizar", "aprobar", "reservar",
-    "senden", "absenden", "antworten", "weiterleiten", "bestätigen", "akzeptieren", "genehmigen", "buchen",
+  ["send", ["send", "reply", "forward", "submit", "apply", "book", "confirm", "accept", "allow", "authorize", "approve", "grant access",
+    "enviar", "responder", "reenviar", "confirmar", "firmar", "aceptar", "permitir", "autorizar", "aprobar", "reservar",
+    "senden", "absenden", "antworten", "weiterleiten", "bestätigen", "akzeptieren", "erlauben", "genehmigen", "buchen",
     "envoyer", "répondre", "transférer", "confirmer", "signer", "accepter", "autoriser", "approuver", "réserver",
-    "encaminhar", "assinar", "aceitar", "aprovar", "send inn", "svar", "bekreft", "godta", "godkjenn"]],
+    "encaminhar", "assinar", "aceitar", "aprovar", "send inn", "svar", "bekreft", "godta", "tillat", "godkjenn"]],
   ["share", ["share", "invite", "compartir", "invitar", "teilen", "einladen", "partager", "inviter", "compartilhar", "convidar", "inviter"]],
 ];
 /** Languages written without spaces: looked for anywhere in the name. */
@@ -60,17 +60,31 @@ const MATCHERS = WORDS.map(([kind, words]) => {
 /** On navigation links, pay/delete words always match inside the label ("Buy now", "Delete repository"); softer verbs require the whole label so "Release notes" stays quiet. */
 const ALWAYS_INSIDE_KINDS = new Set<ActionKind>(["pay", "delete"]);
 
-export function kindOfName(names: readonly string[], whole = false): ActionKind | null {
+export function kindOfName(names: readonly string[], mode: boolean | "link" | "exact" = false): ActionKind | null {
   const text = names.join(" \n ").normalize("NFC");
-  for (const [kind, inside, alone] of MATCHERS) if ((whole && !ALWAYS_INSIDE_KINDS.has(kind) ? alone : inside).test(text)) return kind;
-  for (const [kind, parts] of PARTS) if (parts.some((part) => text.includes(part))) return kind;
+  const exact = mode === "exact";
+  const link = mode === true || mode === "link";
+  for (const [kind, inside, alone] of MATCHERS) {
+    const matcher = exact || (link && !ALWAYS_INSIDE_KINDS.has(kind)) ? alone : inside;
+    if (matcher.test(text)) return kind;
+  }
+  if (!exact) for (const [kind, parts] of PARTS) if (parts.some((part) => text.includes(part))) return kind;
+  else {
+    const trimmed = names.map((name) => name.trim()).filter(Boolean);
+    for (const [kind, parts] of PARTS) if (trimmed.some((name) => parts.includes(name))) return kind;
+  }
   return null;
 }
 
 /** A click, or Enter or Space on a control. */
 export function classifyActivation(target: Target): ActionKind | null {
   // Putting the caret in an editable field does not submit or trigger a button; Enter there is handled by `classifyKey`.
-  if (target.editable || !target.control) return null;
+  if (target.editable) return null;
+  if (!target.control) {
+    // A plain <div> with an addEventListener handler has no DOM control attributes: ask only when its whole
+    // visible text is one of the listed action words ("Pay now", "Delete account"), leaving ordinary prose quiet.
+    return kindOfName(target.names, "exact");
+  }
   if (target.form?.payment && target.submits) return "pay";
   const named = kindOfName(target.names, target.link);
   if (named) return named;

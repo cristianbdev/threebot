@@ -14,7 +14,9 @@ type Quad = number[];
 type Page = { conn: Connection; root: string; frames: Map<string, Frame>; dom: Map<string | null, Dom> };
 /** An element of the page as it is now. */
 type Element = { sessionId: string | null; dom: Dom; id: number; frame: Frame };
-type TabState = { refs: Map<string, Ref>; memory: Set<string>; typedAt: number; restored?: Promise<void> };
+type TabState = { refs: Map<string, Ref>; memory: Set<string>; typedAt: number; refusedActions: Map<string, number>; restored?: Promise<void> };
+/** After the user refuses an action, refuse repeats of the exact same target for this long instead of nagging. */
+const REFUSED_ACTION_MS = 30_000;
 /** What one command has done: once `sent`, a failure can't promise that nothing happened. */
 type Command = { sent: boolean; notes: string[]; dialogs: Promise<boolean>[]; dialogAsks?: number; dialogCapped?: boolean };
 const MAX_DIALOG_ASKS = 3;
@@ -53,7 +55,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
 
   function state(tabId: number): TabState {
     let found = tabs.get(tabId);
-    if (!found) tabs.set(tabId, found = { refs: new Map(), memory: new Set(), typedAt: 0 });
+    if (!found) tabs.set(tabId, found = { refs: new Map(), memory: new Set(), typedAt: 0, refusedActions: new Map() });
     return found;
   }
 
@@ -235,15 +237,24 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     return node.children.map((child) => textOf(dom, child)).join(" ").replace(/\s+/g, " ").trim().slice(0, 200);
   };
 
+  /** Nearest host for a frame, walking up through srcdoc/about:blank parents so prompts always name the site. */
+  const frameHost = (page: Page, frame: Frame | undefined): string => {
+    for (let cur = frame; cur; cur = cur.parentId ? page.frames.get(cur.parentId) : undefined) {
+      const host = hostOf(cur.url);
+      if (host) return host;
+    }
+    return "";
+  };
+
   async function targetOf(page: Page, hit: Element, named: Element): Promise<{ target: Target; shape: Shape; label: string }> {
     const shape = describeTarget(hit.dom, hit.id, hit.frame.url);
     const control = !!shape.control && !shape.editable && hit.dom.get(shape.controlId)!.name !== "SELECT";
     const names: string[] = [];
     for (const [element, id] of [[named, named.id], [hit, hit.id], [hit, shape.controlId]] as const) names.push(await axName(page, element.sessionId, id));
-    // Clickable elements without a role (e.g. a focusable <div>, <a> without href, or slotted custom element)
-    // get no accessible name from what they say; include their visible text.
+    // Include visible text for non-editable non-input elements so focusable <div>s, <a>s without href,
+    // slotted custom elements and plain <div> buttons ("Pay now") carry their text for classification.
     const controlTag = hit.dom.get(shape.controlId)!.name;
-    if (control && !["INPUT", "TEXTAREA"].includes(controlTag)) {
+    if (!shape.editable && !["INPUT", "TEXTAREA", "SELECT"].includes(controlTag)) {
       names.push(textOf(hit.dom, shape.controlId));
       if (hit.id !== shape.controlId) names.push(textOf(hit.dom, hit.id));
     }
@@ -423,10 +434,18 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
   }
 
   /** Reads, checks and locates again after the person said yes: the page had all that time to change. */
-  async function consented(run: Run, look: () => Promise<{ kind: ActionKind | null; label: string; host: string; same: string; act: () => Promise<void> }>) {
+  async function consented(tabId: number, run: Run, look: () => Promise<{ kind: ActionKind | null; label: string; host: string; same: string; act: () => Promise<void> }>) {
     const first = await look();
     if (!first.kind) return first.act();
-    await run.ask({ type: "action", kind: first.kind, label: first.label, host: first.host });
+    const refused = state(tabId).refusedActions;
+    const key = `${first.kind}:${first.same}`;
+    if ((refused.get(key) ?? 0) > Date.now()) throw new Refusal("refused_by_user");
+    try {
+      await run.ask({ type: "action", kind: first.kind, label: first.label, host: first.host });
+    } catch (error) {
+      if (error instanceof Refusal && error.code === "refused_by_user") refused.set(key, Date.now() + REFUSED_ACTION_MS);
+      throw error;
+    }
     const again = await look();
     if (again.same !== first.same) throw new Refusal("stale_ref", "The page changed while the user was asked.");
     return again.act();
@@ -447,13 +466,13 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
 
     switch (action.type) {
       case "click":
-        return consented(run, async () => {
+        return consented(tabId, run, async () => {
           const page = await prepare();
           const element = resolve(tabId, page, action.ref);
           const { point, hit } = await locate(page, element);
           const { target, label } = await targetOf(page, hit, element);
           return {
-            kind: classifyActivation(target), label, host: hostOf(element.frame.url), same: identity(element, target),
+            kind: classifyActivation(target), label, host: frameHost(page, element.frame), same: identity(element, target),
             act: () => mouse(page, command, run, point, element),
           };
         });
@@ -487,7 +506,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
       case "press": {
         const press = parseKey(action.key);
         if (!press) throw new Refusal("invalid_arguments", "That key isn't available.");
-        return consented(run, async () => {
+        return consented(tabId, run, async () => {
           const page = await prepare();
           if (action.ref) {
             const element = resolve(tabId, page, action.ref);
@@ -499,7 +518,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
           const found = element ? await targetOf(page, element, element) : null;
           return {
             kind: classifyKey(press.key, press.modifiers, found?.target ?? null), label: found?.label || quote(action.key),
-            host: hostOf(element?.frame.url ?? page.frames.get(page.root)!.url),
+            host: frameHost(page, element?.frame ?? page.frames.get(page.root)),
             same: element && found ? identity(element, found.target) : "",
             act: () => key(page, command, run, element?.sessionId ?? null, press),
           };
@@ -713,6 +732,9 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     },
     screenshot: (tabId: number, run: Run) => during(run, { sent: false, notes: [], dialogs: [] }, () => capture(tabId, run)),
     /** Lets go of the debugger. What was sensitive stays remembered for the tab. */
+    clearRefusals(tabId: number) {
+      tabs.get(tabId)?.refusedActions.clear();
+    },
     async release(tabId: number) {
       const tab = tabs.get(tabId);
       if (tab) tab.refs = new Map();
