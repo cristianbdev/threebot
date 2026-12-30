@@ -326,11 +326,9 @@ function startRuntime() {
   t3.onState((connection) => {
     if (connection === "open") {
       const was = get().offline;
-      live = true;
       failures = 0;
       set({ connection, offline: false });
-      // The gateway is reachable: a launch from the saved copy that hasn't heard from it yet asks again.
-      void confirmSettings();
+      void flushPendingOutbox();
       if (storeShared.copied && was) announce("Connected");
       return;
     }
@@ -342,12 +340,15 @@ function startRuntime() {
     set({ connection, offline: offlineNow });
   });
   t3.onReconnect(() => {
+    // The gateway is reachable, whether or not T3 is: a launch from the saved copy that hasn't heard from it
+    // yet asks again.
+    live = true;
+    void confirmSettings();
     subscribeShell();
     subscribeTasks();
     void loadProviders();
     void loadArchivedThreads();
     resubscribeThreads();
-    void flushPendingOutbox();
   });
   const resyncRooms = () => {
     void loadRooms().catch(() => {});

@@ -185,15 +185,14 @@ async function drain(threadId: string, dispatch: Dispatch, online: () => boolean
 }
 
 /** One FIFO per conversation. A stalled linked machine cannot block a different chat. */
-export async function flushOutbox(dispatch: Dispatch, online: () => boolean, onlyThread?: string) {
-  if (!online()) return 0;
+export async function flushOutbox(dispatch: Dispatch, online: (threadId: string) => boolean, onlyThread?: string) {
   let entries: StoredMessage[];
   try { entries = read(); } catch { return 0; }
-  const threads = new Set(entries.map(entry => entry.threadId).filter(id => !onlyThread || id === onlyThread));
+  const threads = new Set(entries.map(entry => entry.threadId).filter(id => (!onlyThread || id === onlyThread) && online(id)));
   const counts = await Promise.all([...threads].map(threadId => {
     const running = drains.get(threadId);
     if (running) return running;
-    const run = () => drain(threadId, dispatch, online);
+    const run = () => drain(threadId, dispatch, () => online(threadId));
     // Web Locks also serialize tabs on secure origins. LAN HTTP relies on T3's
     // idempotent command receipts when two tabs reconnect simultaneously.
     const work = Promise.resolve().then(() => navigator.locks?.request
