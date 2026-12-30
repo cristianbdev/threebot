@@ -24,7 +24,7 @@ import { sameOriginRequest } from "../request-origin.mts";
 import type { AutoApprover } from "../auto-approve.mts";
 import type { BotPolicyStore } from "../bot-policy.mts";
 import type { GatewaySecretMasker } from "../secret-mask.mts";
-import { alwaysAskStops, approvalRuleHoldsSecret, type ApprovalRule } from "../../shared/approval-rules.mts";
+import { alwaysAskStops, approvalRuleHoldsSecret, pauseStopped } from "../../shared/approval-rules.mts";
 import { normalizeDomain, type createSiteIcons } from "../site-icons.mts";
 import type { createThreadMeta } from "../thread-meta.mts";
 import type { WatchdogSignal } from "../watchdog.mts";
@@ -457,16 +457,15 @@ export function createSettingsRoutes({
   });
 
   /**
-   * Pauses the rules this Always Ask list stops, for good and before the list is saved: another open page
-   * saving its older copy can drop a line, and that must not bring the rules back.
+   * Pauses the rules that Always Ask stops, as it is or as it will be, for good and before it is saved: another
+   * open page saving its older copy can undo the change, and that must not bring the rules back.
    */
-  async function pauseStoppedRules(alwaysAsk: string[]): Promise<void> {
+  async function pauseStoppedRules(...lists: string[][]): Promise<void> {
     let saved: ReturnType<typeof approvalRules.policyStore.readApprovalRules>;
     // Rules that can't be read answer nothing, and mustn't keep a line out of Always Ask.
     try { saved = approvalRules.policyStore.readApprovalRules(); } catch { return; }
-    const stopped = (rule: ApprovalRule) => !rule.paused && alwaysAskStops(rule, alwaysAsk);
     for (const [bot, rules] of saved) {
-      if (rules.some(stopped)) await approvalRules.policyStore.updateApprovalRules(bot, (now) => now.map((rule) => stopped(rule) ? { ...rule, paused: true } : rule));
+      if (pauseStopped(rules, ...lists).some((rule, i) => rule !== rules[i])) await approvalRules.policyStore.updateApprovalRules(bot, (now) => pauseStopped(now, ...lists));
     }
   }
 
@@ -503,7 +502,7 @@ export function createSettingsRoutes({
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
       const next = { ...current, rules: { ...current.rules, alwaysAsk: [...new Set([...current.rules.alwaysAsk, line.trim()])] } };
-      await pauseStoppedRules(next.rules.alwaysAsk);
+      await pauseStoppedRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       await onAgentsMdChanged();
       return send(res, 200, next);
@@ -546,7 +545,7 @@ export function createSettingsRoutes({
       if ("showChatLimits" in patch && typeof patch.showChatLimits !== "boolean") return send(res, 400, { error: "showChatLimits must be true or false" });
       if ("iosStatusBarStyle" in patch && !isIosStatusBarStyle(patch.iosStatusBarStyle)) return send(res, 400, { error: "iosStatusBarStyle must be default, black, or black-translucent" });
       if ("githubFeedback" in patch && !isGithubFeedbackMode(patch.githubFeedback)) return send(res, 400, { error: "githubFeedback must be ask, background, or off" });
-      if ("rules" in patch) await pauseStoppedRules(next.rules.alwaysAsk);
+      if ("rules" in patch) await pauseStoppedRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       if ("updateChannel" in patch) {
         await settingsStore.getSettings().catch(() => {});

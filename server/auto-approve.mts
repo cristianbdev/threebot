@@ -14,7 +14,7 @@
 // each request gets one attempt, since a retry could land on whatever T3 asks next under the same id.
 import { randomUUID } from "node:crypto";
 import type { AuditInput } from "./db.mts";
-import { approvalRuleHoldsSecret, cardAction, matchingRule, sameRequest, type ApprovalAction, type ApprovalCard, type ApprovalRule, type ApprovalScope } from "../shared/approval-rules.mts";
+import { alwaysAskStops, approvalRuleHoldsSecret, cardAction, matchingRule, pauseStopped, sameRequest, type ApprovalAction, type ApprovalCard, type ApprovalRule, type ApprovalScope } from "../shared/approval-rules.mts";
 import { isProjectEnrichmentSnapshot, type SharedT3Streams, type StreamHandleLike } from "./t3-observations.mts";
 import { createThrottledLog, isTransientT3Error } from "./t3-transient.mts";
 
@@ -147,15 +147,22 @@ export function createAutoApprover({
     await client.call("orchestration.getThreadProjection", { threadId }, 20_000) as Projection | null;
 
   /** Answers the pending approvals of one thread that a saved rule covers exactly. */
-  async function handle(threadId: string) {
+  async function handle(threadId: string, state: { again: boolean }) {
     const waiting = threads.get(threadId);
     if (!waiting || !awaitsApproval(waiting)) return;
     const owner = botThreadOwner(await bots(), waiting);
     // Without a rule there is nothing to read the thread for.
-    if (!owner || !policy(owner.slug).rules.length) return;
+    const before = owner && policy(owner.slug);
+    if (!owner || !before?.rules.length) return;
+    // Always Ask can also change outside Settings (a linked machine's sync, an editor). Undoing that brings no rule back.
+    if (before.rules.some((rule) => !rule.paused && alwaysAskStops(rule, before.alwaysAsk))) {
+      await updateRules(owner.slug, (rules) => pauseStopped(rules, before.alwaysAsk));
+    }
     const client = await rpc();
     const projection = await readThread(client, threadId);
     // From here to the sends nothing is awaited, so what is read here is what holds when the answer goes out.
+    // The thread changed while T3 answered: what it answered may be old, and the next read is already due.
+    if (state.again) return;
     const thread = threads.get(threadId);
     if (stopped || !thread || !awaitsApproval(thread) || botThreadOwner([owner], thread) !== owner) return;
     const { autoReview, alwaysAsk, instance, rules } = policy(owner.slug);
@@ -193,7 +200,7 @@ export function createAutoApprover({
     state.done = (async () => {
       do {
         state.again = false;
-        try { await handle(threadId); quiet.recover("work"); }
+        try { await handle(threadId, state); quiet.recover("work"); }
         catch (error) {
           // Nothing was answered. The card waits for the person, and the thread's next change looks again.
           quiet.warn("work", `auto-approve: ${isTransientT3Error(error) ? "T3 unreachable" : "left a request asking"}: ${(error as Error).message}`);
@@ -235,8 +242,11 @@ export function createAutoApprover({
     if (!action || !scope || `${action.command}\ncwd ${action.cwd}` !== input.prompt || action.reason !== input.reason) return false;
     if (Object.values(action).some((text) => approvalRuleHoldsSecret(text) || maskText(text) !== text)) return false;
     const covers = { ...action, ...scope };
-    // Saving it again replaces it, which is how a rule paused by a later Always Ask line comes back.
-    await updateRules(owner.slug, (rules) => [...rules.filter((rule) => !sameRequest(rule, covers)), { id: randomUUID(), ...covers, asked: alwaysAsk }]);
+    const saved: ApprovalRule = { id: randomUUID(), ...covers, asked: alwaysAsk };
+    // Always Ask already names it. A rule that could only wait for that line to go is not what "Always" says.
+    if (alwaysAskStops(saved, alwaysAsk)) return false;
+    // Saving it again replaces it, which is how a rule that Always Ask paused comes back.
+    await updateRules(owner.slug, (rules) => [...rules.filter((rule) => !sameRequest(rule, covers)), saved]);
     // The card it was saved from is the first one it covers.
     void handleSoon(input.threadId);
     return true;

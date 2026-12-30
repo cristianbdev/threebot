@@ -50,7 +50,7 @@ test("an Always Ask line that names the action wins, however it is written", () 
   for (const line of ["npm publish", "command: npm publish", "Command:npm   PUBLISH", "npm publish --tag next", "Ask me before npm publish --tag next, please", "*", `command: ${action.command}`]) {
     assert.equal(matchingRule({ ...action, ...here }, [rule({ ...action, asked: [line] })], [line]), null, line);
   }
-  for (const shell of ["cmd /c", "cmd.exe /d /s /c", "pwsh -NoProfile -Command", "sh -c"]) {
+  for (const shell of ["cmd /c", "cmd.exe /d /s /c", "pwsh -NoProfile -Command", "sh -c", "bash -ic"]) {
     const wrapped = { command: `${shell} npm publish`, cwd: "/work/app", reason: "" };
     const line = "Never npm publish without me";
     assert.equal(matchingRule({ ...wrapped, ...here }, [rule({ ...wrapped, asked: [line] })], [line]), null, shell);
@@ -60,11 +60,11 @@ test("an Always Ask line that names the action wins, however it is written", () 
   assert.ok(matchingRule({ ...action, ...here }, [rule({ ...action, asked: ["Purchases over $50"] })], ["Purchases over $50"]), "an unrelated line that was already there");
 });
 
-test("a line added to Always Ask after the rule pauses it, since only the person knows what a sentence covers", () => {
+test("any change to Always Ask after the rule pauses it, since only the person knows what a sentence covers", () => {
   const deploy = rule({ command: "./deploy.sh", asked: ["Purchases over $50"] });
   assert.equal(alwaysAskStops(deploy, ["Purchases over $50"]), false);
   assert.equal(alwaysAskStops(deploy, ["Purchases over $50", "Anything that goes to production"]), true);
-  assert.equal(alwaysAskStops(deploy, []), false, "removing a line pauses nothing");
+  assert.equal(alwaysAskStops(deploy, []), true, "a line that goes can come back, so that counts too");
   assert.equal(alwaysAskStops({ ...deploy, paused: true }, ["Purchases over $50"]), true, "once paused, it stays so until it is saved again");
 });
 

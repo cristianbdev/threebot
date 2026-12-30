@@ -22,9 +22,9 @@ export type ApprovalScope = {
 /** A saved "Always". The gateway keeps these in its signed policy file, one list per Bot. */
 export type ApprovalRule = ApprovalAction & ApprovalScope & {
   id: string;
-  /** The Always Ask lines there were when the person saved the rule. A line added since pauses it. */
+  /** Always Ask as it was when the person saved the rule. Any change to it since pauses the rule. */
   asked: string[];
-  /** Set once a line stopped it, so a line that goes missing again doesn't bring the rule back. */
+  /** Set once Always Ask stopped it, so undoing that change doesn't bring the rule back. */
   paused?: boolean;
 };
 
@@ -61,23 +61,28 @@ export function cardAction(card: ApprovalCard): ApprovalAction | null {
 }
 
 /** Letters and digits only, so case, spacing, quotes and punctuation can't hide a match. */
-const letters = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const letters = (text: string) => text.normalize("NFKC").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Whether an Always Ask line names this action. It errs towards asking: either text containing the other is enough. */
 function namesAction(line: string, action: ApprovalAction): boolean {
   const card = letters(`${action.command} ${action.cwd} ${action.reason}`);
   // Codex wraps the command in a shell (`/bin/bash -lc "npm publish"`); a sentence would name only what is inside.
-  const inner = letters(action.command.replace(/^.*?\s(?:-l?c|-Command|\/c)\s+/i, ""));
+  const inner = letters(action.command.replace(/^.*?\s(?:-[a-z]*c|-Command|\/c)\s+/i, ""));
   // With and without a leading `command:`.
   return [line, line.slice(line.indexOf(":") + 1)].map(letters).some((text) => card.includes(text) || text.includes(inner));
 }
 
 /**
- * Whether something in Always Ask stops this rule. A line that names the action does. So does any line added
- * after the rule: it may be a sentence ("anything that deploys"), and only the person knows what it covers.
+ * Whether Always Ask stops this rule. A line that names the action does. So does any change to the list since
+ * the rule was saved: a line may be a sentence ("anything that deploys"), and only the person knows what it covers.
  */
 export function alwaysAskStops(rule: ApprovalRule, alwaysAsk: readonly string[]): boolean {
-  return !!rule.paused || alwaysAsk.some((line) => !rule.asked.includes(line) || namesAction(line, rule));
+  return !!rule.paused || rule.asked.length !== alwaysAsk.length || alwaysAsk.some((line, i) => line !== rule.asked[i] || namesAction(line, rule));
+}
+
+/** The same rules, with those that any of these Always Ask lists stops paused until they are saved again. */
+export function pauseStopped(rules: ApprovalRule[], ...lists: (readonly string[])[]): ApprovalRule[] {
+  return rules.map((rule) => !rule.paused && lists.some((list) => alwaysAskStops(rule, list)) ? { ...rule, paused: true } : rule);
 }
 
 /** Whether a rule is for exactly this action, in this place. */

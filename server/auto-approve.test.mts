@@ -227,6 +227,35 @@ test("saving again replaces a rule that Always Ask had paused", async (t) => {
   assert.equal(t3.sent.length, 1);
 });
 
+test("'Always' saves nothing while Always Ask names the command", async (t) => {
+  const t3 = await gateway(t, { rules: [] });
+  await t3.settings({ rules: { alwaysAsk: ["npm test"] } });
+  await t3.ask();
+  assert.equal(await t3.approver.saveFromCard({ threadId: "main", requestId: "req-1", prompt: "npm test\ncwd /work/app", reason: "" }), false);
+  await t3.settings({ rules: { alwaysAsk: [] } });
+  assert.equal(await t3.ask(), 0);
+});
+
+test("a rule paused by a change made outside Settings stays paused when that change is undone", async (t) => {
+  const t3 = await gateway(t);
+  await t3.settings({ rules: { alwaysAsk: ["Anything that runs tests"] } });
+  assert.equal(await t3.ask(), 0);
+  await t3.settings({ rules: { alwaysAsk: [] } });
+  assert.equal(await t3.ask(), 0);
+  assert.equal(t3.store.readApprovalRules().get("alpha")![0]!.paused, true);
+});
+
+test("a thread that changes while T3 answers is read again before anything is approved", async (t) => {
+  const t3 = await gateway(t);
+  t3.duringRead = async () => {
+    t3.duringRead = async () => {};
+    t3.projection = asking({ reason: "command failed; retry without sandbox?" });
+    t3.shell({ kind: "thread.updated", thread: waiting() });
+  };
+  assert.equal(await t3.ask(), 0);
+  assert.equal(t3.reads, 2);
+});
+
 test("an Always Ask line added while a rule is being saved pauses it", async (t) => {
   const t3 = await gateway(t, { rules: [] });
   await t3.ask();

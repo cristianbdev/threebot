@@ -2741,7 +2741,7 @@ Choose **Rules → Always** on a card to approve that request, and the same one 
 
 Rules work for one kind of request: **a one-line shell command from Codex, on the computer Threebot runs on, whose card shows the folder**. No other card says both what will run and where.
 
-**A rule covers any access Codex asks for with that command**, including running it outside Codex's sandbox, with wider permissions, or in another environment if you connected Codex to several. T3 Code doesn't put that on the card, so Threebot can't tell those requests apart. Choose **Always** only for a command you'd let run with full access.
+**A rule covers any access Codex asks for with that command**, including running it outside Codex's sandbox, with wider permissions, in an interactive terminal, or in another environment if you connected Codex to several. T3 Code doesn't put that on the card, so Threebot can't tell those requests apart. Choose **Always** only for a command you'd let run with full access.
 
 A rule for `npm test` doesn't cover `npm test -- -u`, and there are no wildcards. It does cover what the command runs: if the scripts behind `npm test` change, the rule still answers.
 
@@ -2763,8 +2763,8 @@ On these cards **Always** is greyed out. Threebot also asks whenever it can't be
 
 A line in **Settings → Permissions → Always Ask** beats every rule:
 
-- A line that contains the command, or is contained in it, stops the rule. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`.
-- **Adding or changing a line pauses every rule you saved before it.** A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and removing the line doesn't bring them back. To use one again, choose **Always** the next time its card asks.
+- A line that contains the command, or is contained in it, stops the rule, and **Always** saves nothing for that command while the line is there. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`.
+- **Any change to Always Ask pauses every rule you saved before it**, also when you remove a line. A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and undoing the change there doesn't bring them back. To use one again, choose **Always** the next time its card asks.
 
 **Rules → Never** on a card adds that command to Always Ask. It doesn't deny anything for you.
 
