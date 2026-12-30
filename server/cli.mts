@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { addLocalProfile, addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl, type AccessState } from "./remote-access.mts";
 import { antigravityBridgeStatus, antigravityBridgeStatusLines, BRIDGE_FILE, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
-import { findT3, isHeadless, isLoopbackT3Url, probeT3, setupT3, startT3Service } from "./t3-setup.mts";
+import { findT3, isHeadless, isLoopbackT3Url, probeT3, setupT3, startT3Service, temporaryT3Lines } from "./t3-setup.mts";
 import { openBrowser, shouldOpenBrowser } from "./open-browser.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -221,10 +221,7 @@ PORT=${port}
     });
     if (result.installed) say(`Installed T3 Code (${result.t3Path})`);
     if (result.method === "service") say(`Started T3 Code's background service at ${t3Url}`);
-    if (result.method === "serve") {
-      say(`Started T3 Code at ${t3Url} with \`t3 serve\` (this machine has no user service manager).`);
-      say("It stops on reboot: run it under tmux, systemd or your container's start command to keep it running.");
-    }
+    if (result.method === "serve") for (const line of temporaryT3Lines(result)) say(line);
     say(`Saved the T3 token to ${tokenPath} (valid for a year)`);
     if (result.warning) say(`Warning: ${result.warning}`);
   } else {
@@ -234,7 +231,8 @@ PORT=${port}
       try {
         say("Starting T3 Code…");
         const started = await startT3Service(t3, t3Url, { serveLogFile: path.join(home, "logs", "t3-serve.log") });
-        say(`Started T3 Code at ${t3Url}${started.method === "serve" ? " with `t3 serve` (it stops on reboot)" : ""}`);
+        say(`Started T3 Code at ${t3Url}`);
+        if (started.method === "serve") for (const line of temporaryT3Lines(started)) say(line);
       } catch (error) {
         say(`Warning: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -681,11 +679,29 @@ async function passwordCommand() {
   await restartIfManaged();
 }
 
+/** The T3 token `doctor` checks, found as the gateway does (an empty T3_TOKEN still wins over the file): "" when there is none to read, null when this gateway doesn't use the T3 Code at T3_URL. */
+async function doctorToken(fromEnv: string | undefined) {
+  let token = fromEnv?.trim();
+  try { token ??= readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim(); } catch { token = ""; }
+  if (process.env.THREEBOT_REMOTE_ONLY === "1") return null;
+  if (token) return token;
+  try {
+    const { pairedRoutesFile, readRoutes } = await import("./machines.mts");
+    const linked = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDirOf())].filter((file): file is string => Boolean(file));
+    if ((await Promise.all(linked.map((file) => readRoutes(file).catch(() => ({}))))).some((routes) => Object.keys(routes).length)) return null;
+  } catch { /* An install with missing packages still gets a report. */ }
+  return token;
+}
+
 async function doctorCommand() {
+  // Like envPassword: a background service never sees a T3_TOKEN set in this shell.
+  const envToken = readEnvFile().T3_TOKEN ?? (serviceSupported() && serviceInstalled(spec()) ? undefined : process.env.T3_TOKEN);
   const report = await runDoctor({
     home,
     port: portOf(),
     t3Url: settings().T3_URL || "http://127.0.0.1:3773",
+    t3Token: await doctorToken(envToken),
+    t3TokenFile: envToken !== undefined ? null : settings().T3_TOKEN_FILE || tokenFile,
     host: hostOf(),
     spec: spec(),
     appDir: appDirOf(),
@@ -696,6 +712,9 @@ async function doctorCommand() {
   });
   say(flags.json ? JSON.stringify(report, null, 2) : formatDoctor(report, { color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR }));
   if (!report.ok) process.exitCode = 1;
+  // A T3 Code that hangs would keep its connection, and this command, open.
+  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+  process.exit();
 }
 
 async function bridgeCommand(args: string[]) {

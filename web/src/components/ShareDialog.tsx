@@ -4,8 +4,9 @@ import clsx from "clsx";
 import { Avatar } from "./Avatar";
 import { FannedThumbnails, type FannedThumbnailItem } from "./FannedThumbnails";
 import { Modal, Pill, Spinner } from "./ui";
-import { openDialog, toast, useApp } from "../store";
+import { openDialog, threadOffline, toast, useApp } from "../store";
 import { comparePinnedBots } from "../lib/botRoles";
+import { botMainThreadKey } from "../lib/botThreads";
 import { readShareRecipients, recentShareBots, rememberShareRecipient } from "../lib/shareRecent";
 import { sendShare, type ShareProgress } from "../lib/shareSend";
 import {
@@ -90,7 +91,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     busy.current = true;
     setSending(true);
     setError("");
-    const queued = useApp.getState().offline || (typeof navigator !== "undefined" && navigator.onLine === false);
+    const queued = threadOffline(botMainThreadKey(chosen) ?? "");
     const state = progress.current ?? { files: sendable, uploaded: [], next: 0 };
     progress.current = state;
     try {

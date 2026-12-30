@@ -321,6 +321,12 @@ export type Provider = {
   accentColor?: string;
   auth?: ProviderAuth;
   message?: string;
+  /** False when T3 Code didn't find the provider's command-line app. */
+  installed?: boolean;
+  /** What T3 Code can do for this provider itself. */
+  setup?: { canAuthenticate: boolean; canInstall: boolean };
+  /** "unavailable": T3 Code can't run this account; `message` says why. */
+  availability?: string;
   models: ProviderModel[];
   /** False when the provider can't roll a conversation back (T3 Code hides Revert for it). */
   supportsConversationRollback?: boolean;

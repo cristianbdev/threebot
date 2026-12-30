@@ -22,7 +22,7 @@ const bundle = await buildOnce({ configFile: false, logLevel: 'silent', define: 
  // Each test imports a fresh app singleton; shared chunks would retain the first test's store.
  build: { ssr: 'virtual:auth-boot', write: false, rollupOptions: { output: { entryFileNames: 'entry.mjs', codeSplitting: false } } } });
 for (const output of bundle.output) { const file = join(directory, output.fileName); await mkdir(dirname(file), { recursive: true }); await writeFile(file, output.type === 'chunk' ? output.code : output.source); }
-let serial = 0, app, root, host, handler, calls, runtime, sources;
+let serial = 0, app, root, host, handler, calls, runtime, socket, sources;
 class FakeEventSource {
   url: string;
   listeners = new Map<string, Array<() => void>>();
@@ -39,9 +39,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => Promise.withResolvers();
 const settings = { userName: 'Sample', theme: 'light', accent: 'bot', timezone: 'UTC', sections: [], autoReview: true, rules: { alwaysAsk: [], allowWithoutAsking: [] } };
 beforeEach(async () => {
- localStorage.clear(); calls = []; runtime = { states: 0, reconnects: 0, connects: 0 }; sources = [];
+ localStorage.clear(); calls = []; socket = {}; runtime = { states: 0, reconnects: 0, connects: 0 }; sources = [];
  app = await import(`${pathToFileURL(join(directory, 'entry.mjs')).href}?test=${++serial}`);
- app.t3.onState = () => { runtime.states++; return () => {}; }; app.t3.onReconnect = () => { runtime.reconnects++; return () => {}; }; app.t3.connect = () => { runtime.connects++; };
+ app.t3.onState = fn => { runtime.states++; socket.state = fn; return () => {}; }; app.t3.onReconnect = fn => { runtime.reconnects++; socket.accepted = fn; return () => {}; }; app.t3.connect = () => { runtime.connects++; };
  handler = async url => {
   if (url === '/api/session') return Response.json({ authenticated: true, passwordRequired: false, accessLogin: true });
   if (url === '/api/config') return Response.json({ botsRoot: '/generic/bots', executorUrl: null });
@@ -118,6 +118,10 @@ test('failed bootstrap is caught and retry reaches ready without duplicate setup
  failing = false; await click('Try again'); assert.equal(app.useApp.getState().auth, 'ready'); assert.match(document.body.textContent, /Meet your first Bot/);
  assert.equal(app.useApp.getState().settingsConfirmed, true, 'settings read from the gateway count as confirmed');
  await app.boot(); assert.deepEqual(runtime, { states: 1, reconnects: 1, connects: 1 }); assert.equal(sources.filter(s => s.url === '/api/events').length, 1);
+});
+test('opened for the first time with T3 stopped, the app says it is offline, so messages are kept for later', async () => {
+ await app.boot(); app.t3.stream = () => ({ cancel() {}, done: new Promise(() => {}), live: () => false }); app.t3.call = async () => null;
+ socket.accepted(); socket.state('closed'); assert.equal(app.useApp.getState().offline, true);
 });
 test('overlapping boot and StrictMode mounts share startup', async () => {
  const wait = deferred(), original = handler; handler = (url, init) => url === '/api/session' ? wait.promise : original(url, init);

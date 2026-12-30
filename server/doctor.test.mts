@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -35,6 +37,57 @@ test("a healthy server passes every check", () => {
     ["memory", "ok"], ["disk", "ok"], ["node", "ok"], ["service", "ok"], ["t3", "ok"], ["access", "ok"], ["bridge", "ok"],
   ]);
   assert.match(formatDoctor(report), /Everything looks good\.$/);
+});
+
+test("a turned-away token, an old T3 Code and no signed-in provider are each said, with the fix", () => {
+  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", tokenSaved: true, providers: [{ name: "Claude", ready: true, message: null }] };
+  const rejected = evaluateDoctor(facts({ t3: { ...t3, token: "rejected", providers: null } }));
+  assert.equal(doctorReport(rejected).ok, false);
+  const failed = rejected.find((c) => c.id === "t3")!;
+  assert.equal(failed.status, "fail");
+  assert.equal(failed.fix![0], 'rm "/home/me/.threebot/t3-token"');
+  assert.match(failed.fix![1], /^threebot up /);
+  const other = check(facts({ t3: { ...t3, token: "rejected", binary: null, providers: null }, service: { ...facts().service, installed: false } }), "t3").fix!.join("\n");
+  assert.doesNotMatch(other, /threebot up/, "`up` would install a second T3 Code");
+  assert.match(other, /Restart `threebot serve`/, "nothing else makes a running gateway read the new token");
+  const missing = { ...t3, token: "missing" as const, tokenSaved: false, providers: null };
+  assert.equal(check(facts({ t3: missing }), "t3").status, "fail");
+  assert.equal(check(facts({ t3: missing, service: { ...facts().service, installed: false } }), "t3").status, "warn", "a source checkout keeps its token in its own .env");
+  assert.equal(check(facts({ t3: { ...t3, token: "unreachable", providers: null } }), "t3").status, "warn");
+  assert.equal(check(facts({ t3: { ...t3, version: "0.1.5" } }), "t3").status, "warn");
+  for (const version of ["0.1.6", "0.1.6-nightly.20260901.1", null]) assert.equal(check(facts({ t3: { ...t3, version } }), "t3").status, "ok");
+  assert.equal(check(facts({ t3 }), "providers").status, "ok");
+  const none = check(facts({ t3: { ...t3, providers: [{ name: "Claude", ready: false, message: "`claude` was not found on PATH." }] } }), "providers");
+  assert.equal(none.status, "warn");
+  assert.deepEqual(none.details, ["Claude: `claude` was not found on PATH."]);
+});
+
+test("doctor tells another program on T3 Code's port from T3 Code, and never reports or misplaces the token", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "threebot-doctor-token-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const sent: string[] = [];
+  let t3 = false;
+  const server = createServer((req, res) => {
+    if (req.headers.authorization) sent.push(req.headers.authorization);
+    if (!t3) return res.end("<!doctype html>");
+    if (req.method === "POST") return res.writeHead(401).end();
+    res.end(JSON.stringify({ environmentId: "env-1", serverVersion: "0.1.18" }));
+  });
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const collect = () => collectDoctorFacts({
+    home, port: 3780, t3Url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, t3Token: "secret-token", host: "127.0.0.1", appDir: home, bridgePath: path.join(home, "bridge.mjs"),
+    spec: serviceSpec({ node: "/usr/bin/node", cli: path.join(home, "cli.mjs"), home, nodeArgs: [] }), botPasswordSet: false, cfAccess: false, user: "me", platform: "win32", env: {}, health: async () => null,
+  });
+  const other = evaluateDoctor(await collect()).find((c) => c.id === "t3")!;
+  assert.equal(other.status, "fail");
+  assert.match(other.summary, /that port is in use by/);
+  assert.deepEqual(sent, []);
+  t3 = true;
+  const found = await collect();
+  assert.equal(found.t3.token, "rejected");
+  assert.deepEqual(sent, ["Bearer secret-token"]);
+  assert.doesNotMatch(JSON.stringify(found), /secret-token/);
 });
 
 test("2 GiB of RAM with no swap is a warning with the commands to add swap", () => {
@@ -153,6 +206,7 @@ test("collecting facts only reads: loginctl, systemctl and HTTP are asked, nothi
     exec: async (command, args) => { calls.push([command, ...args].join(" ")); return "no\n"; },
     health: async () => ({ ok: true, version: "9.9.9" }),
     probe: async () => ({ reachable: false, environmentId: null, label: null, version: null }),
+    portHolder: async () => null,
   });
   assert.equal(result.access.password, true);
   assert.equal(result.access.tunnel, true);

@@ -233,6 +233,8 @@ export type SetupTaskState = {
   error: string | null;
   /** Setup saved the token, but T3 Code isn't running yet. */
   warning?: string | null;
+  /** T3 Code runs, but not as a background service: why, and how to change that. */
+  temporary?: string[];
 };
 /** `ready`, or the one thing keeping Threebot from T3 Code on this machine. */
 export type T3Health = "ready" | "needs-setup" | "not-installed" | "not-running" | "token-rejected" | "remote-only";

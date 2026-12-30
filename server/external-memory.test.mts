@@ -166,7 +166,8 @@ test('a completed turn is sent once, with no secret, and a repeated read sends n
   assert.equal(await worker.refresh(), true);
   await worker.recordEnabled('alpha');
   listener!({ kind: 'thread.updated', thread: { id: 'thread-alpha', projectId: 'project-alpha', updatedAt: 't1' } });
-  await until(() => sent.length !== 0);
+  // The send and the mark are two steps: wait for the mark, not just for the send.
+  await until(() => worker.hasRetained('thread-alpha:run-1'));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].namespace, 'bot:alpha');
   assert.ok(!JSON.stringify(sent[0]).includes('hunter2-should-never-travel'), 'request_secret text is never retained');

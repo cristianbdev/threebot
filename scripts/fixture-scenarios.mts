@@ -51,7 +51,7 @@ export type FixtureProject = {
   id: string; title: string; workspaceRoot: string; defaultModelSelection: FixtureModel; createdAt: string; updatedAt: string;
   archivedAt?: string | null; faviconPath?: unknown; projectIcon?: unknown;
 };
-export type FixtureResponse = { error?: string | { _tag: 'ProviderMcpSignInError'; server: string; detail: string }; ok?: boolean; value?: unknown; tasks?: boolean };
+export type FixtureResponse = { error?: string | { _tag: 'ProviderMcpSignInError'; server: string; detail: string } | { _tag: 'ProviderSetupError'; instanceId: string; operation: string; detail: string }; ok?: boolean; value?: unknown; tasks?: boolean };
 /** A scripted scenario's runtime-request handlers, as the fake T3 server calls them. */
 export interface FixtureInteractions {
   requests: Map<string, FixtureRequest[]>;
@@ -86,7 +86,99 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'mcp', 'revert', 'hub', 'topics', 'codex-approval'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, mcp, revert, hub, topics or codex-approval.');
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'mcp', 'revert', 'hub', 'topics', 'first-run', 'codex-approval'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, mcp, revert, hub, topics, first-run or codex-approval.');
+}
+
+/** T3 Code's answer to a setup call it refuses. */
+const providerSetupError = (instanceId: string, operation: string, detail: string) => ({ _tag: 'ProviderSetupError' as const, instanceId, operation, detail });
+
+/**
+ * A new machine as T3 Code 0.1.18 reports it: no provider app installed, eight of ten providers off, no Bots.
+ * Installing Claude Code works, installing Codex fails the first time, and sign-in stops at its first step.
+ * `push` sends a payload to every open stream of a tag.
+ */
+export function seedFirstRun(push: (tag: string, value: unknown, instanceId?: string) => void, stepMs = 900) {
+  const off = (instanceId: string, displayName: string, canAuthenticate: boolean, canInstall = false) => ({ instanceId, driver: instanceId, displayName, enabled: false, installed: false,
+    version: null as string | null, status: 'disabled', auth: { status: 'unknown' }, checkedAt: '2026-01-01T09:00:00.000Z', message: `${displayName} is disabled in T3 Code settings.`, models: [] as object[], setup: { canAuthenticate, canInstall } });
+  const missing: Record<string, string> = { claudeAgent: 'Claude Agent CLI (`claude`) was not found on PATH.', codex: 'Could not start Codex CLI (`codex`). Check Settings → Providers → Codex → Command.' };
+  const providers = [off('codex', 'Codex', true, true), off('claudeAgent', 'Claude', true, true), off('cursor', 'Grok Build', true), off('opencode', 'OpenCode', false), off('githubCopilot', 'GitHub Copilot', true),
+    off('antigravity', 'Antigravity', true, true), off('fx', 'fx', false), off('kiro', 'Kiro', false), off('muse', 'Muse Code', false), off('pi', 'Pi', false)];
+  const check = (provider: typeof providers[number]) => Object.assign(provider, provider.installed || provider.driver === 'cursor'
+    ? { installed: true, status: 'error', auth: { status: 'unauthenticated' }, message: `${provider.displayName} is not signed in.` }
+    : { status: 'error', message: missing[provider.driver] ?? `${provider.displayName} CLI was not found on PATH.` });
+  for (const provider of providers.slice(0, 2)) check(Object.assign(provider, { enabled: true }));
+  // What the user saved for a provider. T3 sends a stored secret back blank and marked.
+  const providerInstances: Record<string, Record<string, unknown>> = {
+    opencode: { driver: 'opencode', enabled: false, environment: [{ name: 'SAMPLE_KEY', value: '', sensitive: true, valueRedacted: true }] },
+  };
+  const installs = new Map<string, Record<string, unknown>>();
+  const auths = new Map<string, Record<string, unknown>>();
+  const sent: { tag: string; payload: any }[] = [];
+  const timers = new Set<NodeJS.Timeout>();
+  const later = (work: () => void, steps: number) => { const timer = setTimeout(() => { timers.delete(timer); work(); }, steps * stepMs); timers.add(timer); };
+  const pushProviders = () => push('subscribeServerConfig', { type: 'providerStatuses', payload: { providers } });
+  const installOf = (provider: typeof providers[number]) => installs.get(provider.instanceId) ?? { driver: provider.driver, operationId: null, phase: 'idle', downloadedBytes: 0, totalBytes: null, version: null, installedVersion: null, canRemove: false, message: null };
+  const setInstall = (provider: typeof providers[number], patch: Record<string, unknown>) => {
+    const state = { ...installOf(provider), ...patch };
+    installs.set(provider.instanceId, state);
+    push('provider.install.subscribe', state, provider.instanceId);
+    return state;
+  };
+  const authOf = (instanceId: string) => auths.get(instanceId) ?? { instanceId, phase: 'idle', flowId: null, authorizationUrl: null, expiresAt: null, message: null };
+  const setAuth = (instanceId: string, patch: Record<string, unknown>) => {
+    const state = { ...authOf(instanceId), ...patch };
+    auths.set(instanceId, state);
+    push('provider.auth.subscribe', state, instanceId);
+    return state;
+  };
+  let runs = 0;
+  return {
+    providers, providerInstances, sent,
+    close: () => { for (const timer of timers) clearTimeout(timer); },
+    /** The first item of a stream this scenario answers. */
+    open(tag: string, payload: any): unknown {
+      const provider = providers.find((entry) => entry.instanceId === payload.instanceId);
+      return tag === 'provider.install.subscribe' && provider ? installOf(provider) : tag === 'provider.auth.subscribe' ? authOf(payload.instanceId) : undefined;
+    },
+    respond(tag: string, payload: any): FixtureResponse | null {
+      if (!/^provider\.|^server\.updateSettings$/.test(tag)) return null;
+      sent.push({ tag, payload });
+      const instanceId = payload.providerInstanceMutation?.instanceId ?? payload.instanceId;
+      const provider = providers.find((entry) => entry.instanceId === instanceId);
+      if (!provider) return { error: providerSetupError(instanceId, tag, 'Unknown provider instance.') };
+      if (tag === 'server.updateSettings') {
+        const { operation, instance } = payload.providerInstanceMutation;
+        if (operation !== 'upsert') return { error: 'Only upsert is scripted here.' };
+        providerInstances[instanceId] = instance;
+        provider.enabled = instance.enabled !== false;
+        if (provider.enabled) later(() => { check(provider); pushProviders(); }, 1);
+        pushProviders();
+        return { value: { providerInstances } };
+      }
+      if (tag === 'provider.install.start') {
+        if (!provider.setup.canInstall) return { error: providerSetupError(instanceId, 'start', 'T3 Code cannot install this provider.') };
+        const fails = provider.driver === 'codex' && !installs.has(instanceId);
+        const operationId = `install-${++runs}`;
+        const current = (work: () => void) => () => { if (installOf(provider).operationId === operationId && installOf(provider).phase === 'downloading') work(); };
+        const value = setInstall(provider, { operationId, phase: 'downloading', message: "Running the vendor's installer." });
+        later(current(() => {
+          if (fails) return void setInstall(provider, { phase: 'failed', message: 'The installer could not reach the download server.' });
+          setInstall(provider, { phase: 'succeeded', installedVersion: '1.0.0', message: null });
+          later(() => { check(Object.assign(provider, { installed: true, version: '1.0.0' })); pushProviders(); }, 1);
+        }), 3);
+        return { value };
+      }
+      if (tag === 'provider.install.cancel') return { value: setInstall(provider, { phase: 'cancelled', message: null }) };
+      if (tag === 'provider.auth.start') {
+        // What T3 answers while the app isn't there.
+        if (!provider.installed) return { error: providerSetupError(instanceId, 'start', `Could not start ${provider.driver === 'claudeAgent' ? 'Claude Code' : provider.displayName} sign-in.`) };
+        const interaction = { type: 'browser', id: `sign-in-${++runs}`, url: 'https://sign-in.example.test/', requiresConsent: false, acceptsCallback: true, callbackKind: 'code' };
+        return { value: setAuth(instanceId, { phase: 'waiting', flowId: `flow-${runs}`, authorizationUrl: interaction.url, interaction, methods: [], message: null }) };
+      }
+      if (tag === 'provider.auth.cancel') return { value: setAuth(instanceId, { phase: 'cancelled', interaction: null, authorizationUrl: null }) };
+      return { error: providerSetupError(instanceId, tag, 'The first-run fixture never signs in.') };
+    },
+  };
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;

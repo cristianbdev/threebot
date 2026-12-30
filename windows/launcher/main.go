@@ -809,10 +809,12 @@ func setWindowIcon(hwnd uintptr, icoPath string) {
 		iconSmall      = 0
 		iconBig        = 1
 	)
-	if hBig, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(icoPtr)), imageIcon, 32, 32, lrLoadFromFile); hBig != 0 {
+	dpi := uintptr(windowDPI(hwnd))
+	big, small := 32*dpi/96, 16*dpi/96
+	if hBig, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(icoPtr)), imageIcon, big, big, lrLoadFromFile); hBig != 0 {
 		procSendMessageW.Call(hwnd, wmSetIcon, iconBig, hBig)
 	}
-	if hSmall, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(icoPtr)), imageIcon, 16, 16, lrLoadFromFile); hSmall != 0 {
+	if hSmall, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(icoPtr)), imageIcon, small, small, lrLoadFromFile); hSmall != 0 {
 		procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, hSmall)
 	}
 }
@@ -943,18 +945,21 @@ func openWebView2Window(installDir, home string) (err error) {
 	dataPath := filepath.Join(home, "browser")
 	_ = os.MkdirAll(dataPath, 0o755)
 
+	window := &appWindow{icon: iconPath(installDir)}
+	stop := window.whenCreated()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
 		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
 			Title:  windowTitle,
-			Width:  1360,
-			Height: 900,
+			Width:  windowWidth,
+			Height: windowHeight,
 			Center: true,
-			IconId: 1,
+			IconId: 32512, // IDI_APPLICATION, which goversioninfo always gives our icon
 		},
 	})
+	stop()
 	if w == nil {
 		// go-webview2 shows its window before embedding the browser and leaves it behind when that
 		// fails; remove it so the fallback window isn't joined by an empty one.
@@ -966,10 +971,17 @@ func openWebView2Window(installDir, home string) (err error) {
 	defer w.Destroy()
 
 	if hwnd := uintptr(w.Window()); hwnd != 0 {
+		window.prepare(hwnd) // already done, unless Windows refused the hook
 		_ = setAppUserModelID(hwnd, appName)
-		setWindowIcon(hwnd, iconPath(installDir))
+		setWindowIcon(hwnd, window.icon)
 	}
 
+	if err := w.Bind("threebotPageTheme", func(dark bool) {
+		window.pageTheme = true
+		window.setDarkTitleBar(dark)
+	}); err == nil {
+		w.Init(pageThemeScript)
+	}
 	w.Navigate(appURL)
 	w.Run()
 	return nil

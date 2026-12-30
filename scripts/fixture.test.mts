@@ -1725,4 +1725,29 @@ test('topics scenario: Alpha lists its own conversations and nothing else from i
   } finally { rpc.close(); await fixture.close(); }
 });
 
+test('first-run scenario: nothing installs by itself, and turning on and installing work the way T3 Code 0.1.18 answers', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'first-run' });
+  const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+  try {
+    await bounded(rpc.connect());
+    const provider = async (id: string) => (await bounded(rpc.call('server.getConfig', {}) as Promise<Json>)).providers.find((entry: Json) => entry.instanceId === id);
+    const until = (tag: string, payload: Json, passes: (value: Json) => boolean) => bounded(new Promise<Json>((resolve) => { const handle = rpc.stream(tag, payload, (value: Json) => { if (passes(value)) { handle.cancel(); resolve(value); } }); }));
+    assert.deepEqual((await fixture.request('/api/bots')).body.bots, []);
+    assert.deepEqual([(await provider('claudeAgent')).installed, (await provider('antigravity')).enabled], [false, false]);
+    const signIn = await fixture.request('/api/t3/providers/auth/start', 'POST', { provider: 'claudeAgent' });
+    assert.match(signIn.body.error, /Could not start Claude Code sign-in/, 'what a new user got before the app was installed');
+
+    const updated = until('subscribeServerConfig', {}, (value) => value.type === 'providerStatuses' && value.payload.providers.some((entry: Json) => entry.instanceId === 'claudeAgent' && entry.installed));
+    const started = await bounded(rpc.call('provider.install.start', { instanceId: 'claudeAgent' }) as Promise<Json>);
+    assert.equal(started.phase, 'downloading');
+    await until('provider.install.subscribe', { instanceId: 'claudeAgent' }, (value) => value.phase === 'succeeded');
+    await updated;
+    assert.equal((await fixture.request('/api/t3/providers/auth/start', 'POST', { provider: 'claudeAgent' })).body.session.step.kind, 'oauth');
+
+    const { providerInstances } = await bounded(rpc.call('server.getSettings', {}) as Promise<Json>);
+    await bounded(rpc.call('server.updateSettings', { patch: {}, providerInstanceMutation: { operation: 'upsert', instanceId: 'opencode', instance: { ...providerInstances.opencode, enabled: true } } }));
+    assert.equal((await provider('opencode')).enabled, true);
+  } finally { rpc.close(); await fixture.close(); }
+});
+
 });
