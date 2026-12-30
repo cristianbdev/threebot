@@ -17,7 +17,7 @@ import { createReadAloudRoutes, readTimings } from "./routes/read-aloud.mts";
 
 const notFound = () => Object.assign(new Error("method not found"), { code: -32601 });
 /** How Effect RPC reports an unknown tag through server/t3rpc.mts: a defect in the cause. */
-const effectUnknownTag = () => Object.assign(new Error('defect: "Unknown request tag: provider.install.list"'), { cause: [{ _tag: "Die", defect: "Unknown request tag: provider.install.list" }] });
+const effectUnknownTag = () => Object.assign(new Error('defect: "Unknown request tag: server.getHostResources"'), { cause: [{ _tag: "Die", defect: "Unknown request tag: server.getHostResources" }] });
 
 test("method-not-found is recognised in JSON-RPC, Effect RPC and plain words, and nothing else is", () => {
   assert.equal(isMethodNotFound({ code: -32601, message: "x" }), true);
@@ -53,9 +53,6 @@ test("a -32601 is cached: the feature reads unsupported, T3 isn't asked again un
   assert.equal(cache.get("consumeResetCredit"), "unsupported");
   cache.fromDescriptor({ consumeResetCredit: true, guestShare: "yes", routineGateScript: true });
   assert.equal(cache.get("consumeResetCredit"), "unsupported", "a cached refusal outranks a descriptor's claim");
-  // Sign-in doesn't follow the install list: T3 Code 0.1.15 has provider.auth.* without provider.install.list.
-  cache.set("providerInstall", "unsupported");
-  assert.equal(cache.get("providerAuth"), "unknown");
   assert.equal(cache.get("guestShare"), "unknown", "only `true` declares a feature");
   assert.equal(cache.get("routineGateScript"), "unknown", "T3 advertises scheduledTaskGateScripts, not routineGateScript");
   cache.fromDescriptor({ scheduledTaskGateScripts: true });
@@ -71,15 +68,15 @@ test("features({ probe }) asks each probe once, in parallel, and an older T3 jus
   const features = await rpc.features({ probe: true });
   assert.equal(features.mcpGateway, "supported");
   assert.equal(features.hostResources, "supported");
-  assert.equal(features.providerInstall, "unsupported");
-  assert.equal(features.providerAuth, "unknown", "not implied by providerInstall: detected on first use");
+  assert.equal(features.providerUsageLimits, "unsupported");
+  assert.equal(features.providerAuth, "unknown", "no probe: detected on first use");
   assert.equal(features.mcpApps, "supported", "declared by the descriptor");
   assert.equal(features.threadTags, "unknown", "no probe: detected on first use");
   const count = asked.length;
   await rpc.features({ probe: true });
   assert.equal(asked.length, count, "nothing is probed twice while cached");
   // Every call against the older T3 now fails the same quiet way.
-  await assert.rejects(rpc.providerInstall.list(), T3FeatureUnsupportedError);
+  await assert.rejects(rpc.usageLimits(), T3FeatureUnsupportedError);
   assert.equal(asked.length, count);
 });
 
@@ -185,7 +182,7 @@ test("routes: an older T3 gets the CLI fallback for sign-in, a hidden feature fo
   const base = await serve(t, routes.handle);
   const start = await (await post(base, "/api/t3/providers/auth/start", { provider: "claudeAgent" })).json();
   assert.equal(start.supported, false);
-  assert.equal(start.fallback.install, "npm install -g @anthropic-ai/claude-code");
+  assert.equal(start.fallback.install, process.platform === "win32" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash");
   const limits = await (await fetch(base + "/api/t3/usage-limits")).json();
   assert.deepEqual(limits, { supported: false, feature: "providerUsageLimits", limits: null });
   const share = await post(base, "/api/t3/guest-shares", { threadId: "thread-1" });

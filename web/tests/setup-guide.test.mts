@@ -177,7 +177,7 @@ test("buildProviderGuides gives terminal-only sign-in steps on a headless server
   const claude = guides.find((g: any) => g.driver === "claudeAgent");
   assert.equal(claude.steps[1].command, "claude auth login");
   assert.match(claude.steps[1].note, /sign-in link/);
-  assert.match(guides.find((g: any) => g.driver === "antigravity").steps[0].note, /without a desktop/);
+  assert.equal(guides.find((g: any) => g.driver === "antigravity").steps[1].command, "agy login --no-browser");
 });
 
 test("boots into T3 Code setup when needsT3Setup is true and advances after POST /api/setup/t3", async () => {

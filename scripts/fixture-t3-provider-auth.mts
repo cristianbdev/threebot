@@ -1,7 +1,6 @@
 // A synthetic T3 Code 0.1.15 provider sign-in, for tests: no live account, no socket. It answers
 // `provider.auth.*` the way `packages/provider-core/src/server/providerAuthFlow.ts` does (one flow per
-// instance, state as `ProviderAuthState`, interactions published over `provider.auth.subscribe`), and
-// refuses `provider.install.list`, which that T3 doesn't have.
+// instance, state as `ProviderAuthState`, interactions published over `provider.auth.subscribe`).
 import type { T3Call, T3Stream } from "../server/t3-extended-rpc.mts";
 
 export type FakeInteraction =
