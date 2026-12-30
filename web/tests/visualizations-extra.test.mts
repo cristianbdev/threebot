@@ -439,6 +439,20 @@ test("tablePngExport extracts data, sanitizes SVG foreignObject, renders Canvas 
     assert.ok(canvasMock.drawCalls.some((c) => c === "fillText:Metric"));
     assert.ok(canvasMock.drawCalls.some((c) => c === "fillText:42ms"));
 
+    // A right-to-left table keeps its first column on the right, although its direction came from a parent.
+    const rtlBox = document.createElement("div");
+    rtlBox.style.direction = "rtl";
+    const rtlTable = table.cloneNode(true) as HTMLTableElement;
+    rtlTable.querySelector("th")?.removeAttribute("align");
+    rtlBox.append(rtlTable);
+    document.body.append(rtlBox);
+    const rtlData = extractTableData(rtlTable);
+    assert.equal(rtlData.rtl, true);
+    assert.deepEqual(rtlData.alignments, ["right", "right", "center"]);
+    assert.match(buildTableSvgMarkup(rtlTable, theme).svg, /<table[^>]* dir="rtl"/);
+    assert.match(svg, /<table[^>]* dir="ltr"/);
+    rtlBox.remove();
+
     const writes: unknown[] = [];
     class MockClipboardItem {
       items: Record<string, Blob | Promise<Blob>>;

@@ -243,10 +243,10 @@ test("only a table that overflows becomes a focusable group with a visible hint"
 });
 
 test("lists, quotes and tables take their direction from what they hold, and code stays left to right", async () => {
-  // The browser skips children with their own `dir` when it resolves an ancestor's `dir="auto"`, so only these containers may have one.
-  await render("שלום\n\n- פריט\n\n  ```sh\n  cd /home\n  ```\n\n  - תת פריט\n\n1. צעד\n\n> ציטוט\n\n| שם | ערך |\n| --- | --- |\n| א | ב |\n\n### כותרת");
+  // The browser skips children with their own `dir` when it resolves an ancestor's `dir="auto"`, so only these containers, code and bare addresses may have one.
+  await render("שלום\n\n- פריט\n\n  ```sh\n  cd /home\n  ```\n\n  - תת פריט\n\n1. צעד\n\n> ציטוט\n\n| שם | ערך |\n| --- | --- |\n| א | ב |\n\n### כותרת\n\n`npm` מריץ את https://example.com/docs/ ואת [המדריך](https://example.com/a/)");
   assert.deepEqual([...document.querySelectorAll("[dir]")].map((element) => `${element.localName}.${element.getAttribute("dir")}`),
-    ["ul.auto", "div.ltr", "ul.auto", "ol.auto", "blockquote.auto", "div.auto"]);
+    ["ul.auto", "div.ltr", "code.ltr", "ul.auto", "ol.auto", "blockquote.auto", "div.auto", "code.ltr", "a.ltr"]);
   const box = document.querySelector<HTMLElement>(".md-table");
   const scroll = box.querySelector<HTMLElement>(".md-table-scroll");
   Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 300 });

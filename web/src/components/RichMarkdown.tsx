@@ -106,14 +106,14 @@ function MathMarkup({ source, display }: { source: string; display: boolean }) {
         : null,
     [katex, source, display],
   );
-  if (html === null) return <code className="rich-math-literal">{source}</code>;
-  return <span className={display ? "rich-math rich-math-display" : "rich-math"} dangerouslySetInnerHTML={{ __html: html }} />;
+  if (html === null) return <code className="rich-math-literal" dir="ltr">{source}</code>;
+  return <span className={display ? "rich-math rich-math-display" : "rich-math"} dir="ltr" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function RichCode({ node, children, className, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
   if (className?.split(/\s+/).includes("math-inline")) return <MathMarkup source={literalCode(node)} display={false} />;
   return (
-    <code {...props} className={className}>
+    <code {...props} className={className} dir="ltr">
       {children}
     </code>
   );

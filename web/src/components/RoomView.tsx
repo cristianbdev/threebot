@@ -796,6 +796,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
             <textarea
               ref={ta}
               value={text}
+              dir="auto"
               rows={1}
               placeholder={t("rooms.composer.placeholder")}
               aria-label={t("rooms.composer.placeholder")}

@@ -28,6 +28,8 @@ export type ExtractedTableData = {
   headers: string[];
   rows: string[][];
   alignments: TableCellAlign[];
+  /** The table reads right to left, so its first column is on the right. */
+  rtl?: boolean;
 };
 
 export type TablePngOptions = {
@@ -72,15 +74,24 @@ export function resolveTableExportTheme(theme?: Partial<TableExportTheme>): Tabl
   };
 }
 
-function readCellAlign(cell: Element | undefined): TableCellAlign {
-  if (!cell) return "left";
+/** Text whose first letter is Hebrew, Arabic or another right-to-left script, as `unicode-bidi: plaintext` reads it. */
+const RTL_TEXT = /^\P{L}*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
+
+/** The chat sets a table's direction on a parent (`dir="auto"`), which the exported copy leaves behind. */
+function isRightToLeft(tableEl: HTMLTableElement): boolean {
+  const view = tableEl.ownerDocument?.defaultView;
+  return view?.getComputedStyle?.(tableEl)?.direction === "rtl";
+}
+
+function readCellAlign(cell: Element | undefined, start: TableCellAlign): TableCellAlign {
+  if (!cell) return start;
   const attr = cell.getAttribute("align")?.trim().toLowerCase();
   const styleAlign =
     cell instanceof HTMLElement ? cell.style.textAlign.trim().toLowerCase() : "";
   const raw = styleAlign || attr || "";
-  if (raw === "right" || raw === "end") return "right";
-  if (raw === "center") return "center";
-  return "left";
+  if (raw === "right" || raw === "center" || raw === "left") return raw;
+  if (raw === "end") return start === "left" ? "right" : "left";
+  return start;
 }
 
 function cleanCellText(cell: Element): string {
@@ -120,15 +131,16 @@ export function extractTableData(tableEl: HTMLTableElement): ExtractedTableData 
   );
 
   const colCount = Math.max(headers.length, ...rows.map((r) => r.length), 0);
+  const rtl = isRightToLeft(tableEl);
   const alignments: TableCellAlign[] = [];
   for (let col = 0; col < colCount; col++) {
     const sampleCell =
       headerCells[col] ??
       (bodyRows[0] ? Array.from(bodyRows[0].children)[col] : undefined);
-    alignments.push(readCellAlign(sampleCell));
+    alignments.push(readCellAlign(sampleCell, rtl ? "right" : "left"));
   }
 
-  return { headers, rows, alignments };
+  return { headers, rows, alignments, rtl };
 }
 
 function sanitizeClonedTable(tableEl: HTMLTableElement): HTMLTableElement {
@@ -202,6 +214,7 @@ export function buildTableSvgMarkup(
   const { width, height } = estimateTableDimensions(tableEl, data, padding, maxWidth);
 
   const sanitizedTable = sanitizeClonedTable(tableEl);
+  sanitizedTable.setAttribute("dir", data.rtl ? "rtl" : "ltr");
   const xhtmlTable = new XMLSerializer().serializeToString(sanitizedTable);
   const headerBg = blendColor(theme.surface, theme.accent, theme.dark ? 0.14 : 0.08);
   const stripeBg = blendColor(theme.background, theme.surface, 0.45);
@@ -213,8 +226,9 @@ export function buildTableSvgMarkup(
     `.tbl-card{width:100%;height:100%;padding:${padding}px;background:${theme.background};font-family:${safeSans};color:${theme.foreground};-webkit-font-smoothing:antialiased}`,
     `.tbl-frame{border:1px solid ${theme.borderStrong};border-radius:12px;overflow:hidden;background:${theme.surface}}`,
     `table{width:100%;border-collapse:collapse;font-size:13px;line-height:19px;margin:0}`,
-    `thead th{background:${headerBg};color:${theme.foreground};font-weight:600;border-bottom:1px solid ${theme.borderStrong};padding:9px 12px;text-align:left;vertical-align:top}`,
+    `thead th{background:${headerBg};color:${theme.foreground};font-weight:600;border-bottom:1px solid ${theme.borderStrong};padding:9px 12px;text-align:start;vertical-align:top}`,
     `tbody td,tbody th{padding:8px 12px;border-bottom:1px solid ${theme.border};color:${theme.foreground};vertical-align:top;overflow-wrap:break-word}`,
+    `th,td{unicode-bidi:plaintext}`,
     `tbody tr:nth-child(even) td{background:${stripeBg}}`,
     `tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}`,
     `code{font-family:${safeMono};font-size:0.92em;background:${theme.elevated};padding:1px 4px;border-radius:4px}`,
@@ -397,17 +411,19 @@ export async function renderTableToCanvasFallback(
     ctx.fillStyle = theme.foreground;
     ctx.font = `${bold ? "600 " : ""}${fontSize}px ${theme.fontSans}`;
     ctx.textBaseline = "top";
-    let x = frameX;
+    let x = data.rtl ? frameX + frameW : frameX;
     for (let c = 0; c < colCount; c++) {
       const colW = colWidths[c];
-      const align = data.alignments[c] ?? "left";
+      if (data.rtl) x -= colW;
+      const align = data.alignments[c] ?? (data.rtl ? "right" : "left");
       ctx.textAlign = align;
       const textX =
         align === "right" ? x + colW - cellPadX : align === "center" ? x + colW / 2 : x + cellPadX;
+      ctx.direction = RTL_TEXT.test(laidOut.wrapped[c].join(" ")) ? "rtl" : "ltr";
       laidOut.wrapped[c].forEach((line, lineIdx) => {
         ctx.fillText(line, textX, y + cellPadY + lineIdx * lineHeight);
       });
-      x += colW;
+      if (!data.rtl) x += colW;
     }
     if (borderColor) {
       ctx.strokeStyle = borderColor;

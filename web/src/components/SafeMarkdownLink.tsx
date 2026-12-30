@@ -7,9 +7,14 @@ export function threadLinkLabel(children: ReactNode): ReactNode {
   return typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children;
 }
 
+/** An address shown as it is reads left to right, so its last "/" stays at its end inside a right-to-left sentence. */
+export function addressDirection(text: ReactNode): "ltr" | undefined {
+  return typeof text === "string" && /^(?:https?:\/\/|www\.)\S+$/i.test(text) ? "ltr" : undefined;
+}
+
 /** A web or mail address opening in a new tab, drawn as a link (`.md-link`) so it never reads as plain text. */
 export function ExternalMarkdownLink({ href, children }: { href: string; children?: ReactNode }) {
-  return <a className="md-link" href={href} target="_blank" rel={EXTERNAL_LINK_REL}>{children}</a>;
+  return <a className="md-link" href={href} target="_blank" rel={EXTERNAL_LINK_REL} dir={addressDirection(children)}>{children}</a>;
 }
 
 /**
