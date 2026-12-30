@@ -305,3 +305,14 @@ test("server secret masker collects env, Vault, and token files and supports sin
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("long text full of secrets is masked in one read, not one per secret", () => {
+  const count = 20_000;
+  const at = performance.now();
+  const masked = maskText("AKIAIOSFODNN7EXAMPLE ".repeat(count));
+  const took = performance.now() - at;
+  assert.equal(masked.match(/AKIA/g), null);
+  assert.equal(masked.trim().split(" ").length, count);
+  // About 20 ms here. Searching the text again for every secret took 17 seconds.
+  assert.ok(took < 3_000, `took ${Math.round(took)} ms`);
+});
