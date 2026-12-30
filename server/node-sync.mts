@@ -1671,7 +1671,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     // Concurrent writes on two machines may land in the same millisecond: break ties deterministically so peers converge.
     if (
       incoming.mtimeMs === local.mtimeMs
-      && (local.path === ".botapp/rooms.json" || local.path === ".botapp/projects.json" || local.path === ".botapp/main-bot.json")
+      && (local.path === ".botapp/rooms.json" || local.path === ".botapp/projects.json" || local.path === ".botapp/main-bot.json" || local.path === "vault.enc")
     ) {
       return incoming.sha256 > local.sha256;
     }

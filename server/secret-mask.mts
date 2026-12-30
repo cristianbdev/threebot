@@ -134,43 +134,72 @@ export interface CollectVaultSecretsOptions {
   ignoreErrors?: boolean;
 }
 
-const SECRET_FIELD = /pass|pwd|secret|token|key|pin$|code|credential|auth|seed|phrase|salt/i;
+const SECRET_WORD = /^(?:pass\w*|pwd|pw|\w*secrets?|\w*tokens?|\w*keys?|pins?|codes?|credentials?|auth|seeds?|\w*phrases?|mnemonic|salt)$/;
+const isSecretField = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z]+/).some((word) => SECRET_WORD.test(word));
 const PUBLIC_FIELD = /(?:ur[il]|_id|email|host|name|type|algorithm|created|modified|expires?|updated|date|time|_at)$/i;
-/** A web address without a password in it, or a time: in many texts, and secret in none. */
-const PUBLIC_VALUE = /^(?:https?:\/\/[^@\s?#]*|\d{4}-\d\d-\d\d[T\d:.,+Z-]*)$/;
+/** KEY_FILE, AUTH_PROVIDER, token_type: about a secret, not one. */
+const LABEL_FIELD = /(?:type|algorithm|provider|file|path|country)$/i;
+/** A web address or a time: in many texts, and secret in none. A secret inside an address counts on its own. */
+const PUBLIC_VALUE = /^(?:[a-z][a-z0-9+.-]*:\/\/\S*|\d{4}-\d\d-\d\d[T\d:.,+Z-]*|undefined)$/i;
+const mixed = (text: string) => /[0-9]/.test(text) && /[A-Za-z]/.test(text);
 
 /**
  * A saved value and the parts of it that give it away alone. A key file (JSON, PEM, env) is rarely shown whole:
  * a command prints one field or some of its lines. A field named like a secret counts from 8 characters, other
- * lines from 12, other fields and words only when they mix letters and digits.
+ * lines from 12 or when they mix letters and digits, other fields only when they do both.
  */
 export function secretForms(value: string): string[] {
   const forms = new Set<string>();
-  const add = (part: string, min: number, mixed: boolean) => {
-    if (part.length >= min && !PUBLIC_VALUE.test(part) && (!mixed || (/[0-9]/.test(part) && /[A-Za-z]/.test(part)))) forms.add(part);
+  const add = (part: string, min: number) => { if (part.length >= min && !PUBLIC_VALUE.test(part)) forms.add(part); };
+  /** A password in an address (postgres://user:pass@host) and a long random part of its path (a webhook). */
+  const address = (text: string) => {
+    for (const [, rest] of text.matchAll(/:\/\/([^\s"'<>]+)/g)) {
+      const at = rest.split("/")[0].lastIndexOf("@");
+      const login = at < 0 ? "" : rest.slice(0, at);
+      if (login.includes(":")) add(login.slice(login.indexOf(":") + 1), 8);
+      for (const part of rest.slice(at + 1).split(/[/?#&=]/).slice(1)) if (mixed(part)) add(part, 16);
+    }
   };
   const field = (name: string, text: string) => {
-    const secret = SECRET_FIELD.test(name);
-    if (!secret && PUBLIC_FIELD.test(name)) return;
-    for (const spelling of [text, escaped.get(text) ?? ""]) for (const line of spelling.split(/[\r\n]+/)) add(line.trim(), secret ? 8 : 12, !secret);
+    address(text);
+    const about = isSecretField(name), secret = about && !LABEL_FIELD.test(name);
+    if (!about && PUBLIC_FIELD.test(name)) return;
+    for (const spelling of [text, escaped.get(text) ?? ""]) {
+      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || mixed(line)) add(line, secret ? 8 : 12);
+    }
   };
-  let json = false;
   // JSON may spell a value with escapes, and either spelling can be printed.
   const escaped = new Map<string, string>();
+  /** What sits in a field named like a secret is one, however deep: {"password":{"value":…}}, {"codes":[…]}. */
+  const walk = (name: string, node: unknown): void => {
+    if (typeof node === "string" || typeof node === "number") field(name, String(node));
+    else if (Array.isArray(node)) for (const item of node) walk(name, item);
+    else if (node && typeof node === "object") for (const [key, child] of Object.entries(node)) walk(isSecretField(name) ? `${name}_${key}` : key, child);
+  };
+  let json: unknown;
   try {
-    JSON.parse(value);
-    for (const text of value.match(/"(?:[^"\\]|\\.)*"/g) ?? []) if (text.includes("\\")) escaped.set(JSON.parse(text), text.slice(1, -1));
-    JSON.parse(value, (name, leaf) => { if (typeof leaf === "string") { json = true; field(name, leaf); } return leaf; });
+    json = JSON.parse(value);
+    if (json && typeof json === "object") {
+      for (const text of value.match(/"(?:[^"\\]|\\.)*"/g) ?? []) if (text.includes("\\")) escaped.set(JSON.parse(text), text.slice(1, -1));
+      walk("", json);
+    } else if (typeof json === "string") field("password", json);
   } catch { /* not JSON */ }
-  if (!json && /[\r\n=:]/.test(value)) {
-    for (const line of value.split(/[\r\n]+/).map((text) => text.trim())) {
-      if (!line || line.startsWith("#") || line.startsWith("-----")) continue;
+  if (!(json && typeof json === "object") && /[\r\n=:]|\s/.test(value)) {
+    for (const raw of value.split(/[\r\n]+/)) {
+      const line = raw.trim().replace(/^-\s+/, "");
+      // Comments, PEM headers and the name above a list aren't secret.
+      if (!line || /^(?:#|-----)/.test(line) || /^[\w. -]+:$/.test(line)) continue;
+      address(line);
+      // .netrc: machine example.com login sam password …
+      for (const [, word] of line.matchAll(/\b(?:password|passwd|token|secret)\s+(\S+)/gi)) add(word, 8);
       const named = /^(?:export\s+)?["']?([\w.-]+)["']?\s*(=|:)(\s*)(.+)$/.exec(line);
       // Base64 padding isn't a field, and neither is an address.
-      if (!named || /^=*$/.test(named[4]) || named[4].startsWith("//")) { add(line, 12, false); continue; }
-      const text = named[4].replace(/^(["'])(.*)\1[,;]?$/, "$2").replace(/[,;]$/, "");
-      // "admin:password" is a sign-in, whatever the name.
-      field(named[2] === ":" && !named[3] && !PUBLIC_FIELD.test(named[1]) ? "password" : named[1], text);
+      if (!named || /^=*$/.test(named[4]) || named[4].startsWith("//")) { add(line, mixed(line) ? 8 : 12); continue; }
+      const bare = (text: string) => text.replace(/^(["'])(.*)\1[,;]?$/, "$2").replace(/[,;]$/, "");
+      // "sam:password" and .pgpass's host:port:db:user:password are sign-ins, whatever the first part is called.
+      const signIn = named[2] === ":" && !named[3];
+      const name = signIn && !PUBLIC_FIELD.test(named[1]) ? "password" : named[1];
+      for (const text of [bare(named[4]), bare(named[4].replace(/\s+#.*$/, "")), ...(signIn ? [named[4].slice(named[4].lastIndexOf(":") + 1)] : [])]) field(name, text);
     }
   }
   // A long file is known by its lines: whole, dozens of them would make each search slow.

@@ -8,7 +8,7 @@
 //
 // Never log or return passwords from here except through get(id, {reveal:true}), exportCsv() and exportApple().
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 
 const FORMAT = "bot-vault";
@@ -539,6 +539,8 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   // Our vault file from just before a sync replaces it, until its generated entries are in the new one. Survives a crash.
   const beforeSync = `${file}.before-sync`;
   let restored = false;
+  /** beforeSync is there but can't be read (another key, a disk hiccup): never deleted or overwritten. */
+  let stuck = false;
 
   function summaryOf(state: VaultSourceState): SourceSummary | null {
     const source = state.onepassword;
@@ -555,7 +557,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   }
 
   function forget() {
-    items = null; sources = {}; apple = readApple(null); gone = []; key = null; restored = false;
+    items = null; sources = {}; apple = readApple(null); gone = []; key = null; restored = false; stuck = false;
     loading = null;
     epoch++;
   }
@@ -586,14 +588,16 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     }
     const payload = decrypt(opened, envelope);
     const saved: VaultItem[] = Array.isArray(payload.items) ? payload.items : [];
-    // Unreadable (another key): it stays there, and nothing else is lost.
-    const ours = await fs.readFile(beforeSync, "utf8").then((text) => decrypt(opened, JSON.parse(text))).catch(() => null);
+    let ours: VaultPayload | null = null, unreadable = false;
+    try { ours = decrypt(opened, JSON.parse(await fs.readFile(beforeSync, "utf8"))); }
+    catch (error) { unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT"; }
     const theirs = { items: saved, gone: readGone(payload.gone) };
     const kept = Array.isArray(ours?.items) ? mergeSynced(theirs, { items: ours.items, gone: readGone(ours.gone) }) : { ...theirs, changed: false };
     if (epoch !== at) return;
     key = opened;
     items = kept.items;
     restored = kept.changed;
+    stuck = unreadable;
     sources = readSources(payload.sources);
     apple = readApple(payload.apple);
     gone = kept.gone;
@@ -890,22 +894,30 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     applySynced(write: () => Promise<boolean>): Promise<{ applied: boolean; restored: boolean }> {
       const run = queue.then(async () => {
         const ours = await load().catch(() => null);
+        // Dated just after the file it completes, however the clocks run: "now" would also beat what the other
+        // machine saved while that file was on its way, a login of the owner's perhaps.
+        const complete = async (all: VaultItem[]) => {
+          const arrived = (await fs.stat(file)).mtimeMs;
+          await save(all, sources, apple);
+          await fs.utimes(file, new Date(), (Math.floor(arrived) + 1.5) / 1000);
+        };
         // An interrupted sync left entries only in memory and in beforeSync, which is about to be written again.
         let kept = Boolean(ours && restored);
-        if (ours && restored) await save(ours, sources, apple);
+        if (ours && restored) await complete(ours);
         const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated)));
+        if (stuck) await fs.rename(beforeSync, `${beforeSync}.${randomBytes(4).toString("hex")}`);
         if (guarded) await fs.copyFile(file, beforeSync);
+        // Our vault can't be opened right now: keep it as it is, unless an earlier one is waiting there.
+        else if (!ours) await fs.copyFile(file, beforeSync, constants.COPYFILE_EXCL).catch((error) => { if (!["EEXIST", "ENOENT"].includes(error.code)) throw error; });
+        if (guarded || !ours) for (const target of [beforeSync, path.dirname(file)]) await flush(target);
         let applied = false, failure: unknown;
         try { applied = await write(); } catch (error) { failure = error ?? new Error("The sync failed."); }
         if (applied || failure) { forget(); sourceRevision++; }
         const now = await load().catch(() => null);
         if (now && restored) {
-          const arrived = (await fs.stat(file)).mtimeMs;
-          await save(now, sources, apple);
-          // The newest file wins, so this one must be newer than what it completes, even if that machine's clock is ahead.
-          if ((await fs.stat(file)).mtimeMs < arrived + 1) await fs.utimes(file, new Date(), (Math.floor(arrived) + 1.5) / 1000);
+          await complete(now);
           kept = true;
-        } else if (now && guarded) await fs.rm(beforeSync, { force: true });
+        } else if (now && !stuck && (guarded || !ours)) await fs.rm(beforeSync, { force: true });
         if (failure) throw failure;
         return { applied, restored: kept };
       });

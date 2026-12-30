@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { MAX_BOT_SECRET_BYTES, readBotSecretFile } from "./bot-secret-file.mts";
-import { createGatewaySecretMasker } from "./secret-mask.mts";
+import { createGatewaySecretMasker, secretForms } from "./secret-mask.mts";
 import { createVault } from "./vault.mts";
 import { createBotTools, type BotRef, type McpAuth, type ToolResult } from "./vault-mcp.mts";
 
@@ -325,6 +325,13 @@ test("a key survives an interrupted sync, edits on another machine and a clock t
   const dated = async () => { await copyFile(peerFile, s.paths.file); await utimes(s.paths.file, ahead / 1000, ahead / 1000); return true; };
   assert.equal((await s.vault.applySynced(dated)).restored, true);
   assert.ok((await stat(s.paths.file)).mtimeMs > ahead);
+  // One dated earlier: completed, it must not look newer than a login saved there while it was on its way.
+  await copyFile(peerFile, path.join(s.dir, "early.enc"));
+  await s.save({ botFile: await s.write("fourth-key-1"), title: "Fourth" });
+  const early = Date.now() - 60_000;
+  assert.equal((await s.vault.applySynced(async () => { await copyFile(path.join(s.dir, "early.enc"), s.paths.file); await utimes(s.paths.file, early / 1000, early / 1000); return true; })).restored, true);
+  const dateNow = (await stat(s.paths.file)).mtimeMs;
+  assert.ok(dateNow > early && dateNow < early + 100, `${dateNow - early}`);
 
   // A crash after another file landed, then a second sync, one refused and one that breaks: the key is still there.
   const stale = path.join(s.dir, "stale.enc");
@@ -336,6 +343,34 @@ test("a key survives an interrupted sync, edits on another machine and a clock t
     assert.ok((await passwords(createVault(s.paths))).includes("third-key-1"));
     assert.equal(await exists(`${s.paths.file}.before-sync`), false);
   }
+});
+
+test("a sync that arrives while the vault can't be opened keeps its generated secrets for later", async (t) => {
+  const s = await setup(t);
+  const peerFile = path.join(s.dir, "peer.enc");
+  await s.vault.create({ type: "contact", name: "Sam" });
+  await copyFile(s.paths.file, peerFile);
+  const id = (await s.save({ botFile: await s.write(), title: "Key" })).out.loginId;
+  const arrive = async () => { await copyFile(peerFile, s.paths.file); return true; };
+  const away = `${s.paths.keyFile}.away`;
+  await rename(s.paths.keyFile, away);
+  const locked = createVault(s.paths);
+  await locked.applySynced(arrive);
+  await locked.applySynced(arrive); // The first copy isn't overwritten by the file that lacks the key.
+  await rename(away, s.paths.keyFile);
+  assert.equal(await s.value(id), SECRET);
+
+  // The copy kept from before the sync can't be read for a moment: it isn't deleted either.
+  const vault = createVault(s.paths);
+  await vault.create({ type: "contact", name: "Ada" });
+  const original = fs.readFile;
+  const mock = t.mock.method(fs, "readFile", async (...args: Parameters<typeof fs.readFile>) => {
+    if (String(args[0]).endsWith(".before-sync")) throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    return original.apply(fs, args);
+  });
+  await vault.applySynced(arrive);
+  mock.mock.restore();
+  assert.equal(await s.value(id), SECRET);
 });
 
 test("a generated secret the owner removed stays removed on every machine", async (t) => {
@@ -404,6 +439,18 @@ test("masking knows a key file's parts, and a slow earlier refresh can't drop a 
   await s.save({ botFile: await s.write(JSON.stringify(google)), title: "google" });
   await s.save({ botFile: await s.write("PASSPHRASE=correct-horse-staple\nURL=https://db.example.com/x1\nadmin:lettersonly\n482913574620183745\nabandon ability able about above\n"), title: "mixed" });
   await masker.refresh();
+  const shapes: Record<string, string[]> = {
+    "DATABASE_URL=postgres://app:plainletters@db.example.com/app\nWEBHOOK_URL=https://hooks.example.com/T01/x9y8z7w6v5u4t3s2r1\n": ["plainletters", "x9y8z7w6v5u4t3s2r1"],
+    '{"recovery_codes":["a1b2c-3d4e5","f6g7h-8i9j0"],"password":{"value":"onlyletters"},"pin":84736251}': ["a1b2c-3d4e5", "f6g7h-8i9j0", "onlyletters", "84736251"],
+    'PASSWORD="quotedletters" # rotated\n': ["quotedletters"],
+    "codes:\n  - k1l2m-3n4o5\n  - p6q7r-8s9t0\n": ["k1l2m-3n4o5", "p6q7r-8s9t0"],
+    "machine db.example.com login sam password netrcletters": ["netrcletters"],
+    "db.example.com:5432:app:sam:pgpassletters": ["pgpassletters"],
+    '"barestringletters"': ["barestringletters"],
+  };
+  for (const [content, parts] of Object.entries(shapes)) for (const part of parts) assert.ok(secretForms(content).includes(part), `${part} in ${secretForms(content)}`);
+  assert.deepEqual(secretForms("KEY_FILE=/etc/ssl/private\nAUTH_PROVIDER=cloudflare\nDEBUG_TOKEN=undefined\nTOKEN=Zk39fjKQ02jfkQ9slP\n").filter((form) => !form.includes("\n")), ["Zk39fjKQ02jfkQ9slP"]);
+  assert.deepEqual(secretForms('{"author":"Threebot","codename":"Something"}').filter((form) => !form.startsWith("{")), []);
   for (const text of ["https://oauth2.googleapis.com/token", "sample-project-1234", "https://db.example.com/x1", "service_account"]) assert.equal(masker.maskText(text), text);
   for (const part of ["correcthorsebattery", "correct-horse-staple", "lettersonly", "482913574620183745", "abandon ability able about above", "Zk39fjKQ02jfkQ9slP", "Tr0ub4dor&3-horse", "Tr0ub4dor\\u00263-horse"]) assert.ok(!masker.maskText(`it is ${part} ok`).includes(part), part);
   assert.equal(masker.maskText('"created": "2026-12-30", "kdf": null'), '"created": "2026-12-30", "kdf": null');
