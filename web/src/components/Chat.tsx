@@ -12,7 +12,8 @@ import { DevServerPill } from "./DevServers";
 import { ComputerReturnButton } from "./ComputerDock";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { MessageReviews, ReviewCards } from "./MessageReviews";
-import { keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { hostLinkAddress, keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { HostPathLink } from "./HostPathLink";
 import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
@@ -22,7 +23,10 @@ import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
-import { OpenTasksBar, openTasksSaveSignature } from "./OpenTasksBar";
+import { OpenTasksBar, openTasksSaveSignature, type OpenTasksBarProps } from "./OpenTasksBar";
+import { mainThreadKeys } from "../lib/botThreads";
+import { nextMove } from "../lib/nextMove";
+import { shellPendingRequestIds } from "../lib/workOverview";
 import { outboxSnapshot, subscribeOutbox } from "../lib/outbox";
 import { ChatBanners } from "./ChatBanners";
 import { MessageImages } from "./ImageViewer";
@@ -244,6 +248,33 @@ const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan, inTranscript }
     </RetryableCard>
   );
 });
+
+/** The open-tasks card, told who acts next. A page that isn't live can't say, so it doesn't. */
+function ChatOpenTasks({ bot, threadId, items, topics, helping, ...props }: Omit<OpenTasksBarProps, "botSlug" | "botName" | "move"> & { bot: Bot; threadId: string; items: TurnItem[]; topics: ReadonlySet<string>; /** The activity line shows a helper at work. */ helping: boolean }) {
+  const { working, offline } = props;
+  const work = useRuntimeWork(threadId);
+  const asked = useApp((s) => shellPendingRequestIds(shellWithCard(s, threadId)).length > 0);
+  const askedElsewhere = useApp((s) => [...topics].some((key) => shellPendingRequestIds(shellWithCard(s, key)).length > 0));
+  const threads = useApp((s) => s.threads);
+  const tasks = useApp((s) => s.tasks);
+  const bots = useApp((s) => s.bots);
+  const machines = useApp((s) => s.threadGroups);
+  const data = useApp((s) => s.threadData[threadId]);
+  const live = !offline && data?.loaded === true && !data.stale && !data.loadError && !data.streamClosed;
+  const background = helping || (work.loaded && work.background);
+  const groups = useMemo(() => ({ machines, mains: mainThreadKeys(bots) }), [machines, bots]);
+  const [due, setDue] = useState(0);
+  const move = useMemo(() => live ? nextMove({ bot, asked, askedElsewhere, working, background, topics, threads, items, subagents: data?.subagents, groups, tasks }) : null,
+    [live, bot, asked, askedElsewhere, working, background, topics, threads, items, data?.subagents, groups, tasks, due]);
+  // A routine whose time has come is not what happens next any more, even when T3 skipped it and sends nothing.
+  const at = move?.by === "routine" ? Date.parse(move.at) : null;
+  useEffect(() => {
+    if (at === null) return;
+    const timer = window.setTimeout(() => setDue((count) => count + 1), Math.min(Math.max(at - Date.now(), 0) + 1_000, 2 ** 31 - 1));
+    return () => window.clearTimeout(timer);
+  }, [at, due]);
+  return <OpenTasksBar {...props} botSlug={bot.slug} botName={bot.name} move={move} />;
+}
 
 export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded = false, suppressEntryFocus }: { bot: Bot; threadId?: string | null; onBack?: () => void; embedded?: boolean; suppressEntryFocus?: () => boolean }) {
   const t = useT();
@@ -797,8 +828,12 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       {threadId && !embedded && <SideChatPill bot={bot} parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} onFail={() => { toast(t("chat.needsConnection")); setVoiceChat(false); }} />}
       {threadId && !embedded && !isChild && !archived && (
-        <OpenTasksBar
-          botSlug={bot.slug}
+        <ChatOpenTasks
+          bot={bot}
+          threadId={threadId}
+          items={items}
+          topics={topicKeys}
+          helping={Boolean(activity?.helpers.length)}
           working={working}
           offline={offline}
           queued={hasQueuedOutbox}
@@ -1162,11 +1197,11 @@ const MessageContent = memo(function MessageContent({ text, isAnimating = false 
   // Bot polling replaces objects even when names have not changed. Markdown
   // parsing depends on those names, not on labels, run status or timestamps.
   const referencesKey = JSON.stringify(Object.values(bots).map((b) => ({ slug: b.slug, name: b.name })));
-  // A workspace path stays as written for a link or a picture; a host path elsewhere only for a picture, video or sound
-  // (`keepsLocalImageSrc`), never for a link.
+  // A workspace path stays as written for a link or a picture; a host path elsewhere for a picture, video or sound
+  // (`keepsLocalImageSrc`), and for a link only so `MessageLink` can show it as text to copy, never as an address to open.
   const urlTransform = useCallback<UrlTransform>(
     (url, key, node) =>
-      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || keepsLocalImageSrc(url, key, node?.tagName)
+      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || keepsLocalImageSrc(url, key, node?.tagName) || (key === "href" && node?.tagName === "a" && hostLinkAddress(url))
         ? url
         : defaultUrlTransform(url),
     [workspace],
@@ -1233,6 +1268,8 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (boardItem) return <BoardItemChip id={boardItem}>{children}</BoardItemChip>;
   const path = href && workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
   if (path && workspace) return <button className="text-left underline" onClick={() => workspace.openFile(path, { itemId: workspace.itemId })}>{children}</button>;
+  const hostAddress = href ? hostLinkAddress(href) : null;
+  if (hostAddress) return <HostPathLink address={hostAddress}>{children}</HostPathLink>;
   // Unresolved local paths must never become browser URLs pointing at host files, and only a safe web or
   // mail address (no `javascript:`, no credentials hiding the host) opens in a new tab.
   const external = href ? safeExternalHref(href) : null;

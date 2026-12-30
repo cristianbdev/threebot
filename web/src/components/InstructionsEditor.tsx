@@ -4,6 +4,7 @@ import { Modal, Pill } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import type { Bot } from "../lib/types";
 import type { InstructionFile } from "../lib/instructions";
+import { useFormat, useT } from "../i18n";
 
 type View = "write" | "preview";
 
@@ -40,6 +41,8 @@ export function InstructionsEditor({
   onCancel: () => void;
   onKeepEditing: () => void;
 }) {
+  const t = useT();
+  const format = useFormat();
   const [view, setView] = useState<View>("write");
   const editor = useRef<HTMLTextAreaElement>(null);
   // Open with the cursor after the existing text, where an addition usually goes.
@@ -50,35 +53,35 @@ export function InstructionsEditor({
 
   return <Modal
     onClose={onRequestClose}
-    title={<span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">Editing instructions</span><span className="truncate text-[12px] font-normal text-muted">· {bot.name}</span></span>}
+    title={<span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{t("bots.instructions.editorTitle")}</span><span className="truncate text-[12px] font-normal text-muted">· {bot.name}</span></span>}
     className="instructions-editor"
   >
     <div className="instructions-editor-shell" data-view={view}>
       <div className="instructions-editor-toolbar">
         <span className="instructions-editor-toolbar-title">{file.path}</span>
-        <div className="instructions-editor-view" role="group" aria-label="Editor view">
-          <button type="button" aria-pressed={view === "write"} onClick={() => { setView("write"); editor.current?.focus(); }}>Write</button>
-          <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>Preview</button>
+        <div className="instructions-editor-view" role="group" aria-label={t("bots.instructions.editorViewAria")}>
+          <button type="button" aria-pressed={view === "write"} onClick={() => { setView("write"); editor.current?.focus(); }}>{t("bots.instructions.write")}</button>
+          <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>{t("bots.instructions.preview")}</button>
         </div>
-        <span className="instructions-editor-shortcut">Ctrl/⌘S to save</span>
+        <span className="instructions-editor-shortcut">{t("bots.instructions.shortcutHint")}</span>
       </div>
 
       <div className="instructions-editor-grid">
-        <section className="instructions-editor-pane instructions-editor-write" aria-label="Markdown editor">
+        <section className="instructions-editor-pane instructions-editor-write" aria-label={t("bots.instructions.markdownEditorAria")}>
           <div className="instructions-editor-pane-head">
             <span>Markdown</span>
-            <span>{draft.length.toLocaleString()} / {file.maxChars.toLocaleString()}</span>
+            <span>{format.formatNumber(draft.length)} / {format.formatNumber(file.maxChars)}</span>
           </div>
           <textarea
             ref={editor}
-            aria-label="Edit instructions"
+            aria-label={t("bots.instructions.editAria")}
             aria-describedby="instructions-editor-hint"
             className="instructions-editor-textarea"
             value={draft}
             readOnly={saving}
             autoFocus
             spellCheck
-            placeholder="Say what this Bot is for, what it owns, and how it should work."
+            placeholder={t("bots.instructions.editorPlaceholder")}
             onChange={(event) => onDraft(event.target.value)}
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "Enter")) {
@@ -89,52 +92,52 @@ export function InstructionsEditor({
           />
         </section>
 
-        <section className="instructions-editor-pane instructions-editor-preview" aria-label="Preview">
+        <section className="instructions-editor-pane instructions-editor-preview" aria-label={t("bots.instructions.preview")}>
           <div className="instructions-editor-pane-head">
-            <span>Preview</span>
-            <span>How {bot.name} reads it</span>
+            <span>{t("bots.instructions.preview")}</span>
+            <span>{t("bots.instructions.previewSubtitle", { bot: bot.name })}</span>
           </div>
           <div className="instructions-editor-preview-body memory-view md">
             {draft.trim()
               ? <RichMarkdown>{draft}</RichMarkdown>
-              : <p className="text-[13px] text-muted">Nothing yet. The preview appears as you write.</p>}
+              : <p className="text-[13px] text-muted">{t("bots.instructions.previewEmpty")}</p>}
           </div>
         </section>
       </div>
 
       <p id="instructions-editor-hint" className="instructions-editor-hint">
-        <ShieldCheck size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
+        <ShieldCheck size={12} aria-hidden="true" /> {t("bots.instructions.vaultHint")}
       </p>
 
-      {error && <p role="alert" className="instructions-editor-alert text-danger">Couldn't refresh instructions: {error}</p>}
+      {error && <p role="alert" className="instructions-editor-alert text-danger">{t("bots.instructions.refreshErrorInline", { error })}</p>}
       {lengthError && <p role="alert" className="instructions-editor-alert text-danger">{lengthError}</p>}
       {sizeNote && !tooLong && <p className="instructions-editor-alert instructions-editor-size text-attention"><TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />{sizeNote}</p>}
 
       {conflict && <div role="alert" className="instructions-editor-conflict">
-        These instructions changed while you were editing, maybe by {bot.name} or in another tab.
+        {t("bots.instructions.conflictNotice", { bot: bot.name })}
         <div className="mt-2 flex flex-wrap gap-2">
-          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" disabled={saving} onClick={onOverwrite}>Save mine over it</Pill>
-          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" disabled={saving} onClick={onUseTheirs}>Load theirs</Pill>
+          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" disabled={saving} onClick={onOverwrite}>{t("bots.instructions.saveMine")}</Pill>
+          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" disabled={saving} onClick={onUseTheirs}>{t("bots.instructions.loadTheirs")}</Pill>
         </div>
       </div>}
 
-      {confirmDiscard && <div role="alertdialog" aria-label="Discard changes?" className="instructions-editor-confirm">
-        <span>Discard unsaved changes?</span>
+      {confirmDiscard && <div role="alertdialog" aria-label={t("common.discardChanges")} className="instructions-editor-confirm">
+        <span>{t("bots.instructions.discardUnsaved")}</span>
         <div className="ml-auto flex shrink-0 gap-2">
-          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" autoFocus onClick={onKeepEditing}>Keep editing</Pill>
-          <Pill variant="danger" className="h-9 px-3 text-[12.5px]" onClick={onCancel}>Discard</Pill>
+          <Pill variant="soft" className="h-9 px-3 text-[12.5px]" autoFocus onClick={onKeepEditing}>{t("common.keepEditing")}</Pill>
+          <Pill variant="danger" className="h-9 px-3 text-[12.5px]" onClick={onCancel}>{t("common.discard")}</Pill>
         </div>
       </div>}
 
       <div className="instructions-editor-footer">
         <div className="instructions-editor-meta">
-          <span>{draft.length.toLocaleString()} / {file.maxChars.toLocaleString()} characters</span>
+          <span>{t("bots.instructions.charCount", { count: format.formatNumber(draft.length), max: format.formatNumber(file.maxChars) })}</span>
           <span aria-hidden="true">·</span>
-          <span className={overWarn ? "text-attention" : undefined}>{formatBytes(totalBytes)} total{file.maxTotalBytes !== null ? ` / ${formatBytes(file.maxTotalBytes)} max` : ""}</span>
+          <span className={overWarn ? "text-attention" : undefined}>{file.maxTotalBytes !== null ? t("bots.instructions.byteCount", { total: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) }) : t("bots.instructions.byteCountNoMax", { total: formatBytes(totalBytes) })}</span>
         </div>
         <div className="instructions-editor-actions">
-          <Pill variant="soft" className="instructions-editor-cancel" onClick={onRequestClose}>Cancel</Pill>
-          <Pill className="instructions-editor-save" disabled={saving || tooLong || unchanged || Boolean(conflict)} onClick={onSave}>{saving ? "Saving…" : "Save"}</Pill>
+          <Pill variant="soft" className="instructions-editor-cancel" onClick={onRequestClose}>{t("common.cancel")}</Pill>
+          <Pill className="instructions-editor-save" disabled={saving || tooLong || unchanged || Boolean(conflict)} onClick={onSave}>{saving ? t("common.saving") : t("common.save")}</Pill>
         </div>
       </div>
     </div>

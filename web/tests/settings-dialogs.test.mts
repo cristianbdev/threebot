@@ -49,6 +49,8 @@ const bundle = await buildOnce({
       export { AvatarDialog } from ${JSON.stringify(`${src}components/Details.tsx`)};
       export { Avatar } from ${JSON.stringify(`${src}components/Avatar.tsx`)};
       export { Modal } from ${JSON.stringify(`${src}components/ui.tsx`)};
+      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
+      export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { keepFullscreen } from ${JSON.stringify(`${src}lib/fullscreen.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { forgetPetdexManifest } from ${JSON.stringify(`${src}lib/petdex.ts`)};` : undefined }],
@@ -59,7 +61,7 @@ assert.ok(entry);
 const testDir = await mkdtemp(join(tmpdir(), "bot-settings-tests-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { parseVaultCsv, parseCsv, createElement: h, act, useState, createRoot, SettingsDialog, t3, AvatarPicker, NewBotDialog, RenameBotDialog, AvatarEditorDialog, AvatarDialog, Avatar, Modal, useApp, createCharacter, AvatarPlayer, Sidebar, keepFullscreen, forgetPetdexManifest } = await import(pathToFileURL(testEntry).href);
+const { parseVaultCsv, parseCsv, createElement: h, act, useState, createRoot, SettingsDialog, t3, AvatarPicker, NewBotDialog, RenameBotDialog, AvatarEditorDialog, AvatarDialog, Avatar, Modal, I18nProvider, zhCN, useApp, createCharacter, AvatarPlayer, Sidebar, keepFullscreen, forgetPetdexManifest } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 let root, host, requests, settings, handleRequest, cardRules;
 beforeEach(() => {
@@ -2039,4 +2041,17 @@ test("Vault collects new accounts for Apple Passwords, preserves confirmation ac
     window.HTMLAnchorElement.prototype.click = original;
     window.sessionStorage.removeItem("bot.vault.apple.downloaded");
   }
+});
+
+test("the avatar editor renders in zh-CN", async () => {
+  await render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(AvatarEditorDialog, { initial: { shape: "ball", color: "teal" }, onSave: async () => {}, onClose: () => {} })));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.match(document.body.textContent ?? "", /头像/);
+  assert.ok(labeled("蓝色"));
+  assert.ok(labeled("T3 头像"));
+  assert.match(document.body.textContent ?? "", /形状/);
+  await click(button("上传"));
+  assert.match(document.body.textContent ?? "", /拖放或粘贴图片到此处/);
+  assert.ok(button("浏览文件"));
+  assert.match(document.body.textContent ?? "", /支持 25 MB 以内的图片/);
 });

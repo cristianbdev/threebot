@@ -50,7 +50,7 @@ try {
   await writeFile(file, entry.code);
   loaded = await import(pathToFileURL(file).href);
 } finally { await rm(temporary, { force: true, recursive: true }); }
-const { libraryAge, libraryGroups, workspaceLinkPath, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, ArtifactHost, useApp, t3, createElement: h, createRoot, act } = loaded;
+const { libraryAge, libraryGroups, workspaceLinkPath, hostLinkAddress, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, ArtifactHost, useApp, t3, createElement: h, createRoot, act } = loaded;
 const rootPath = '/workspace/bots/example';
 const bot = { slug: 'example', workspaceRoot: rootPath, name: 'Example', mainThreadId: 'main', projectId: 'project', shape: 'blob', color: 'teal' };
 const workspace = { workspaceRoot: rootPath, threadId: 'main' };
@@ -210,6 +210,77 @@ test('actual Markdown renders validated workspace links as actions, preserves ex
   assert.equal(document.querySelector('a[href*="../other"]'), null);
   assert.ok(document.querySelector('.bot-mention'));
   assert.equal(calls.length, 0, 'rendering a link does not access a file');
+});
+
+test('a host link names its address for reading: line, spaces, percent-encoding, Windows, home and file URLs', () => {
+  for (const [href, address] of [
+    ['/home/user/project/config.txt', '/home/user/project/config.txt'],
+    ['/home/user/project/file.ts:42', '/home/user/project/file.ts:42'],
+    ['/home/user/project/file.ts:42:7', '/home/user/project/file.ts:42:7'],
+    ['/home/user/project/file.ts#L42', '/home/user/project/file.ts:42'],
+    ['/home/user/project/file.ts#L42C7-L50', '/home/user/project/file.ts:42:7'],
+    ['/home/user/notes.md#today', '/home/user/notes.md#today'],
+    ['/home/user/My%20files/caf%C3%A9.txt', '/home/user/My files/café.txt'],
+    ['/home/user/50%off.txt', '/home/user/50%off.txt'],
+    ['/home/user/literal%2520name.txt', '/home/user/literal%20name.txt'],
+    ['~/notes/today.md', '~/notes/today.md'],
+    ['C:%5CUsers%5Cme%5CMy%20files%5Capp.ts:42', 'C:\\Users\\me\\My files\\app.ts:42'],
+    ['C:/Users/me/app.ts', 'C:/Users/me/app.ts'],
+    ['file:///home/user/a%20b.txt', '/home/user/a b.txt'],
+    ['file://localhost/home/user/a.txt', '/home/user/a.txt'],
+    ['file:///C:/Users/me/app.ts#L3', 'C:/Users/me/app.ts:3'],
+    ['file://C:/Users/me/app.ts', 'C:/Users/me/app.ts'],
+    ['file://server/share/a.txt', '//server/share/a.txt'],
+    // A character that could disguise the path stays encoded.
+    ['/home/user/%E2%80%AEtxt.exe', '/home/user/%E2%80%AEtxt.exe'],
+    ['/home/user/a%0Ab', '/home/user/a%0Ab'],
+  ]) assert.equal(hostLinkAddress(href), address, href);
+  for (const href of ['', '/', '//example.com/x', '/?item=1', '?bot=x', '#notes', 'notes.md', '../other/report.html', 'https://example.com/a', 'javascript:alert(1)', 'mailto:a@example.com', 'data:text/html,x', 'bot:example', 'file:notes.md', '/home/\u202Etxt'])
+    assert.equal(hostLinkAddress(href), null, href);
+});
+
+test('a link outside the workspace shows its label, and its full path to copy on request, but never opens anything', async () => {
+  const openFile = mock.fn(); const writeText = mock.fn(async (_text: string) => {});
+  Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const render = (text) => mount(h(WorkspaceFileContext, { value: { ...workspace, openFile } }, h(MessageContent, { text })));
+  const toggles = () => [...document.querySelectorAll('button[aria-expanded]')];
+  const copies = () => [...document.querySelectorAll('button[aria-label="Copy full path"]')];
+
+  await render('See [config.txt](/home/user/project/config.txt) and [`app.ts`](file:///home/user/My%20app/app.ts:42) and [win](C:\\Users\\me\\app.ts:42) now.');
+  assert.deepEqual(toggles().map((toggle) => toggle.getAttribute('aria-label')), ['config.txt, Full path', 'app.ts, Full path', 'win, Full path']);
+  assert.equal(document.querySelector('p').textContent, 'See config.txt and app.ts and win now.', 'the sentence stays as written until asked');
+  assert.equal(copies().length, 0);
+  for (const [index, address] of ['/home/user/project/config.txt', '/home/user/My app/app.ts:42', 'C:\\Users\\me\\app.ts:42'].entries()) {
+    const toggle = toggles()[index];
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    await click(toggle);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    assert.equal(panel.getAttribute('aria-label'), 'Full path');
+    assert.equal(panel.querySelector('[dir="ltr"]').textContent, address);
+    await click(copies()[0]);
+    assert.equal(writeText.mock.calls.at(-1).arguments[0], address);
+    assert.equal(panel.querySelector('[role="status"]').textContent, 'Copied');
+    await click(toggle);
+    assert.equal(copies().length, 0, 'closed again');
+  }
+
+  writeText.mock.mockImplementation(async () => { throw new Error('denied'); });
+  await click(toggles()[0]); await click(copies()[0]);
+  assert.equal(document.querySelector('[role="alert"]').textContent, "Couldn't copy");
+  assert.match(document.body.textContent, /\/home\/user\/project\/config\.txt/, 'the path stays there to select');
+
+  await render('[/etc/hosts](/etc/hosts) [`C:/Users/me/a b.txt`](C:%5CUsers%5Cme%5Ca%20b.txt)');
+  assert.equal(toggles().length, 0, 'a label that is the path has nothing more to show');
+  assert.equal(copies().length, 2);
+  assert.equal(document.querySelector('p').textContent.match(/\/etc\/hosts/g).length, 1);
+
+  await render('[Script](javascript:alert(1)) [Data](data:text/html,x) [Up](../../etc/passwd)');
+  assert.equal(toggles().length + copies().length, 0);
+  assert.equal(document.querySelector('a[href]'), null);
+  assert.equal(openFile.mock.callCount(), 0);
+  assert.equal(calls.length, 0, 'no path was signed, fetched or opened');
 });
 
 test('a workspace link alone in its paragraph becomes a file card; links in sentences stay inline', async () => {
