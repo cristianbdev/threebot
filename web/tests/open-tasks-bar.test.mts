@@ -53,6 +53,7 @@ const bundle = await buildOnce({
              export { I18nProvider } from ${JSON.stringify(src + "i18n/index.tsx")};
              export { default as esCatalog } from ${JSON.stringify(join(webRoot, "../shared/i18n/locales/es.mts"))};
              export { clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage } from ${JSON.stringify(src + "lib/outbox.ts")};
+             export { nextMove } from ${JSON.stringify(src + "lib/nextMove.ts")};
              export { OpenTasksBar, buildResumePrompt, openTasksSaveSignature } from ${JSON.stringify(src + "components/OpenTasksBar.tsx")};`
           : undefined,
     },
@@ -68,7 +69,7 @@ const bundle = await buildOnce({
 const temp = await mkdtemp(join(tmpdir(), "bot-open-tasks-bar-tests-"));
 const file = join(temp, "test.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, I18nProvider, esCatalog, clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage, OpenTasksBar, buildResumePrompt, openTasksSaveSignature } = await import(
+const { createElement: h, act, StrictMode, createRoot, I18nProvider, esCatalog, clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage, nextMove, OpenTasksBar, buildResumePrompt, openTasksSaveSignature } = await import(
   pathToFileURL(file).href
 );
 
@@ -181,14 +182,17 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+/** Renders the card and, unless the Bot is working or `asIs` is set, opens it: its actions wait behind Show. */
 const render = async (
-  props: Partial<{ botSlug: string; working: boolean; offline: boolean; queued: boolean; saveSignal: string }> = {},
-  options?: { i18n?: { locale: string; catalog: Record<string, string> }; strict?: boolean },
-) =>
-  act(async () => {
+  props: Partial<{ botSlug: string; working: boolean; move: unknown; offline: boolean; queued: boolean; saveSignal: string }> = {},
+  options?: { i18n?: { locale: string; catalog: Record<string, string> }; strict?: boolean; asIs?: boolean },
+) => {
+  await act(async () => {
     const bar = h(OpenTasksBar, {
       botSlug: "atlas",
+      botName: "Atlas",
       working: false,
+      move: { by: props.working ? "bot" : "nobody" },
       offline: false,
       queued: false,
       saveSignal: "",
@@ -210,6 +214,9 @@ const render = async (
       : bar;
     root.render(options?.strict ? h(StrictMode, null, wrappedI18n) : wrappedI18n);
   });
+  const show = props.working || options?.asIs ? null : host.querySelector<HTMLButtonElement>("[data-open-tasks-bar='collapsed'] button");
+  if (show) await act(async () => show.click());
+};
 
 const buttons = (label: string) =>
   [...host.querySelectorAll("button")].filter((el) => el.textContent?.trim() === label);
@@ -254,29 +261,78 @@ test("loads tasks reliably under React Strict Mode even after initial mount clea
   assert.match(host.textContent ?? "", /Migrate OAuth callback/);
 });
 
-test("does not refetch when a turn starts, collapses while working, and refreshes + expands when the turn finishes", async () => {
+test("stays one quiet line when a turn ends: the actions wait behind Show, and starting a turn closes it", async () => {
   serverTasks = [samplePaused];
-  await render({ working: false });
-  assert.equal(requests.filter((r) => r.method === "GET").length, 1);
-  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "expanded");
-
-  // Starting a turn (!working -> working) collapses cleanly without an extra GET
+  const bar = () => host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar");
+  const gets = () => requests.filter((r) => r.method === "GET").length;
   await render({ working: true });
-  assert.equal(requests.filter((r) => r.method === "GET").length, 1);
-  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "collapsed");
+  await render({ working: false }, { asIs: true });
+  assert.equal(gets(), 2, "a finished turn refreshes the list");
+  assert.equal(bar(), "collapsed");
   assert.match(host.textContent ?? "", /Migrate OAuth callback/);
-  assert.equal(buttons("Resume").length, 0);
+  assert.match(host.textContent ?? "", /Not running/);
+  assert.equal(host.querySelectorAll("[data-pill]").length, 0, "no button asks the user to act");
 
-  // Turn finishes (working -> !working) -> refreshes and expands automatically
-  await render({ working: false });
-  assert.equal(requests.filter((r) => r.method === "GET").length, 2);
-  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "expanded");
-  assert.match(host.textContent ?? "", /Paused/);
+  await act(async () => buttons("Show")[0]!.click());
+  assert.equal(bar(), "expanded");
+  assert.match(host.textContent ?? "", /Atlas's own notes/);
   assert.match(host.textContent ?? "", /Updated staging env vars/);
   assert.match(host.textContent ?? "", /Run callback integration suite/);
-  assert.equal(buttons("Resume").length, 1);
-  assert.equal(buttons("Done").length, 1);
-  assert.equal(buttons("Dismiss").length, 1);
+  assert.equal(buttons("Ask to continue").length, 1);
+  assert.equal(host.querySelector("[data-pill='primary']"), null);
+
+  await render({ working: true });
+  assert.equal(gets(), 2, "starting a turn fetches nothing");
+  assert.equal(bar(), "collapsed");
+});
+
+test("the heading says who acts next, and an active task is only in progress while something runs", async () => {
+  serverTasks = [sampleActive];
+  const cases: [unknown, RegExp, RegExp][] = [
+    [{ by: "bot" }, /Atlas is working/, /In progress/],
+    [{ by: "thread", title: "Build the report app" }, /"Build the report app" is running/, /In progress/],
+    [{ by: "routine", title: "Check the build", at: "2026-12-31T15:00:00.000Z" }, /"Check the build" runs next: /, /Unfinished/],
+    [{ by: "user" }, /Needs you/, /Unfinished/],
+    [{ by: "nobody" }, /Not running/, /Unfinished/],
+  ];
+  for (const [move, heading, badge] of cases) {
+    await render({ move }, { asIs: true });
+    assert.match(host.querySelector("[data-next-move]")?.textContent ?? "", heading);
+    assert.match(host.querySelector("[data-task-status]")?.textContent ?? "", badge);
+  }
+  await render({ move: null }, { asIs: true });
+  assert.equal(host.querySelector("[data-next-move]"), null, "a saved copy can't say what happens now");
+});
+
+test("who acts next comes from live state: a question, a run, a started thread, then a wake-up in this chat", () => {
+  const now = Date.parse("2026-12-30T12:00:00.000Z");
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  const thread = (id: string, status: string, extra = {}) => ({ id, title: id, status, latestRunId: `run-${id}`, latestRunStartedAt: at(-5), latestRunCompletedAt: status === "running" ? null : at(-1),
+    createdAt: at(-9), updatedAt: at(-1), lineage: { parentThreadId: "main" }, ...extra });
+  const wake = { id: "wake", title: "Check the build", enabled: true, projectId: "p", threadId: "main", threadMode: "continue", schedule: { type: "once", runAt: at(30) }, nextRunAt: at(30) };
+  const ask = { pendingRuntimeRequest: { id: "q", kind: "user_input", blocking: true } };
+  const move = (extra = {}) => nextMove({ bot: { slug: "atlas", name: "Atlas", mainThreadId: "main" }, asked: false, askedElsewhere: false, working: false, background: false, topics: new Set(), threads: {}, items: [], tasks: [], now, ...extra });
+
+  assert.deepEqual(move(), { by: "nobody" });
+  assert.deepEqual(move({ working: true }), { by: "bot" });
+  assert.deepEqual(move({ background: true }), { by: "bot" });
+  assert.deepEqual(move({ threads: { main: thread("main", "queued", { lineage: null }) } }), { by: "bot" }, "a queued message starts next");
+  assert.deepEqual(move({ askedElsewhere: true, threads: { main: thread("main", "queued", { lineage: null }), build: thread("build", "running") } }), { by: "bot" });
+  assert.deepEqual(move({ asked: true, working: true }), { by: "user" });
+  assert.deepEqual(move({ askedElsewhere: true, background: true }), { by: "user" });
+  assert.deepEqual(move({ askedElsewhere: true, working: true }), { by: "bot" }, "a question in another topic doesn't hide the run in this one");
+  assert.deepEqual(move({ threads: { build: thread("build", "running") }, tasks: [wake] }), { by: "thread", title: "build" });
+  assert.deepEqual(move({ threads: { build: thread("build", "completed") } }), { by: "nobody" }, "a finished thread is not waited on");
+  // T3 counts a delegated thread as background work of the chat, so background alone doesn't mean the Bot is at work.
+  assert.deepEqual(move({ background: true, threads: { build: thread("build", "running") } }), { by: "thread", title: "build" });
+  assert.deepEqual(move({ background: true, threads: { build: thread("build", "running", ask) } }), { by: "user" });
+  assert.deepEqual(move({ threads: { trip: thread("trip", "running", { lineage: null }) }, topics: new Set(["trip"]) }), { by: "thread", title: "trip" });
+  assert.deepEqual(move({ threads: { trip: thread("trip", "running", { lineage: null, title: "" }) }, topics: new Set(["trip"]) }), { by: "bot" }, "a new topic has no name yet");
+  assert.deepEqual(move({ threads: { trip: thread("trip", "running", { lineage: null }) } }), { by: "nobody" }, "someone else's thread says nothing about this Bot");
+  assert.deepEqual(move({ tasks: [wake] }), { by: "routine", title: "Check the build", at: at(30) });
+  for (const off of [{ enabled: false }, { nextRunAt: at(-1) }, { threadId: "other" }, { environmentId: "laptop" }, { blockedByPolicy: "Off" }, { schedule: { type: "fixed_time", timeOfDay: "08:00" } }]) {
+    assert.deepEqual(move({ tasks: [{ ...wake, ...off }] }), { by: "nobody" }, JSON.stringify(off));
+  }
 });
 
 test("refreshes when open_tasks_save completes in transcript (saveSignal changes)", async () => {
@@ -297,6 +353,18 @@ test("refreshes when open_tasks_save completes in transcript (saveSignal changes
   assert.equal(sig, "b:t2");
 });
 
+test("a failed save stays visible when the Bot's new turn has already closed the details", async () => {
+  serverTasks = [samplePaused];
+  await render({ working: false });
+  let failSave = () => {};
+  patchInterceptor = () => new Promise((resolve) => { failSave = () => resolve(json({ error: "Temporary storage glitch" }, 500)); });
+  await act(async () => { buttons("Ask to continue")[0]!.click(); });
+  await render({ working: true }, { asIs: true });
+  await act(async () => { failSave(); });
+  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "collapsed");
+  assert.match(host.querySelector('[role="alert"]')?.textContent ?? "", /Temporary storage glitch/);
+});
+
 test("Resume pre-checks fresh status, reuses messageId on send retry, and skips re-sending if chat succeeded but PATCH failed", async () => {
   serverTasks = [samplePaused];
   await render({ working: false });
@@ -308,7 +376,7 @@ test("Resume pre-checks fresh status, reuses messageId on send retry, and skips 
     throw new Error("Gateway timeout");
   };
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   assert.equal(requests.filter((r) => r.method === "PATCH").length, 0, "must not flip task active when send fails");
@@ -323,7 +391,7 @@ test("Resume pre-checks fresh status, reuses messageId on send retry, and skips 
   };
   patchInterceptor = () => Promise.resolve(json({ error: "Temporary storage glitch" }, 500));
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   assert.equal(seenIds.length, 2);
@@ -338,7 +406,7 @@ test("Resume pre-checks fresh status, reuses messageId on send retry, and skips 
 
   patchInterceptor = null;
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   assert.equal(resumed.length, 1, "must NOT double-send chat prompt when delivery receipt is already marked delivered");
@@ -348,7 +416,7 @@ test("Resume pre-checks fresh status, reuses messageId on send retry, and skips 
     samplePaused.updatedAt,
   );
   assert.equal(resumed[0]?.prompt, buildResumePrompt(samplePaused));
-  assert.match(host.textContent ?? "", /In progress/);
+  assert.match(host.textContent ?? "", /Unfinished/);
 });
 
 test("Resume passes pre-dispatch expectedUpdatedAt so a newer pause saved after dispatch is never overwritten", async () => {
@@ -362,7 +430,7 @@ test("Resume passes pre-dispatch expectedUpdatedAt so a newer pause saved after 
   };
 
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   // Server returned 409 stale_task because updatedAt changed -> UI refreshed and preserved newer pause!
@@ -381,7 +449,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
     resumed.push({ prompt, taskId: task.id, messageId });
   };
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   assert.equal(resumed.length, 1);
@@ -396,7 +464,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
     await Promise.resolve();
   });
   assert.equal(requests.filter((r) => r.method === "PATCH").length, 1, "must automatically PATCH active once outbox delivers");
-  assert.match(host.textContent ?? "", /In progress/);
+  assert.match(host.textContent ?? "", /Unfinished/);
 
   // Case B: queued prompt transiently fails in outbox -> stays paused, then Retry succeeds -> STILL settles PATCH to active!
   clearOutbox();
@@ -405,7 +473,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
   await render({ working: false, saveSignal: "item-reset-queued-fail:t10" });
   const patchesBeforeFail = requests.filter((r) => r.method === "PATCH").length;
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   // First flush fails transiently -> must NOT flip task active yet
   await act(async () => {
@@ -421,7 +489,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
     await Promise.resolve();
   });
   assert.equal(requests.filter((r) => r.method === "PATCH").length, patchesBeforeFail + 1, "retrying a failed outbox message must still settle PATCH to active");
-  assert.match(host.textContent ?? "", /In progress/);
+  assert.match(host.textContent ?? "", /Unfinished/);
 
   // Case C: queued prompt survives Bot switch / unmount -> outbox delivery STILL completes PATCH for original Bot!
   clearOutbox();
@@ -430,7 +498,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
   await render({ working: false, saveSignal: "item-reset-switch:t11" });
   const patchesBeforeSwitch = requests.filter((r) => r.method === "PATCH").length;
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   // Switch to another Bot before outbox drains
   await render({ botSlug: "beta", working: false });
@@ -455,7 +523,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
     resumed.push({ prompt, taskId: task.id, messageId });
   };
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   await act(async () => {
     discardOutboxMessage(queuedId);
@@ -474,7 +542,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
     resumed.push({ prompt, taskId: task.id, messageId });
   };
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   assert.equal(resumed.length, sendsBeforeTransient + 1);
   // Outbox delivers, but the automatic PATCH fails transiently with 500
@@ -487,10 +555,10 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
   // Now user clicks Resume again -> MUST skip re-sending prompt and retry ONLY the PATCH!
   patchInterceptor = null;
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   assert.equal(resumed.length, sendsBeforeTransient + 1, "must NOT re-send prompt after outbox delivery + transient PATCH 500");
-  assert.match(host.textContent ?? "", /In progress/);
+  assert.match(host.textContent ?? "", /Unfinished/);
 
   // Case F: late outbox-triggered Resume PATCH response must NOT overwrite a newer Done mutation!
   clearOutbox();
@@ -498,7 +566,7 @@ test("Resume handles outbox-queued prompts: completes PATCH automatically on del
   serverTasks = [{ ...samplePaused, status: "paused", updatedAt: "2026-12-15T10:30:00.000Z" }];
   await render({ botSlug: "atlas", working: false, saveSignal: "item-reset-stale-outbox-patch:t13" });
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
   let resolveOutboxPatch!: (res: Response) => void;
   patchInterceptor = (_id, body) => {
@@ -537,7 +605,7 @@ test("Resume aborts without dispatching chat work if fresh pre-check shows the t
   serverTasks = [{ ...samplePaused, status: "done" }];
 
   await act(async () => {
-    buttons("Resume")[0]!.click();
+    buttons("Ask to continue")[0]!.click();
   });
 
   assert.equal(resumed.length, 0, "must not dispatch chat prompt for an already-closed task");
@@ -551,7 +619,7 @@ test("disables Resume while the thread has pending outbox messages (queued: true
   serverTasks = [samplePaused];
   await render({ working: false, queued: true });
 
-  const resumeBtn = buttons("Resume")[0] as HTMLButtonElement | undefined;
+  const resumeBtn = buttons("Ask to continue")[0] as HTMLButtonElement | undefined;
   assert.ok(resumeBtn);
   assert.equal(resumeBtn!.disabled, true, "Resume must be disabled while thread has queued outbox messages");
   await act(async () => {
@@ -703,7 +771,7 @@ test("supports multiple open tasks with paused-first priority, bounded scroll co
   assert.match(extra!.className, /max-h-\[40vh\]/);
   assert.match(extra!.className, /overflow-y-auto/);
   assert.match(host.textContent ?? "", /Draft changelog/);
-  assert.match(host.textContent ?? "", /In progress/);
+  assert.match(host.textContent ?? "", /Unfinished/);
   assert.equal(buttons("Done").length, 2);
 
   // Completing the second task leaves only the top task and removes the expand toggle
@@ -719,7 +787,7 @@ test("supports multiple open tasks with paused-first priority, bounded scroll co
   assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("aria-label"), "Tareas abiertas");
   assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Tareas abiertas");
   assert.match(host.textContent ?? "", /En pausa/);
-  assert.equal(buttons("Reanudar").length, 1);
+  assert.equal(buttons("Pedir que siga").length, 1);
   assert.equal(buttons("Hecho").length, 1);
   assert.equal(buttons("Descartar").length, 1);
 });

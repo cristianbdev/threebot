@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, use
 import clsx from "clsx";
 import { ChevronDown } from "lucide-react";
 import { botReferenceKey, loadThreadFamily, selectThread, useApp } from "../store";
-import { botMainThreadKey, botThreadRows, t3AppLink, type BotThreadRow } from "../lib/botThreads";
+import { botMainThreadKey, botThreadRows, mainThreadKeys, t3AppLink, type BotThreadRow } from "../lib/botThreads";
 import { timeAgo } from "../lib/projects";
 import { groupedList, placeDifferences, placeOf, type ThreadPlace } from "../lib/threadGroups";
 import type { Bot, ThreadGroup } from "../lib/types";
@@ -68,7 +68,7 @@ export function BotThreadsCard({ bot }: { bot: Bot }) {
   const machines = useApp((s) => s.threadGroups);
   // Idle subagent children only reach the store through the family read.
   useEffect(() => { if (main) void loadThreadFamily(main); }, [main]);
-  const mains = useMemo(() => new Set(Object.values(bots).flatMap((other) => [other.mainThreadId, botMainThreadKey(other)].filter((key): key is string => !!key))), [bots]);
+  const mains = useMemo(() => mainThreadKeys(bots), [bots]);
   const rows = useMemo(() => botThreadRows(bot, threads, Object.values(data?.items ?? {}), data?.subagents, { machines, mains }), [bot, threads, data?.items, data?.subagents, machines, mains]);
   // Key disclosure by Bot + scoped main thread so switching commits collapsed on the very first frame.
   const [expandedScope, setExpandedScope] = useState<string | null>(null);

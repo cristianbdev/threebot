@@ -39,6 +39,10 @@ export function botMainThreadKey(bot: Pick<Bot, "mainThreadId" | "environmentId"
   return bot.mainThreadId ? botScopedKey(bot, bot.mainThreadId) : null;
 }
 
+/** Every Bot's main thread, by raw id and by store key. */
+export const mainThreadKeys = (bots: Record<string, Bot>): Set<string> =>
+  new Set(Object.values(bots).flatMap((bot) => [bot.mainThreadId, botMainThreadKey(bot)].filter((key): key is string => !!key)));
+
 /** Closed in T3 Code, by the user or by T3 after a quiet week. */
 export const isSettled = (thread: ThreadShell | undefined) => thread?.settledOverride === "settled" || (thread?.settledOverride !== "active" && !!thread?.settledAt);
 
