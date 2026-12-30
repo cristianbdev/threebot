@@ -969,8 +969,9 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                   }
                 }
                 if (slashOpen) {
-                  // In a draft with more lines, or while selecting, the arrow keys move the caret.
-                  const arrows = !e.shiftKey && !e.currentTarget.value.includes("\n");
+                  // With a modifier key, more lines or text after a whole command, the arrow keys move the caret.
+                  const arrows = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.currentTarget.value.includes("\n")
+                    && !(slash?.match.hasTrailingText && isCompleteCommand(e.currentTarget.value.slice(slash.match.start, slash.match.end)));
                   if (arrows && e.key === "ArrowDown" && selectableSlashIndices.length > 0) {
                     e.preventDefault();
                     const pos = selectableSlashIndices.indexOf(activeSlashIndex);

@@ -19,6 +19,8 @@ export function useThreadProviders(threadId: string | null | undefined, watch: b
 
   useEffect(() => {
     if (!watch || !linked || !threadId || environmentId === undefined) return;
+    // A new read may answer where the last one failed.
+    setRead((current) => current?.providers === NONE ? null : current);
     let stop = () => {};
     let active = true;
     // A failed read ends the wait. What an earlier read returned still stands.

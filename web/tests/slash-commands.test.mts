@@ -568,6 +568,10 @@ test("ChatComposer integrates slash menu keyboard, selectionchange dismissal, IM
   assert.equal((await key("ArrowDown")).defaultPrevented, false);
   await setVal("/goal");
   assert.equal((await key("ArrowUp", { shiftKey: true })).defaultPrevented, false);
+  assert.equal((await key("ArrowUp", { ctrlKey: true })).defaultPrevented, false);
+  await setVal("/goal fix the bug", 2);
+  assert.equal((await key("ArrowDown")).defaultPrevented, false, "a whole command with text after it");
+  await setVal("/goal");
   assert.equal((await key("ArrowDown")).defaultPrevented, true);
   await setVal("");
 
