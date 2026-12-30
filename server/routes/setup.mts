@@ -1,7 +1,7 @@
 // Local-only guided setup endpoints for installing/starting T3 Code and activating the local bridge.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tr } from "../i18n.mts";
-import { checkT3Token, findT3, isHeadless, probeT3, setupT3, t3HealthOf, type T3Health, type T3SetupDeps, type T3SetupStep } from "../t3-setup.mts";
+import { checkT3Token, findT3, isHeadless, probeT3, setupT3, t3HealthOf, temporaryT3Lines, type T3Health, type T3SetupDeps, type T3SetupStep } from "../t3-setup.mts";
 import type { SendFn } from "./router.mts";
 
 export type SetupTaskState = {
@@ -11,6 +11,8 @@ export type SetupTaskState = {
   error: string | null;
   /** Setup finished and saved the token, but T3 Code isn't running yet. */
   warning: string | null;
+  /** T3 Code runs, but not as a background service: why, and how to change that (see temporaryT3Lines). */
+  temporary?: string[];
 };
 
 export type SetupStatus = {
@@ -122,6 +124,8 @@ export function createSetupRoutes({
           },
         });
         await activateToken(result.token);
+        const temporary = result.method === "serve" ? temporaryT3Lines(result) : null;
+        if (temporary) console.warn(temporary.join("\n"));
         task = result.warning
           ? { state: "done", step: "ready", message: "Saved the T3 token. T3 Code isn't running yet.", error: null, warning: result.warning }
           : {
@@ -130,6 +134,8 @@ export function createSetupRoutes({
               message: isEn ? "Connected to T3 Code." : tr(locale, "gateway.setup.taskCompleted", { target: "T3 Code" }),
               error: null,
               warning: null,
+              // The app says the first line itself, in its own language.
+              ...(temporary ? { temporary: temporary.slice(1) } : {}),
             };
         notify();
       } catch (error) {

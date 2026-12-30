@@ -2402,6 +2402,7 @@ export const catalog: MessageCatalog = {
   "setup.runtime.checking": "正在检查 T3 Code 连接…",
   "setup.runtime.connected": "已连接到 T3 Code {version}",
   "setup.runtime.notFound": "T3 Code 尚未在此机器上运行。",
+  "setup.runtime.temporary": "由于无法安装后台服务，T3 Code 会在下次重启时停止。",
   "setup.runtime.installCommandLabel": "在终端中运行以下命令：",
   "setup.runtime.copyCommand": "复制命令",
   "setup.runtime.retryConnection": "检查连接",

@@ -9,6 +9,7 @@ import { applyServerConfig, completeT3Setup, defaultModel, openDialog, refreshPr
 import { Avatar } from "./Avatar";
 import { ModelPicker } from "./ModelPicker";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { TemporaryT3Notice } from "./TemporaryT3Notice";
 import { Modal, Pill, Spinner } from "./ui";
 import { useT } from "../i18n";
 
@@ -444,6 +445,9 @@ export function SetupExperience({ onSkip }: { onSkip?: () => void }) {
             )}
           </section>
         )}
+
+        {/* Past step 1, whichever step that is: a provider already signed in skips step 2. */}
+        {activeStep !== 1 && status?.task.temporary && <div className="mt-6"><TemporaryT3Notice lines={status.task.temporary} /></div>}
 
         {/* Step 2: Connect an AI provider */}
         {activeStep === 2 && (

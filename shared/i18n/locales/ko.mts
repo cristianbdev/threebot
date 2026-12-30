@@ -2402,6 +2402,7 @@ export const catalog: MessageCatalog = {
   "setup.runtime.checking": "T3 Code 연결 확인 중…",
   "setup.runtime.connected": "T3 Code {version}에 연결됨",
   "setup.runtime.notFound": "이 머신에서 아직 T3 Code가 실행되고 있지 않아요.",
+  "setup.runtime.temporary": "백그라운드 서비스를 설치하지 못해서 다음에 재시작하면 T3 Code가 중지돼요.",
   "setup.runtime.installCommandLabel": "터미널에서 이 명령을 실행하세요:",
   "setup.runtime.copyCommand": "명령 복사",
   "setup.runtime.retryConnection": "연결 확인",
