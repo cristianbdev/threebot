@@ -134,24 +134,48 @@ export interface CollectVaultSecretsOptions {
   ignoreErrors?: boolean;
 }
 
+const SECRET_FIELD = /pass|pwd|secret|token|key|pin$|code|credential|auth|seed|phrase|salt/i;
+const PUBLIC_FIELD = /(?:ur[il]|_id|email|host|name|type|algorithm|created|modified|expires?|updated|date|time|_at)$/i;
+/** A web address without a password in it, or a time: in many texts, and secret in none. */
+const PUBLIC_VALUE = /^(?:https?:\/\/[^@\s?#]*|\d{4}-\d\d-\d\d[T\d:.,+Z-]*)$/;
+
 /**
  * A saved value and the parts of it that give it away alone. A key file (JSON, PEM, env) is rarely shown whole:
- * a chat drops its last newline, and a command prints one field or some of its lines. Parts of 12 or more
- * characters with letters and digits count, so `"kdf": null` or a date stays readable.
+ * a command prints one field or some of its lines. A field named like a secret counts from 8 characters, other
+ * lines from 12, other fields and words only when they mix letters and digits.
  */
 export function secretForms(value: string): string[] {
-  let texts = [value];
+  const forms = new Set<string>();
+  const add = (part: string, min: number, mixed: boolean) => {
+    if (part.length >= min && !PUBLIC_VALUE.test(part) && (!mixed || (/[0-9]/.test(part) && /[A-Za-z]/.test(part)))) forms.add(part);
+  };
+  const field = (name: string, text: string) => {
+    const secret = SECRET_FIELD.test(name);
+    if (!secret && PUBLIC_FIELD.test(name)) return;
+    for (const spelling of [text, escaped.get(text) ?? ""]) for (const line of spelling.split(/[\r\n]+/)) add(line.trim(), secret ? 8 : 12, !secret);
+  };
+  let json = false;
+  // JSON may spell a value with escapes, and either spelling can be printed.
+  const escaped = new Map<string, string>();
   try {
-    // JSON may spell a value with escapes that nobody prints; its own lines are mostly field names.
-    const leaves: string[] = [];
-    JSON.parse(value, (_key, leaf) => { if (typeof leaf === "string") leaves.push(leaf); return leaf; });
-    texts = leaves;
+    JSON.parse(value);
+    for (const text of value.match(/"(?:[^"\\]|\\.)*"/g) ?? []) if (text.includes("\\")) escaped.set(JSON.parse(text), text.slice(1, -1));
+    JSON.parse(value, (name, leaf) => { if (typeof leaf === "string") { json = true; field(name, leaf); } return leaf; });
   } catch { /* not JSON */ }
-  const parts = [...texts.flatMap((text) => text.split(/[\r\n]+/)).flatMap((line) => [line.trim(), line.replace(/^[^=:]*[=:]\s*/, "").trim()]), ...[value, ...texts].flatMap((text) => {
-    const words = text.split(/[\s"',]+/);
-    return [...words, ...words.map((word) => word.replace(/^[\w.-]+[=:]/, "")), ...(text.match(/[A-Za-z0-9+/=_-]{24,}/g) ?? [])];
-  })];
-  return [...new Set([value, value.trim(), ...parts.filter((part) => part.length >= 12 && /[0-9]/.test(part) && /[A-Za-z]/.test(part))])];
+  if (!json && /[\r\n=:]/.test(value)) {
+    for (const line of value.split(/[\r\n]+/).map((text) => text.trim())) {
+      if (!line || line.startsWith("#") || line.startsWith("-----")) continue;
+      const named = /^(?:export\s+)?["']?([\w.-]+)["']?\s*(=|:)(\s*)(.+)$/.exec(line);
+      // Base64 padding isn't a field, and neither is an address.
+      if (!named || /^=*$/.test(named[4]) || named[4].startsWith("//")) { add(line, 12, false); continue; }
+      const text = named[4].replace(/^(["'])(.*)\1[,;]?$/, "$2").replace(/[,;]$/, "");
+      // "admin:password" is a sign-in, whatever the name.
+      field(named[2] === ":" && !named[3] && !PUBLIC_FIELD.test(named[1]) ? "password" : named[1], text);
+    }
+  }
+  // A long file is known by its lines: whole, dozens of them would make each search slow.
+  if (!forms.size || value.length <= 1024) forms.add(value).add(value.trim());
+  return [...forms];
 }
 
 /**

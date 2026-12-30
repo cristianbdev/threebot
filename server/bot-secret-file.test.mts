@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
-import { appendFile, chmod, copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -283,6 +283,79 @@ test("a sync that replaces vault.enc keeps generated secrets, unless the other m
   assert.deepEqual(await restarted.applySynced(async () => false), { applied: false, restored: false });
 });
 
+test("a key survives an interrupted sync, edits on another machine and a clock that is ahead", async (t) => {
+  const s = await setup(t);
+  const peerFile = path.join(s.dir, "peer.enc");
+  const peer = createVault({ file: peerFile, keyFile: s.paths.keyFile });
+  const from = (source: string, target: string) => async () => { await copyFile(source, target); return true; };
+  const passwords = async (vault: typeof peer) => (await Promise.all((await vault.list()).map((x) => vault.get(x.id, { reveal: true })))).map((x) => x!.password).sort();
+  const rotate = async (value: string) => assert.equal((await s.save({ botFile: await s.write(value), title: "Key", replaceLoginId: id })).error, null);
+  const id = (await s.save({ botFile: await s.write("version-1-key"), title: "Key" })).out.loginId;
+  await copyFile(s.paths.file, peerFile);
+
+  // Rotated here while only the hints changed there: the new value and the new hints.
+  await rotate("version-2-key");
+  await peer.update(id, { hints: "Edited there" });
+  await s.vault.applySynced(from(peerFile, s.paths.file));
+  assert.deepEqual(await passwords(s.vault), ["version-2-key"]);
+  assert.equal((await s.vault.get(id))!.hints, "Edited there");
+  assert.match((await s.save({ botFile: await s.write("version-x-key"), title: "Key", replaceLoginId: id })).error!, /nobody changed since/);
+
+  // Changed on both machines: both values stay, and passing the files around settles.
+  const other = await s.save({ botFile: await s.write("second-v1-key"), title: "Second" });
+  await copyFile(s.paths.file, peerFile);
+  await peer.reload();
+  await s.save({ botFile: await s.write("second-v2-key"), title: "Second", replaceLoginId: other.out.loginId });
+  await peer.update(other.out.loginId, { password: "typed-there" });
+  const [a, b] = [path.join(s.dir, "a.enc"), path.join(s.dir, "b.enc")];
+  await copyFile(s.paths.file, a); await copyFile(peerFile, b);
+  await s.vault.applySynced(from(b, s.paths.file));
+  await peer.applySynced(from(a, peerFile));
+  assert.deepEqual(await passwords(s.vault), ["second-v2-key", "typed-there", "version-2-key"]);
+  await peer.applySynced(from(s.paths.file, peerFile));
+  assert.equal((await s.vault.applySynced(from(peerFile, s.paths.file))).restored, false, "no more changes to send");
+  assert.deepEqual(await passwords(peer), await passwords(s.vault));
+
+  // A file dated ahead of this clock: the completed one is newer still, or it would lose again and again.
+  await copyFile(s.paths.file, peerFile);
+  await peer.reload();
+  await s.save({ botFile: await s.write("third-key-1"), title: "Third" });
+  await peer.create({ type: "contact", name: "Sam" });
+  const ahead = Date.now() + 60_000;
+  const dated = async () => { await copyFile(peerFile, s.paths.file); await utimes(s.paths.file, ahead / 1000, ahead / 1000); return true; };
+  assert.equal((await s.vault.applySynced(dated)).restored, true);
+  assert.ok((await stat(s.paths.file)).mtimeMs > ahead);
+
+  // A crash after another file landed, then a second sync, one refused and one that breaks: the key is still there.
+  const stale = path.join(s.dir, "stale.enc");
+  await copyFile(peerFile, stale);
+  for (const second of [from(stale, s.paths.file), async () => false, async () => { throw new Error("disk"); }]) {
+    await copyFile(s.paths.file, `${s.paths.file}.before-sync`);
+    await copyFile(stale, s.paths.file);
+    await createVault(s.paths).applySynced(second).catch(() => {});
+    assert.ok((await passwords(createVault(s.paths))).includes("third-key-1"));
+    assert.equal(await exists(`${s.paths.file}.before-sync`), false);
+  }
+});
+
+test("a generated secret the owner removed stays removed on every machine", async (t) => {
+  const s = await setup(t);
+  const id = (await s.save({ botFile: await s.write(), title: "Key" })).out.loginId;
+  const machine = async (name: string) => { const file = path.join(s.dir, `${name}.enc`); await copyFile(s.paths.file, file); return { file, vault: createVault({ file, keyFile: s.paths.keyFile }) }; };
+  const [b, c] = [await machine("b"), await machine("c")];
+  const send = (from: string, to: { file: string; vault: typeof s.vault }) => to.vault.applySynced(async () => { await copyFile(from, to.file); return true; });
+  const a = { file: s.paths.file, vault: s.vault };
+  // Given a new password first, then removed; B made a newer change without having seen it.
+  await a.vault.update(id, { password: "typed-by-the-owner" });
+  await a.vault.remove(id);
+  await b.vault.create({ type: "contact", name: "Sam" });
+  await send(b.file, a);
+  assert.equal(await a.vault.get(id), null);
+  await send(a.file, c);
+  await send(c.file, b);
+  for (const { vault } of [b, c]) assert.deepEqual((await vault.list()).map((x) => x.type), ["contact"]);
+});
+
 test("a read of the vault file that began before a reload can't bring back an old list", async (t) => {
   const s = await setup(t);
   await s.vault.create({ type: "login", website: "a.example.com", password: "first-password" });
@@ -327,7 +400,11 @@ test("masking knows a key file's parts, and a slow earlier refresh can't drop a 
   assert.ok(!masker.maskText("line AAAAB3NzaC1yc2EAAAADAQABAAABgQC7 of it").includes("AAAAB3"));
   await s.save({ botFile: await s.write("# made 2026\nPASSWORD=Zk39fjKQ02jfkQ9slP\nPIN: 'x'\n"), title: "env" });
   await s.save({ botFile: await s.write(`{"password":"Tr0ub4dor\\u00263-horse","note":"x"}`), title: "json" });
+  const google = { type: "service_account", project_id: "sample-project-1234", private_key_id: "0a1b2c3d4e5f60718293", token_uri: "https://oauth2.googleapis.com/token", client_email: "bot@sample-project-1234.example.com", password: "correcthorsebattery" };
+  await s.save({ botFile: await s.write(JSON.stringify(google)), title: "google" });
+  await s.save({ botFile: await s.write("PASSPHRASE=correct-horse-staple\nURL=https://db.example.com/x1\nadmin:lettersonly\n482913574620183745\nabandon ability able about above\n"), title: "mixed" });
   await masker.refresh();
-  for (const part of ["Zk39fjKQ02jfkQ9slP", "Tr0ub4dor&3-horse", "Tr0ub4dor\\u00263-horse"]) assert.ok(!masker.maskText(`it is ${part} ok`).includes(part), part);
+  for (const text of ["https://oauth2.googleapis.com/token", "sample-project-1234", "https://db.example.com/x1", "service_account"]) assert.equal(masker.maskText(text), text);
+  for (const part of ["correcthorsebattery", "correct-horse-staple", "lettersonly", "482913574620183745", "abandon ability able about above", "Zk39fjKQ02jfkQ9slP", "Tr0ub4dor&3-horse", "Tr0ub4dor\\u00263-horse"]) assert.ok(!masker.maskText(`it is ${part} ok`).includes(part), part);
   assert.equal(masker.maskText('"created": "2026-12-30", "kdf": null'), '"created": "2026-12-30", "kdf": null');
 });

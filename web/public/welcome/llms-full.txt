@@ -2799,11 +2799,12 @@ Sometimes the Bot makes the secret: a new admin password for a service it set up
 
 What to know:
 
+- **How many:** a Bot can have up to 100 secrets saved this way.
 - **Which files:** plain text up to 8 KB, at least 8 characters, directly in that folder: passwords, tokens, JSON or PEM keys. A one-line secret is saved without the line break at its end, and the Bot is told; a longer file is kept byte for byte. Links, files with a second name (hard links), files other users can read or own, and anything elsewhere are refused. Windows has no such file modes, so there the folder's own permissions protect the file.
 - **Binary keys** are refused, so none gets damaged. The Bot saves a base64 copy instead and says so in the hints; decode it with `base64 -d` when you need the key.
-- **Nothing is overwritten by accident.** A Bot can replace only an entry it saved this way itself, by naming it, and only while nobody else has changed it. For an entry you made or another Bot saved, it has to ask you to remove the old one in **Settings › Vault** first. A secret card or an import never replaces a secret a Bot generated either; it adds a second entry. Linked Threebot machines keep such a secret too when their Vaults sync. Only a new password you type in the app, or removing the entry, ends that.
+- **Nothing is overwritten by accident.** A Bot can replace only an entry it saved this way itself, by naming it, and only while nobody else has changed it. For an entry you made or another Bot saved, it has to ask you to remove the old one in **Settings › Vault** first. A secret card or an import never replaces a secret a Bot generated either; it adds a second entry. Linked Threebot machines keep such a secret too when their Vaults sync; if both changed the same entry, you get two, one titled "(other version)". Only a new password you type in the app, or removing the entry, ends that.
 - **Reading it yourself:** open the entry in **Settings › Vault** and show or copy it, line breaks included. **Export logins (CSV)** contains it too. Without `apiToken`, Bots can type a one-line secret into its website but can't read it, and a key file is only for you.
-- **Masking:** Threebot hides the value from then on in the places where it hides your other Vault secrets, such as notifications. Keep your own copy of an encryption key somewhere outside this computer.
+- **Masking:** Threebot hides the value from then on in the places where it hides your other Vault secrets, such as notifications. For a key file, that includes its lines and the fields named like a secret. Keep your own copy of an encryption key somewhere outside this computer.
 
 #### Contact info
 

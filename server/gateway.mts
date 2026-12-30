@@ -382,7 +382,7 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     const skillSlug = rel.includes("/.bot/skills/") ? rel.split("/")[0] : null;
     if (rel === "vault.enc") {
       const { applied, restored } = await vault.applySynced(write);
-      if (applied) void secretMasker?.refresh().catch(() => {});
+      if (applied || restored) void secretMasker?.refresh().catch(() => {});
       if (restored) nodeSync.scheduleSync();
       return applied;
     }

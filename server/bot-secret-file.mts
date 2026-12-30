@@ -84,7 +84,8 @@ export async function readBotSecretFile(workspaceRoot: string, file: unknown, sw
   // A password or token on one line loses the newline a shell adds. A file of several lines (a PEM key) is kept exactly.
   const line = text.replace(/\r?\n$/, "");
   const value = /[\r\n]/.test(line) ? text : line;
-  if (value.trim().length < MIN_BOT_SECRET_LENGTH) throw new Error(`That secret is empty or too short. Generate at least ${MIN_BOT_SECRET_LENGTH} characters.`);
+  // A plain word would also be masked wherever anyone writes it.
+  if (value.trim().length < MIN_BOT_SECRET_LENGTH || /^[A-Za-z]{1,11}$/.test(value.trim())) throw new Error(`That secret is empty or too short. Generate at least ${MIN_BOT_SECRET_LENGTH} characters, letters and digits mixed.`);
 
   return {
     value,

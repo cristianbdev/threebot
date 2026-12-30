@@ -23,6 +23,8 @@ const MAX_FIELD = 4000;
 /** Room for a token or key file: as much as vault_save_login reads. */
 const MAX_PASSWORD = 16 * 1024;
 const MAX_ITEMS = 10000;
+/** Secrets one Bot may save itself: masking looks for each of them, and a sync carries the whole file. */
+const MAX_GENERATED = 100;
 
 export type VaultItemType = "login" | "contact";
 /** A saved item as stored (decrypted). Records written by older versions may lack newer fields. */
@@ -43,8 +45,10 @@ export interface VaultItem {
   password?: string;
   hints?: string;
   botCanRead?: boolean;
-  /** A Bot generated this value, so this may be the only copy: only the Bot, or a new password typed in the app, replaces it. */
-  generated?: boolean;
+  /** A Bot generated this value, so this may be the only copy: only the Bot, or a new password typed in the app, replaces it. The value's own id. */
+  generated?: string;
+  /** Ids of the generated values this entry had before, so a sync can tell an old one from one it hasn't seen. */
+  replaced?: string[];
   /** That Bot. Gone once anyone else changes the entry: then the Bot can't replace it either. */
   savedBy?: string;
   // contact
@@ -78,7 +82,7 @@ export interface SourceSummary { id: "1password"; vaultId: string; vaultName: st
 interface AppleQueue { on: boolean; ids: string[] }
 export interface AppleWaiting { id: string; title: string; username: string; updatedAt: string; problem?: string }
 export type AppleTarget = string | { id: string; updatedAt?: string };
-interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown; /** Ids of generated entries deleted on purpose, so a sync doesn't bring them back. */ gone?: unknown }
+interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown; /** Ids of generated values deleted on purpose, so a sync doesn't bring them back. */ gone?: unknown }
 type RepeatedField = "website" | "email" | "phone";
 /** An item as the app list and Bots see it; logins also carry where they fill and whether a password is saved. */
 export interface RedactedItem extends VaultItem { domain?: string; hasPassword?: boolean }
@@ -295,7 +299,10 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
     out.kind ??= "home";
     if (!out.title) out.title = out.label || out.name || out.email || "Contact info";
   }
-  if (existing && (out.password ?? "") !== (existing.password ?? "")) delete out.generated;
+  if (existing?.generated && out.password !== existing.password) {
+    out.replaced = [...(existing.replaced ?? []), existing.generated].slice(-100);
+    delete out.generated;
+  }
   const nowIso = new Date().toISOString();
   const prevMs = existing?.updatedAt ? Date.parse(existing.updatedAt) : Number.NaN;
   out.updatedAt = Number.isFinite(prevMs) && nowIso <= existing!.updatedAt!
@@ -328,7 +335,7 @@ function generatePassword(length: unknown = 20, symbols: unknown = "!@#$%*-_?"):
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, source: _source, savedBy: _savedBy, generated: _generated, ...rest } = item;
+  const { password, source: _source, savedBy: _savedBy, generated: _generated, replaced: _replaced, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -485,21 +492,35 @@ function importInto(all: VaultItem[], list: unknown[], replacePasswords: boolean
   return { added, updated, skipped };
 }
 
-/** Puts back generated entries that another machine's vault file doesn't have yet, or has an older value of. */
-function keepGenerated(incoming: VaultItem[], ours: VaultItem[], gone: unknown): { items: VaultItem[]; changed: boolean } {
-  const deleted = new Set(Array.isArray(gone) ? gone : []);
-  const items = [...incoming];
-  let changed = false;
-  for (const item of ours) {
-    if (!item.generated || deleted.has(item.id)) continue;
-    const i = items.findIndex((x) => x.id === item.id);
-    if (i !== -1 && (items[i].password === item.password || (items[i].updatedAt ?? "") >= (item.updatedAt ?? ""))) continue;
-    if (i === -1) items.push(item);
-    else items[i] = item;
+type Synced = { items: VaultItem[]; gone: string[] };
+/**
+ * Another machine's vault wins a sync, but a generated value it neither replaced nor deleted is put back: the
+ * file it came from is gone. Dates can't tell (a hint edited there is newer than a key rotated here), so values
+ * have ids. When both machines changed the same entry, both values stay.
+ */
+function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean } {
+  const gone = [...new Set([...theirs.gone, ...ours.gone])];
+  const deleted = new Set(gone);
+  const items = theirs.items.filter((x) => !(x.generated && deleted.has(x.generated)));
+  let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length;
+  for (const item of ours.items) {
+    const value = item.generated;
+    if (!value || deleted.has(value) || items.some((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password))) continue;
     changed = true;
+    const i = items.findIndex((x) => x.id === item.id);
+    const there = items[i];
+    if (!there) items.push(item);
+    else if (there.generated && item.replaced?.includes(there.generated)) {
+      items[i] = (there.updatedAt ?? "") > (item.updatedAt ?? "") ? { ...there, password: item.password, generated: value, replaced: item.replaced } : item;
+    } else {
+      // A machine with an older Threebot changes the value but not its id.
+      if (there.generated === value) { items[i] = { ...there }; delete items[i].generated; }
+      items.push({ ...item, id: randomUUID(), title: `${item.title} (other version)` });
+    }
   }
-  return { items, changed };
+  return { items, gone, changed };
 }
+const readGone = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
 
 export type Vault = ReturnType<typeof createVault>;
 export function createVault({ file, keyFile }: { file: string; keyFile: string }) {
@@ -566,15 +587,16 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     const payload = decrypt(opened, envelope);
     const saved: VaultItem[] = Array.isArray(payload.items) ? payload.items : [];
     // Unreadable (another key): it stays there, and nothing else is lost.
-    const ours = await fs.readFile(beforeSync, "utf8").then((text) => decrypt(opened, JSON.parse(text)).items as VaultItem[], () => null);
-    const kept = Array.isArray(ours) ? keepGenerated(saved, ours, payload.gone) : { items: saved, changed: false };
+    const ours = await fs.readFile(beforeSync, "utf8").then((text) => decrypt(opened, JSON.parse(text))).catch(() => null);
+    const theirs = { items: saved, gone: readGone(payload.gone) };
+    const kept = Array.isArray(ours?.items) ? mergeSynced(theirs, { items: ours.items, gone: readGone(ours.gone) }) : { ...theirs, changed: false };
     if (epoch !== at) return;
     key = opened;
     items = kept.items;
     restored = kept.changed;
     sources = readSources(payload.sources);
     apple = readApple(payload.apple);
-    gone = Array.isArray(payload.gone) ? payload.gone.filter((id) => typeof id === "string") : [];
+    gone = kept.gone;
   }
 
   async function save(next: VaultItem[], nextSources: VaultSourceState, nextApple: AppleQueue, nextGone = gone) {
@@ -667,7 +689,8 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         const next = all.filter((x) => x.id !== id);
         if (next.length === all.length) throw httpError(404, "Not found");
         const nextApple = apple.ids.includes(id) ? { ...apple, ids: apple.ids.filter((queued) => queued !== id) } : apple;
-        const nextGone = all.some((x) => x.id === id && x.generated) ? [...gone.slice(-999), id] : gone;
+        const removed = all.find((x) => x.id === id);
+        const nextGone = [...new Set([...gone, ...(removed?.replaced ?? []), ...(removed?.generated ? [removed.generated] : [])])];
         return { next, nextApple, nextGone, result: { ok: true } };
       });
     },
@@ -722,8 +745,9 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         // A replacement changes the value, and the hints and apiToken it gives; the rest stays.
         const saved = updated ? normalize({ password: item.password, ...("hints" in input ? { hints: input.hints } : {}), ...("botCanRead" in input ? { botCanRead: input.botCanRead } : {}) }, all[i]) : item;
         saved.savedBy = savedBy;
-        saved.generated = true;
+        saved.generated ??= randomUUID();
         if (updated) all[i] = saved;
+        else if (all.filter(own).length >= MAX_GENERATED) throw httpError(409, `You already have ${MAX_GENERATED} secrets saved this way. Replace one you no longer need, or ask the user to remove some in Settings › Vault.`);
         else all.push(saved);
         return { next: all, ...(updated ? {} : { created: saved }), result: { item: redact(saved), updated } };
       });
@@ -866,21 +890,24 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     applySynced(write: () => Promise<boolean>): Promise<{ applied: boolean; restored: boolean }> {
       const run = queue.then(async () => {
         const ours = await load().catch(() => null);
-        const guarded = ours?.some((x) => x.generated) ?? false;
+        // An interrupted sync left entries only in memory and in beforeSync, which is about to be written again.
+        let kept = Boolean(ours && restored);
+        if (ours && restored) await save(ours, sources, apple);
+        const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated)));
         if (guarded) await fs.copyFile(file, beforeSync);
-        if (!(await write())) {
-          if (guarded) await fs.rm(beforeSync, { force: true });
-          return { applied: false, restored: false };
-        }
-        forget();
-        sourceRevision++;
+        let applied = false, failure: unknown;
+        try { applied = await write(); } catch (error) { failure = error ?? new Error("The sync failed."); }
+        if (applied || failure) { forget(); sourceRevision++; }
         const now = await load().catch(() => null);
         if (now && restored) {
+          const arrived = (await fs.stat(file)).mtimeMs;
           await save(now, sources, apple);
-          return { applied: true, restored: true };
-        }
-        if (now && guarded) await fs.rm(beforeSync, { force: true });
-        return { applied: true, restored: false };
+          // The newest file wins, so this one must be newer than what it completes, even if that machine's clock is ahead.
+          if ((await fs.stat(file)).mtimeMs < arrived + 1) await fs.utimes(file, new Date(), (Math.floor(arrived) + 1.5) / 1000);
+          kept = true;
+        } else if (now && guarded) await fs.rm(beforeSync, { force: true });
+        if (failure) throw failure;
+        return { applied, restored: kept };
       });
       queue = run.catch(() => {});
       return run;
