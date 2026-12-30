@@ -55,6 +55,7 @@ export type DoctorFacts = {
     token?: T3TokenCheck | "missing" | null;
     /** Where that token is saved; null when it comes from T3_TOKEN. */
     tokenFile?: string | null;
+    tokenSaved?: boolean;
     /** The AI providers turned on there, and what T3 Code says about each; null when it didn't say. */
     providers?: { name: string; ready: boolean; message: string | null }[] | null;
     /** What has T3 Code's port while T3 Code doesn't answer there (see portHolder). */
@@ -232,13 +233,16 @@ export function evaluateDoctor(f: DoctorFacts): DoctorCheck[] {
       const noToken = f.t3.token === "rejected" || f.t3.token === "missing", old = f.t3.version !== null && !versionAtLeast(f.t3.version, MIN_T3);
       if (noToken) {
         details.push(f.t3.token === "rejected" ? "It no longer accepts Threebot's token, so your Bots can't run." : "Threebot has no token for it that it can read, so your Bots can't run.");
-        if (f.t3.loopback && f.t3.tokenFile) {
+        const local = f.t3.loopback && f.t3.binary, service = f.service.installed;
+        if (local && f.t3.tokenFile) {
           // `up` asks T3 Code for a token only when there is none.
-          if (f.t3.token === "rejected") fix.push(`${f.platform === "win32" ? "del" : "rm"} "${f.t3.tokenFile}"`);
-          fix.push(`threebot up${f.service.installed ? "" : " --no-service"}   # gets a new token${f.t3.token === "rejected" ? "; or choose Reconnect in Threebot on this machine" : ""}`);
+          if (f.t3.tokenSaved) fix.push(`${f.platform === "win32" ? "del" : "rm"} "${f.t3.tokenFile}"`);
+          fix.push(`threebot up${service ? "" : " --no-service"}   # gets a new token${f.t3.token === "rejected" ? "; or choose Reconnect in Threebot on this machine" : ""}`);
         } else {
-          fix.push(`t3 auth session issue --ttl 365d --label threebot --token-only   # ${f.t3.loopback ? "" : "on the T3 Code machine; "}save what it prints in ${f.t3.tokenFile ?? "T3_TOKEN"}`, "threebot service restart");
+          fix.push(`t3 auth session issue --ttl 365d --label threebot --token-only   # ${local ? "" : "where that T3 Code runs; "}save what it prints in ${f.t3.tokenFile ?? "T3_TOKEN"}`);
+          if (service) fix.push("threebot service restart");
         }
+        if (!service) fix.push("Restart `threebot serve`: it reads the token when it starts");
       }
       if (f.t3.token === "unreachable") details.push("It didn't say whether it accepts Threebot's token. Try again in a moment.");
       if (old) { details.push(`Threebot needs T3 Code ${MIN_T3} or newer.`); fix.push(`t3 update${f.t3.loopback ? "" : "   # on the T3 Code machine"}`); }
@@ -361,7 +365,7 @@ async function turnedOnProviders(t3Url: string, token: string): Promise<DoctorFa
   try {
     await client.connect();
     const { providers } = await client.call("server.getConfig") as { providers?: { instanceId: string; displayName?: string; enabled?: boolean; status?: string; auth?: { status?: string }; message?: string }[] };
-    return providers?.filter((p) => p.enabled).map((p) => ({ name: p.displayName || p.instanceId, ready: p.status === "ready" || p.auth?.status === "authenticated", message: p.message ?? null })) ?? null;
+    return providers?.filter((p) => p.enabled).map((p) => ({ name: p.displayName || p.instanceId, ready: p.status === "ready" && p.auth?.status !== "unauthenticated", message: p.message ?? null })) ?? null;
   } catch { return null; } finally { client.close(); }
 }
 
@@ -422,7 +426,7 @@ export async function collectDoctorFacts(input: DoctorInput): Promise<DoctorFact
     },
     linger,
     gateway: { running: Boolean(health?.ok), version: health?.version ?? null, url: `http://127.0.0.1:${input.port}` },
-    t3: { url: input.t3Url, binary: findT3({ platform, env }), loopback, reachable: probed.reachable, version: probed.version, token, tokenFile: input.t3TokenFile ?? null, providers, portHolder: holder },
+    t3: { url: input.t3Url, binary: findT3({ platform, env }), loopback, reachable: probed.reachable, version: probed.version, token, tokenFile: input.t3TokenFile ?? null, tokenSaved: Boolean(input.t3TokenFile && existsSync(input.t3TokenFile)), providers, portHolder: holder },
     access: {
       host: input.host,
       password: Boolean(access.password) || input.botPasswordSet,

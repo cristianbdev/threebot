@@ -275,7 +275,7 @@ test("a ready AI account that arrives after T3 answers still skips the account s
 
 test("step 1 installs and starts T3 Code in one click, shows its progress, and moves on once T3 answers", async () => {
   const task = (state: string, step: string | null, extra: Record<string, unknown> = {}) => ({ state, step, message: null, error: null, warning: null, ...extra });
-  const status = (t: ReturnType<typeof task>) => ({ needsT3: true, remoteOnly: false, localAllowed: true, t3Url: "http://127.0.0.1:3773", t3Installed: false, t3Reachable: false, t3Version: null, platform: "darwin", task: t });
+  const status = (t: ReturnType<typeof task> & { temporary?: string[] }) => ({ needsT3: true, remoteOnly: false, localAllowed: true, t3Url: "http://127.0.0.1:3773", t3Installed: false, t3Reachable: false, t3Version: null, platform: "darwin", task: t });
   let current = status(task("idle", null));
   let up = false, connected = 0, starts = 0;
   const root = await mount({
@@ -302,12 +302,13 @@ test("step 1 installs and starts T3 Code in one click, shows its progress, and m
   assert.equal((document.querySelector("[data-setup-t3]") as HTMLButtonElement).disabled, true, "no second install while one runs");
 
   // The gateway finishes; the wizard notices on its next poll, reconnects, and moves on by itself.
-  current = status(task("done", "ready"));
+  current = status({ ...task("done", "ready"), temporary: ["Failed to connect to bus"] });
   up = true;
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); await flush(); });
   assert.equal(connected, 1);
   assert.equal(step(), "account");
   assert.match(text(), /Step 2 of 3/);
+  assert.match(text(), /stops at the next restart[^]*Failed to connect to bus/, "moving on by itself doesn't hide it");
   await act(async () => root.unmount());
 });
 

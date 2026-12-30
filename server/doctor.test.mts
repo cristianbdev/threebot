@@ -40,13 +40,16 @@ test("a healthy server passes every check", () => {
 });
 
 test("a turned-away token, an old T3 Code and no signed-in provider are each said, with the fix", () => {
-  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", providers: [{ name: "Claude", ready: true, message: null }] };
+  const t3 = { ...facts().t3, token: "accepted" as const, tokenFile: "/home/me/.threebot/t3-token", tokenSaved: true, providers: [{ name: "Claude", ready: true, message: null }] };
   const rejected = evaluateDoctor(facts({ t3: { ...t3, token: "rejected", providers: null } }));
   assert.equal(doctorReport(rejected).ok, false);
   const failed = rejected.find((c) => c.id === "t3")!;
   assert.equal(failed.status, "fail");
   assert.equal(failed.fix![0], 'rm "/home/me/.threebot/t3-token"');
   assert.match(failed.fix![1], /^threebot up /);
+  const other = check(facts({ t3: { ...t3, token: "rejected", binary: null, providers: null }, service: { ...facts().service, installed: false } }), "t3").fix!.join("\n");
+  assert.doesNotMatch(other, /threebot up/, "`up` would install a second T3 Code");
+  assert.match(other, /Restart `threebot serve`/, "nothing else makes a running gateway read the new token");
   assert.equal(check(facts({ t3: { ...t3, token: "missing", providers: null } }), "t3").status, "fail");
   assert.equal(check(facts({ t3: { ...t3, token: "unreachable", providers: null } }), "t3").status, "warn");
   assert.equal(check(facts({ t3: { ...t3, version: "0.1.5" } }), "t3").status, "warn");

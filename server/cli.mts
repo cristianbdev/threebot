@@ -679,26 +679,29 @@ async function passwordCommand() {
   await restartIfManaged();
 }
 
-/** The T3 token `doctor` checks: "" when there is none to read, null when this gateway doesn't use the T3 Code at T3_URL. */
-async function doctorToken(fromEnv: string) {
-  let token = fromEnv;
-  try { token ||= readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim(); } catch { /* Missing or not readable. */ }
+/** The T3 token `doctor` checks, found as the gateway does (an empty T3_TOKEN still wins over the file): "" when there is none to read, null when this gateway doesn't use the T3 Code at T3_URL. */
+async function doctorToken(fromEnv: string | undefined) {
+  let token = fromEnv?.trim();
+  try { token ??= readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim(); } catch { token = ""; }
   if (process.env.THREEBOT_REMOTE_ONLY === "1") return null;
-  const { pairedRoutesFile, readRoutes } = await import("./machines.mts");
-  const linked = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDirOf())].filter((file): file is string => Boolean(file));
-  if (!token && (await Promise.all(linked.map((file) => readRoutes(file).catch(() => ({}))))).some((routes) => Object.keys(routes).length)) return null;
+  if (token) return token;
+  try {
+    const { pairedRoutesFile, readRoutes } = await import("./machines.mts");
+    const linked = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDirOf())].filter((file): file is string => Boolean(file));
+    if ((await Promise.all(linked.map((file) => readRoutes(file).catch(() => ({}))))).some((routes) => Object.keys(routes).length)) return null;
+  } catch { /* An install with missing packages still gets a report. */ }
   return token;
 }
 
 async function doctorCommand() {
   // Like envPassword: a background service never sees a T3_TOKEN set in this shell.
-  const envToken = readEnvFile().T3_TOKEN || (serviceSupported() && serviceInstalled(spec()) ? "" : process.env.T3_TOKEN ?? "");
+  const envToken = readEnvFile().T3_TOKEN ?? (serviceSupported() && serviceInstalled(spec()) ? undefined : process.env.T3_TOKEN);
   const report = await runDoctor({
     home,
     port: portOf(),
     t3Url: settings().T3_URL || "http://127.0.0.1:3773",
     t3Token: await doctorToken(envToken),
-    t3TokenFile: envToken ? null : settings().T3_TOKEN_FILE || tokenFile,
+    t3TokenFile: envToken !== undefined ? null : settings().T3_TOKEN_FILE || tokenFile,
     host: hostOf(),
     spec: spec(),
     appDir: appDirOf(),

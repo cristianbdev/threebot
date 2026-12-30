@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import { t3 } from "../lib/t3";
 import { api, type SetupStatus } from "../lib/api";
 import { shouldCheckT3Health, t3Problem, T3_HEALTH_GRACE_MS, T3_HEALTH_POLL_MS } from "../lib/t3Health";
-import { completeT3Setup, useApp } from "../store";
+import { completeT3Setup, toast, useApp } from "../store";
 import { Spinner } from "./ui";
 
 /** How often the banner reads the one-click setup's progress while it runs. */
@@ -91,7 +91,10 @@ export function T3HealthBanner({ suppressed = false, graceMs = T3_HEALTH_GRACE_M
       if (!live.current) return;
       if (next.task.state === "error") setError(next.task.error ?? "T3 Code didn't start. Try again, or run `t3 serve` on this machine.");
       else if (next.task.warning) setError(next.task.warning);
-      else if (next.t3Health === "ready" || next.task.state === "done") recovered();
+      else if (next.t3Health === "ready" || next.task.state === "done") {
+        recovered();
+        if (next.task.temporary) toast(`${t("setup.runtime.temporary")} ${next.task.temporary[0].trim()}`);
+      }
       else setStatus(next);
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : "Couldn't reach Threebot. Try again.");

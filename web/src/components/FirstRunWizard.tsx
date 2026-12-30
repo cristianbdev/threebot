@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Avatar, type AvatarState } from "./Avatar";
 import { ProviderAccountList } from "./AddProviderButton";
+import { TemporaryT3Notice } from "./TemporaryT3Notice";
 import { Pill, Spinner } from "./ui";
 import { completeT3Setup, createBot as createStoreBot, saveSettings, useApp } from "../store";
 import { api, type SetupStatus } from "../lib/api";
@@ -1017,6 +1018,7 @@ export function FirstRunWizard({
                 {step ? t(STEP_TITLE_KEYS[step]) : t("setup.wizard.stepTitle.welcome")}
               </h1>
 
+              {step !== "connect-t3" && t3Setup?.task.temporary && <TemporaryT3Notice lines={t3Setup.task.temporary} />}
               {body}
 
               {error && (
