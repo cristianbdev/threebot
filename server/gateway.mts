@@ -1256,7 +1256,7 @@ function stopGateway() {
   }
   if (secondaryProfile && process.platform === "win32") {
     // Let libuv finish closing the IPC channel and pending I/O. Forcing exit
-    // inside "disconnect" can abort the process on Windows. The parent allows 2s.
+    // inside "disconnect" can abort the process on Windows. The parent allows 6s.
     process.exitCode = 0;
     setTimeout(() => process.exit(0), 1_000).unref();
     return;
