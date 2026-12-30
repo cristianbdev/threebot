@@ -16,6 +16,7 @@ import {
 } from "./auth-limiter.mts";
 import { exposureConfig, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createAccessStore, createRemoteAccess, createTailscale, hashPassword, remoteAppOrigin, verifyPassword, type StoredPassword } from "./remote-access.mts";
+import { writeTextAtomic } from "./memory.mts";
 import { hostnameOf, trustedHost, trustedHosts } from "./request-host.mts";
 import { allowedOrigins } from "./request-origin.mts";
 import { safeEqual } from "./safe-equal.mts";
@@ -63,8 +64,9 @@ export async function createGatewayAuth({
   onSessionRotated,
 }: GatewayAuthOptions) {
   const secretPath = path.join(appDir, "session-secret");
-  if (!existsSync(secretPath)) await fs.writeFile(secretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
-  let sessionSecret = readFileSync(secretPath, "utf8").trim();
+  let sessionSecret = existsSync(secretPath) ? readFileSync(secretPath, "utf8").trim() : "";
+  // An empty file is what a crash while writing it leaves behind, and anyone can sign with an empty secret.
+  if (!sessionSecret) await writeTextAtomic(secretPath, sessionSecret = randomBytes(32).toString("hex"), 0o600);
 
   function sign(value: string) {
     return createHmac("sha256", sessionSecret).update(value).digest("hex");
@@ -89,7 +91,7 @@ export async function createGatewayAuth({
   /** A new password signs everyone out: sessions from before it stop working. */
   async function rotateSessionSecret() {
     sessionSecret = randomBytes(32).toString("hex");
-    await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
+    await writeTextAtomic(secretPath, sessionSecret, 0o600);
     onSessionRotated?.();
   }
 
@@ -100,7 +102,8 @@ export async function createGatewayAuth({
   async function readLastPassword(): Promise<StoredPassword | null | undefined> {
     try {
       const last = JSON.parse(await fs.readFile(lastPasswordPath, "utf8")) as Partial<StoredPassword> | null;
-      return last === null || (typeof last.salt === "string" && typeof last.hash === "string") ? last as StoredPassword | null : undefined;
+      const whole = last === null || (typeof last.salt === "string" && typeof last.hash === "string" && Buffer.from(last.hash, "base64").length === 32);
+      return whole ? last as StoredPassword | null : undefined;
     } catch {
       return undefined;
     }
@@ -113,9 +116,9 @@ export async function createGatewayAuth({
         // Linked machines share this secret. Working the new one out from the old one and the password keeps them the
         // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
         sessionSecret = createHmac("sha256", sessionSecret).update(`password:${envPassword ?? ""}`).digest("hex");
-        await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
+        await writeTextAtomic(secretPath, sessionSecret, 0o600);
       }
-      await fs.writeFile(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), { mode: 0o600 });
+      await writeTextAtomic(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), 0o600);
     } catch (error) {
       // A folder that can't be written must not stop the gateway from starting.
       console.warn("couldn't save the new sign-in secret after BOT_PASSWORD changed:", (error as Error).message);

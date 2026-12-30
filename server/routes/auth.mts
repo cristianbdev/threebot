@@ -45,14 +45,19 @@ export function createAuthRoutes({
   /** Optional locale resolver for translated login errors (defaults to exact English strings). */
   getLocale?: (req?: IncomingMessage) => string | Promise<string>;
 }) {
-  /** One IPv6 client owns at least a /64, so its guesses count together whichever address of it they come from. */
+  /**
+   * One IPv6 client owns at least a /64, so its guesses count together whichever address of it they come from.
+   * Tailscale gives each device one address and puts all of them in one /64, so there every address counts alone.
+   */
   function network(address: string) {
     if (!isIPv6(address) || /^::(?:1$|ffff:)/i.test(address)) return address;
     const [head, tail] = address.split("%")[0].toLowerCase().split("::");
     const groups = head.split(":").filter(Boolean);
     const after = (tail ?? "").split(":").filter(Boolean);
     const zeros = tail === undefined ? 0 : Math.max(0, 8 - groups.length - after.length);
-    return `${[...groups, ...Array(zeros).fill("0"), ...after].slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+    const full = [...groups, ...Array(zeros).fill("0"), ...after].map((group) => group.replace(/^0+(?=.)/, ""));
+    if (full.slice(0, 3).join(":") === "fd7a:115c:a1e0") return full.join(":");
+    return `${full.slice(0, 4).join(":")}::/64`;
   }
 
   function clientIp(req: IncomingMessage) {

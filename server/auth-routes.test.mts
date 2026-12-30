@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGatewayAuth } from "./gateway-auth.mts";
@@ -129,6 +129,8 @@ test("one IPv6 network counts as one client", async () => {
   assert.equal((await login("2001:0db8:0001:0002::9", "wrong")).status, 429, "the same network written in full");
   assert.equal((await login("2001:db8:1:3::1", PASSWORD)).status, 200, "the network beside it");
   assert.equal((await login("fe80::1%eth0", PASSWORD)).status, 200);
+  assert.deepEqual(await statuses(12, () => login("fd7a:115c:a1e0::1", "wrong")), LOCKED);
+  assert.equal((await login("fd7a:115c:a1e0::2", PASSWORD)).status, 200, "another device on the same tailnet");
 });
 
 test("a new BOT_PASSWORD ends the sessions from before it, and a plain restart keeps them", async () => {
@@ -155,6 +157,28 @@ test("a new BOT_PASSWORD ends the sessions from before it, and a plain restart k
   }
 });
 
+test("an empty session secret is replaced, so nobody can sign with it", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "threebot-auth-"));
+  const file = path.join(dir, "session-secret");
+  const start = (envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
+  try {
+    await start("a password");
+    const value = `v1.${Date.now() + 60_000}`;
+    const forged = `${value}.${createHmac("sha256", "").update(value).digest("hex")}`;
+    for (const password of ["a password", "another password", ""]) {
+      await writeFile(file, "");
+      const auth = await start(password);
+      assert.equal(auth.validSession(forged), false);
+      assert.match(await readFile(file, "utf8"), /^[0-9a-f]{64}$/);
+    }
+    // Secrets go in through a rename, so a crash leaves the old one or the new one.
+    assert.deepEqual((await readdir(dir)).filter((name) => name.endsWith(".tmp")), []);
+    if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("linked machines that get the same new BOT_PASSWORD still share their sessions", async () => {
   const dirs = await Promise.all([0, 1].map(() => mkdtemp(path.join(tmpdir(), "threebot-auth-"))));
   const start = (dir: string, envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
@@ -174,7 +198,7 @@ test("a damaged or locked password file neither stops the gateway nor signs anyo
   const start = (envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
   try {
     const session = (await start("a password")).makeSession();
-    for (const text of ["", '{"salt":"ab', "{}", "[]", '"text"', '{"salt":1,"hash":2}']) {
+    for (const text of ["", '{"salt":"ab', "{}", "[]", '"text"', '{"salt":1,"hash":2}', '{"salt":"AAAA","hash":"!"}']) {
       await writeFile(file, text);
       assert.equal((await start("a password")).validSession(session), true, text || "empty");
       assert.equal(typeof JSON.parse(await readFile(file, "utf8")).hash, "string", "written again");
