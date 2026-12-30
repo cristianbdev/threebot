@@ -2902,7 +2902,7 @@ threebot service restart
 - Confirm T3 Code is running (`t3 status` or `curl http://127.0.0.1:3773/.well-known/t3/environment`).
 - If T3 listens on a custom port, set `T3_URL=http://127.0.0.1:<port>` in `~/.threebot/.env` and restart.
 - If no models appear in Bot creation, sign into at least one provider (Claude, Codex, Antigravity, Grok Build, OpenCode, Pi, or Ollama) in T3 Code and reload.
-- **Provider sign-in on T3 Code 0.1.15+ vs older versions:** **Add provider** (in first-run setup and the model picker) uses T3 Code's instance-based `provider.auth.*` flow when available—including credentials forms, interactive terminal replies, device codes, browser OAuth consent/callback, and switching advertised methods—even if `provider.install.list` is absent. If a specific provider does not advertise in-app sign-in (or on older T3 Code without `provider.auth.*`), Threebot displays the manual CLI command to run on the host machine. On linked remote machines, sign in on that machine directly.
+- **Provider sign-in on T3 Code 0.1.15+ vs older versions:** **Add provider** (in first-run setup and the model picker) uses T3 Code's instance-based `provider.auth.*` flow when available—including credentials forms, interactive terminal replies, device codes, browser OAuth consent/callback, and switching advertised methods. If a specific provider does not advertise in-app sign-in (or on older T3 Code without `provider.auth.*`), Threebot displays the manual CLI command to run on the host machine. On linked remote machines, sign in on that machine directly.
 
 ---
 
