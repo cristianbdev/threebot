@@ -14,7 +14,7 @@
 // each request gets one attempt, since a retry could land on whatever T3 asks next under the same id.
 import { randomUUID } from "node:crypto";
 import type { AuditInput } from "./db.mts";
-import { approvalRuleHoldsSecret, cardAction, matchingRule, type ApprovalAction, type ApprovalCard, type ApprovalRule } from "../shared/approval-rules.mts";
+import { approvalRuleHoldsSecret, cardAction, matchingRule, sameRequest, type ApprovalAction, type ApprovalCard, type ApprovalRule, type ApprovalScope } from "../shared/approval-rules.mts";
 import { isProjectEnrichmentSnapshot, type SharedT3Streams, type StreamHandleLike } from "./t3-observations.mts";
 import { createThrottledLog, isTransientT3Error } from "./t3-transient.mts";
 
@@ -47,8 +47,10 @@ const REMEMBERED = 200;
 
 /** The settings an approval depends on. Throws when settings.json doesn't plainly say them: that is not "nothing to ask about". */
 export function approvalSettings(raw: string): Pick<ApprovalPolicy, "autoReview" | "alwaysAsk"> {
-  const { autoReview = true, rules = {} } = JSON.parse(raw) as { autoReview?: unknown; rules?: { alwaysAsk?: unknown } };
-  const alwaysAsk = rules?.alwaysAsk ?? [];
+  const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+  const saved: unknown = JSON.parse(raw);
+  const { autoReview = true, rules = {} } = plain(saved) ? saved : { rules: null };
+  const { alwaysAsk = [] } = plain(rules) ? rules : { alwaysAsk: null };
   if (typeof autoReview !== "boolean" || !Array.isArray(alwaysAsk) || !alwaysAsk.every((line) => typeof line === "string")) {
     throw new Error("settings.json has approval settings this version can't read");
   }
@@ -86,15 +88,21 @@ export function liveAction(projection: Projection | null | undefined, requestId:
   return calls.length === 1 && calls[0]!.status === "running" && calls[0]!.runId === card.runId && calls[0]!.input === action.command ? action : null;
 }
 
-/** The Bot a thread belongs to: its own chat, anything in its project, or what descends from its chat. */
+/**
+ * The one Bot a thread belongs to: its own chat, anything in its project, or what descends from its chat.
+ * A Bot can edit the ids it is known by, so a thread two Bots claim is nobody's.
+ */
 export function botThreadOwner(bots: readonly Bot[], thread: ShellThread): Bot | null {
-  const own = bots.find((bot) => bot.mainThreadId && bot.mainThreadId === thread.id);
-  if (own) return own;
-  // An adopted Bot shares its project with the person's own threads, so only its chat and descendants are its own.
-  const project = bots.find((bot) => !bot.adopted && !!bot.projectId && bot.projectId === thread.projectId);
-  if (project) return project;
-  return bots.find((bot) => !bot.adopted && !!bot.mainThreadId
-    && (thread.lineage?.rootThreadId === bot.mainThreadId || thread.lineage?.parentThreadId === bot.mainThreadId)) ?? null;
+  const claims = bots.filter((bot) => (!!bot.mainThreadId && bot.mainThreadId === thread.id)
+    // An adopted Bot shares its project with the person's own threads, so only its chat is its own.
+    || (!bot.adopted && !!bot.projectId && bot.projectId === thread.projectId)
+    || (!bot.adopted && !!bot.mainThreadId && [thread.lineage?.rootThreadId, thread.lineage?.parentThreadId].includes(bot.mainThreadId)));
+  return claims.length === 1 ? claims[0]! : null;
+}
+
+/** Where a rule saved on this thread works. Null without a project: there would be nothing to hold it to. */
+function scopeOf(owner: Bot, thread: ShellThread, instance: string): ApprovalScope | null {
+  return thread.projectId ? { instance, projectId: thread.projectId, threadId: owner.adopted ? thread.id : null } : null;
 }
 
 export function createAutoApprover({
@@ -153,11 +161,12 @@ export function createAutoApprover({
     const { autoReview, alwaysAsk, instance, rules } = policy(owner.slug);
     // With Full access the rules are switched off.
     if (!autoReview) return;
+    const scope = scopeOf(owner, thread, instance);
     const sent: Promise<void>[] = [];
     for (const { id: requestId } of projection?.runtimeRequests ?? []) {
       if (typeof requestId !== "string" || answered.has(`${threadId}:${requestId}`)) continue;
       const action = liveAction(projection, requestId);
-      const rule = action && matchingRule(action, instance, rules, alwaysAsk);
+      const rule = action && scope && matchingRule({ ...action, ...scope }, rules, alwaysAsk);
       if (!rule) continue;
       answered.add(`${threadId}:${requestId}`);
       for (const oldest of answered) { if (answered.size <= REMEMBERED) break; answered.delete(oldest); }
@@ -218,15 +227,16 @@ export function createAutoApprover({
   async function saveFromCard(input: { threadId: string; requestId: string; prompt: string; reason: string }): Promise<boolean> {
     const thread = threads.get(input.threadId);
     const owner = thread && botThreadOwner(await bots(), thread);
-    if (!owner) return false;
+    if (!thread || !owner) return false;
     // Read first: a line added, or the Bot replaced, while T3 answers must not count as agreed to.
     const { instance, alwaysAsk } = policy(owner.slug);
+    const scope = scopeOf(owner, thread, instance);
     const action = liveAction(await readThread(await rpc(), input.threadId), input.requestId);
-    if (!action || `${action.command}\ncwd ${action.cwd}` !== input.prompt || action.reason !== input.reason) return false;
+    if (!action || !scope || `${action.command}\ncwd ${action.cwd}` !== input.prompt || action.reason !== input.reason) return false;
     if (Object.values(action).some((text) => approvalRuleHoldsSecret(text) || maskText(text) !== text)) return false;
-    const same = (rule: ApprovalRule) => rule.instance === instance && rule.command === action.command && rule.cwd === action.cwd && rule.reason === action.reason;
+    const covers = { ...action, ...scope };
     // Saving it again replaces it, which is how a rule paused by a later Always Ask line comes back.
-    await updateRules(owner.slug, (rules) => [...rules.filter((rule) => !same(rule)), { id: randomUUID(), instance, ...action, asked: alwaysAsk }]);
+    await updateRules(owner.slug, (rules) => [...rules.filter((rule) => !sameRequest(rule, covers)), { id: randomUUID(), ...covers, asked: alwaysAsk }]);
     // The card it was saved from is the first one it covers.
     void handleSoon(input.threadId);
     return true;

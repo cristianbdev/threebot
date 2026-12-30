@@ -2737,9 +2737,11 @@ Choose **Rules → Always** on a card to approve that request, and the same one 
 - the command, including spaces, quotes and capitals
 - the folder it runs in
 - the reason Codex gives, or that it gives none
-- the Bot: a rule never applies to another Bot, or to a new Bot that takes a deleted one's name
+- the Bot, in the T3 Code project where you saved it: a rule never applies to another Bot, or to a new Bot that takes a deleted one's name. For a Bot made from one of your own projects, it works only in that Bot's chat.
 
-Rules work for one kind of request: **a one-line shell command from Codex, on the computer Threebot runs on, whose card shows the folder**. It is the only card that shows everything that decides what will happen.
+Rules work for one kind of request: **a one-line shell command from Codex, on the computer Threebot runs on, whose card shows the folder**. No other card says both what will run and where.
+
+**A rule covers any access Codex asks for with that command**, including running it outside Codex's sandbox, with wider permissions, or in another environment if you connected Codex to several. T3 Code doesn't put that on the card, so Threebot can't tell those requests apart. Choose **Always** only for a command you'd let run with full access.
 
 A rule for `npm test` doesn't cover `npm test -- -u`, and there are no wildcards. It does cover what the command runs: if the scripts behind `npm test` change, the rule still answers.
 
@@ -2751,8 +2753,8 @@ Everything else, whatever rules you have:
 - **OpenCode.** Its cards leave out `cd`, `export` and variable assignments.
 - **Antigravity, Cursor, Pi, Copilot, Muse, Grok and any other provider.**
 - **MCP tools and connected apps**, file changes, file reads, permission requests, network requests and links.
-- **Codex commands** with more than one line, over 1,000 characters, without a folder, holding a password or token, or run by a subagent. Input Codex sends to a command that is already running asks too.
-- **Bots on a linked machine.**
+- **Codex commands** with more than one line, over 1,000 characters, without a folder, with invisible characters, holding a password or token, or run by a subagent. Input Codex sends to a command that is already running asks too.
+- **Bots on a linked machine**, and chats that two Bots claim as theirs.
 - **Questions, secrets and sign-ins.** A rule never answers those.
 
 On these cards **Always** is greyed out. Threebot also asks whenever it can't be sure: if it can't read your settings or its rules, if T3 Code doesn't answer, or if the card changed in the meantime.
@@ -2762,7 +2764,7 @@ On these cards **Always** is greyed out. Threebot also asks whenever it can't be
 A line in **Settings → Permissions → Always Ask** beats every rule:
 
 - A line that contains the command, or is contained in it, stops the rule. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`.
-- **Adding or changing a line pauses every rule you saved before it.** A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings. Choose **Always** on the card the next time it asks to use the rule again.
+- **Adding or changing a line pauses every rule you saved before it.** A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and removing the line doesn't bring them back. To use one again, choose **Always** the next time its card asks.
 
 **Rules → Never** on a card adds that command to Always Ask. It doesn't deny anything for you.
 
@@ -2774,9 +2776,9 @@ Lines you type under **Allow without Asking** are instructions your Bots read. T
 
 **Settings → Permissions → Always allowed from cards** lists each rule with its Bot, command and folder. Delete one there and the next request asks again, even one Threebot is checking at that moment. Deleting a Bot deletes its rules.
 
-Rules are kept in Threebot's signed policy file (`bot-policies.json`), not in a Bot's folder. If that file was edited by hand, Threebot ignores it and asks. Bots aren't sandboxed, though: see [Bot Isolation & Sandboxing](SANDBOX.md).
+Rules are kept in Threebot's signed policy file (`bot-policies.json`), not in a Bot's folder. If that file was edited by hand, Threebot ignores it and asks, until it next saves its own copy. So delete rules in Settings, not in the file. Bots aren't sandboxed, though: see [Bot Isolation & Sandboxing](SANDBOX.md).
 
-Each automatic approval is written to the audit log as `approval.auto`, with the command and the folder. One approval answers one request, and is never sent again for it.
+Each automatic approval is written to the audit log as `approval.auto`, with the command and the folder. One approval answers one request: nothing is remembered or approved for a while.
 
 ---
 

@@ -24,7 +24,7 @@ import { sameOriginRequest } from "../request-origin.mts";
 import type { AutoApprover } from "../auto-approve.mts";
 import type { BotPolicyStore } from "../bot-policy.mts";
 import type { GatewaySecretMasker } from "../secret-mask.mts";
-import { alwaysAskStops, approvalRuleHoldsSecret } from "../../shared/approval-rules.mts";
+import { alwaysAskStops, approvalRuleHoldsSecret, type ApprovalRule } from "../../shared/approval-rules.mts";
 import { normalizeDomain, type createSiteIcons } from "../site-icons.mts";
 import type { createThreadMeta } from "../thread-meta.mts";
 import type { WatchdogSignal } from "../watchdog.mts";
@@ -456,6 +456,20 @@ export function createSettingsRoutes({
     return send(res, answer.status, answer.body, answer.status === 200 ? { "cache-control": "no-store" } : {});
   });
 
+  /**
+   * Pauses the rules this Always Ask list stops, for good and before the list is saved: another open page
+   * saving its older copy can drop a line, and that must not bring the rules back.
+   */
+  async function pauseStoppedRules(alwaysAsk: string[]): Promise<void> {
+    let saved: ReturnType<typeof approvalRules.policyStore.readApprovalRules>;
+    // Rules that can't be read answer nothing, and mustn't keep a line out of Always Ask.
+    try { saved = approvalRules.policyStore.readApprovalRules(); } catch { return; }
+    const stopped = (rule: ApprovalRule) => !rule.paused && alwaysAskStops(rule, alwaysAsk);
+    for (const [bot, rules] of saved) {
+      if (rules.some(stopped)) await approvalRules.policyStore.updateApprovalRules(bot, (now) => now.map((rule) => stopped(rule) ? { ...rule, paused: true } : rule));
+    }
+  }
+
   // What "Always" on an approval card saved. They live in the signed policy file, not in settings.json: one is
   // made only from a card T3 is showing, and deleting one never depends on the rest of a list being resent.
   router.get("/api/approval-rules", async ({ res }) => {
@@ -489,6 +503,7 @@ export function createSettingsRoutes({
     return await withFileLock(settingsStore.settingsPath, async () => {
       const current = await settingsStore.getSettings();
       const next = { ...current, rules: { ...current.rules, alwaysAsk: [...new Set([...current.rules.alwaysAsk, line.trim()])] } };
+      await pauseStoppedRules(next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       await onAgentsMdChanged();
       return send(res, 200, next);
@@ -505,7 +520,11 @@ export function createSettingsRoutes({
       const current = await settingsStore.getSettings();
       const next: GatewaySettings = { ...current, ...patch };
       // One list at a time: saving one never puts back an older copy of the other.
-      if (patch.rules) next.rules = { ...current.rules, ...patch.rules };
+      if ("rules" in patch) {
+        const lists = patch.rules && typeof patch.rules === "object" && !Array.isArray(patch.rules) ? Object.values(patch.rules) : [null];
+        if (!lists.every((list) => Array.isArray(list) && list.every((line) => typeof line === "string"))) return send(res, 400, { error: "rules must be lists of text" });
+        next.rules = { ...current.rules, ...patch.rules };
+      }
       if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
       if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
       if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
@@ -527,6 +546,7 @@ export function createSettingsRoutes({
       if ("showChatLimits" in patch && typeof patch.showChatLimits !== "boolean") return send(res, 400, { error: "showChatLimits must be true or false" });
       if ("iosStatusBarStyle" in patch && !isIosStatusBarStyle(patch.iosStatusBarStyle)) return send(res, 400, { error: "iosStatusBarStyle must be default, black, or black-translucent" });
       if ("githubFeedback" in patch && !isGithubFeedbackMode(patch.githubFeedback)) return send(res, 400, { error: "githubFeedback must be ask, background, or off" });
+      if ("rules" in patch) await pauseStoppedRules(next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       if ("updateChannel" in patch) {
         await settingsStore.getSettings().catch(() => {});

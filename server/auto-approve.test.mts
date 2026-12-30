@@ -28,7 +28,7 @@ function asking({ requestId = "req-1", command = "npm test", cwd = "/work/app", 
 }
 
 const waiting = (id = "main", extra: Record<string, unknown> = {}) => ({ id, projectId: "p-alpha", archivedAt: null, pendingRuntimeRequest: { id: "req-1", kind: "command" }, ...extra });
-const RULE: ApprovalRule = { id: "rule-1", instance: "alpha-1", command: "npm test", cwd: "/work/app", reason: "", asked: [] };
+const RULE: ApprovalRule = { id: "rule-1", instance: "alpha-1", projectId: "p-alpha", threadId: null, command: "npm test", cwd: "/work/app", reason: "", asked: [] };
 
 /** The approver over real settings and policy files, with one Bot and one saved rule. */
 async function gateway(t: TestContext, { rules = [RULE], maskText = (text: string) => text } = {}) {
@@ -260,7 +260,24 @@ test("a person's own thread is never read, adopted projects included", async (t)
   await t3.ask(waiting("person-in-adopted-project"));
   await t3.ask(waiting("fork", { projectId: "p-person", lineage: { parentThreadId: "main", rootThreadId: "main" } }));
   assert.equal(t3.reads, 0);
-  assert.equal(await t3.ask(), 1, "the adopted Bot's own chat is");
+  assert.equal(await t3.ask(), 0, "a rule saved before the Bot was adopted isn't for its chat alone");
+  assert.equal(await t3.approver.saveFromCard({ threadId: "main", requestId: "req-1", prompt: "npm test\ncwd /work/app", reason: "" }), true);
+  await t3.approver.idle("main");
+  assert.equal(t3.sent.length, 1, "the adopted Bot's own chat is");
+});
+
+test("a Bot that rewrites its own ids takes no rule to another Bot's chat or a person's project", async (t) => {
+  const t3 = await gateway(t);
+  // Alpha claims Beta's chat and project, then a project of the person's.
+  t3.bots = [{ slug: "alpha", projectId: "p-beta", mainThreadId: "beta-main" }, { slug: "beta", projectId: "p-beta", mainThreadId: "beta-main" }];
+  assert.equal(await t3.ask(waiting("beta-main", { projectId: "p-beta" })), 0);
+  assert.equal(await t3.approver.saveFromCard({ threadId: "beta-main", requestId: "req-1", prompt: "npm test\ncwd /work/app", reason: "" }), false, "two Bots claim it");
+  t3.bots = [{ slug: "alpha", projectId: "p-person", mainThreadId: "person" }];
+  assert.equal(await t3.ask(waiting("person", { projectId: "p-person" })), 0);
+  // An adopted Bot that names another thread of the same project as its chat.
+  await t3.store.updateApprovalRules("alpha", () => [{ ...RULE, threadId: "main" }]);
+  t3.bots = [{ slug: "alpha", projectId: "p-alpha", mainThreadId: "person", adopted: true }];
+  assert.equal(await t3.ask(waiting("person")), 0);
 });
 
 test("a failed read answers nothing and the next change looks again; a failed answer is never retried", async (t) => {
@@ -293,7 +310,7 @@ test("a secret the gateway knows is masked in the log and the audit entry", asyn
 
 test("settings that don't plainly say what to ask about are an error, not an empty list", () => {
   assert.deepEqual(approvalSettings("{}"), { autoReview: true, alwaysAsk: [] });
-  for (const raw of ["", "null", "{", '{"autoReview":"yes"}', '{"rules":{"alwaysAsk":"npm test"}}', '{"rules":{"alwaysAsk":[1]}}']) assert.throws(() => approvalSettings(raw), raw);
+  for (const raw of ["", "null", "{", '{"autoReview":"yes"}', '{"rules":{"alwaysAsk":"npm test"}}', '{"rules":{"alwaysAsk":[1]}}', "[]", "5", '"npm test"', '{"rules":null}', '{"rules":["npm test"]}', '{"rules":"npm test"}', '{"rules":{"alwaysAsk":null}}']) assert.throws(() => approvalSettings(raw), raw);
 });
 
 test("awaitsApproval reads the wait T3 reports", () => {
@@ -312,4 +329,5 @@ test("botThreadOwner covers a Bot's chat, its project and what descends from the
   assert.equal(botThreadOwner(bots, thread("delegated", "p-alpha"))?.slug, "alpha");
   assert.equal(botThreadOwner(bots, thread("child", "p-other", "main"))?.slug, "alpha");
   assert.equal(botThreadOwner(bots, thread("someone-else", "p-person")), null);
+  assert.equal(botThreadOwner([...bots, { slug: "beta", projectId: "p-beta", mainThreadId: "main" }], thread("main", "p-alpha")), null, "two Bots claim it");
 });

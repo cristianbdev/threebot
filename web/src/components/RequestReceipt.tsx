@@ -457,7 +457,7 @@ export function RuleActionMenu({ card, onSaveRule, disabled = false, label = "Ru
         >
           <div className="px-2 py-1 text-[11px] leading-4 text-muted">
             {can.allow
-              ? <span className="block font-mono text-fg/80 wrap-anywhere">{action!.command}<br />{action!.cwd}</span>
+              ? <span className="block max-h-40 overflow-y-auto font-mono whitespace-pre-wrap text-fg/80 wrap-anywhere">{[action!.command, action!.cwd, action!.reason].filter(Boolean).join("\n")}</span>
               : <span className="block">{t(secret ? "settings.permissions.ruleSecret" : "settings.permissions.ruleAlwaysAsks")}</span>}
           </div>
 
@@ -475,7 +475,7 @@ export function RuleActionMenu({ card, onSaveRule, disabled = false, label = "Ru
             <ShieldCheck size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-success" />
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{saving === "allow" ? "Saving…" : "Always"}</span>
-              <span className="block text-[11.5px] text-muted">Allow this exact command for this Bot</span>
+              <span className="block text-[11.5px] text-muted">{t("settings.permissions.ruleCovers")}</span>
             </span>
           </button>
 

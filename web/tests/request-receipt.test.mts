@@ -189,9 +189,10 @@ async function openMenu(card: object, onSaveRule: (policy: string) => unknown = 
 
 test("RuleActionMenu shows what a rule would cover, emits Always or Never, and closes", async () => {
   const saved: string[] = [];
-  const view = await openMenu(codexCard("npm run lint"), (policy) => { saved.push(policy); });
+  const view = await openMenu(codexCard("npm run lint", { reason: "Needs  the network" }), (policy) => { saved.push(policy); });
   try {
-    assert.match(view.text(), /npm run lint\/work\/app/);
+    assert.match(view.text(), /npm run lint\n\/work\/app\nNeeds  the network/);
+    assert.match(view.text(), /auch außerhalb der Sandbox/, "T3 doesn't show how much access Codex asks for, so the menu says that a rule covers any");
     await act(async () => { view.choice("allow").click(); });
     assert.equal(view.trigger.getAttribute("aria-expanded"), "false", "menu closes after save");
     await act(async () => { view.trigger.click(); });

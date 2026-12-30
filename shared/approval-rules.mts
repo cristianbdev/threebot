@@ -1,26 +1,36 @@
 // The one kind of approval a rule can answer, and the comparison that decides it (docs/approvals.md).
 //
-// T3 shows the whole action only for a Codex shell command: the command, the folder it runs in and
-// Codex's reason. Every other card leaves something out (the folder, the tool, its input), so two
-// different actions can look the same. Those always ask. Don't add a kind here unless its card
-// carries everything that changes what will happen.
+// T3 says what will run, and where, only for a Codex shell command: the command, its folder and Codex's
+// reason. Every other card leaves some of that out (the folder, the tool, its input), so two different
+// actions can look the same. Those always ask. Don't add a kind here unless its card has all three.
+// No card says how much access Codex asks for, so the "Always" menu says that a rule covers any.
 import { redactSecrets } from "./secret-text.mts";
 
 /** What a rule covers: this command, in this folder, with this reason ("" when the card gave none). */
 export type ApprovalAction = { command: string; cwd: string; reason: string };
 
-/** A saved "Always". The gateway keeps these in its signed policy file, one list per Bot. */
-export type ApprovalRule = ApprovalAction & {
-  id: string;
+/** Where a rule was saved, and the only place it works. */
+export type ApprovalScope = {
   /** The Bot's own id, new each time a Bot is created: a later Bot with the same name inherits nothing. */
   instance: string;
+  /** The T3 project of the thread, so a Bot that claims other threads as its own takes no rule there. */
+  projectId: string;
+  /** Only for an adopted Bot, which shares its project with the person's own threads: its chat. */
+  threadId: string | null;
+};
+
+/** A saved "Always". The gateway keeps these in its signed policy file, one list per Bot. */
+export type ApprovalRule = ApprovalAction & ApprovalScope & {
+  id: string;
   /** The Always Ask lines there were when the person saved the rule. A line added since pauses it. */
   asked: string[];
+  /** Set once a line stopped it, so a line that goes missing again doesn't bring the rule back. */
+  paused?: boolean;
 };
 
 const MAX_TEXT = 1_000;
-/** Line breaks, control characters, and invisible ones that make a card read differently from what runs. */
-const UNSAFE_TEXT = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+/** Line breaks, control characters, and blank or invisible ones that make a card read differently from what runs. */
+const UNSAFE_TEXT = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Z}/u;
 const ABSOLUTE_PATH = /^(?:\/|[a-z]:[\\/]|\\\\)/i;
 
 /** Every field a plain Codex command card has. A card with any other field says something a rule can't hold. */
@@ -57,7 +67,7 @@ const letters = (text: string) => text.normalize("NFKC").toLowerCase().replace(/
 function namesAction(line: string, action: ApprovalAction): boolean {
   const card = letters(`${action.command} ${action.cwd} ${action.reason}`);
   // Codex wraps the command in a shell (`/bin/bash -lc "npm publish"`); a sentence would name only what is inside.
-  const inner = letters(action.command.replace(/^.*?\s-(?:l?c|Command)\s+/i, ""));
+  const inner = letters(action.command.replace(/^.*?\s(?:-l?c|-Command|\/c)\s+/i, ""));
   // With and without a leading `command:`.
   return [line, line.slice(line.indexOf(":") + 1)].map(letters).some((text) => card.includes(text) || text.includes(inner));
 }
@@ -67,13 +77,17 @@ function namesAction(line: string, action: ApprovalAction): boolean {
  * after the rule: it may be a sentence ("anything that deploys"), and only the person knows what it covers.
  */
 export function alwaysAskStops(rule: ApprovalRule, alwaysAsk: readonly string[]): boolean {
-  return alwaysAsk.some((line) => !rule.asked.includes(line) || namesAction(line, rule));
+  return !!rule.paused || alwaysAsk.some((line) => !rule.asked.includes(line) || namesAction(line, rule));
 }
 
-/** The rule that answers this action for this Bot, or null to leave it with the person. */
-export function matchingRule(action: ApprovalAction, instance: string, rules: readonly ApprovalRule[], alwaysAsk: readonly string[]): ApprovalRule | null {
-  return rules.find((rule) => rule.instance === instance && rule.command === action.command && rule.cwd === action.cwd
-    && rule.reason === action.reason && !alwaysAskStops(rule, alwaysAsk)) ?? null;
+/** Whether a rule is for exactly this action, in this place. */
+export function sameRequest(rule: ApprovalRule, action: ApprovalAction & ApprovalScope): boolean {
+  return (["instance", "projectId", "threadId", "command", "cwd", "reason"] as const).every((key) => rule[key] === action[key]);
+}
+
+/** The rule that answers this action, or null to leave it with the person. */
+export function matchingRule(action: ApprovalAction & ApprovalScope, rules: readonly ApprovalRule[], alwaysAsk: readonly string[]): ApprovalRule | null {
+  return rules.find((rule) => sameRequest(rule, action) && !alwaysAskStops(rule, alwaysAsk)) ?? null;
 }
 
 /** What "Never" adds to Always Ask: the command, or whatever text the card has. Null when it has none. */

@@ -443,7 +443,7 @@ test("rules saved from cards show what they cover, say when Always Ask pauses th
   };
   useApp.setState({ settingsPane: "permissions" }); await render();
   const list = document.querySelector("[data-card-rules]")!;
-  assert.match(list.textContent, /npm testalpha · \/work\/appnpm publishalpha · \/work\/appPaused by a line in Always Ask/);
+  assert.match(list.textContent, /npm testalpha · \/work\/appnpm publishalpha · \/work\/appPaused by Always Ask/);
   assert.equal(labeled("Edit rule", list), null);
   await click(labeled("Delete rule", list));
   assert.deepEqual(requests.map(({ url }) => url), ["/api/approval-rules/one"]);
