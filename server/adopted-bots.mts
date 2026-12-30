@@ -408,8 +408,8 @@ export async function hideTempFiles(exclude: string, slug: string) {
 }
 
 /** Deletes temporary files a killed write left beside these files, before the line that hides them goes. */
-async function removeTempFiles(dir: string, files: readonly AdoptedFile[]) {
-  for (const folder of new Set(files.map((file) => path.dirname(path.join(dir, file.path))))) {
+export async function removeTempFiles(dir: string, files: readonly string[]) {
+  for (const folder of new Set(files.map((file) => path.dirname(path.join(dir, file))))) {
     for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
       if (entry.isFile() && entry.name.startsWith(".") && entry.name.endsWith(TEMP_SUFFIX)) await fs.rm(path.join(folder, entry.name), { force: true }).catch(() => {});
     }
@@ -579,6 +579,8 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     await fs.rm(temp, { force: true }).catch(() => {});
     throw error;
   }
+  // The name older versions used, in case one was stopped mid-write: git can see it.
+  await fs.rm(`${file}.tmp`, { force: true }).catch(() => {});
 }
 
 /** Removes the keys adoption added to a user's JSON file, and puts back the values it replaced. */
@@ -743,8 +745,8 @@ export async function undoAdoptionFiles(
   for (const file of [BRIDGE_CONFIG, `${BRIDGE_CONFIG}.tmp`, T3_MANAGED_MCP_FILE, `${T3_MANAGED_MCP_FILE}.tmp`]) {
     await removeInsideFile(entry.path, file);
   }
-  await removeTempFiles(entry.path, entry.files);
-  for (const mirror of entry.mirrors ?? []) if (!uncleanedMirrors.includes(mirror)) await removeTempFiles(mirror.dir, mirror.files);
+  await removeTempFiles(entry.path, entry.files.map((file) => file.path));
+  for (const mirror of entry.mirrors ?? []) if (!uncleanedMirrors.includes(mirror)) await removeTempFiles(mirror.dir, mirror.files.map((file) => file.path));
   for (const folder of entry.createdDirs) await fs.rmdir(path.join(entry.path, folder)).catch(() => {});
   if (entry.git) await removeExcludeBlock(entry.git.exclude, entry.slug);
   const allMirrorExcludes = new Set<string>();

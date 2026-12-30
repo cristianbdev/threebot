@@ -198,6 +198,9 @@ test("an older version's exclude block learns to hide temporary files, and relea
   assert.equal(await readFile(info.exclude, 'utf8'), current, 'the line is added once and the skill lines stay');
 
   await mkdir(path.join(dir, '.claude'));
+  await writeFile(path.join(dir, '.mcp.json.tmp'), 'token');
+  await mergeJsonFile(path.join(dir, '.mcp.json'), { 'mcpServers.bot': { url: 'x' } }, files.find((f) => f.path === '.mcp.json')!);
+  assert.equal(status(dir), '', "a refresh takes away an older version's leftover too");
   const left = ['..mcp.json.1.ab.threebot.tmp', '.claude/.settings.local.json.1.ab.threebot.tmp'];
   for (const name of left) await writeFile(path.join(dir, name), 'token');
   await undoAdoptionFiles(entry);
