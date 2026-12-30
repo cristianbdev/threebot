@@ -194,7 +194,7 @@ For gateway HTTP 502 errors between machines, node join codes and private vs. re
   - `CF_ACCESS_AUD` must match the Application Audience (AUD) Tag from Zero Trust → Access → Applications.
   - `CF_ACCESS_EMAILS` must include your exact email address (comma-separated, case-insensitive).
 - **WebSocket or POST rejected behind a custom proxy:** Add your public origin (`https://bot.example.com`) to `ALLOWED_ORIGINS` in `~/.threebot/.env`.
-- **Locked out after wrong passwords:** Five wrong password attempts lock that IP/client for 15 minutes. Wait 15 minutes or sign in from a device that already holds a valid `bot_device` cookie.
+- **Asked to wait after wrong passwords:** Each further mistake from the same client means a longer wait, up to 15 seconds. Wait that long, or sign in from a device that has signed in before; its attempts count on their own.
 
 ---
 

@@ -433,7 +433,7 @@ export function createOAuthProxyRoutes(options: OAuthProxyRoutesOptions) {
         return send(res, 403, { error: "Untrusted host for OAuth callback proxy." }, noStoreHeaders);
       }
       const sameOriginAllowed = new Set([...allowedOriginSet, proxyOrigin]);
-      if (!sameOriginRequest(req, { allowed: sameOriginAllowed, allowLoopback })) {
+      if (!sameOriginRequest(req, { allowed: sameOriginAllowed })) {
         return send(res, 403, { error: "Cross-origin OAuth start requests are not allowed." }, noStoreHeaders);
       }
 
@@ -694,7 +694,7 @@ export function createOAuthProxyRoutes(options: OAuthProxyRoutesOptions) {
       return send(res, 403, { error: "Untrusted host for OAuth proxy." }, noStoreHeaders);
     }
     const sameOriginAllowed = new Set([...allowedOriginSet, proxyOrigin]);
-    if (!sameOriginRequest(req, { allowed: sameOriginAllowed, allowLoopback })) {
+    if (!sameOriginRequest(req, { allowed: sameOriginAllowed })) {
       return send(res, 403, { error: "Cross-origin OAuth cancel requests are not allowed." }, noStoreHeaders);
     }
     const boundSession = await resolveSession(req);

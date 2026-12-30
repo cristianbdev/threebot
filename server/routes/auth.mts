@@ -1,4 +1,5 @@
 // Authentication routes: /api/login, /api/logout, /api/session.
+import { isIPv6 } from "node:net";
 import { TLSSocket } from "node:tls";
 import type { IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -44,12 +45,22 @@ export function createAuthRoutes({
   /** Optional locale resolver for translated login errors (defaults to exact English strings). */
   getLocale?: (req?: IncomingMessage) => string | Promise<string>;
 }) {
+  /** One IPv6 client owns at least a /64, so its guesses count together whichever address of it they come from. */
+  function network(address: string) {
+    if (!isIPv6(address) || /^::(?:1$|ffff:)/i.test(address)) return address;
+    const [head, tail] = address.split("%")[0].toLowerCase().split("::");
+    const groups = head.split(":").filter(Boolean);
+    const after = (tail ?? "").split(":").filter(Boolean);
+    const zeros = tail === undefined ? 0 : Math.max(0, 8 - groups.length - after.length);
+    return `${[...groups, ...Array(zeros).fill("0"), ...after].slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+  }
+
   function clientIp(req: IncomingMessage) {
     const peer = req.socket.remoteAddress ?? "?";
     // Only a proxy on this machine (cloudflared, tailscale serve) is trusted to say who the client is.
     // It appends the client it saw as the last hop; earlier entries come from the client and can be anything.
-    if (!LOOPBACK.test(peer)) return peer;
-    return String(req.headers["x-forwarded-for"] ?? "").split(",").pop()!.trim() || peer;
+    if (!LOOPBACK.test(peer)) return network(peer);
+    return network(String(req.headers["x-forwarded-for"] ?? "").split(",").pop()!.trim() || peer);
   }
 
   // A browser that has signed in before carries a signed device cookie, and its attempts are counted
@@ -78,8 +89,11 @@ export function createAuthRoutes({
     const device = deviceKey(req);
     const key = device ?? ip;
     const state = limiter.check(key);
+    // Counted before anything is awaited, so guesses sent at the same time can't all pass one check. A right
+    // password takes it back.
+    const attempt = state.allowed ? limiter.recordFailure(key) : null;
     const locale = getLocale ? await getLocale(req) : "en";
-    if (!state.allowed) {
+    if (!attempt) {
       const retryAfterSeconds = Math.max(1, state.retryAfterSeconds);
       const error = locale === "en"
         ? `Too many attempts. Try again in ${retryAfterSeconds}s.`
@@ -94,13 +108,12 @@ export function createAuthRoutes({
     const { password } = await readBody(req, 4096);
     const ok = (!(req.socket instanceof TLSSocket) && !(await passwordRequired())) || (await passwordMatches(password));
     if (!ok) {
-      const failure = limiter.recordFailure(key);
       console.warn(`failed login from ${ip}${device ? " (known device)" : ""}`);
       const error = locale === "en" ? "wrong password" : tr(locale, "gateway.error.loginWrongPassword");
       return send(
         res,
         401,
-        { error, ...(failure.delayMs > 0 ? { retryAfterMs: failure.delayMs } : {}) },
+        { error, ...(attempt.delayMs > 0 ? { retryAfterMs: attempt.delayMs } : {}) },
         { "cache-control": "no-store" },
       );
     }

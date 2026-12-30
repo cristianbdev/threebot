@@ -15,7 +15,7 @@ import {
   type LoginLimiter,
 } from "./auth-limiter.mts";
 import { exposureConfig, onTailnet, tailnetUserAllowed } from "./exposure.mts";
-import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
+import { createAccessStore, createRemoteAccess, createTailscale, hashPassword, remoteAppOrigin, verifyPassword, type StoredPassword } from "./remote-access.mts";
 import { hostnameOf, trustedHost, trustedHosts } from "./request-host.mts";
 import { allowedOrigins } from "./request-origin.mts";
 import { safeEqual } from "./safe-equal.mts";
@@ -91,6 +91,17 @@ export async function createGatewayAuth({
     sessionSecret = randomBytes(32).toString("hex");
     await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
     onSessionRotated?.();
+  }
+
+  // BOT_PASSWORD changes with a restart, not through Settings, so sessions from before it are ended here. The file
+  // holds a salted hash of the password the last start had, or null when the environment set none.
+  const lastPasswordPath = path.join(appDir, "last-env-password.json");
+  const lastPassword = await fs.readFile(lastPasswordPath, "utf8").then((text) => JSON.parse(text) as StoredPassword | null, () => undefined);
+  const passwordKept = envPassword ? await verifyPassword(envPassword, lastPassword) : !lastPassword;
+  // The first start with this file has nothing to compare with, and signs nobody out.
+  if (lastPassword !== undefined && !passwordKept) await rotateSessionSecret();
+  if (lastPassword === undefined || !passwordKept) {
+    await fs.writeFile(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), { mode: 0o600 });
   }
 
   async function reloadSessionSecret() {

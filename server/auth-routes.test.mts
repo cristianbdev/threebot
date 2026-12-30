@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createGatewayAuth } from "./gateway-auth.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 
 const PASSWORD = "correct horse";
@@ -84,4 +88,48 @@ test("one client cannot lock a known device out of a key they share", async () =
   const other = (await login("127.0.0.2", PASSWORD)).cookies.map((c) => c.split(";")[0]).find((c) => c.startsWith("bot_device="))!;
   assert.deepEqual(await statuses(12, () => login("127.0.0.1", "wrong", { cookie: device })), LOCKED);
   assert.equal((await login("127.0.0.1", PASSWORD, { cookie: other })).status, 200);
+});
+
+test("guesses sent at the same time count one by one", async () => {
+  const { login } = setup();
+  const all = await Promise.all(Array.from({ length: 200 }, () => login("192.0.2.50", "wrong")));
+  assert.ok(all.filter(({ status }) => status === 401).length <= 5, "only the free attempts get an answer");
+  assert.ok(all.some(({ status }) => status === 429));
+});
+
+test("a right password clears its own attempt", async () => {
+  const { login } = setup();
+  assert.deepEqual(await statuses(12, () => login("192.0.2.51", PASSWORD)), Array(12).fill(200));
+});
+
+test("one IPv6 network counts as one client", async () => {
+  const { login } = setup();
+  assert.deepEqual(await statuses(12, (i) => login(`2001:db8:1:2:${i}::${i + 1}`, "wrong")), LOCKED);
+  assert.equal((await login("2001:0db8:0001:0002::9", "wrong")).status, 429, "the same network written in full");
+  assert.equal((await login("2001:db8:1:3::1", PASSWORD)).status, 200, "the network beside it");
+  assert.equal((await login("fe80::1%eth0", PASSWORD)).status, 200);
+});
+
+test("a new BOT_PASSWORD ends the sessions from before it, and a plain restart keeps them", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "threebot-auth-"));
+  const start = (envPassword: string) => createGatewayAuth({ appDir: dir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {} });
+  try {
+    const open = (await start("")).makeSession();
+    assert.equal((await start("")).validSession(open), true, "a restart without a password");
+    const first = await start("first password");
+    assert.equal(first.validSession(open), false, "a session from before there was a password");
+    const session = first.makeSession();
+    assert.equal((await start("first password")).validSession(session), true, "a restart with the same password");
+    assert.equal((await start("second password")).validSession(session), false, "a session from before the change");
+    const file = path.join(dir, "last-env-password.json");
+    assert.doesNotMatch(await readFile(file, "utf8"), /second password/);
+    if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
+    // An update from a version without the file signs nobody out.
+    const current = await start("second password");
+    const kept = current.makeSession();
+    await rm(file);
+    assert.equal((await start("second password")).validSession(kept), true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

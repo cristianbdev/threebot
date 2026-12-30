@@ -7,13 +7,13 @@ export function allowedOrigins(env = process.env) {
   return new Set(String(env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean));
 }
 
-export function sameOriginRequest(req: { headers: IncomingHttpHeaders }, { allowed = new Set(), allowLoopback = false }: { allowed?: Set<string>; allowLoopback?: boolean } = {}): boolean {
+export function sameOriginRequest(req: { headers: IncomingHttpHeaders }, { allowed = new Set() }: { allowed?: ReadonlySet<string> } = {}): boolean {
   const origin = req.headers.origin;
   // Scripts, curl and the Bots' tools send no Origin. They still need a valid credential.
   if (origin === undefined) return req.headers["sec-fetch-site"] !== "cross-site";
   if (allowed.has(origin)) return true;
   let parsed;
   try { parsed = new URL(origin); } catch { return false; }
-  if (allowLoopback && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) return true;
+  // Another port of this machine is another app: a dev server's page must not act with the owner's session.
   return parsed.host === req.headers.host;
 }
