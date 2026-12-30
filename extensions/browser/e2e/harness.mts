@@ -112,12 +112,16 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   const workerTarget = async () => (await targets()).find((target) => target.type === "service_worker" && target.url.endsWith("/sw.js"));
   async function sw<T = any>(expression: string): Promise<T> {
     if (!worker) {
-      // A worker on its way out is still listed for a moment and refuses the socket.
+      // A worker on its way out is still listed for a moment. It refuses the socket, or takes it and never answers.
       worker = await until(async () => {
         const target = await workerTarget();
-        return target && cdpSocket(target.webSocketDebuggerUrl).catch(() => null);
-      }, "the service worker", 45_000);
-      await until(() => worker!.evaluate<boolean>("!!globalThis.e2e"), "the extension to start");
+        const socket = target && await cdpSocket(target.webSocketDebuggerUrl).catch(() => null);
+        if (!socket) return null;
+        const started = await Promise.race([socket.evaluate<boolean>("!!globalThis.e2e").catch(() => false), sleep(2000)]);
+        if (started) return socket;
+        socket.close();
+        return null;
+      }, "the extension to start", 45_000);
     }
     return worker.evaluate<T>(expression);
   }
@@ -175,6 +179,8 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
       worker?.close();
       worker = null;
       await root.send("Target.closeTarget", { targetId: target!.id });
+      // Chrome may start it again under the same id before this looks, which is as good as gone.
+      await until(async () => !(await targets()).some(({ id }) => id === target!.id), "the service worker to stop", 3000).catch(() => {});
     },
     async close() {
       worker?.close();
