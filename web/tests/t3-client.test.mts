@@ -28,7 +28,10 @@ class Socket {
   onmessage: (event: { data: string }) => void;
   constructor(url: string) { this.url = url; sockets.push(this); }
   send(message) { this.sent.push(JSON.parse(message)); }
-  open() { this.readyState = 1; this.onopen(); }
+  /** The gateway takes the socket. T3 may still be stopped. */
+  accept() { this.readyState = 1; this.onopen(); }
+  /** T3 is there too, and answers the opening ping (left out of `sent`). */
+  open() { this.accept(); assert.deepEqual(this.sent.shift(), { _tag: "Ping" }); this.onmessage({ data: JSON.stringify({ _tag: "Pong" }) }); }
   close() { this.readyState = 3; this.onclose(); }
   reply(request, value) { this.onmessage({ data: JSON.stringify({ _tag: "Exit", requestId: request.id, exit: { _tag: "Success", value } }) }); }
 }
@@ -164,6 +167,22 @@ test("a stream is live only on the socket that carried it", () => {
   assert.equal(handle.live(), false, "a lost connection ends the stream");
   reconnects.shift()(); sockets[1].open();
   assert.equal(handle.live(), false, "the old stream must be reopened on the new socket");
+});
+
+test("a socket the gateway takes and drops because T3 is stopped never reads as open, and is retried as soon as before", () => {
+  const delays: number[] = [], states: string[] = [];
+  globalThis.window = { ...globalThis.window, setTimeout: (callback, ms) => { delays.push(ms); return reconnects.push(callback); } } as unknown as typeof window;
+  const client = new T3Client();
+  client.onState((state) => states.push(state));
+  let hooks = 0;
+  client.onReconnect(() => { hooks++; });
+  client.connect();
+  for (let i = 0; i < 5; i++) { sockets[i].accept(); sockets[i].close(); reconnects.pop()(); }
+  assert.ok(!states.includes("open"), "each false open would restart the repair banner's timer");
+  assert.deepEqual(delays, [500, 500, 500, 500, 500], "a restarted T3 is found within half a second");
+  sockets[5].open();
+  assert.equal(client.state, "open");
+  assert.equal(hooks, 6, "subscriptions go out with the socket, not a round trip later");
 });
 
 test("checkAlive closes a socket that doesn't answer a ping, and reconnects a closed one at once", () => {

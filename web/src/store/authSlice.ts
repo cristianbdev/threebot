@@ -331,6 +331,7 @@ function startRuntime() {
       set({ connection, offline: false });
       // The gateway is reachable: a launch from the saved copy that hasn't heard from it yet asks again.
       void confirmSettings();
+      void flushPendingOutbox();
       if (storeShared.copied && was) announce("Connected");
       return;
     }
@@ -347,7 +348,6 @@ function startRuntime() {
     void loadProviders();
     void loadArchivedThreads();
     resubscribeThreads();
-    void flushPendingOutbox();
   });
   const resyncRooms = () => {
     void loadRooms().catch(() => {});
