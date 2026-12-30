@@ -20,8 +20,15 @@ export const MAX_LEASE_TABS = 20;
 export const MAX_ORIGIN_CHARS = 512;
 /** How long a person has to answer a question in the extension. Unanswered means no. */
 export const CONFIRM_MS = 45_000;
-/** How many times one command may ask for that time (the action, then a dialog the page opens). */
-export const MAX_WAITS = 3;
+/**
+ * How many times one command may ask for that time: for its own question (the action, then a dialog the page opens) and
+ * each time a question ahead of it is settled, with one possible per group.
+ */
+export const MAX_WAITS = 12;
+
+/** What the extension may say beyond an error's code. The gateway passes on these and no other words of a browser. */
+export const STOPPED_MESSAGE = "The user stopped you. Ask them before opening another tab group: this browser refuses it for up to ten minutes.";
+export const NO_PAGE_MESSAGE = "That address did not open a web page; if it was a download link, a file may have been saved.";
 
 export const CLOSE = {
   SHUTDOWN: 1001,

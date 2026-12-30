@@ -140,3 +140,29 @@ test("only the Bot's own tabs are ever closed", async (t: TestContext) => {
   await leases.closeTab("a", mine.id, () => {});
   assert.equal(chrome.tabs.get(mine.id)!.groupId, -1, "closeTab takes it out of the group, no more");
 });
+
+test("taking over holds all that Bot has here and refuses it another group; handing back returns all", async () => {
+  const { leases, sent, cancelled } = setup();
+  const bob = { slug: "bob", instance: "i", name: "Bob" };
+  for (const [id, who] of [["a", bot], ["b", bot], ["c", bob]] as const) await leases.open(id, who, "https://site.example/");
+  sent.length = 0;
+  await leases.setControl("a", "human");
+  assert.deepEqual(leases.all().map((lease) => lease.control), ["human", "human", "bot"]);
+  assert.deepEqual([sent.map((frame) => frame.lease.leaseId), cancelled], [["a", "b"], ["a", "b"]]);
+  assert.throws(() => leases.guard("b", 1), { code: "human_in_control" });
+  await assert.rejects(leases.open("d", bot, "https://site.example/"), { code: "human_in_control" });
+  await leases.open("e", bob, "https://site.example/");
+  await leases.setControl("b", "bot");
+  assert.deepEqual(leases.all().map((lease) => lease.control), ["bot", "bot", "bot", "bot"]);
+  await leases.open("f", bot, "https://site.example/");
+});
+
+test("a group being opened when the person takes over another isn't made", async () => {
+  const { chrome, leases } = setup();
+  await leases.open("a", bot, "https://site.example/");
+  const tabs = chrome.tabs.size;
+  const { group } = chrome.api.tabs;
+  chrome.api.tabs.group = async (options) => { await leases.setControl("a", "human"); return group(options); };
+  await assert.rejects(leases.open("b", bot, "https://site.example/"), { code: "human_in_control" });
+  assert.equal(chrome.tabs.size, tabs, "its tab is gone");
+});

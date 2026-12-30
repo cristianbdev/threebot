@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { STOPPED_MESSAGE } from "../../../shared/browser-protocol.mts";
 import { start } from "../src/service-worker.mts";
 import type { AskedQuestion } from "../src/types.mts";
 import { FakeSocket, fakeChrome, tick, until } from "./fake-chrome.mts";
@@ -219,6 +220,81 @@ test("after Stop all, reopening for that Bot is refused without asking again", a
   const res = await ctx.result(id2);
   assert.equal(res.ok, false);
   assert.equal(res.error.code, "refused_by_user");
-  assert.match(res.error.message, /stopped/i);
+  assert.equal(res.error.message, STOPPED_MESSAGE);
   assert.equal(ctx.app.questions.current(), null);
+});
+
+/** The same browser with a new worker, as after Chrome put the last one to sleep. */
+async function restart(t: TestContext, ctx: { app: ReturnType<typeof start> }, wake?: () => void) {
+  ctx.app.link.close();
+  FakeSocket.all = [];
+  const app = start({ surface: () => {}, link: { socket: (url) => new FakeSocket(url) as unknown as WebSocket } });
+  t.after(() => app.link.close());
+  wake?.();
+  const socket = await until(() => FakeSocket.all[0]);
+  socket.open();
+  await until(() => socket.frames.length);
+  const welcome = (leases: string[] = []) => { socket.say({ type: "welcome", leases }); socket.say({ type: "policy", policy }); };
+  const open = async (id: string, who = bot) => {
+    socket.say({ type: "lease.open", id, leaseId: id, bot: who, url: "https://site.example/", deadlineMs: 1000 });
+    return (await until(() => socket.frames.find((frame) => frame.type === "result" && frame.id === id))) as { ok: boolean; error: { code: string; message: string } };
+  };
+  return { app, socket, welcome, open };
+}
+const bob = { slug: "bob", instance: "i-9", name: "Bob" };
+
+test("Stop holds after the worker and Threebot restart, for that Bot only", async (t) => {
+  const ctx = await allowed(t);
+  const { state } = await ctx.chrome.api.storage.local.get("state") as { state: { bots: object[] } };
+  await ctx.chrome.api.storage.local.set({ state: { ...state, bots: [bot, bob] } });
+  ctx.panel.say({ type: "stop", leaseId: ctx.lease.leaseId });
+  await until(() => ctx.app.leases.all().length === 0 && "refused" in ctx.chrome.stored.local);
+  const next = await restart(t, ctx);
+  next.welcome();
+  const again = await next.open("again");
+  assert.deepEqual([again.ok, again.error.code, again.error.message], [false, "refused_by_user", STOPPED_MESSAGE]);
+  assert.equal((await next.open("bob", bob)).ok, true);
+});
+
+test("the shortcut that wakes a sleeping worker stops and holds off every Bot allowed here", async (t) => {
+  const ctx = await allowed(t);
+  const { state } = await ctx.chrome.api.storage.local.get("state") as { state: { bots: object[] } };
+  await ctx.chrome.api.storage.local.set({ state: { ...state, bots: [bot, bob] } });
+  // Pressed before anything stored was read back.
+  const next = await restart(t, ctx, () => ctx.chrome.events.command.emit("stop-all"));
+  await until(() => next.app.leases.all().length === 0);
+  next.welcome();
+  for (const who of [bot, bob]) assert.equal((await next.open(who.slug, who)).error?.code, "refused_by_user", who.slug);
+});
+
+test("Stop all takes back the question of a Bot that was being asked about", async (t) => {
+  const ctx = await setup(t, { surface: undefined });
+  ctx.socket.say({ type: "policy", policy });
+  const panel = ctx.chrome.connect();
+  const id = await ctx.open();
+  await until(() => panel.state()?.question);
+  panel.say({ type: "stopAll" });
+  assert.deepEqual((await ctx.result(id)).error, { code: "refused_by_user", message: STOPPED_MESSAGE });
+  assert.equal(ctx.app.questions.current(), null);
+  assert.equal(ctx.chrome.tabs.size, 0);
+});
+
+test("removing a stopped Bot lets it be asked about again", async (t) => {
+  const ctx = await allowed(t);
+  ctx.panel.say({ type: "stop", leaseId: ctx.lease.leaseId });
+  await until(() => ctx.app.leases.all().length === 0);
+  assert.equal((await ctx.result(await ctx.open())).error.code, "refused_by_user");
+  ctx.panel.say({ type: "forgetBot", slug: bot.slug, instance: bot.instance });
+  await until(() => !Object.keys(ctx.chrome.stored.local.refused as object).length);
+  await ctx.open();
+  assert.equal((await until(() => ctx.panel.state().question)).type, "bot");
+});
+
+test("a Bot whose group a person held when Threebot restarted doesn't get another", async (t) => {
+  const ctx = await allowed(t);
+  await ctx.app.leases.setControl(ctx.lease.leaseId, "human");
+  const next = await restart(t, ctx);
+  next.welcome([]);
+  await until(() => next.app.leases.all().length === 0);
+  assert.equal((await next.open("again")).error?.code, "refused_by_user");
 });

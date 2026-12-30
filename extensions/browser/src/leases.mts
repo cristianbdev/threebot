@@ -1,6 +1,6 @@
 // Which tab groups exist, who controls each and which tabs they hold. The only writer of `epoch`.
 // Tabs are read from Chrome's groups, never kept by hand.
-import { MAX_LEASE_TABS, MAX_ORIGIN_CHARS, checkUrl, type LeaseControl, type LeaseEndReason, type LeaseSnapshot, type LeaseTab, type UrlPolicy } from "../../../shared/browser-protocol.mts";
+import { MAX_LEASE_TABS, MAX_ORIGIN_CHARS, NO_PAGE_MESSAGE, checkUrl, type LeaseControl, type LeaseEndReason, type LeaseSnapshot, type LeaseTab, type UrlPolicy } from "../../../shared/browser-protocol.mts";
 import { Refusal, type Bot, type LeaseRecord } from "./types.mts";
 
 export type LeaseDeps = {
@@ -54,6 +54,8 @@ export function updatesFor(before: readonly LeaseSnapshot[], after: readonly Lea
 }
 
 const snapshotOf = ({ leaseId, epoch, control, tabGroupId, tabs }: LeaseRecord): LeaseSnapshot => ({ leaseId, epoch, control, tabGroupId, tabs });
+
+export const sameBot = (a: Bot, b: Bot) => a.slug === b.slug && a.instance === b.instance;
 
 export function createLeases(deps: LeaseDeps) {
   const openMs = deps.openMs ?? 15_000;
@@ -143,9 +145,9 @@ export function createLeases(deps: LeaseDeps) {
   }
 
   /** Waits for the page to leave about:blank and load. A slow page isn't an error. */
-  async function settle(tabId: number, signal: AbortSignal) {
+  async function settle(tabId: number, signal?: AbortSignal) {
     const until = Date.now() + openMs;
-    while (Date.now() < until && !signal.aborted) {
+    while (Date.now() < until && !signal?.aborted) {
       const tab = await chrome.tabs.get(tabId);
       if (tab.url && tab.url !== "about:blank" && tab.status === "complete") return;
       await sleep(100);
@@ -158,6 +160,17 @@ export function createLeases(deps: LeaseDeps) {
     if (!checkUrl(url, policy).ok) throw new Refusal("url_blocked");
   }
 
+  /** An address that saves a file, or answers nothing, leaves the tab as it was made. */
+  async function assertPage(tabId: number) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab?.url === "about:blank") throw new Refusal("url_blocked", NO_PAGE_MESSAGE);
+  }
+
+  /** While a person holds any of a Bot's groups, it gets no other. */
+  function assertNotHeld(bot: Bot) {
+    for (const lease of leases.values()) if (lease.control === "human" && sameBot(lease.bot, bot)) throw new Refusal("human_in_control");
+  }
+
   async function open(leaseId: string, bot: Bot, url: string): Promise<LeaseSnapshot> {
     await ready;
     const abort = new AbortController();
@@ -166,8 +179,10 @@ export function createLeases(deps: LeaseDeps) {
     const check = () => { if (abort.signal.aborted) throw new Refusal("lease_ended"); };
     try {
       allowed(url);
+      assertNotHeld(bot);
       await deps.authorize(bot, url, leaseId);
       check();
+      assertNotHeld(bot);
       allowed(url);
       // One window per group: two in one window would hide each other.
       const window = await chrome.windows.create({ url: "about:blank", focused: false });
@@ -178,16 +193,15 @@ export function createLeases(deps: LeaseDeps) {
       const tabGroupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
       const lease: LeaseRecord = { leaseId, bot, epoch: 1, control: "bot", tabGroupId, tabs: [{ tabId, origin: "null" }], ownTabs: [tabId] };
       check();
+      // Nothing is awaited between this and the group being listed: from then on, taking over covers it too.
+      assertNotHeld(bot);
       leases.set(leaseId, lease);
       await persist();
       await paint(lease);
       check();
       await chrome.tabs.update(tabId, { url });
       await settle(tabId, abort.signal);
-      const after = await chrome.tabs.get(tabId).catch(() => null);
-      if (after?.url === "about:blank") {
-        throw new Refusal("url_blocked", "That address did not open a web page; if it was a download link, a file may have been saved.");
-      }
+      await assertPage(tabId);
       await sync();
       check();
       return snapshotOf(held(leaseId));
@@ -220,11 +234,15 @@ export function createLeases(deps: LeaseDeps) {
       lease.ownTabs.push(tabId);
       await persist();
       await chrome.tabs.update(tabId, { url });
-      await settle(tabId, new AbortController().signal);
+      await settle(tabId);
+      await assertPage(tabId);
       await sync();
       return tabId;
-    } catch {
-      throw new Refusal("ambiguous_outcome");
+    } catch (error) {
+      if (!(error instanceof Refusal) || error.code !== "url_blocked") throw new Refusal("ambiguous_outcome");
+      await chrome.tabs.remove(tabId).catch(() => {});
+      await sync();
+      throw error;
     }
   }
 
@@ -239,23 +257,36 @@ export function createLeases(deps: LeaseDeps) {
     await sync();
   }
 
-  /** The new epoch is saved before anything else happens, so a command half done is cut off. */
+  /**
+   * Control of everything the group's Bot has here changes hands at once. The new epoch is saved before anything else
+   * happens, so a command half done is cut off.
+   */
   async function setControl(leaseId: string, control: LeaseControl) {
     await ready;
-    const lease = leases.get(leaseId);
-    if (!lease || lease.control === control) return;
-    lease.epoch++;
-    lease.control = control;
+    const bot = leases.get(leaseId)?.bot;
+    if (!bot) return;
+    const changed = [...leases.values()].filter((lease) => sameBot(lease.bot, bot) && lease.control !== control);
+    for (const lease of changed) {
+      lease.epoch++;
+      lease.control = control;
+    }
+    if (!changed.length) return;
     await persist();
-    deps.cancel(leaseId);
-    deps.send({ type: "lease.update", lease: snapshotOf(lease) });
-    await paint(lease);
-    for (const tab of lease.tabs) await deps.release(tab.tabId);
+    for (const lease of changed) {
+      deps.cancel(lease.leaseId);
+      deps.send({ type: "lease.update", lease: snapshotOf(lease) });
+    }
+    for (const lease of changed) {
+      await paint(lease);
+      for (const tab of lease.tabs) await deps.release(tab.tabId);
+    }
   }
 
-  /** Works with no connection. */
+  /** Works with no connection, and on a group still being opened or asked about. */
   async function stop(leaseId: string) {
     await ready;
+    opening.get(leaseId)?.abort();
+    deps.cancel(leaseId);
     const lease = leases.get(leaseId);
     if (!lease) return;
     lease.epoch++;
@@ -278,10 +309,7 @@ export function createLeases(deps: LeaseDeps) {
     },
     async stopAll() {
       await ready;
-      for (const leaseId of new Set([...leases.keys(), ...opening.keys()])) {
-        opening.get(leaseId)?.abort();
-        await stop(leaseId);
-      }
+      for (const leaseId of new Set([...leases.keys(), ...opening.keys()])) await stop(leaseId);
     },
     /** A person puts one of their tabs in a Bot's group. */
     async addTab(leaseId: string, tabId: number) {

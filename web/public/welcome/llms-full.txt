@@ -2202,13 +2202,13 @@ Before paying, deleting, publishing, sending, sharing or submitting something, p
 
 The question shows in the side panel, or in a small window when the panel is closed. **Don't allow** has the focus, **Allow** waits a moment before it can be selected, and `Escape` or closing the window means no.
 
-This is a floor, not a guarantee. It reads the names and forms on the page, so a button called "Continue" that isn't part of a form could pay without asking. Don't leave a Bot unattended somewhere a single click costs you money.
+This is a floor, not a guarantee. It reads the names and forms on the page, in the languages above, so a button called "Continue" that isn't part of a form could pay without asking. So could plain text that a page made clickable, unless one of those words, such as "Pay now" or "Delete account", is all it says. Don't leave a Bot unattended somewhere a single click costs you money.
 
 #### Take over, hand back and stop
 
-- **Take over** before you touch a Bot's tabs: the extension doesn't notice you typing or clicking in them by itself. The Bot can't act until you **Hand back**, and then it has to look at the page again.
-- **Stop** ends a group at once, also with no connection. Your browser keeps the tabs open.
-- **Stop all Bots** does the same for every group. So does `Alt+Shift+X`, if the browser gave the extension that shortcut: check `chrome://extensions/shortcuts`.
+- **Take over** before you touch a Bot's tabs: the extension doesn't notice you typing or clicking in them by itself. This covers every group that Bot has in this browser: it can't act in any of them or open another until you **Hand back**, and then it has to look at the page again.
+- **Stop** ends a group at once, also with no connection. Your browser keeps the tabs open. For ten minutes that Bot can't open another, even if the browser or Threebot restarts. To let it back sooner, remove it under **Bots allowed here**: the extension asks you again the next time it comes.
+- **Stop all Bots** does the same for every group, and also holds off the allowed Bots that had nothing open. So does `Alt+Shift+X`, if the browser gave the extension that shortcut: check `chrome://extensions/shortcuts`.
 
 #### Add a tab to a group
 

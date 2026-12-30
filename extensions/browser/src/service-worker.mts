@@ -1,9 +1,9 @@
 // Ties Chrome's events, the gateway link, the leases, the questions and the hands together. No rule lives here that
 // another module could hold.
-import { MAX_LEASE_TABS, MAX_WAITS, checkUrl, type BrowserErrorCode, type LeaseEndReason, type LeaseSnapshot } from "../../../shared/browser-protocol.mts";
+import { MAX_LEASE_TABS, MAX_WAITS, STOPPED_MESSAGE, checkUrl, type BrowserErrorCode, type LeaseEndReason, type LeaseSnapshot } from "../../../shared/browser-protocol.mts";
 import { translate } from "./cdp.mts";
 import { RETRY_ALARM, createGatewayLink, type CommandFrame, type LinkDeps } from "./gateway-link.mts";
-import { createLeases, updatesFor } from "./leases.mts";
+import { createLeases, sameBot, updatesFor } from "./leases.mts";
 import { createPanelHost } from "./panel-host.mts";
 import { createQuestions, type Surface } from "./questions.mts";
 import { createTabDriver } from "./tab-driver.mts";
@@ -15,12 +15,16 @@ const SYNC_DELAY_MS = 250;
 
 export function start(options: { surface?: Surface | null; link?: Partial<LinkDeps> } = {}) {
   let local: LocalState = { pairing: null, halted: null, bots: [] };
-  const ready = chrome.storage.local.get("state").then((stored) => { if (stored.state) local = stored.state as LocalState; });
+  /** Until when a Bot the person refused or stopped is refused. Kept on disk: neither the worker nor the browser restarting ends it. */
+  let refused = new Map<string, number>();
+  const ready = Promise.all([chrome.storage.local.get("state"), chrome.storage.local.get("refused")]).then(([stored, held]) => {
+    if (stored.state) local = stored.state as LocalState;
+    if (held.refused) refused = new Map([...Object.entries(held.refused as Record<string, number>), ...refused]);
+  });
   const load = async () => { await ready; return local; };
   const save = async (state: LocalState) => { local = state; await chrome.storage.local.set({ state }); };
 
   const questions = createQuestions();
-  const refused = new Map<string, number>();
   const openingFor = new Map<string, Bot>();
   /** Commands running now, so a lost connection cuts them off. */
   const running = new Set<{ cancelled: boolean }>();
@@ -35,7 +39,17 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   });
 
   const botKey = (bot: Bot) => `${bot.slug}\n${bot.instance}`;
-  const holdOff = (bot: Bot | null | undefined) => { if (bot) refused.set(botKey(bot), Date.now() + REFUSED_MS); };
+  const isHeldOff = (bot: Bot) => (refused.get(botKey(bot)) ?? 0) > Date.now();
+  /** In force at once; the promise is only for it being saved. */
+  function holdOff(bots: Iterable<Bot | null | undefined>, ms = REFUSED_MS): Promise<void> {
+    for (const bot of bots) {
+      if (!bot) continue;
+      if (ms > 0) refused.set(botKey(bot), Date.now() + ms);
+      else refused.delete(botKey(bot));
+    }
+    for (const [key, until] of refused) if (until <= Date.now()) refused.delete(key);
+    return chrome.storage.local.set({ refused: Object.fromEntries(refused) });
+  }
 
   const leases = createLeases({
     async load() { return ((await chrome.storage.session.get("leases")).leases ?? []) as LeaseRecord[]; },
@@ -45,16 +59,16 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     cancel: (leaseId) => questions.cancel(leaseId),
     release: (tabId) => driver.release(tabId),
     async authorize(bot: Bot, url: string, leaseId: string) {
-      const same = (entry: Bot) => entry.slug === bot.slug && entry.instance === bot.instance;
+      const same = (entry: Bot) => sameBot(entry, bot);
       openingFor.set(leaseId, bot);
-      const key = botKey(bot);
+      const { bots } = await load();
       // A Bot the user recently refused or stopped stays held off even if it was previously allowed.
-      if ((refused.get(key) ?? 0) > Date.now()) {
-        throw new Refusal("refused_by_user", "The user stopped you. Ask them before opening another.");
-      }
-      if ((await load()).bots.some(same)) return;
+      if (isHeldOff(bot)) throw new Refusal("refused_by_user", STOPPED_MESSAGE);
+      if (bots.some(same)) return;
       // Asking counts as waiting on this command, so the gateway gives it time.
-      await ask(leaseId, bot, { type: "bot", host: URL.parse(url)?.host ?? "" }, () => { refused.set(key, Date.now() + REFUSED_MS); });
+      await ask(leaseId, bot, { type: "bot", host: URL.parse(url)?.host ?? "" }, () => void holdOff([bot]));
+      // Stopped while it was being asked about: that yes came too late.
+      if (isHeldOff(bot)) throw new Refusal("refused_by_user", STOPPED_MESSAGE);
       await save({ ...local, bots: [...local.bots.filter((entry) => !same(entry)), bot] });
     },
   });
@@ -64,13 +78,13 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
 
   async function ask(leaseId: string, bot: Bot, question: Question, onNo?: () => void) {
     const command = commands.get(leaseId);
-    const pending = questions.ask(question, bot, leaseId);
-    // Nothing on screen means no answer is coming: don't make the gateway wait.
-    if (command && questions.current() && command.waits++ < MAX_WAITS) link.send({ type: "waiting", id: command.id });
-    const answer = await pending;
+    // With nowhere to show it no answer is coming, and this isn't called: the gateway isn't made to wait.
+    const answer = await questions.ask(question, bot, leaseId, () => {
+      if (command && command.waits++ < MAX_WAITS) link.send({ type: "waiting", id: command.id });
+    });
     if (answer === "yes") return;
     if (answer === "no") onNo?.();
-    throw new Refusal(answer === "timeout" ? "confirmation_timeout" : "refused_by_user");
+    throw new Refusal(answer === "timeout" ? "confirmation_timeout" : "refused_by_user", answer === "cancelled" && isHeldOff(bot) ? STOPPED_MESSAGE : "");
   }
 
   function runFor(leaseId: string, epoch: number, deadlineMs: number, ticket: { cancelled: boolean }, tabId?: number): Run {
@@ -102,8 +116,10 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     };
   }
 
-  function failed(id: string, error: unknown) {
-    const { code, message } = error instanceof Refusal ? error : translate(error);
+  /** `bot`: whose group it was, to say so when what ended it was the person's Stop. */
+  function failed(id: string, error: unknown, bot?: Bot | null) {
+    let { code, message } = error instanceof Refusal ? error : translate(error);
+    if (bot && isHeldOff(bot) && (code === "lease_ended" || code === "refused_by_user")) [code, message] = ["refused_by_user", STOPPED_MESSAGE];
     link.send({ type: "result", id, ok: false, error: { code: code as BrowserErrorCode, message: message.slice(0, 500) } });
   }
 
@@ -123,7 +139,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       const policy = link.policy();
       await answered(frame.id, frame.leaseId, tab?.url && policy && checkUrl(tab.url, policy).ok ? { url: tab.url, title: tab.title ?? "" } : {});
     } catch (error) {
-      failed(frame.id, error);
+      failed(frame.id, error, frame.bot);
     } finally {
       openingFor.delete(frame.leaseId);
       commands.delete(frame.leaseId);
@@ -137,6 +153,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     const wire = frame.command;
     const run = runFor(leaseId, epoch, deadlineMs, ticket, wire.op === "openTab" ? undefined : wire.tabId);
     commands.set(leaseId, { id, waits: 0 });
+    const bot = leases.bot(leaseId);
     let sent = false;
     try {
       await leases.sync();
@@ -169,7 +186,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         problems.set(leaseId, { code, tabId: wire.tabId });
         panel.changed();
       }
-      failed(id, sent ? new Refusal("ambiguous_outcome") : error);
+      failed(id, sent ? new Refusal("ambiguous_outcome") : error, leases.snapshot(leaseId) ? null : bot);
     } finally {
       running.delete(ticket);
       // The gateway may have given up on this command and sent the next one.
@@ -198,7 +215,12 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         // Whatever changed while the hello was on its way, the groups that lost tabs first.
         for (const lease of updatesFor(told, leases.all().filter((entry) => honoured.has(entry.leaseId)))) link.send({ type: "lease.update", lease });
         for (const leaseId of honoured) if (!live.has(leaseId)) link.send({ type: "lease.ended", leaseId, reason: "browser_lost" });
-        for (const lease of leases.all()) if (!honoured.has(lease.leaseId)) await leases.end(lease.leaseId, "unknown_lease");
+        for (const lease of leases.all()) {
+          if (honoured.has(lease.leaseId)) continue;
+          // Threebot restarted and forgot the groups. One a person had taken over must not free its Bot to open another.
+          if (lease.control === "human") void holdOff([leases.bot(lease.leaseId)]);
+          await leases.end(lease.leaseId, "unknown_lease");
+        }
         await leases.sync();
       })();
     },
@@ -215,6 +237,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     onChange: () => panel.changed(),
     onUnpaired() {
       refused.clear();
+      void holdOff([]);
       void leases.ready.then(async () => { for (const lease of leases.all()) await leases.end(lease.leaseId, "browser_lost"); });
     },
     ...options.link,
@@ -242,6 +265,15 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     return { connection, address: state.pairing?.address ?? null, question: questions.current(), groups, bots: state.bots };
   }
 
+  /** Every Bot allowed here is held off, also one with nothing open: it could come a second later. */
+  async function stopAll() {
+    await ready;
+    await leases.ready;
+    const saved = holdOff([...local.bots, ...leases.all().map((lease) => leases.bot(lease.leaseId)), ...openingFor.values()]);
+    await leases.stopAll();
+    await saved;
+  }
+
   /** What the person asks for in the panel. */
   async function handle(request: PanelRequest) {
     await ready;
@@ -249,17 +281,18 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     switch (request.type) {
       case "answer": return questions.answer(request.id, request.yes === true);
       case "stop": {
-        holdOff(leases.bot(request.leaseId) ?? openingFor.get(request.leaseId));
-        return leases.stop(request.leaseId);
+        const saved = holdOff([leases.bot(request.leaseId) ?? openingFor.get(request.leaseId)]);
+        await leases.stop(request.leaseId);
+        return saved;
       }
-      case "stopAll": {
-        for (const lease of leases.all()) holdOff(leases.bot(lease.leaseId));
-        for (const bot of openingFor.values()) holdOff(bot);
-        return leases.stopAll();
-      }
+      case "stopAll": return stopAll();
       case "takeOver": return leases.setControl(request.leaseId, "human");
       case "handBack": {
-        for (const tab of leases.snapshot(request.leaseId)?.tabs ?? []) driver.clearRefusals(tab.tabId);
+        const bot = leases.bot(request.leaseId);
+        for (const lease of leases.all()) {
+          const theirs = leases.bot(lease.leaseId);
+          if (bot && theirs && sameBot(bot, theirs)) for (const tab of lease.tabs) driver.clearRefusals(tab.tabId);
+        }
         return leases.setControl(request.leaseId, "bot");
       }
       case "unpair": return link.unpair();
@@ -282,7 +315,10 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       }
       case "forgetBot": {
         const same = (bot: Bot) => bot.slug === request.slug && bot.instance === request.instance;
+        const gone = local.bots.filter(same);
         await save({ ...local, bots: local.bots.filter((bot) => !same(bot)) });
+        // It will be asked about again, so a Stop from before has nothing left to hold.
+        await holdOff(gone, 0);
         for (const [leaseId, bot] of openingFor) if (same(bot)) await leases.end(leaseId, "stopped");
         // Taking the permission away takes it from what is open now too.
         for (const lease of leases.all()) {
@@ -335,10 +371,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     void link.ensure();
   });
   chrome.commands.onCommand.addListener((name) => {
-    if (name !== "stop-all") return;
-    for (const lease of leases.all()) holdOff(leases.bot(lease.leaseId));
-    for (const bot of openingFor.values()) holdOff(bot);
-    void leases.stopAll();
+    if (name === "stop-all") void stopAll();
   });
   void link.ensure();
 

@@ -243,6 +243,40 @@ function hasShadowControl(dom: Dom, host: DomNode): boolean {
 const isSubmitter = (node: DomNode) => node.name === "BUTTON" ? !["button", "reset"].includes(inputType(node))
   : node.name === "INPUT" && ["submit", "image"].includes(inputType(node));
 
+/** Longer than this is prose, not the label of something to press. */
+const MAX_LABEL_CHARS = 80;
+
+/** Elements whose label names a part of the page, not something to press. */
+const isRegion = ({ name, attrs }: DomNode) => /^(SECTION|ARTICLE|NAV|ASIDE|MAIN|HEADER|FOOTER|FORM|FIELDSET|DIALOG|FIGURE|TABLE|UL|OL|DL|IFRAME|BODY|HTML)$/.test(name)
+  || (!!attrs.role && attrs.role !== "img");
+
+/** The text of an element, or null when it is longer than a label. */
+function labelText(dom: Dom, id: number): string | null {
+  let text = "";
+  const walk = (node: DomNode): boolean => {
+    if (node.name === "SCRIPT" || node.name === "STYLE") return true;
+    if (node.name === "#text") text = `${text} ${node.value}`.replace(/\s+/g, " ").trimStart();
+    return text.length <= MAX_LABEL_CHARS && node.children.every((child) => walk(dom.get(child)!));
+  };
+  return walk(dom.get(id)!) ? text.trim() : null;
+}
+
+/**
+ * What a person reads on an element that isn't a control: its text and labels, and those of the elements around it for
+ * as long as they hold no more than a label, since the handler may be on any of them ("Place" inside "Place order").
+ */
+export function labelsAround(dom: Dom, id: number): string[] {
+  const labels: string[] = [];
+  const { frameId } = dom.get(id)!;
+  for (const node of ancestors(dom, id)) {
+    const text = node.frameId === frameId ? labelText(dom, node.id) : null;
+    if (text === null) break;
+    labels.push(text);
+    if (!isRegion(node)) labels.push(node.attrs["aria-label"] ?? "", node.attrs.title ?? "", node.attrs.alt ?? "");
+  }
+  return labels.filter((label) => label.trim());
+}
+
 /** Everything about a target except its accessible names, which only the live accessibility tree has. */
 export type Shape = Omit<Target, "names" | "form"> & {
   /** The nearest control, or the node itself. */
@@ -252,7 +286,10 @@ export type Shape = Omit<Target, "names" | "form"> & {
 
 export function describeTarget(dom: Dom, id: number, frameUrl: string): Shape {
   const chain = [...ancestors(dom, id)].filter((node) => node.frameId === dom.get(id)!.frameId);
-  let control = chain.find(isControl);
+  // An island that isn't editable, inside an editor, is a page like any other.
+  const marked = chain.find((node) => "contenteditable" in node.attrs);
+  const editor = marked && isEditableHost(marked) ? marked : null;
+  let control = chain.find((node) => isControl(node) && (editor !== null || !isEditableHost(node)));
   const label = chain.find((node) => node.name === "LABEL");
   // A click on a label is a click on its control.
   if (!control && label) {
@@ -263,8 +300,10 @@ export function describeTarget(dom: Dom, id: number, frameUrl: string): Shape {
   if (!control) control = chain.find((entry) => hasShadowControl(dom, entry));
   const node = control ?? dom.get(id)!;
   const textInput = node.name === "INPUT" && TEXT_INPUTS.has(inputType(node));
-  const editable = textInput || node.name === "TEXTAREA" || chain.some(isEditableHost);
-  const multiline = node.name === "TEXTAREA" || chain.some(isEditableHost);
+  // A button inside an editor is still a button.
+  const editing = editor !== null && (node === editor || !control);
+  const editable = textInput || node.name === "TEXTAREA" || editing;
+  const multiline = node.name === "TEXTAREA" || editing;
   const search = (node.name === "INPUT" && inputType(node) === "search")
     || chain.some((entry) => entry.name === "SEARCH" || ["search", "searchbox", "combobox"].includes(entry.attrs.role ?? ""));
   const href = node.name === "A" ? node.attrs.href : undefined;

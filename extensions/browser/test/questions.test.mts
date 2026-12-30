@@ -45,3 +45,17 @@ test("a queued question keeps its full timeout until it is shown", async () => {
   questions.answer(cur.id, true);
   assert.equal(await second, "yes");
 });
+
+test("whoever waits is told again each time the question ahead is settled", async () => {
+  const questions = createQuestions();
+  questions.setSurface(() => {});
+  const turns: string[] = [];
+  const all = ["a", "b", "c"].map((id) => questions.ask(question, bot, id, () => turns.push(id)));
+  assert.deepEqual(turns, ["a", "b", "c"]);
+  questions.answer(questions.current()!.id, true);
+  assert.deepEqual(turns.slice(3), ["b", "c"]);
+  questions.answer(questions.current()!.id, true);
+  assert.deepEqual(turns.slice(5), ["c"]);
+  questions.cancel();
+  await Promise.all(all);
+});

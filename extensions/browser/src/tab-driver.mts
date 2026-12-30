@@ -2,9 +2,9 @@
 // Each action is checked against the live page, and every frame it reads or touches passes the address policy.
 import { MAX_FRAME_BYTES, checkUrl, parseKey, type BrowserAction, type KeyPress, type PageData, type ScreenshotData } from "../../../shared/browser-protocol.mts";
 import { createCdp, translate, type Connection, type Dialog } from "./cdp.mts";
-import { classifyActivation, classifyKey, type ActionKind, type Target } from "./consequential.mts";
+import { classifyActivation, classifyKey, kindOfName, type ActionKind, type Target } from "./consequential.mts";
 import {
-  describeTarget, indexDom, inside, isSensitive, judgeFrames, renderSnapshot, sensitiveNode,
+  describeTarget, indexDom, inside, isSensitive, judgeFrames, labelsAround, renderSnapshot, sensitiveNode,
   type AxNode, type Dom, type Frame, type RawFrameTree, type Ref, type Shape,
 } from "./page-model.mts";
 import { Refusal, type Run } from "./types.mts";
@@ -257,11 +257,15 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     if (!shape.editable && !["INPUT", "TEXTAREA", "SELECT"].includes(controlTag)) {
       names.push(textOf(hit.dom, shape.controlId));
       if (hit.id !== shape.controlId) names.push(textOf(hit.dom, hit.id));
+      // Only those that count: a clock beside the text must not make it another element while the person is asked.
+      if (!control) names.push(...labelsAround(hit.dom, hit.id).filter((label) => kindOfName([label], "exact")));
     }
     const submitNames: string[] = [];
     for (const id of shape.form?.submitIds ?? []) submitNames.push(await axName(page, hit.sessionId, id) || textOf(hit.dom, id) || hit.dom.get(id)!.attrs.value || "");
+    // On plain text the words that ask may be those of an element around the one that was hit: the person sees them.
+    const said = control ? undefined : names.find((name) => kindOfName([name], "exact"));
     const form = shape.form ? { method: shape.form.method, payment: shape.form.payment, submitNames } : null;
-    return { target: { ...shape, control, names, form }, shape, label: quote(names.find((name) => name.trim()) ?? submitNames[0] ?? "") };
+    return { target: { ...shape, control, names, form }, shape, label: quote(said ?? names.find((name) => name.trim()) ?? submitNames[0] ?? "") };
   }
 
   /** The element with the keyboard focus, or null when nothing has it. Focus in a frame the Bot may not use is refused. */

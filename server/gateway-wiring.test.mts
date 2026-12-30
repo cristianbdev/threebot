@@ -1405,6 +1405,15 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
       assert.equal((await api(`/api/browser-bridge/devices/${paired.deviceId}`, { method: "DELETE" })).status, 200);
       assert.equal(await closed, 4403);
       assert.equal((await api(`/api/browser-bridge/devices/${paired.deviceId}`, { method: "DELETE" })).status, 404);
+
+      // Turning the switch off cuts a browser off before the answer, not on the next sweep.
+      const last = await upgrade(gw.url, WS, ORIGIN);
+      let cut = 0;
+      last.ws.once("close", (code) => { cut = code; });
+      assert.equal((await api("/api/settings", { method: "PUT", body: { beta: { myBrowser: false } } })).status, 200);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(cut, 1001);
+      assert.equal(await status(gw.url, WS, ORIGIN), 404);
     } finally {
       await done();
     }

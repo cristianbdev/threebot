@@ -5,6 +5,15 @@ import { after, afterEach, before, test } from "node:test";
 import { BOT, intruder, launch, sleep, until, type Harness, type Pages } from "./harness.mts";
 
 const RED = 'style="background:#f00;color:#f00;border:0;width:150px;height:20px"';
+/** Text with no sign of being a control, whose handler only the page knows of; `null` runs without a question. */
+const WORDS: Array<[asks: string | null, html: string, line: RegExp, key?: string]> = [
+  ["pay", "<div>\n Pay&nbsp; now </div>", /"Pay\s+now"/], ["delete", "<span>🗑 DELETE ACCOUNT</span>", /DELETE ACCOUNT/],
+  ["pay", "<div><b>Place</b> <i>order</i></div>", /"Place"/], ["pay", "<div>Buy now →</div>", /"Buy now/],
+  ["send", `<div aria-label="Confirm"><span>tick</span></div>`, /"tick"/], ["pay", "<div>Jetzt kaufen</div>", /"Jetzt kaufen"/],
+  ["delete", "<div>アカウントを削除</div>", /"アカウントを削除"/], ["delete", "<div tabindex=-1>Eliminar cuenta</div>", /"Eliminar cuenta"/, "Space"],
+  ["pay", "<div contenteditable><button>Pay later</button></div>", /button "Pay later"/],
+  [null, `<section aria-label="Share"><p>Copied</p></section>`, /"Copied"/], [null, "<p>Pay $50 is the total for this order.</p>", /"Pay \$50 is/], [null, "<h2>Order history</h2>", /"Order history"/], [null, "<div>Read the post</div>", /"Read the post"/],
+];
 const pages: Pages = {
   "/form": () => `<label>Name <input id=name></label><button onclick="document.title='hello '+document.getElementById('name').value">Greet</button>
     <label>Password <input type=password id=pw value=hunter2secret></label>
@@ -35,6 +44,8 @@ const pages: Pages = {
     <button onclick="document.title='confirm '+confirm('Really go on?')">Ask</button>
     <button onclick="document.title='prompt '+prompt('Your name?')">Prompt</button>`,
   "/leave": () => `<button onclick="onbeforeunload=(e)=>{e.preventDefault();e.returnValue='x'}">Arm</button>`,
+  "/words": () => WORDS.map(([, html], i) => `<div data-case=${i} style="margin:6px">${html}</div>`).join("") + `<script>
+    for (const type of ["click", "keydown"]) document.addEventListener(type, () => { window.ran = (window.ran ?? 0) + 1; });</script>`,
   "/plain": () => `<button onclick="document.title='plain'">Plain</button>`,
 };
 
@@ -224,6 +235,52 @@ test("E7: paying asks first; no means no, and a button renamed during the questi
   // A link that opens a tab: it joins the group and is the Bot's to close.
   assert.equal(h.code(await h.act(lease, { type: "click", ref: h.ref(page, /link "Newtab"/) })), "ok");
   await until(async () => (await tabIds(lease)).length === 2, "the new tab in the group");
+});
+
+test("E14: plain text that says pay, delete or send asks, however it is dressed; other text doesn't", async () => {
+  const lease = await h.open(`${h.origins.a}/words?e14`);
+  const page = await h.snapshot(lease);
+  let ran = 0;
+  for (const [asks, html, line, key] of WORDS) {
+    const ref = h.ref(page, line);
+    const running = h.act(lease, key ? { type: "press", ref, key } : { type: "click", ref });
+    if (asks) {
+      const asked = await Promise.race([question(), running.then((result) => assert.fail(`${html} ran: ${h.code(result)}`))]);
+      assert.equal(asked.kind, asks, html);
+      await answer(asked.id, false);
+    } else ran++;
+    assert.equal(h.code(await running), asks ? "refused_by_user" : "ok", html);
+    assert.equal(await h.inPage("?e14", "window.ran ?? 0"), ran, html);
+  }
+});
+
+test("E15: Take over holds everything the Bot has; Stop holds after the worker and Threebot restart", { timeout: 120_000 }, async () => {
+  const url = (name: string) => `${h.origins.a}/plain?${name}`;
+  const one = await h.open(url("e15a")), two = await h.open(url("e15b"));
+  const page = await h.snapshot(two);
+  await h.sw(`e2e.app.leases.setControl(${JSON.stringify(one)}, "human")`);
+  assert.equal(h.code(await h.act(two, { type: "click", ref: h.ref(page, /button "Plain"/) })), "human_in_control");
+  assert.equal(h.code(await h.run({ op: "open", url: url("e15c") })), "human_in_control");
+  assert.equal(await title("?e15b"), "");
+  await h.sw(`e2e.app.leases.setControl(${JSON.stringify(one)}, "bot")`);
+  await h.snapshot(one);
+  await h.snapshot(two);
+
+  // The shortcut's own listener, as Chrome calls it.
+  await h.sw(`chrome.commands.onCommand.dispatch("stop-all")`);
+  await until(async () => !(await h.sw<unknown[]>("e2e.app.leases.all()")).length, "the groups to end");
+  const refused = async (when: string) => assert.equal(h.code(await h.run({ op: "open", url: url("e15d") })), "refused_by_user", when);
+  await refused("at once");
+  await h.killWorker();
+  await until(() => h.sw<boolean>("e2e.app.link.online()"), "the worker to wake and reconnect", 60_000);
+  await refused("after the worker restarted");
+  h.restartGateway();
+  await until(async () => h.bridge.overview().devices[0]!.online, "the new Threebot to be reached", 20_000);
+  await refused("after Threebot restarted");
+  assert.ok(!(await h.targets()).some((target) => target.url.includes("e15d")));
+  await h.sw(`e2e.app.leases.ready.then(() => chrome.storage.local.remove("refused"))`);
+  await h.killWorker();
+  await until(() => h.sw<boolean>("e2e.app.link.online()"), "the worker to wake and reconnect", 60_000);
 });
 
 test("E9: taking control cuts a command off, and handing back asks for a new snapshot", async () => {

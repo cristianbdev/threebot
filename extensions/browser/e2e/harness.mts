@@ -86,12 +86,13 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   Object.assign(origins, { a: `http://127.0.0.1:${a.port}`, b: `http://localhost:${b.port}`, gateway: `http://127.0.0.1:${gateway.port}` });
 
   const audit: Array<{ action: string; status?: string; details?: unknown }> = [];
-  const bridge = createBrowserBridge({
+  const newBridge = () => createBrowserBridge({
     file: path.join(dir, "browser-devices.json"),
     labOn: async () => true,
     self: () => ({ selfHosts: new Set<string>(), localNames: new Set<string>(), localPorts: new Set([gateway.port]) }),
     recordAudit: (entry) => audit.push(entry as (typeof audit)[number]),
   });
+  let bridge = newBridge();
   const wss = new WebSocketServer({ noServer: true });
   gateway.server.on("upgrade", (request, socket, head) => {
     if (request.url !== BROWSER_WS_PATH) return socket.destroy();
@@ -161,7 +162,13 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   const code = (result: BrowserResult) => result.ok ? "ok" : result.error.code;
 
   return {
-    origins, bridge, audit, sw, inPage, targets, root, pair, connectTo: cdpSocket, run, ok, open, snapshot, ref, act, code,
+    get bridge() { return bridge; },
+    origins, audit, sw, inPage, targets, root, pair, connectTo: cdpSocket, run, ok, open, snapshot, ref, act, code,
+    /** Threebot restarts: the registry stays on disk, the groups are forgotten. */
+    restartGateway() {
+      bridge.close();
+      bridge = newBridge();
+    },
     /** Stops the service worker, as Chrome does with an idle one. */
     async killWorker() {
       const target = await workerTarget();

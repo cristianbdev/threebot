@@ -8,7 +8,7 @@ export type Answer = "yes" | "no" | "timeout" | "cancelled";
 export type Surface = (question: AskedQuestion | null) => void;
 
 export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { timeoutMs?: number; now?: () => number } = {}) {
-  type Entry = { question: AskedQuestion; timer: ReturnType<typeof setTimeout> | null; settle: (answer: Answer) => void };
+  type Entry = { question: AskedQuestion; timer: ReturnType<typeof setTimeout> | null; settle: (answer: Answer) => void; onTurn: () => void };
   const queue: Entry[] = [];
   let surface: Surface | null = null;
   let shown: string | null = null;
@@ -23,6 +23,7 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
       head.timer = setTimeout(() => head.settle("timeout"), timeoutMs);
     }
     surface?.(head?.question ?? null);
+    for (const entry of [...queue]) entry.onTurn();
   }
 
   return {
@@ -32,13 +33,15 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
       if (to) return show();
       for (const entry of [...queue]) entry.settle("cancelled");
     },
-    ask(question: Question, bot: Bot, leaseId: string): Promise<Answer> {
+    /** `onTurn`: the wait for an answer starts, or goes on because the question ahead was settled. */
+    ask(question: Question, bot: Bot, leaseId: string, onTurn: () => void = () => {}): Promise<Answer> {
       if (!surface) return Promise.resolve("cancelled");
       return new Promise((resolve) => {
         const asked: AskedQuestion = { ...question, id: crypto.randomUUID(), bot, leaseId, expiresAt: now() + timeoutMs };
         const entry: Entry = {
           question: asked,
           timer: null,
+          onTurn,
           settle(answer) {
             const at = queue.indexOf(entry);
             if (at < 0) return;
@@ -49,6 +52,7 @@ export function createQuestions({ timeoutMs = CONFIRM_MS, now = Date.now }: { ti
           },
         };
         queue.push(entry);
+        if (queue[0] !== entry) onTurn();
         show();
       });
     },
