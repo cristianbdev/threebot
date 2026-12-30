@@ -172,6 +172,30 @@ export function keepsLocalImageSrc(url: string, key: string, tagName: string | u
   return key === "src" && tagName === "img" && localMediaPath(url) !== null;
 }
 
+/**
+ * The address of a host file a Markdown link names, only to show and copy: `/…`, `~/…`, `C:\…` or a `file:`
+ * URL, decoded once as a person would type it, with its line kept (`file.ts:42`; `#L42` reads `:42`).
+ * Nothing here is checked against the workspace: never open, fetch or sign the result. Null for any
+ * other link. An address that decodes to a control or bidirectional character is shown still encoded.
+ */
+export function hostLinkAddress(href: string): string | null {
+  let source = href;
+  if (/^file:/i.test(source)) {
+    const url = /^file:(?:\/\/([^/?#]*))?(\/.*)$/i.exec(source.replaceAll("\\", "/"));
+    if (!url) return null;
+    const host = url[1] ?? "";
+    // `file:///C:/x` and the common misspelling `file://C:/x` name a drive; any other host is a share.
+    source = /^[a-z]:$/i.test(host) ? host + url[2]
+      : host && host.toLowerCase() !== "localhost" ? `//${host}${url[2]}`
+        : /^\/[a-z]:/i.test(url[2]) ? url[2].slice(1) : url[2];
+  } else if (!/^(?:\/[^\\/?#]|[a-z]:(?:[\\/]|%5c))/i.test(source) && !isHomePath(source)) return null;
+  source = source.replace(/#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/i, (_, line: string, column?: string) => `:${line}${column ? `:${column}` : ""}`);
+  // Markdown leaves a `%` that isn't an escape as written: only whole escapes decode.
+  const address = source.replace(/(?:%[\da-f]{2})+/gi, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+  if (!UNSAFE_PATH_CHARACTERS.test(address)) return address;
+  return UNSAFE_PATH_CHARACTERS.test(source) ? null : source;
+}
+
 /** What a file's name says it is. The pictures are T3's own list, so a picture it previews is never taken for another file. */
 export function workspaceFileKind(path: string): "image" | "video" | "audio" | "html" | "pdf" | "sheet" | "doc" | "text" | "file" {
   if (/\.(a?png|jpe?g|jfif|gif|webp|svg|avif|bmp|ico|hei[cf]|tiff?)$/i.test(path)) return "image";

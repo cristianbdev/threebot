@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "Vous êtes hors ligne. Reconnectez-vous pour envoyer.",
   "chat.composer.sending": "Envoi…",
   "chat.outbox.queue": "Envoyer au retour de la connexion",
+  "chat.hostPath.label": "Chemin complet",
+  "chat.hostPath.copy": "Copier le chemin complet",
   "chat.outbox.queued": "En attente d’envoi",
   "chat.outbox.discardError": "Impossible de retirer le message de la file d’attente.",
   "chat.composer.unsentGroupAria": "Message non envoyé",

@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "Você está offline. Reconecte para enviar.",
   "chat.composer.sending": "Enviando…",
   "chat.outbox.queue": "Enviar quando estiver online",
+  "chat.hostPath.label": "Caminho completo",
+  "chat.hostPath.copy": "Copiar caminho completo",
   "chat.outbox.queued": "Na fila",
   "chat.outbox.discardError": "Não foi possível remover a mensagem da fila.",
   "chat.composer.unsentGroupAria": "Mensagem não enviada",

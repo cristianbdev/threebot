@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "オフラインです。送信するには再接続してください。",
   "chat.composer.sending": "送信中…",
   "chat.outbox.queue": "オンラインになったら送信",
+  "chat.hostPath.label": "フルパス",
+  "chat.hostPath.copy": "フルパスをコピー",
   "chat.outbox.queued": "送信待ち",
   "chat.outbox.discardError": "送信待ちのメッセージを削除できませんでした。",
   "chat.composer.unsentGroupAria": "未送信のメッセージ",

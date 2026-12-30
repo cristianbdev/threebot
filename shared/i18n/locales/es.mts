@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "Estás sin conexión. Vuelve a conectarte para enviar.",
   "chat.composer.sending": "Enviando…",
   "chat.outbox.queue": "Enviar al recuperar la conexión",
+  "chat.hostPath.label": "Ruta completa",
+  "chat.hostPath.copy": "Copiar ruta completa",
   "chat.outbox.queued": "En cola",
   "chat.outbox.discardError": "No se pudo quitar el mensaje de la cola.",
   "chat.composer.unsentGroupAria": "Mensaje sin enviar",

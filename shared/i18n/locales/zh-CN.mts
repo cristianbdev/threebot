@@ -346,6 +346,8 @@ export const catalog: MessageCatalog = {
   "chat.composer.sendOfflineTooltip": "当前处于离线状态，恢复连接后即可发送。",
   "chat.composer.sending": "正在发送…",
   "chat.outbox.queue": "联网后发送",
+  "chat.hostPath.label": "完整路径",
+  "chat.hostPath.copy": "复制完整路径",
   "chat.outbox.queued": "等待发送",
   "chat.outbox.discardError": "无法移除待发送的消息。",
   "chat.composer.unsentGroupAria": "未发送的消息",
