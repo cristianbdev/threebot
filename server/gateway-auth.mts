@@ -15,7 +15,7 @@ import {
   type LoginLimiter,
 } from "./auth-limiter.mts";
 import { exposureConfig, onTailnet, tailnetUserAllowed } from "./exposure.mts";
-import { createAccessStore, createRemoteAccess, createTailscale, hashPassword, remoteAppOrigin, verifyPassword, type StoredPassword } from "./remote-access.mts";
+import { createAccessStore, createRemoteAccess, createTailscale, hashPassword, passwordKey, remoteAppOrigin, verifyPassword, type StoredPassword } from "./remote-access.mts";
 import { writeTextAtomic } from "./memory.mts";
 import { hostnameOf, trustedHost, trustedHosts } from "./request-host.mts";
 import { allowedOrigins } from "./request-origin.mts";
@@ -115,7 +115,7 @@ export async function createGatewayAuth({
       if (lastPassword !== undefined) {
         // Linked machines share this secret. Working the new one out from the old one and the password keeps them the
         // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
-        sessionSecret = createHmac("sha256", sessionSecret).update(`password:${envPassword ?? ""}`).digest("hex");
+        sessionSecret = await passwordKey(sessionSecret, envPassword ?? "");
         await writeTextAtomic(secretPath, sessionSecret, 0o600);
       }
       await writeTextAtomic(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), 0o600);
