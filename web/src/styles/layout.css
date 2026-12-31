@@ -25,7 +25,8 @@
   .details-tab[aria-selected="true"] .details-tab-icon { display: none; }
 }
 
-.details-routine-row .text-attention { color: var(--dot-needs-you-text); }
+.details-routine-row .text-attention,
+.details-goals .text-attention { color: var(--dot-needs-you-text); }
 .details-routine-row .text-danger { color: var(--dot-failed-text); }
 
 .details-machine-controls select,

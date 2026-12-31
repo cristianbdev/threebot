@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowRightLeft, ChevronDown, ChevronRight, Clock, Folder, Sparkles } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronRight, Clock, Folder, Hash, Sparkles } from "lucide-react";
 import { api, isFailoverModelError, type FailoverModelError } from "../../lib/api";
 import { ModelPicker, modelWithDetail, optionDetail } from "../ModelPicker";
 import { CodingWorkRows } from "../MachinesPane";
@@ -11,7 +11,7 @@ import { botScopedKey } from "../../lib/botThreads";
 import { useLegacyValidatorRevision } from "../Avatar";
 import { ThreadFamily } from "../ThreadFamily";
 import { SideChatList } from "../SideChatPanels";
-import { TopicList } from "../Topics";
+import { TopicList, useTopics } from "../Topics";
 import { LinkedPRList } from "../TaskChanges";
 import { useRuntimeWork } from "../../lib/runtimeApi";
 import { DevServersRow, runningServers, useDevServers } from "../DevServers";
@@ -20,10 +20,13 @@ import { BotHandoffsActivity } from "../RoutineHandoffs";
 import { AvatarEditorDialog } from "../AvatarEditor";
 import { ShareTemplateModal } from "../TemplateStore";
 import { Pill, Switch } from "../ui";
-import { botMainThreadKey, botModelKey, dismissBotModelSync, openDialog, refreshBots, retryBotModelWrite, setBotDefaultModel, setBotMainThreadModel, setBotModel, switchThread, toast, topicsOf, updateBot, useApp } from "../../store";
+import { botMainThreadKey, botModelKey, dismissBotModelSync, openDialog, refreshBots, retryBotModelWrite, setBotDefaultModel, setBotMainThreadModel, setBotModel, setDetailsOpen, switchThread, toast, topicsOf, updateBot, useApp } from "../../store";
 import { sharedObjects } from "../../lib/objectAvatars";
 import { useAvatarDrawing } from "../useAvatarDrawing";
-import type { Bot, ModelSelection, Provider, ScheduledTask } from "../../lib/types";
+import { decodeGoal, goalStatusLabel } from "../../lib/goals";
+import { MOBILE_LAYOUT_QUERY } from "../../lib/layout";
+import type { Topic } from "../../lib/topics";
+import type { Bot, ModelSelection, Provider, ScheduledTask, ThreadGoal, ThreadShell } from "../../lib/types";
 import { botModelRelation, modelSelectionsEqual, sameModelIdentity, type BotModelWriteResult } from "../../lib/botModel";
 import { useScopedModelLabelData } from "../../lib/useModelPickerData";
 import { formatTokens, readBotUsage, totalIn } from "../../lib/usageApi";
@@ -62,6 +65,7 @@ export function DetailsOverviewTab({
   return (
     <>
       {!showRoutines && <TopicList bot={bot} threadId={threadId} />}
+      {!showRoutines && <GoalsSection bot={bot} threadId={threadId} />}
       {!showRoutines && (
         <div className="profile-actions mb-6 hidden overflow-hidden rounded-[20px] bg-card px-4">
           <ProfileAction icon={<Clock size={20} />} label={t("bots.routines.title")} detail={t("bots.routines.enabledCount", { count: tasks.filter((t) => t.enabled).length })} onClick={onOpenRoutines} />
@@ -99,6 +103,98 @@ export function DetailsOverviewTab({
         </div>
       )}
     </>
+  );
+}
+
+type GoalRow = { kind: "main" | "topic"; key: string; goal: ThreadGoal; topicTitle: string };
+const GOAL_ATTENTION_STATUSES = new Set(["blocked", "usage_limited", "budget_limited"]);
+
+/** Goal rows from the Bot's main shell and the topics topicsOf already vetted (routines, side chats, subagents out). */
+export function goalRowsFor(bot: Bot, mainThread: ThreadShell | undefined, topics: readonly Topic[]): GoalRow[] {
+  const mainKey = botMainThreadKey(bot);
+  const rows: GoalRow[] = [];
+  const mainGoal = decodeGoal(mainThread?.goal);
+  if (mainKey && mainGoal) rows.push({ kind: "main", key: mainKey, goal: mainGoal, topicTitle: "" });
+  for (const topic of topics) {
+    if (topic.key === mainKey || topic.key === bot.mainThreadId) continue;
+    const goal = decodeGoal(topic.thread.goal);
+    const topicTitle = typeof topic.thread.title === "string" ? topic.thread.title.trim() : "";
+    if (goal) rows.push({ kind: "topic", key: topic.key, goal, topicTitle });
+  }
+  return rows;
+}
+
+/**
+ * The Bot's goals in read-only form: main chat first, then its topics (closed ones included) in Topics
+ * order; complete goals last, preserving that order. Nothing at all when no conversation has a goal.
+ */
+export function GoalsSection({ bot, threadId }: { bot: Bot; threadId: string | null }) {
+  const t = useT();
+  const topics = useTopics(bot);
+  const mainKey = botMainThreadKey(bot);
+  const mainThread = useApp((s) => (mainKey ? s.threads[mainKey] : undefined));
+  const rows = goalRowsFor(bot, mainThread, topics);
+  const ordered = [...rows.filter((row) => row.goal.status !== "complete"), ...rows.filter((row) => row.goal.status === "complete")];
+  if (!ordered.length) return null;
+  return (
+    <div className="details-goals">
+      <DetailsSection title={t("bots.details.goalsTitle")}>
+        <div className="overflow-hidden rounded-2xl bg-card">
+          <ul className="divide-y divide-line">
+            {ordered.map((row) => {
+              const current = row.kind === "main"
+                ? !threadId || threadId === mainKey || threadId === bot.mainThreadId
+                : row.key === threadId;
+              const tone = GOAL_ATTENTION_STATUSES.has(row.goal.status)
+                ? "text-attention"
+                : row.goal.status === "active" ? "text-fg" : "text-muted";
+              return (
+                <li key={row.key}>
+                  <button
+                    type="button"
+                    aria-current={current ? "true" : undefined}
+                    onClick={() => {
+                      if (current) {
+                        if (matchMedia(MOBILE_LAYOUT_QUERY).matches) setDetailsOpen(false);
+                      } else {
+                        switchThread(bot, row.key);
+                      }
+                    }}
+                    className={clsx(
+                      "w-full min-h-11 px-3.5 py-2.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fg/40",
+                      current && "bg-active",
+                    )}
+                  >
+                    <span className="block text-[13px] leading-5 line-clamp-2 [overflow-wrap:anywhere]">{row.goal.objective}</span>
+                    <span className="mt-0.5 flex min-w-0 items-start gap-1.5 text-[12px] text-muted">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        {row.kind === "main" ? (
+                          <span className="min-w-0">{t("bots.details.mainThread")}</span>
+                        ) : row.topicTitle ? (
+                          <span className="flex min-w-0 items-center gap-1">
+                            <Hash size={12} aria-hidden="true" className="shrink-0" />
+                            <span className="sr-only">{t("bots.details.goalTopic", { title: row.topicTitle })}</span>
+                            <span className="min-w-0 truncate" title={row.topicTitle} aria-hidden="true">{row.topicTitle}</span>
+                          </span>
+                        ) : (
+                          <span className="flex min-w-0 items-center gap-1">
+                            <Hash size={12} aria-hidden="true" className="shrink-0" />
+                            <span className="min-w-0 truncate">{t("bots.details.goalTopicUntitled")}</span>
+                          </span>
+                        )}
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className={clsx("min-w-0 [overflow-wrap:anywhere]", tone)}>{goalStatusLabel(row.goal.status, t)}</span>
+                      </span>
+                      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </DetailsSection>
+    </div>
   );
 }
 
