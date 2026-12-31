@@ -1,6 +1,8 @@
-import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { useT } from "../../i18n";
+import { approvalRules, type SavedApprovalRule } from "../../lib/api";
+import { useApp } from "../../store";
 import { Group, Row, Select } from "../SettingsParts";
 import { IconButton, Pill, Switch } from "../ui";
 import { SettingsSave } from "./SettingsContext";
@@ -24,10 +26,45 @@ export function PermissionsPane({ s }: { s: Settings }) {
       </Group>
       {/* Rules are enforced by the reviewer, so say so when it is off rather than letting them look active. */}
       {!autoReview && <p className="permissions-rules-note mb-4 pl-3.5 text-[13px] text-attention">{t("settings.permissions.rulesInactive")}</p>}
-      <RuleList title={t("settings.permissions.alwaysAskTitle")} desc={t("settings.permissions.alwaysAskDesc")} rules={rules.alwaysAsk} onChange={(r) => save({ rules: { ...rules, alwaysAsk: r } })} />
-      <RuleList title={t("settings.permissions.allowWithoutAskingTitle")} desc={t("settings.permissions.allowWithoutAskingDesc")} rules={rules.allowWithoutAsking} onChange={(r) => save({ rules: { ...rules, allowWithoutAsking: r } })} />
+      <RuleList title={t("settings.permissions.alwaysAskTitle")} desc={t("settings.permissions.alwaysAskDesc")} rules={rules.alwaysAsk} onChange={(r) => save({ rules: { alwaysAsk: r } })} />
+      <RuleList title={t("settings.permissions.allowWithoutAskingTitle")} desc={t("settings.permissions.allowWithoutAskingDesc")} rules={rules.allowWithoutAsking} onChange={(r) => save({ rules: { allowWithoutAsking: r } })} />
+      <CardRules alwaysAsk={rules.alwaysAsk} />
       <p className="permissions-boundary">{t("settings.permissions.boundary")}</p>
     </>
+  );
+}
+
+/** What "Always" on an approval card saved. They can only be deleted here: making one takes the card itself. */
+function CardRules({ alwaysAsk }: { alwaysAsk: string[] }) {
+  const t = useT();
+  const bots = useApp((state) => state.bots);
+  const [rules, setRules] = useState<SavedApprovalRule[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => approvalRules.list().then((next) => { setRules(next); setFailed(false); }, () => setFailed(true));
+  // An Always Ask line can pause a rule, so the list is read again when that one changes.
+  useEffect(() => { void load(); }, [alwaysAsk]);
+  const remove = (id: string) => approvalRules.remove(id).then(load, () => setFailed(true));
+  return (
+    <div className="mb-6">
+      <div className="mb-2 pl-3.5">
+        <div className="text-[14.5px]">{t("settings.permissions.cardRulesTitle")}</div>
+        <div className="text-[13px] text-muted">{t("settings.permissions.cardRulesDesc")}</div>
+      </div>
+      <div className="settings-card overflow-hidden rounded-[18px]" data-card-rules="">
+        {failed && <p role="alert" className="px-5 py-3.5 text-[14.5px] text-danger">{t("settings.permissions.cardRulesError")}</p>}
+        {rules?.length === 0 && <p className="px-5 py-3.5 text-[14.5px] text-muted">{t("settings.permissions.noRulesYet")}</p>}
+        {rules?.map((rule) => (
+          <div key={rule.id} className="group flex items-center gap-2 px-5 py-3.5 text-[14.5px]">
+            <div className="settings-rule-text min-w-0 flex-1 wrap-anywhere">
+              <div className="font-mono text-[13px] whitespace-pre-wrap">{rule.command}</div>
+              <div className="text-[13px] text-muted">{bots[rule.bot]?.name ?? rule.bot} · {rule.cwd}{rule.reason && ` · ${rule.reason}`}</div>
+              {rule.paused && <div className="text-[13px] text-attention">{t("settings.permissions.cardRulePaused")}</div>}
+            </div>
+            <IconButton className="settings-rule-actions" onClick={() => void remove(rule.id)} aria-label="Delete rule"><Trash2 size={14} /></IconButton>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 

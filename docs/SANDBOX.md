@@ -14,7 +14,7 @@ A built-in sandbox is not available today, and no release is promised.
 
 - **Global provider files stay mostly untouched.** Bot instructions and MCP configurations live in each Bot's own workspace directory. Threebot writes to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` only the short marked block for **Settings → Permissions → Chats can give permissions** (on by default; switching it off removes the block). `THREEBOT_ALLOW_GLOBAL_CONFIG=1` also lets it mark Bot folders as trusted in Codex's global config.
 - **Bots get their own MCP tokens.** Each Bot's workspace holds a token that works only for that Bot, instead of the master secret. You can revoke it, but it doesn't expire on its own.
-- **Approvals.** With **Settings → Permissions → Approvals** set to **Auto-review**, T3 Code checks actions as they come and can stop to ask you.
+- **Approvals.** With **Settings → Permissions → Approvals** set to **Auto-review**, T3 Code checks actions as they come and can stop to ask you. [Approvals](approvals.md) says which requests an **Always** rule answers.
 
 These reduce what leaks by accident. None of them stops a `full-access` Bot from reading a file its user can read.
 

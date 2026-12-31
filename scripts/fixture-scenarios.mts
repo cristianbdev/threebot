@@ -22,7 +22,7 @@ export interface FixtureItem {
   [key: string]: unknown;
 }
 export type FixtureRequest = {
-  id: string; nodeId?: string | null; providerTurnId?: null; nativeRequestRef?: null; kind: string; status: string;
+  id: string; nodeId?: string | null; providerTurnId?: null; nativeRequestRef?: object | null; kind: string; status: string;
   responseCapability: { type: string; providerSessionId?: string }; createdAt: string; resolvedAt: string | null;
   decision?: string; answers?: Record<string, string | string[]>;
 };
@@ -86,7 +86,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'mcp', 'revert', 'hub', 'topics', 'first-run'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, mcp, revert, hub, topics or first-run.');
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'mcp', 'revert', 'hub', 'topics', 'first-run', 'codex-approval'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, mcp, revert, hub, topics, first-run or codex-approval.');
 }
 
 /** T3 Code's answer to a setup call it refuses. */
@@ -1115,6 +1115,33 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
       return { ok: true };
     },
   } satisfies FixtureInteractions & { tasks: unknown[]; subagents: unknown };
+}
+
+/** Alpha waiting on one Codex command, in the shape T3's Codex adapter stores: the one request a rule can answer. */
+export const CODEX_APPROVAL = { requestId: 'fixture-codex-approval', command: '/bin/bash -lc "npm test"', cwd: '/fixture/app' };
+export function seedCodexApproval({ threads, items }: { threads: FixtureThread[]; items: Map<string, FixtureItem[]> }) {
+  const thread = threads.find(({ id }) => id === 'thread-alpha')!;
+  const at = new Date().toISOString();
+  const ref = { driver: 'codex', nativeId: 'exec-fixture', strength: 'strong' };
+  const base = { threadId: thread.id, runId: 'run-codex', nativeItemRef: ref, parentItemId: null, title: null, startedAt: at, completedAt: null, updatedAt: at };
+  const call: FixtureItem = { ...base, id: 'codex-call', ordinal: 101, type: 'command_execution', status: 'running', input: CODEX_APPROVAL.command };
+  const card: FixtureItem = { ...base, id: 'codex-card', ordinal: 102, type: 'approval_request', status: 'waiting', requestId: CODEX_APPROVAL.requestId, requestKind: 'command', prompt: `${CODEX_APPROVAL.command}\ncwd ${CODEX_APPROVAL.cwd}` };
+  items.get(thread.id)!.push(call, card);
+  const request: FixtureRequest = { id: CODEX_APPROVAL.requestId, kind: 'command', status: 'pending', nativeRequestRef: ref, responseCapability: { type: 'live', providerSessionId: 'fixture-session' }, createdAt: at, resolvedAt: null };
+  thread.pendingRuntimeRequest = { id: request.id, kind: 'command', blocking: true };
+  const decisions: unknown[] = [];
+  return {
+    requests: new Map([[thread.id, [request]]]), inspect: () => ({ fixtureOnly: true, scenario: 'codex-approval', liveDelivery: false, decisions }), armFailure: () => false,
+    respond(tag: string, payload: { type?: string; requestId?: string; decision?: string }): FixtureResponse | null {
+      if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
+      if (payload.requestId !== request.id || request.status !== 'pending') return { error: 'Not pending' };
+      decisions.push(payload.decision);
+      Object.assign(request, { status: 'resolved', decision: payload.decision, resolvedAt: new Date().toISOString() });
+      Object.assign(card, { status: 'completed' });
+      thread.pendingRuntimeRequest = null;
+      return { ok: true };
+    },
+  } satisfies FixtureInteractions;
 }
 
 /**

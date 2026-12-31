@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedFirstRun, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedCodexApproval, seedFirstRun, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
 import type { ThreadGroupPeer, FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -231,7 +231,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
   const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
   const topics = scenario === 'topics' ? seedTopics({ threads, items, runs, model: MODEL }) : null;
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? topics ?? mcp;
+  const codexApproval = scenario === 'codex-approval' ? seedCodexApproval({ threads, items }) : null;
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? topics ?? mcp ?? codexApproval;
   // Revert: one Bot conversation as three finished turns with T3 checkpoints after each, so a
   // message can be reverted. Rollback runs as T3 Code's does; restoring files in a Bot's shared
   // workspace fails the way T3 refuses it.
