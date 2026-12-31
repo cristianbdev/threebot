@@ -1010,6 +1010,7 @@ export const catalog: MessageCatalog = {
   "bots.details.mainThread": "主对话",
   "bots.details.goalsTitle": "目标",
   "bots.details.goalTopic": "话题：{title}",
+  "bots.details.goalTopicUntitled": "话题",
   "bots.details.newThreads": "新对话",
   "bots.details.newThreadsHelp": "旁聊、例程和后续对话。",
   "bots.details.modelSharedHelp": "用于主对话、新旁聊和例程。",

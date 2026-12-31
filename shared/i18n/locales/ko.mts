@@ -1010,6 +1010,7 @@ export const catalog: MessageCatalog = {
   "bots.details.mainThread": "기본 채팅",
   "bots.details.goalsTitle": "목표",
   "bots.details.goalTopic": "주제: {title}",
+  "bots.details.goalTopicUntitled": "주제",
   "bots.details.newThreads": "새 채팅",
   "bots.details.newThreadsHelp": "사이드 채팅, 루틴 및 앞으로의 채팅.",
   "bots.details.modelSharedHelp": "기본 채팅, 새 사이드 채팅 및 루틴에 사용돼요.",

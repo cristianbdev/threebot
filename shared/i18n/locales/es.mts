@@ -1010,6 +1010,7 @@ export const catalog: MessageCatalog = {
   "bots.details.mainThread": "Chat principal",
   "bots.details.goalsTitle": "Objetivos",
   "bots.details.goalTopic": "Tema: {title}",
+  "bots.details.goalTopicUntitled": "Tema",
   "bots.details.newThreads": "Nuevos chats",
   "bots.details.newThreadsHelp": "Chats aparte, rutinas y chats futuros.",
   "bots.details.modelSharedHelp": "Se usa en el chat principal, nuevos chats aparte y rutinas.",

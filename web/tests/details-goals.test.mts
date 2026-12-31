@@ -46,7 +46,7 @@ const bundle = await buildOnce({
     load: (id) => id === "\0details-goals" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { DetailsOverviewTab, GoalsSection } from ${JSON.stringify(`${src}components/details/DetailsOverviewTab.tsx`)};
+      export { DetailsOverviewTab, GoalsSection, goalRowsFor } from ${JSON.stringify(`${src}components/details/DetailsOverviewTab.tsx`)};
       export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { api } from ${JSON.stringify(`${src}lib/api.ts`)};
@@ -58,7 +58,7 @@ const bundle = await buildOnce({
 const dir = await mkdtemp(join(tmpdir(), "details-goals-"));
 const file = join(dir, "entry.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, I18nProvider, DetailsOverviewTab, GoalsSection, useApp, api, t3, decodeGoal, goalStatusLabel } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, I18nProvider, DetailsOverviewTab, GoalsSection, goalRowsFor, useApp, api, t3, decodeGoal, goalStatusLabel } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -174,6 +174,10 @@ test("a topic goal alone uses the same anatomy with Hash and a localized Topic s
   const [button] = buttons;
   assert.equal(objective(button), "Revisar las incidencias pendientes");
   assert.equal(button.querySelector(".sr-only")?.textContent, "Topic: Release planning");
+  const visibleTitle = button.querySelector("span.truncate");
+  assert.ok(visibleTitle, "the visible Topic title is there");
+  assert.equal(visibleTitle.textContent, "Release planning");
+  assert.equal(visibleTitle.getAttribute("aria-hidden"), "true", "the sr-only label replaces the visible title for AT");
   assert.ok(button.querySelector(".lucide-hash"), "topic origin has its Hash icon");
   assert.ok(button.querySelector(".lucide-hash")?.getAttribute("aria-hidden") === "true");
   assert.equal(button.querySelector(".sr-only")?.getAttribute("aria-hidden"), null);
@@ -256,7 +260,9 @@ test("rows link to their conversation, mark the open one, and close Details on m
 test("routines, subagents and side chats never leak in as topics with goals", async () => {
   const brief = { id: "brief", title: "Morning brief", projectId: "project", threadId: null };
   const asked: Record<string, string>[] = [];
-  mock.method(api, "threadPreviews", async (stamps: Record<string, string>) => { asked.push(stamps); return { run: { routineOrigin: true } }; });
+  let resolvePreviews!: (value: Record<string, { routineOrigin?: boolean }>) => void;
+  const previews = new Promise<Record<string, { routineOrigin?: boolean }>>((resolve) => { resolvePreviews = resolve; });
+  mock.method(api, "threadPreviews", (stamps: Record<string, string>) => { asked.push(stamps); return previews; });
   useApp.setState({
     connection: "open",
     tasks: [brief],
@@ -276,12 +282,15 @@ test("routines, subagents and side chats never leak in as topics with goals", as
     },
   });
   const container = await render(h(GoalsSection, { bot, threadId: null }));
-  await settle();
-  assert.deepEqual(objectives(container), ["Real topic goal"]);
   assert.deepEqual(asked.map((stamps) => Object.keys(stamps)), [["run"]], "the doubtful routine run is asked about, not listed");
+  assert.equal(useApp.getState().routineOrigins.run, undefined);
+  assert.deepEqual(objectives(container), ["Real topic goal"], "no routine flicker while its origin is still unresolved");
+  await act(async () => { resolvePreviews({ run: { routineOrigin: true } }); });
+  await settle();
   assert.equal(useApp.getState().routineOrigins.run, true);
-  await rerender(h(GoalsSection, { bot, threadId: null }));
   assert.deepEqual(objectives(container), ["Real topic goal"], "a routine's run stays out after the gateway answers");
+  await rerender(h(GoalsSection, { bot, threadId: null }));
+  assert.deepEqual(objectives(container), ["Real topic goal"]);
 });
 
 test("decodeGoal and the section tolerate old shells, nulls, malformed goals and unknown states", async () => {
@@ -355,6 +364,85 @@ test("a linkedOnly Bot shows its main-chat goal even though topicsOf returns non
     roots.pop();
     document.body.innerHTML = "";
   }
+});
+
+test("a remote Bot reads only its own main-thread key, never a local thread with the same raw id", async () => {
+  const desk = { ...bot, slug: "desk-bot", environmentId: "desk", activeEnvironmentId: "desk" };
+  useApp.setState({
+    bots: { "desk-bot": desk },
+    machines: [{ environmentId: "desk", route: "direct", status: "online" }],
+    threads: { main: shell("main", "Local", 0, { goal: goal("Local goal", "active") }) },
+  });
+  const container = await render(h(GoalsSection, { bot: desk, threadId: null }));
+  assert.equal(container.innerHTML, "", "the unloaded remote shell does not fall back to the local raw id");
+  assert.ok(!container.textContent?.includes("Local goal"));
+});
+
+test("a Topic with an empty, blank or missing title falls back to a clean localized Topic label", async () => {
+  useApp.setState({
+    threads: {
+      main: shell("main", "Roka", 0),
+      a: shell("a", "", 50, { goal: goal("Empty title goal", "active") }),
+      b: shell("b", "   ", 40, { goal: goal("Blank title goal", "active") }),
+      c: shell("c", "Named", 30, { title: null, goal: goal("Missing title goal", "active") }),
+    },
+  });
+  const container = await render(h(GoalsSection, { bot, threadId: null }));
+  assert.deepEqual(objectives(container), ["Empty title goal", "Blank title goal", "Missing title goal"]);
+  const buttons = rows(container);
+  for (const button of buttons) {
+    assert.ok(button.querySelector(".lucide-hash"), "the untitled Topic keeps its Hash icon");
+    const visible = button.querySelector("span.truncate");
+    assert.ok(visible, "a visible label accompanies the Hash icon");
+    assert.equal(visible.textContent, "Topic");
+    assert.equal(visible.getAttribute("aria-hidden"), null, "the fallback label itself is the accessible origin");
+    assert.ok(!button.querySelector(".sr-only"), "no dangling 'Topic: ' label");
+    assert.doesNotMatch(button.textContent ?? "", /Topic:/);
+    assert.match(button.textContent ?? "", /Topic/);
+  }
+});
+
+test("a Bot without a main thread id renders without crashing and still lists any topic rows it is given", async () => {
+  const noMain = { ...bot, mainThreadId: null };
+  const topicThread = shell("a", "Release planning", 50, { goal: goal("Topic goal", "active") });
+  const directRows = goalRowsFor(noMain, undefined, [{ key: "a", thread: topicThread, closed: false, at: at }]);
+  assert.deepEqual(directRows.map((row: { kind: string; goal: { objective: string } }) => [row.kind, row.goal.objective]), [["topic", "Topic goal"]]);
+
+  useApp.setState({
+    bots: { roka: noMain },
+    threads: {
+      main: shell("main", "Roka", 0, { goal: goal("Orphan main goal", "active") }),
+      a: topicThread,
+    },
+  });
+  const container = await render(h(GoalsSection, { bot: noMain, threadId: null }));
+  assert.equal(container.innerHTML, "", "topicsOf recognizes no Topics without a main chat, and no main shell is read");
+});
+
+test("live store updates reorder a completed goal and unmount the section when every goal clears", async () => {
+  const initial = {
+    main: shell("main", "Roka", 0, { goal: goal("Main goal", "active") }),
+    a: shell("a", "Release planning", 50, { goal: goal("Topic goal", "active") }),
+  };
+  useApp.setState({ threads: initial });
+  const container = await render(h(GoalsSection, { bot, threadId: null }));
+  assert.deepEqual(objectives(container), ["Main goal", "Topic goal"]);
+
+  await act(async () => {
+    useApp.setState({ threads: { ...initial, main: { ...initial.main, goal: goal("Main goal", "complete") } } });
+  });
+  assert.deepEqual(objectives(container), ["Topic goal", "Main goal"], "complete moves to the end");
+
+  await act(async () => {
+    useApp.setState({
+      threads: {
+        ...initial,
+        main: { ...initial.main, goal: null },
+        a: { ...initial.a, goal: null },
+      },
+    });
+  });
+  assert.equal(container.innerHTML, "", "clearing every goal unmounts the section");
 });
 
 test("DetailsOverviewTab places Goals right after Topics and before profile actions and Model, and hides it on the routines page", async () => {

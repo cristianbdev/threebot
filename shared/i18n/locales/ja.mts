@@ -1010,6 +1010,7 @@ export const catalog: MessageCatalog = {
   "bots.details.mainThread": "メインチャット",
   "bots.details.goalsTitle": "ゴール",
   "bots.details.goalTopic": "トピック: {title}",
+  "bots.details.goalTopicUntitled": "トピック",
   "bots.details.newThreads": "新しいチャット",
   "bots.details.newThreadsHelp": "サイドチャット、ルーティン、今後のチャット。",
   "bots.details.modelSharedHelp": "メインチャット、新しいサイドチャット、ルーティンに使われます。",

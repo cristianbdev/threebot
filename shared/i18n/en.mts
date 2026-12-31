@@ -1010,6 +1010,7 @@ export const en = {
   "bots.details.mainThread": "Main chat",
   "bots.details.goalsTitle": "Goals",
   "bots.details.goalTopic": "Topic: {title}",
+  "bots.details.goalTopicUntitled": "Topic",
   "bots.details.newThreads": "New chats",
   "bots.details.newThreadsHelp": "Side chats, routines, and future chats.",
   "bots.details.modelSharedHelp": "Used for main chat, new side chats, and routines.",

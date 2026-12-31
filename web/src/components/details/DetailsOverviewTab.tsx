@@ -25,7 +25,8 @@ import { sharedObjects } from "../../lib/objectAvatars";
 import { useAvatarDrawing } from "../useAvatarDrawing";
 import { decodeGoal, goalStatusLabel } from "../../lib/goals";
 import { MOBILE_LAYOUT_QUERY } from "../../lib/layout";
-import type { Bot, ModelSelection, Provider, ScheduledTask, ThreadGoal } from "../../lib/types";
+import type { Topic } from "../../lib/topics";
+import type { Bot, ModelSelection, Provider, ScheduledTask, ThreadGoal, ThreadShell } from "../../lib/types";
 import { botModelRelation, modelSelectionsEqual, sameModelIdentity, type BotModelWriteResult } from "../../lib/botModel";
 import { useScopedModelLabelData } from "../../lib/useModelPickerData";
 import { formatTokens, readBotUsage, totalIn } from "../../lib/usageApi";
@@ -105,8 +106,23 @@ export function DetailsOverviewTab({
   );
 }
 
-type GoalRow = { key: string; goal: ThreadGoal; topicTitle: string | null };
+type GoalRow = { kind: "main" | "topic"; key: string; goal: ThreadGoal; topicTitle: string };
 const GOAL_ATTENTION_STATUSES = new Set(["blocked", "usage_limited", "budget_limited"]);
+
+/** Goal rows from the Bot's main shell and the topics topicsOf already vetted (routines, side chats, subagents out). */
+export function goalRowsFor(bot: Bot, mainThread: ThreadShell | undefined, topics: readonly Topic[]): GoalRow[] {
+  const mainKey = botMainThreadKey(bot);
+  const rows: GoalRow[] = [];
+  const mainGoal = decodeGoal(mainThread?.goal);
+  if (mainKey && mainGoal) rows.push({ kind: "main", key: mainKey, goal: mainGoal, topicTitle: "" });
+  for (const topic of topics) {
+    if (topic.key === mainKey || topic.key === bot.mainThreadId) continue;
+    const goal = decodeGoal(topic.thread.goal);
+    const topicTitle = typeof topic.thread.title === "string" ? topic.thread.title.trim() : "";
+    if (goal) rows.push({ kind: "topic", key: topic.key, goal, topicTitle });
+  }
+  return rows;
+}
 
 /**
  * The Bot's goals in read-only form: main chat first, then its topics (closed ones included) in Topics
@@ -116,15 +132,8 @@ export function GoalsSection({ bot, threadId }: { bot: Bot; threadId: string | n
   const t = useT();
   const topics = useTopics(bot);
   const mainKey = botMainThreadKey(bot);
-  const mainThread = useApp((s) => (mainKey ? s.threads[mainKey] : undefined) ?? (bot.mainThreadId ? s.threads[bot.mainThreadId] : undefined));
-  const rows: GoalRow[] = [];
-  const mainGoal = decodeGoal(mainThread?.goal);
-  if (mainKey && mainGoal) rows.push({ key: mainKey, goal: mainGoal, topicTitle: null });
-  for (const topic of topics) {
-    if (topic.key === mainKey || topic.key === bot.mainThreadId) continue;
-    const goal = decodeGoal(topic.thread.goal);
-    if (goal) rows.push({ key: topic.key, goal, topicTitle: topic.thread.title });
-  }
+  const mainThread = useApp((s) => (mainKey ? s.threads[mainKey] : undefined));
+  const rows = goalRowsFor(bot, mainThread, topics);
   const ordered = [...rows.filter((row) => row.goal.status !== "complete"), ...rows.filter((row) => row.goal.status === "complete")];
   if (!ordered.length) return null;
   return (
@@ -133,7 +142,7 @@ export function GoalsSection({ bot, threadId }: { bot: Bot; threadId: string | n
         <div className="overflow-hidden rounded-2xl bg-card">
           <ul className="divide-y divide-line">
             {ordered.map((row) => {
-              const current = row.topicTitle === null
+              const current = row.kind === "main"
                 ? !threadId || threadId === mainKey || threadId === bot.mainThreadId
                 : row.key === threadId;
               const tone = GOAL_ATTENTION_STATUSES.has(row.goal.status)
@@ -159,13 +168,18 @@ export function GoalsSection({ bot, threadId }: { bot: Bot; threadId: string | n
                     <span className="block text-[13px] leading-5 line-clamp-2 [overflow-wrap:anywhere]">{row.goal.objective}</span>
                     <span className="mt-0.5 flex min-w-0 items-start gap-1.5 text-[12px] text-muted">
                       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        {row.topicTitle === null ? (
+                        {row.kind === "main" ? (
                           <span className="min-w-0">{t("bots.details.mainThread")}</span>
-                        ) : (
+                        ) : row.topicTitle ? (
                           <span className="flex min-w-0 items-center gap-1">
                             <Hash size={12} aria-hidden="true" className="shrink-0" />
                             <span className="sr-only">{t("bots.details.goalTopic", { title: row.topicTitle })}</span>
                             <span className="min-w-0 truncate" title={row.topicTitle} aria-hidden="true">{row.topicTitle}</span>
+                          </span>
+                        ) : (
+                          <span className="flex min-w-0 items-center gap-1">
+                            <Hash size={12} aria-hidden="true" className="shrink-0" />
+                            <span className="min-w-0 truncate">{t("bots.details.goalTopicUntitled")}</span>
                           </span>
                         )}
                         <span aria-hidden="true" className="shrink-0">·</span>
