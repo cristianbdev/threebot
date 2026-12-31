@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { Check, Clock, ExternalLink, Eye, EyeOff, KeyRound, Lock, Monitor, ShieldAlert, X } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { Pill, Spinner } from "./ui";
-import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, saveSettings, toast, useApp } from "../store";
+import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, toast, useApp } from "../store";
 import type { Entry } from "../lib/transcript";
 import { approvalDecision, approvalOptions, asksForTakeover, canSubmitSecret, customQuestionAnswer, questionAnswers, requestQuestions, requestStatus, secretInputs, secretLink, secretStatus, secretValuesToSubmit, type ApprovalDecision, type SecretInput, type Question, type QuestionAnswers } from "../lib/runtimeRequests";
 import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
@@ -26,10 +26,12 @@ import {
   RequestSeal,
   RuleActionMenu,
   secretReceiptFromItem,
-  type ApprovalRulePayload,
+  type RulePolicy,
 } from "./RequestReceipt";
 import { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread } from "./ChatRows";
 import { useT } from "../i18n";
+import { approvalRules } from "../lib/api";
+import { alwaysAskLine } from "../../../shared/approval-rules.mts";
 
 export { CardHeader, CardShell, DateSep, ErrorLine, EventLine, FileCard, MessageTime, RoutineReportLine, SubagentCard, ToolImage, useBotsByThread };
 
@@ -108,7 +110,6 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const response = useRequestResponse(pending);
   const decided = approvalDecision(item, request);
   const options = approvalOptions(item.options);
-  const botSlug = useApp((s) => Object.values(s.bots).find((b) => b.mainThreadId === threadId)?.slug);
   const kindLabel: Record<string, string> = {
     command: t("cards.approval.kindCommand"),
     "file-change": t("cards.approval.kindFileChange"),
@@ -130,23 +131,10 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
               ? t("cards.status.allowed")
               : t("cards.status.resolved");
   const act = (decision: ApprovalDecision) => response.send(() => respondRequest(threadId, request?.id ?? item.requestId, decision));
-  const saveRule = async (payload: ApprovalRulePayload) => {
-    const current = useApp.getState().settings?.rules ?? { alwaysAsk: [], allowWithoutAsking: [] };
-    const next = payload.policy === "allow"
-      ? {
-          ...current,
-          allowWithoutAsking: current.allowWithoutAsking.includes(payload.pattern)
-            ? current.allowWithoutAsking
-            : [...current.allowWithoutAsking, payload.pattern],
-        }
-      : {
-          ...current,
-          alwaysAsk: current.alwaysAsk.includes(payload.pattern)
-            ? current.alwaysAsk
-            : [...current.alwaysAsk, payload.pattern],
-        };
-    await saveSettings({ rules: next });
-    toast(payload.policy === "allow" ? t("cards.approval.savedAlwaysRule") : t("cards.approval.savedNeverRule"));
+  const saveRule = async (policy: RulePolicy) => {
+    if (policy === "allow") await approvalRules.save({ threadId, requestId: request?.id ?? item.requestId, prompt: item.prompt ?? "", reason: item.reason ?? undefined });
+    else useApp.setState({ settings: await approvalRules.alwaysAsk(alwaysAskLine(item) ?? "") });
+    toast(policy === "allow" ? t("cards.approval.savedAlwaysRule") : t("cards.approval.neverRuleAdded"));
   };
   const body = (
     <div className="wrap-anywhere">
@@ -178,15 +166,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
           </Pill>
           {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
         </div>)}
-        <RuleActionMenu
-          requestKind={item.requestKind}
-          title={item.title}
-          prompt={item.prompt}
-          requestId={request?.id ?? item.requestId}
-          botSlug={botSlug}
-          disabled={response.disabled}
-          onSaveRule={saveRule}
-        />
+        <RuleActionMenu card={item} disabled={response.disabled} onSaveRule={saveRule} />
       </div>
       <ResponseFeedback pending={pending} state={response.state} />
     </CardShell>

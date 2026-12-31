@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { catalog as deCatalog } from "../../shared/i18n/locales/de.mts";
 
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -29,6 +30,7 @@ const bundle = await buildOnce({
     load: (id) => id === "\0request-receipt" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
+      export { I18nProvider } from ${JSON.stringify(join(src, "i18n/index.tsx"))};
       export * from ${JSON.stringify(join(src, "components/RequestReceipt.tsx"))};` : undefined,
   }],
   ssr: { noExternal: true },
@@ -43,6 +45,7 @@ const {
   createElement: h,
   act,
   createRoot,
+  I18nProvider,
   RequestSeal,
   RequestReceipt,
   RuleActionMenu,
@@ -51,7 +54,6 @@ const {
   approvalReceiptFromItem,
   questionReceiptFromItem,
   secretReceiptFromItem,
-  buildApprovalRulePayload,
 } = mod;
 
 after(async () => {
@@ -170,111 +172,84 @@ test("RequestReceipt starts collapsed to 1 line and toggles original details wit
   }
 });
 
-test("buildApprovalRulePayload constructs structured allow and deny rule payloads", () => {
-  const fixedNow = () => "2026-12-10T01:00:00.000Z";
-  const allow = buildApprovalRulePayload({
-    policy: "allow",
-    requestKind: "command",
-    prompt: "git   status\n--short",
-    botSlug: "scout",
-    requestId: "req-1",
-    now: fixedNow,
-  });
-  assert.deepEqual(allow, {
-    policy: "allow",
-    bucket: "allowWithoutAsking",
-    pattern: "command: git status --short",
-    requestKind: "command",
-    target: "git status --short",
-    scope: "bot",
-    botSlug: "scout",
-    requestId: "req-1",
-    createdAt: "2026-12-10T01:00:00.000Z",
-  });
+// A Codex command shows everything a rule compares; T3's other cards don't (server/approval-rules.test.mts).
+const codexCard = (command: string, extra: object = {}) => ({ requestKind: "command", title: null, prompt: `${command}\ncwd /work/app`, nativeItemRef: { driver: "codex", nativeId: "call-1" }, ...extra });
 
-  const deny = buildApprovalRulePayload({
-    policy: "deny",
-    requestKind: "file-change",
-    title: "Edit .env",
-    scope: "global",
-    botSlug: "scout",
-    now: fixedNow,
-  });
-  assert.equal(deny.policy, "deny");
-  assert.equal(deny.bucket, "neverAllow");
-  assert.equal(deny.scope, "global");
-  assert.equal(deny.botSlug, undefined);
-  assert.equal(deny.pattern, "file-change: Edit .env");
-});
-
-test("RuleActionMenu opens, switches scope, emits Always/Never payloads, and closes cleanly", async () => {
-  const saved: unknown[] = [];
+async function openMenu(card: object, onSaveRule: (policy: string) => unknown = () => {}) {
   const view = await render(
-    h(RuleActionMenu, {
-      requestKind: "command",
-      prompt: "npm run lint",
-      botSlug: "builder",
-      requestId: "req-99",
-      onSaveRule: (payload: unknown) => { saved.push(payload); },
-    }),
+    h(I18nProvider, { initialLocale: "de", persist: false, syncDocument: false, loaders: { de: async () => ({ default: deCatalog }) } },
+      h(RuleActionMenu, { card, onSaveRule })),
   );
+  const trigger = view.container.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']")!;
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  await act(async () => { trigger.click(); });
+  const choice = (policy: string) => view.container.querySelector<HTMLButtonElement>(`[data-rule-policy='${policy}']`)!;
+  return { ...view, trigger, choice, text: () => view.container.textContent ?? "" };
+}
+
+test("RuleActionMenu shows what a rule would cover, emits Always or Never, and closes", async () => {
+  const saved: string[] = [];
+  const view = await openMenu(codexCard("npm run lint", { reason: "Needs  the network" }), (policy) => { saved.push(policy); });
   try {
-    const trigger = view.container.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']");
-    assert.ok(trigger);
-    assert.equal(trigger.getAttribute("aria-expanded"), "false");
-
-    // Open menu and pick Always (bot scope by default)
-    await act(async () => { trigger.click(); });
-    assert.equal(trigger.getAttribute("aria-expanded"), "true");
-    const allowBtn = view.container.querySelector<HTMLButtonElement>("[data-rule-policy='allow']");
-    assert.ok(allowBtn);
-    await act(async () => { allowBtn.click(); });
-
-    assert.equal(saved.length, 1);
-    assert.equal((saved[0] as any).policy, "allow");
-    assert.equal((saved[0] as any).bucket, "allowWithoutAsking");
-    assert.equal((saved[0] as any).scope, "bot");
-    assert.equal((saved[0] as any).botSlug, "builder");
-    assert.equal((saved[0] as any).pattern, "command: npm run lint");
-    assert.equal(trigger.getAttribute("aria-expanded"), "false", "menu closes after save");
-
-    // Reopen, toggle to All Bots, and pick Never
-    await act(async () => { trigger.click(); });
-    const allBotsBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "All Bots");
-    assert.ok(allBotsBtn);
-    await act(async () => { allBotsBtn.click(); });
-    const denyBtn = view.container.querySelector<HTMLButtonElement>("[data-rule-policy='deny']");
-    assert.ok(denyBtn);
-    await act(async () => { denyBtn.click(); });
-
-    assert.equal(saved.length, 2);
-    assert.equal((saved[1] as any).policy, "deny");
-    assert.equal((saved[1] as any).bucket, "neverAllow");
-    assert.equal((saved[1] as any).scope, "global");
-    assert.equal((saved[1] as any).botSlug, undefined);
+    assert.match(view.text(), /npm run lint\n\/work\/app\nNeeds  the network/);
+    assert.match(view.text(), /auch außerhalb der Sandbox/, "T3 doesn't show how much access Codex asks for, so the menu says that a rule covers any");
+    await act(async () => { view.choice("allow").click(); });
+    assert.equal(view.trigger.getAttribute("aria-expanded"), "false", "menu closes after save");
+    await act(async () => { view.trigger.click(); });
+    await act(async () => { view.choice("deny").click(); });
+    assert.deepEqual(saved, ["allow", "deny"]);
   } finally {
     await view.unmount();
   }
 });
 
 test("RuleActionMenu shows an inline alert and stays open when persistence rejects", async () => {
-  const view = await render(
-    h(RuleActionMenu, {
-      requestKind: "command",
-      prompt: "rm -rf build",
-      onSaveRule: async () => { throw new Error("network down"); },
-    }),
-  );
+  const view = await openMenu(codexCard("rm -rf build"), async () => { throw new Error("network down"); });
   try {
-    const trigger = view.container.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']")!;
-    await act(async () => { trigger.click(); });
-    const denyBtn = view.container.querySelector<HTMLButtonElement>("[data-rule-policy='deny']")!;
-    await act(async () => { denyBtn.click(); });
+    await act(async () => { view.choice("deny").click(); });
+    assert.match(view.container.querySelector("[role='alert']")?.textContent ?? "", /Couldn't save rule/);
+    assert.equal(view.trigger.getAttribute("aria-expanded"), "true");
+  } finally {
+    await view.unmount();
+  }
+});
 
-    const alert = view.container.querySelector("[role='alert']");
-    assert.ok(alert);
-    assert.match(alert.textContent ?? "", /Couldn't save rule/);
-    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+test("RuleActionMenu says why when the gateway can't make a rule of this request", async () => {
+  const view = await openMenu(codexCard("npm test"), async () => { throw Object.assign(new Error("no"), { status: 409 }); });
+  try {
+    await act(async () => { view.choice("allow").click(); });
+    assert.match(view.container.querySelector("[role='alert']")?.textContent ?? "", /Nicht gespeichert/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("RuleActionMenu offers no Always for a request a rule can't match exactly, and says so in the active locale", async () => {
+  const cards = [
+    codexCard("npm test", { nativeItemRef: { driver: "claudeAgent", nativeId: "call-1" }, prompt: "npm test" }),
+    codexCard("npm test", { requestKind: "file-change", prompt: "src/app.ts" }),
+    codexCard("echo clean\nrm -rf build"),
+  ];
+  for (const card of cards) {
+    const saved: string[] = [];
+    const view = await openMenu(card, (policy) => { saved.push(policy); });
+    try {
+      assert.equal(view.choice("allow").disabled, true);
+      assert.equal(view.choice("deny").disabled, false, "asking can always be asked for");
+      assert.match(view.text(), /wird immer gefragt/);
+      await act(async () => { view.choice("allow").click(); });
+      assert.deepEqual(saved, []);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("RuleActionMenu saves no rule that would hold a secret", async () => {
+  const view = await openMenu(codexCard("open https://api.example.com/cb?access_token=abcdef1234567890"));
+  try {
+    assert.deepEqual([view.choice("allow").disabled, view.choice("deny").disabled], [true, true]);
+    assert.match(view.text(), /Eine Regel darf kein Passwort/);
   } finally {
     await view.unmount();
   }

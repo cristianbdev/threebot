@@ -127,6 +127,10 @@ export const GUIDE_SEO: Readonly<Record<string, { title: string; description: st
     title: "Bot Isolation & Sandboxing — Threebot Docs",
     description: "What a Bot can read on your machine, why THREEBOT_SANDBOX_MODE does nothing, and what does keep Bots away from your files.",
   },
+  approvals: {
+    title: "Approvals: What “Always” Covers — Threebot Docs",
+    description: "Which approval requests a Bot's “Always” rule answers by itself, which ones always ask you, how Always Ask overrides a rule, and how to see and delete rules.",
+  },
   vault: {
     title: "Vault: How Bots Use Logins & API Tokens — Threebot Docs",
     description: "Step by step: how a Bot signs in with a saved login, uses an API token without seeing it, and asks for a new password, token or key through the Vault.",

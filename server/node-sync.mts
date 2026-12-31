@@ -9,17 +9,20 @@
 // - For `.botapp/main-bot.json`: a real selection (`{"slug": "<bot>"}`) outranks an empty `{"slug": null}`
 //   from a freshly booted node; ties resolve by newer `mtimeMs`.
 // - For all other files: different SHA-256 -> newer `mtimeMs` wins.
-// There are no deletion tombstones, exactly as for memory/ and library/: removing a file on one node does
-// not remove it on another, it simply stops being sent from here. Each node then projects the canonical
+// Sync never removes a file. What is deleted from a Bot's library/ on one node stays deleted there, and the others
+// ask before they remove theirs (library-deletions.mts). Everything else has no tombstones: a memory file or a skill
+// that is removed on one node simply stops being sent from here. Each node then projects the canonical
 // skills it received into its own harness folders (bot-skills-sync.mts); the manifest never travels.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import path from "node:path";
 import { readAdopted } from "./adopted-bots.mts";
 import { composeAgentsMd, ownerText, splitManaged } from "./bot-template.mts";
 import type { Pinned } from "./external-fetch.mts";
 import { withFileLock } from "./file-lock.mts";
+import { createLibraryDeletions, ENTRIES_PER_REQUEST, isLibraryPath, libraryOf, type Deletion } from "./library-deletions.mts";
 import { pairedRoutesFile, readRoutes, safeOrigin } from "./machines.mts";
 import {
   fetchPinnedPeer,
@@ -91,10 +94,12 @@ export const SYNC_CAPABILITIES = {
 export type SyncClientCapabilities = {
   portableBotJson: boolean;
   portableAgentsMd: boolean;
+  /** Knows entries of deleted library files. */
+  libraryDeletions?: boolean;
 };
 
 export const SYNC_CAPABILITIES_HEADER = "x-threebot-sync-capabilities";
-export const SYNC_CAPABILITIES_HEADER_VALUE = "portable-bot-json,portable-agents-md";
+export const SYNC_CAPABILITIES_HEADER_VALUE = "portable-bot-json,portable-agents-md,library-deletions";
 
 /** Parse `x-threebot-sync-capabilities` from an incoming peer request (absent on older peers like 0.1.62). */
 export function parseSyncCapabilitiesHeader(value: string | string[] | undefined): SyncClientCapabilities {
@@ -103,6 +108,7 @@ export function parseSyncCapabilitiesHeader(value: string | string[] | undefined
   return {
     portableBotJson: tokens.has("portable-bot-json"),
     portableAgentsMd: tokens.has("portable-agents-md"),
+    libraryDeletions: tokens.has("library-deletions"),
   };
 }
 
@@ -1053,6 +1059,8 @@ async function hashFile(
   };
 }
 
+const libraryFile = (rel: string, bytes: Buffer, mtimeMs: number) => ({ path: rel, sha256: createHash("sha256").update(bytes).digest("hex"), mtimeMs: Math.floor(mtimeMs) });
+
 async function walkDir(dir: string, prefix: string, out: string[]) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
@@ -1076,6 +1084,8 @@ export function createNodeSync({
   onApplied,
   localEnvironmentId,
   configuredRoutes,
+  selfLabel = async () => hostname(),
+  deletionSettleMs,
   beforeCommit,
   linkImpl,
   fetcher,
@@ -1096,6 +1106,10 @@ export function createNodeSync({
   localEnvironmentId?: () => Promise<string | null | undefined>;
   /** Configured remote T3 routes (from T3_ENVIRONMENTS_FILE and machines/environments.json). */
   configuredRoutes?: () => Promise<Record<string, unknown>>;
+  /** What this machine is called when another one asks about files that were deleted here. */
+  selfLabel?: () => Promise<string>;
+  /** How long a library file must be gone to count as deleted; only tests change it. */
+  deletionSettleMs?: number;
   /** Optional test hook invoked immediately before the atomic commit syscall (`link`/`rename`). */
   beforeCommit?: (rel: string) => Promise<void>;
   /** Optional hard-link override for deterministic tests. */
@@ -1107,6 +1121,7 @@ export function createNodeSync({
   const configFile = path.join(appDir, "machines", "cluster.json");
   const configuredOrigins = new Set(publicPeerOrigins.map(safeOrigin).filter(Boolean));
   let ticket: JoinTicket | null = null;
+  const deletions = createLibraryDeletions({ botsRoot, appDir, isAllowed: isAllowedSyncPath, selfLabel, settleMs: deletionSettleMs, now, beforeMove: beforeCommit });
 
   async function checkedPeer(origin: string, legacyOrPublic = false) {
     const url = new URL(origin);
@@ -1566,6 +1581,19 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return entries;
   }
 
+  /** What a peer gets: our files, and the library files that were deleted here or elsewhere. */
+  async function manifestForPeer(clientCapabilities: SyncClientCapabilities): Promise<{ files: SyncFileEntry[]; deletions: Deletion[] }> {
+    const files = await manifest({ clientCapabilities });
+    await deletions.look(files);
+    const entries = await deletions.entries();
+    if (!clientCapabilities.libraryDeletions) {
+      // An older Threebot would send them again on every sync, only to be refused. It doesn't when it finds them listed.
+      const listed = new Set(files.map((file) => file.path));
+      for (const { path: rel, sha256, cancelled } of entries) if (!cancelled && !listed.has(rel)) files.push({ path: rel, sha256, size: 0, mtimeMs: 1 });
+    }
+    return { files, deletions: entries };
+  }
+
   async function readSyncFile(
     rel: string,
     options?: { clientCapabilities?: SyncClientCapabilities },
@@ -1900,6 +1928,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     let replacedStarter: { slug: string; mtimeMs: number } | null = null;
     const write = () => writeIncomingFile(full, rel, bytes, mtimeMs, epoch, options, (info) => { replacedStarter = info; });
     const applied = await withFileLock(full, () => applyFile ? applyFile(rel, write) : write());
+    if (applied && isLibraryPath(rel)) deletions.noteArrived(libraryFile(rel, bytes, mtimeMs));
     if (applied && rel === ".botapp/main-bot.json") {
       // If a concurrent Main Bot switch selected a Bot that was hidden locally (e.g. A hid `beta` with a newer
       // label while B selected already-visible `beta`), unhide it immediately while preserving its newer fields
@@ -1973,6 +2002,9 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     if (!local && isAgentsMd && (!(await isConfirmedAbsent(full)) || await hasDisplacedAgentsMd(path.dirname(full)))) {
       return false;
     }
+
+    // Something is there that sync doesn't carry (over the size limit, a link), or this version was deleted.
+    if (!local && isLibraryPath(rel) && (!(await isConfirmedAbsent(full)) || await deletions.isRefused(libraryFile(rel, bytes, mtimeMs)))) return false;
 
     if (isMainBot) {
       const incomingSelection = parseMainBotSelection(bytes);
@@ -2373,8 +2405,14 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return true;
   }
 
+  /** Says which libraries were left out of a sync, by the names of their Bots, and why. */
+  async function pausedMessage(leftOut: ReadonlyMap<string, string>): Promise<string> {
+    const names = await Promise.all([...leftOut.keys()].map((slug) => readFile(path.join(botsRoot, slug, ".bot", "bot.json"), "utf8").then((text) => String(JSON.parse(text).name || slug)).catch(() => slug)));
+    return `The library isn't syncing for ${names.join(", ")}: ${await selfLabel()} can't read or save .botapp/library-sync/${leftOut.size > 1 ? "" : `${[...leftOut.keys()][0]}.json`} (${[...new Set(leftOut.values())].join(", ")}). Everything else syncs.`;
+  }
+
   /** Bidirectional sync with one peer node: pulls newer files and pushes our newer files. */
-  async function syncWithPeer(peer: ClusterPeer, options?: { preferRemote?: boolean }): Promise<{ pulled: number; pushed: number }> {
+  async function syncWithPeer(peer: ClusterPeer, options?: { preferRemote?: boolean }): Promise<{ pulled: number; pushed: number; error?: string }> {
     const preferRemote = Boolean(options?.preferRemote || peer.pendingBootstrap);
     const cfg = await loadConfig();
     const localSyncEnvId = await resolveSelfEnvironmentId();
@@ -2386,6 +2424,22 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     const headers = {
       authorization: `Bearer ${cfg.clusterToken}`,
       [SYNC_CAPABILITIES_HEADER]: SYNC_CAPABILITIES_HEADER_VALUE,
+    };
+    /** Sends the peer the entries that aren't among its own, or that it doesn't know are cancelled. */
+    const sendDeletions = async (known: Deletion[]) => {
+      const theirs = new Map(known.map((entry) => [entry?.id, entry?.cancelled === true]));
+      const news = (await deletions.entries()).filter((entry) => !theirs.has(entry.id) || (entry.cancelled && !theirs.get(entry.id)));
+      for (let from = 0; from < news.length; from += ENTRIES_PER_REQUEST) {
+        const res = await request("/api/cluster/deletions", {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(20_000),
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ deletions: news.slice(from, from + ENTRIES_PER_REQUEST) }),
+        });
+        const { preview } = await readJsonOrPreview(res);
+        if (!res.ok) throw formatPeerHttpError({ url: `${origin}/api/cluster/deletions`, response: res, addresses, purpose: "node-sync", bodyText: preview, prefix: "Peer refused deletions" });
+      }
     };
     const manifestUrl = origin + "/api/cluster/manifest";
     const manifestRes = await request("/api/cluster/manifest", { redirect: "error", signal: AbortSignal.timeout(15_000), headers });
@@ -2409,9 +2463,16 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
       ? manifestBody.environmentId.trim()
       : null;
     const peerSenderEnvId = remoteManifestEnvId ?? (isConcreteEnvironmentId(peer.id, peer.url) ? peer.id : null);
-    const remoteList = manifestBody.files as SyncFileEntry[];
     const localList = await manifest();
     const localMap = new Map(localList.map((e) => [e.path, e]));
+    // Deletions first, in both directions: no file moves before both sides know what was deleted on either.
+    const leftOut = new Map([...await deletions.merge(manifestBody.deletions), ...await deletions.look(localList)]);
+    if (Array.isArray(manifestBody.deletions)) await sendDeletions(manifestBody.deletions);
+    const remoteList: SyncFileEntry[] = [];
+    for (const remote of manifestBody.files as SyncFileEntry[]) {
+      const bot = libraryOf(remote.path);
+      if (!bot || (!leftOut.has(bot) && (localMap.has(remote.path) || !(await deletions.isRefused(remote))))) remoteList.push(remote);
+    }
     const remoteMap = new Map(remoteList.map((e) => [e.path, e]));
 
     // Inspect local bot.json metadata for push ordering (hidden bots push after main-bot.json) and starter detection.
@@ -2945,6 +3006,8 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
       let failedMainBotPush = false;
       for (const local of sortedLocal) {
         if (appliedSet.has(local.path)) continue;
+        const libraryBot = libraryOf(local.path);
+        if (libraryBot && (leftOut.has(libraryBot) || (!remoteMap.has(local.path) && await deletions.isDeleted(local)))) continue;
         // Legacy peers (e.g. 0.1.62) do not support `.botapp/main-bot.json` and always reject it with 403;
         // skip pushing it so `failedMainBotPush` never suppresses later hidden/creator `bot.json` pushes.
         if (local.path === ".botapp/main-bot.json" && !peerSupportsPortableBotJson) continue;
@@ -3204,8 +3267,9 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
       if (pendingLegacyAgents.size > 0) peer.pendingLegacyAgentsSlugs = [...pendingLegacyAgents];
       else delete peer.pendingLegacyAgentsSlugs;
 
+      const paused = leftOut.size ? await pausedMessage(leftOut) : null;
       peer.lastSyncedAt = new Date(now()).toISOString();
-      peer.lastError = null;
+      peer.lastError = paused;
       peer.lastDiagnostic = null;
       // Clear pendingBootstrap only once critical bot/selection/starter-instruction bootstrap completed cleanly.
       if (peer.pendingStarterMain && (!selectionTransferFailed && (appliedSet.has(".botapp/main-bot.json") || !matchesPendingStarterMain))) {
@@ -3217,7 +3281,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
         delete peer.pendingStarterAgents;
       }
       await saveConfig(cfg);
-      return { pulled, pushed };
+      return { pulled, pushed, ...(paused ? { error: paused } : {}) };
     } catch (error) {
       syncError = error;
       throw error;
@@ -3264,6 +3328,7 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
         results.push({ peer: peer.url, pulled: 0, pushed: 0, error: peer.lastError });
       }
     }
+    await deletions.tidyTrash().catch((error) => console.error("node sync: couldn't tidy the trash", (error as Error).message));
     return results;
   }
 
@@ -3292,6 +3357,8 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return {
       clusterId: cfg.clusterId,
       peers: cfg.peers,
+      // Without them the page still loads, and shows the sync error.
+      deletionQuestions: await deletions.questions().catch(() => []),
       activeJoinCode: ticket && now() < ticket.expiresAt ? { expiresAt: new Date(ticket.expiresAt).toISOString() } : null,
     };
   }
@@ -3303,8 +3370,21 @@ function isConcreteEnvironmentId(peerId: string | null | undefined, peerUrl: str
     return { peers: cfg.peers };
   }
 
+  /** The signed-in person's answer to a question about deleted library files. Never call this for a peer. */
+  async function answerDeletions(bot: string, choice: "delete" | "keep", files: ReadonlyArray<{ path: string; sha256: string }>) {
+    const result = await deletions.answer(bot, choice, files);
+    // What was left alone has changed: another look settles whether there is still something to ask.
+    if (result.left) await manifest().then(deletions.look).catch(() => {});
+    scheduleSync();
+    return result;
+  }
+
   return {
     status,
+    deletionFiles: deletions.questionFiles,
+    answerDeletions,
+    manifestForPeer,
+    mergeDeletions: deletions.merge,
     verifyBearer,
     createJoinCode,
     redeemJoinCode,

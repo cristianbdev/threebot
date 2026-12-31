@@ -2,9 +2,9 @@ import { createContext, useState } from "react";
 import { api, signOutTarget } from "../../lib/api";
 import { forgetDeviceCopy, toast } from "../../store";
 import { useT } from "../../i18n";
-import type { Settings } from "../../lib/types";
+import type { SettingsPatch } from "../../lib/types";
 
-export type SaveSettings = (patch: Partial<Settings>) => Promise<boolean>;
+export type SaveSettings = (patch: SettingsPatch) => Promise<boolean>;
 
 export const SettingsSave = createContext<SaveSettings>(async () => false);
 

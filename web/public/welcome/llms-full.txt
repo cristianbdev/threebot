@@ -1120,6 +1120,23 @@ Join from the computer with the **empty** Vault. A node with no Vault yet adopts
 
 After joining, nodes sync on their own; **Sync now** syncs immediately. To make your phone follow whichever node is up, add the [shared failover URL](#shared-failover-url).
 
+#### Files you delete
+
+A file you delete from a Bot's `library/` stays deleted on that computer: sync doesn't bring it back. Your other computers keep their copies until you decide. After a few minutes, **Settings → Machines** on each of them asks, for example on Server: "12 files were deleted from Ada's library on “Laptop”. Delete them on Server too?" **Show files** lists them.
+
+- **Delete on Server too** removes Server's copies. It moves them to `sync-trash/` in the hidden `.botapp` folder next to Server's Bots, and they stay there for 30 days on which it syncs. To get a file back, move it to its old place in `library/`.
+- **Keep and bring back** cancels the deletion. The files return to every computer where they are gone, even if you had already deleted them there too.
+
+Until you answer, nothing changes, and the computers differ. A newer edit on another computer beats the deletion and brings the file back, and so does putting the file back yourself. If you rename a file, the others get the new name and ask about the old one.
+
+If you change only capitals in a name, computers that tell capitals apart (most Linux ones) end up with both names. Delete the old name there. Most Macs and Windows PCs keep one file for both names: one that already has the new name doesn't ask, and one that still has the old name asks and gets the new name after **Delete on … too**.
+
+Deletions are remembered for a year. A question that nobody answers in that time ends, and the file returns. If the whole `library/` folder is missing or replaced, sync takes that for a lost disk and fills it again, except with files you had deleted before. If Threebot can't read or save what it remembers about a library, that library stops syncing on this computer, and the entry of the other computer in **Settings → Machines** says so.
+
+A computer that runs Threebot 0.1.70 or older keeps its copies and doesn't ask, but no longer brings files back to updated ones. That includes files you put back there: one that is older than the deletion, or has the deleted content, doesn't reach updated computers. Put it back on an updated computer instead.
+
+Everything else (memory, skills, the Vault and whole Bots) is still only copied: if you delete it on one computer, the next sync brings it back.
+
 #### Troubleshooting
 
 ##### Threebot unreachable (HTTP 502)
@@ -2836,7 +2853,7 @@ A built-in sandbox is not available today, and no release is promised.
 
 - **Global provider files stay mostly untouched.** Bot instructions and MCP configurations live in each Bot's own workspace directory. Threebot writes to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` only the short marked block for **Settings → Permissions → Chats can give permissions** (on by default; switching it off removes the block). `THREEBOT_ALLOW_GLOBAL_CONFIG=1` also lets it mark Bot folders as trusted in Codex's global config.
 - **Bots get their own MCP tokens.** Each Bot's workspace holds a token that works only for that Bot, instead of the master secret. You can revoke it, but it doesn't expire on its own.
-- **Approvals.** With **Settings → Permissions → Approvals** set to **Auto-review**, T3 Code checks actions as they come and can stop to ask you.
+- **Approvals.** With **Settings → Permissions → Approvals** set to **Auto-review**, T3 Code checks actions as they come and can stop to ask you. [Approvals](approvals.md) says which requests an **Always** rule answers.
 
 These reduce what leaks by accident. None of them stops a `full-access` Bot from reading a file its user can read.
 
@@ -2847,6 +2864,71 @@ You set these up yourself, outside Threebot:
 - **Give Threebot its own computer or virtual machine.** Bots there can't reach your personal files. They can still read that machine's own Vault, so keep only the secrets those Bots need in it.
 - **Run everything in the container from [`deploy/docker/`](https://github.com/swk-tools/threebot/tree/main/deploy/docker).** Threebot, T3 Code and the Bots run together in one container as an unprivileged user, with all capabilities dropped. This keeps Bots away from the host's files. It does **not** keep them away from the Vault: the Vault key is in the same container, owned by the same user. See [Self-hosting](self-hosting.md).
 - **Limit the credentials.** Sign tools in with accounts and tokens that can only do what the Bot should do. That holds even if a Bot is tricked.
+
+---
+
+### Approvals
+
+- Slug: `approvals`
+- Category: Self-Hosting & Security
+- Web URL: https://threebot.dev/docs/approvals/
+- Source: `docs/approvals.md`
+
+When a Bot's agent wants to do something its provider won't allow by itself, T3 Code shows an approval card and the Bot waits. This page says what the choices on that card do, which requests **Always** can cover, and which ones always ask.
+
+Approvals only appear with **Settings → Permissions → Approvals** set to **Auto-review**. With **Full access** Bots run everything without asking, and none of the rules below do anything.
+
+#### Which requests a rule covers
+
+Choose **Rules → Always** on a card to approve that request, and the same one from then on. "The same" means all of this is equal, character for character:
+
+- the command, including spaces, quotes and capitals
+- the folder it runs in
+- the reason Codex gives, or that it gives none
+- the Bot, in the T3 Code project where you saved it: a rule never applies to another Bot, or to a new Bot that takes a deleted one's name. For a Bot made from one of your own projects, it works only in that Bot's chat.
+
+Rules work for one kind of request: **a one-line shell command from Codex, on the computer Threebot runs on, whose card shows the folder**. No other card says both what will run and where.
+
+**A rule covers any access Codex asks for with that command**, including running it outside Codex's sandbox, with wider permissions, in an interactive terminal, or in another environment if you connected Codex to several. T3 Code doesn't put that on the card, so Threebot can't tell those requests apart. Choose **Always** only for a command you'd let run with full access.
+
+A rule for `npm test` doesn't cover `npm test -- -u`, and there are no wildcards. It does cover what the command runs: if the scripts behind `npm test` change, the rule still answers.
+
+#### Which requests always ask
+
+Everything else, whatever rules you have:
+
+- **Claude.** Its cards don't name the tool or the folder, so a command in one place looks like the same command in another.
+- **OpenCode.** Its cards leave out `cd`, `export` and variable assignments.
+- **Antigravity, Cursor, Pi, Copilot, Muse, Grok and any other provider.**
+- **MCP tools and connected apps**, file changes, file reads, permission requests, network requests and links.
+- **Codex commands** with more than one line, over 1,000 characters, without a folder, with invisible characters, holding a password or token, or run by a subagent. Input Codex sends to a command that is already running asks too.
+- **Bots on a linked machine**, and chats that two Bots claim as theirs.
+- **Questions, secrets and sign-ins.** A rule never answers those.
+
+On most of these cards **Always** is greyed out. On the rest it saves nothing and says so. Threebot also asks whenever it can't be sure: if it can't read your settings or its rules, if T3 Code doesn't answer, or if the card changed in the meantime.
+
+#### Always Ask wins
+
+A line in **Settings → Permissions → Always Ask** beats every rule:
+
+- A line that contains the command, or is contained in it, stops the rule, and **Always** saves nothing for that command while the line is there. Capitals, spaces and punctuation don't matter, so `npm publish` also stops `npm publish --tag next`. A longer sentence stops only rules saved before you added it, unless it has the whole command in it.
+- **Any change to Always Ask pauses every rule you saved before it**, also when you remove a line. A line can be a sentence, like "anything that goes to production", and Threebot can't tell which commands you mean. Paused rules are marked in Settings, and undoing the change doesn't bring them back. (If the list is edited in its file and put back before Threebot looks at it, Threebot sees no change.) To use one again, choose **Always** the next time its card asks.
+
+**Rules → Never** on a card adds that command to Always Ask. It doesn't deny anything for you.
+
+#### Rules you type in Settings
+
+Lines you type under **Allow without Asking** are instructions your Bots read. They never answer a card, and neither do rules saved from cards before this version.
+
+#### See and delete rules
+
+If Threebot has no password or other sign-in, any program on this computer can answer cards and save rules as you. Set one before you rely on rules.
+
+**Settings → Permissions → Always allowed from cards** lists each rule with its Bot, command and folder. Delete one there and the next request asks again, even one Threebot is checking at that moment. Deleting a Bot deletes its rules.
+
+Rules are kept in Threebot's signed policy file (`bot-policies.json`), not in a Bot's folder. If that file was edited by hand, Threebot ignores it and asks, until it next saves its own copy. So delete rules in Settings, not in the file. Bots aren't sandboxed, though: see [Bot Isolation & Sandboxing](SANDBOX.md).
+
+Each automatic approval is written to the audit log as `approval.auto`, with the command and the folder. One approval answers one request: nothing is remembered or approved for a while.
 
 ---
 
@@ -3417,7 +3499,7 @@ Skills belong to the harnesses: each one reads its own folder, so a skill copied
 - **Replacing a blocking symlink**: when the exact skill folder `.agents/skills/<slug>` or `.claude/skills/<slug>` is a symbolic link, Details › Skills offers `Replace symlink` (`POST /api/bots/:slug/skills/replace-symlink`, `{root, slug}`). The gateway re-checks under the shared→skills locks that the slug is a readable canonical skill or an enabled, available, non-overridden shared one, that every parent segment is a real folder (a parent link is never replaced), that the destination itself is a link, and that Git does not track the path; then it removes only the link itself (`unlink`, never a recursive remove, never resolving the target) and projects the managed copy into its place. A git-tracked symlink is reported as git-tracked and is never offered. The link's target is not changed.
 - **Honest isolation**: Threebot controls the Bot's workspace folders (`.bot/skills/`, `.agents/skills/`, `.claude/skills/`) and the shared library. It does not control a harness's user-level folders (for example `~/.claude/skills` or `~/.codex/skills`): a global skill there may also be loaded for the Bot by its harness, and Details › Skills says so instead of claiming isolation it cannot enforce. Provider-reported globals are shown as global only when the provider's workspace snapshot verifies the scope.
 - **Sharing a skill**: a skill that only one harness folder holds can be shared from Details › Skills; the folder it came from is named, and if two folders hold the same name each is offered separately. A source folder Threebot projects into, whose files are plain and untracked, is recorded as an already-managed copy (nothing there is rewritten), so the skill shows as available instead of as a duplicate. A skill the other folder already holds unmanaged is left untouched and reported.
-- **Export, import and peers**: `.bot/skills/` travels in a Bot archive (the manifest does not), and a copy Threebot still owns is not exported a second time, so a restored Bot keeps one canonical copy plus its projections. `GET /api/bots/:slug/export?includeSharedSkills=1` additionally copies the Bot's enabled, available, non-overridden shared skills in as `.bot/skills/<slug>/` (never the manifest, never a duplicate of a managed copy). `node-sync` replicates `.bot/skills/` and each node projects it itself; like `memory/` and `library/` it is last-mtime-wins with no deletion tombstones. The shared library (`.botapp/skills/`) replicates the same way, under the same no-link parent checks, and when a library file arrives the Bots that use that slug are re-projected after node-sync's file lock is released.
+- **Export, import and peers**: `.bot/skills/` travels in a Bot archive (the manifest does not), and a copy Threebot still owns is not exported a second time, so a restored Bot keeps one canonical copy plus its projections. `GET /api/bots/:slug/export?includeSharedSkills=1` additionally copies the Bot's enabled, available, non-overridden shared skills in as `.bot/skills/<slug>/` (never the manifest, never a duplicate of a managed copy). `node-sync` replicates `.bot/skills/` and each node projects it itself; like `memory/` it is last-mtime-wins with no deletion tombstones. The shared library (`.botapp/skills/`) replicates the same way, under the same no-link parent checks, and when a library file arrives the Bots that use that slug are re-projected after node-sync's file lock is released.
 - **UI** (Details › Skills): `Refresh skills` only reads. Part 1 is one list — the Bot's own skills, its enabled shared skills, loose workspace skills, then what the provider reports for the workspace, verified globals and unknown-origin reports — with a filter strip only when two or more of those groups exist. Part 2, `Available from shared library`, lists shared skills this Bot does not use yet, who uses them, and `Add to this Bot`. Loose skills offer `Make available across harnesses` and each exact-folder link offers its own inline `Replace <folder> link` button beside its folder notice, each behind an individual inline confirmation (`Replace symlink`, no nested modal); canonical skills offer `Add to shared library`, and a behind copy offers `Retry sync`. Icons (providers, Bot, Library, and Globe only on verified globals) are decorative beside visible text and appear only where availability is confirmed. Settings › Skills is a Settings pane on desktop and phones showing the shared library first (usage counts, per-Bot switches, removal) above the per-provider lists. Neither action claims the provider has loaded anything until the provider reports it.
 
 #### Projects
@@ -3456,6 +3538,7 @@ Settings → Machines lists the machines the local T3 Code links, with status, l
 - **Portable Bots, native T3 Thread Handoff & unplanned failover** (`server/bot-git.mts`, `server/handoff.mts`, `server/bot-placement.mts`, `server/node-sync.mts`):
   - Non-adopted Bot folders are initialized as Git repositories (`ensureBotGitRepo`) so T3 Code's native `threadHandoff.options` / `threadHandoff.start` / `threadHandoff.adopt` can move a Bot's main thread (conversation + workspace edits) across linked machines (`/api/handoff/*`).
   - Threebot nodes can join a peer-to-peer failover cluster over HTTPS (`/api/cluster/join-code`, `/api/cluster/join`, `/api/cluster/sync`), bootstrapping `.vault-key` and `session-secret` once and replicating `.botapp/`, `vault.enc`, Bot folders, and periodic portable context snapshots (`.bot/last-context.md`) with `placementEpoch`-based conflict resolution.
+  - Sync never removes a file. A file deleted from a Bot's `library/` becomes an entry (`server/library-deletions.mts`, kept in `.botapp/library-sync/<bot>.json`) that nodes exchange as a union by id before any file moves (`deletions` in the manifest, `POST /api/cluster/deletions`). An active entry keeps that version from nodes that don't have the file; a node that has it asks, and only the signed-in person's answer (`POST /api/cluster/deletion-questions`, which a peer's token can't call) moves it to `.botapp/sync-trash/` or cancels the entry.
   - If a Bot's active machine goes offline unexpectedly (e.g., NAS down), another online Threebot node (e.g., Air M5) offers 1-click **Continue on [machine]** (`POST /api/bots/:slug/failover`), waking the Bot from its synced workspace + `.bot/last-context.md` with a bumped `placementEpoch`, and the PWA (`web/src/lib/nodeFailover.ts`) remembers peer Threebot URLs to switch hosts when the current gateway stops answering.
 - **Thread links** (`/api/thread-link`) open in the app for any linked or direct machine and hand off to T3 otherwise. A small machine badge marks remote threads in the chat header, task rows and message links.
 - **Where coding work runs**: `settings.codingWork` (and a Bot's own `codingWork` in `bot.json`, which wins) holds a preferred machine and a fallback, by environment id (`"local"` is this machine). AGENTS.md then gets a "Where coding work runs" section telling the Bot to check `t3_environment_links` and start coding work there with `delegate_task`, and to drop any memory rule about it.

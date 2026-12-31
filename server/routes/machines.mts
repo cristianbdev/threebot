@@ -14,6 +14,8 @@ import type { T3StreamHandle } from "../t3-adapter.mts";
 import { T3ToolError } from "../t3-mcp.mts";
 import { parseModelSelection, type ModelSelection } from "../target-model.mts";
 
+const BOT_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 export function createMachineRoutes({
   machines,
   machineFor,
@@ -267,6 +269,27 @@ export function createMachineRoutes({
     return send(res, 200, { results }, { "cache-control": "no-store" });
   });
 
+  // Library files that were deleted on another machine and are still here. Only the signed-in person's answer removes
+  // or brings back any: these routes come after the sign-in check, which the token of a peer doesn't pass.
+  router.get("/api/cluster/deletion-questions", async ({ res, url }) => {
+    if (!nodeSync) return send(res, 409, { error: "Cluster sync is not enabled." });
+    const bot = url.searchParams.get("bot") ?? "";
+    if (!BOT_SLUG.test(bot)) return send(res, 400, { error: "Invalid Bot" });
+    return send(res, 200, { files: await nodeSync.deletionFiles(bot, url.searchParams.get("by") ?? "") }, { "cache-control": "no-store" });
+  });
+
+  router.post("/api/cluster/deletion-questions", async ({ req, res }) => {
+    if (!nodeSync) return send(res, 409, { error: "Cluster sync is not enabled." });
+    requireJson(req);
+    const body = await readBody(req, 15 * 1024 * 1024);
+    const { bot, answer, files } = body ?? {};
+    const isFile = (file: any) => typeof file?.path === "string" && typeof file?.sha256 === "string";
+    if (typeof bot !== "string" || !BOT_SLUG.test(bot) || !["delete", "keep"].includes(answer) || !Array.isArray(files) || !files.every(isFile)) return send(res, 400, { error: "Invalid answer" });
+    const result = await nodeSync.answerDeletions(bot, answer, files);
+    if (result.done) recordAudit?.({ action: "cluster.library_deletions", botSlug: bot, details: { answer, ...result } });
+    return send(res, 200, result, { "cache-control": "no-store" });
+  });
+
   router.delete("/api/cluster/peers", async ({ req, res }) => {
     if (!nodeSync) return send(res, 409, { error: "Cluster sync is not enabled." });
     requireJson(req);
@@ -297,7 +320,7 @@ export function createMachineRoutes({
 /**
  * Peer-to-peer cluster sync routes mounted before browser session auth.
  * Protected by either a one-time join code (`/api/cluster/redeem`) or the cluster bearer token
- * (`/api/cluster/manifest`, `/api/cluster/file`).
+ * (`/api/cluster/manifest`, `/api/cluster/file`, `/api/cluster/deletions`).
  */
 export function createClusterPeerRoutes({
   nodeSync,
@@ -340,12 +363,20 @@ export function createClusterPeerRoutes({
       res,
       200,
       {
-        files: await nodeSync.manifest({ clientCapabilities }),
+        ...(await nodeSync.manifestForPeer(clientCapabilities)),
         capabilities: SYNC_CAPABILITIES,
         ...(environmentId ? { environmentId } : {}),
       },
       { "cache-control": "no-store" },
     );
+  });
+
+  // What a peer knows about deleted library files. This only ever adds or cancels entries, and touches no file.
+  router.post("/api/cluster/deletions", async ({ req, res }) => {
+    if (!(await nodeSync.verifyBearer(req.headers.authorization))) return send(res, 401, { error: "invalid cluster token" });
+    requireJson(req);
+    await nodeSync.mergeDeletions((await readBody(req, 15 * 1024 * 1024))?.deletions);
+    return send(res, 200, { ok: true }, { "cache-control": "no-store" });
   });
 
   router.get("/api/cluster/file", async ({ req, res, url }) => {

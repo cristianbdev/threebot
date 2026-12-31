@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, promises as fs, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -57,6 +57,7 @@ import { createProjects } from "./projects.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { startProvisioner } from "./provisioner.mts";
 import { apnsConfigFromEnv, createApnsClient } from "./apns.mts";
+import { approvalSettings, createAutoApprover } from "./auto-approve.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
 import { channelFor, currentVersion, installedRuntime } from "./release.mts";
 import { listRemoteAdoptableProjects, takenProjects } from "./remote-bots.mts";
@@ -268,6 +269,8 @@ function requireLocalT3() {
 }
 
 let localIdentity: { id: string | null; at: number } | null = null;
+/** What T3 last called this machine. */
+let localLabel = hostname();
 const localDescriptor = async () => {
   if (remoteOnly) return null;
   if (checkProfileT3) return checkProfileT3();
@@ -367,6 +370,7 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     return id ?? lastKnownLocalEnvId;
   },
   configuredRoutes,
+  selfLabel: async () => (localLabel = (await localDescriptor().catch(() => null))?.label || localLabel),
   onJoined: async () => { await auth.reloadSessionSecret(); await vault.reload(); void secretMasker?.refresh().catch(() => {}); },
   beforeManifest: () => Promise.all([rooms.flushSnapshot(), projects.flushSnapshot()]),
   applyFile: async (rel, write) => {
@@ -397,6 +401,11 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
   // Uses `rosterBots()` (read-only load without mutating `reconcile()`) so individual `PUT /api/cluster/file`
   // deliveries of `bot.json` + `main-bot.json` cannot prematurely unhide a demoted main bot between requests.
   onApplied: async (paths) => {
+    // Another machine's Always Ask. An unreadable one makes every rule ask by itself.
+    if (paths.includes(".botapp/settings.json")) {
+      await settingsStore.getSettings().then(({ rules }) => botWorkspace.policyStore.pauseApprovalRules(rules.alwaysAsk))
+        .catch((error) => console.error("[approval-rules]", (error as Error).message));
+    }
     const botMetaChanged = paths.some((rel) => rel === ".botapp/main-bot.json" || rel.endsWith("/.bot/bot.json"));
     if (botMetaChanged) botWorkspace.mainBots.invalidate();
     const shouldEmitBots = botMetaChanged || paths.some((rel) =>
@@ -1010,6 +1019,16 @@ const settleBots = () => {
   settling = true;
   void botEnvs.settleBotThreads().catch((error) => console.error("[settle]", (error as Error).message ?? error)).finally(() => { settling = false; });
 };
+// "Always" on an approval card, enforced on the pending request it covers (#597).
+const autoApprover = createAutoApprover({
+  streams: localStreams, rpc: t3rpc, bots: botWorkspace.listBots, audit: recordAudit, maskText: secretMasker.maskText,
+  policy: (slug) => ({
+    ...approvalSettings(readFileSync(settingsStore.settingsPath, "utf8")),
+    instance: botWorkspace.openTasksInstanceId(slug),
+    rules: botWorkspace.policyStore.readApprovalRules().get(slug) ?? [],
+  }),
+  updateRules: botWorkspace.policyStore.updateApprovalRules,
+});
 const settingsRoutes = createSettingsRoutes({
   settingsStore, auth, botsRoot: cfg.botsRoot, remoteOnly,
   hasLocalToken: () => Boolean(localToken),
@@ -1024,6 +1043,7 @@ const settingsRoutes = createSettingsRoutes({
     events.emit("feedback", { action: "mode", mode });
   },
   onAgentsMdChanged: botWorkspace.refreshAllAgentsMd,
+  approvalRules: { policyStore: botWorkspace.policyStore, instanceOf: botWorkspace.openTasksInstanceId, saveFromCard: autoApprover.saveFromCard },
   isHttps, send, readBody, requireJson,
 });
 
@@ -1064,11 +1084,11 @@ function activateLocalT3(nextToken: string) {
   settingsRoutes.clearUsageAccounts();
   secretMasker.addSecret(trimmed);
   if (!remoteOnly) { provisioner?.stop(); provisioner = createLocalProvisioner(); }
-  if (!remoteOnly && !pushNotifierStarted) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); }
+  if (!remoteOnly && !pushNotifierStarted) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); autoApprover.start(); }
   events.emit("machines", { action: "connected" });
   void monitors.scanWatchdog();
 }
-if (!remoteOnly && localToken) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); }
+if (!remoteOnly && localToken) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); autoApprover.start(); }
 const setupRoutes = createSetupRoutes({
   t3Url: cfg.t3Url, tokenFile: setupTokenFile, hasLocalToken: () => Boolean(localToken), localToken: () => localToken,
   remoteOnly, secondaryProfile, isLocalRequest: (req) => isLocalProfileRequest(req, profileId, cfg.port),
@@ -1132,7 +1152,7 @@ const server = http.createServer(async (req, res) => {
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
-    if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file") {
+    if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file" || p === "/api/cluster/deletions") {
       if (await clusterPeerRoutes.handle(req, res, url)) return;
     }
     if ((p.startsWith("/api/") || p.startsWith("/t3/")) && !["GET", "HEAD"].includes(req.method!) && !checkOrigin(req)) {
@@ -1246,6 +1266,7 @@ function stopGateway() {
   for (const socket of auth.upgraded) socket.destroy();
   pushNotifier.stop();
   modelFailover.stop();
+  autoApprover.stop();
   routineHistoryRoutes.close();
   localStreams.close();
   monitors.stopTimers();

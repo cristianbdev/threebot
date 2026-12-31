@@ -12,6 +12,7 @@ import { Pill, Spinner } from "./ui";
 import { machineDot, machineStatusLabel } from "./MachineBadge";
 import { HostResourcesBadge } from "./HostResourcesBadge";
 import { ConnectionTypes } from "./ConnectionTypes";
+import { DeletionQuestions } from "./DeletionQuestions";
 import { HelpTip, TitleWithHelp } from "./HelpTip";
 import { extractPeerDiagnostic, PairControl, PeerDiagnosticMeta, threebotUnreachable } from "./MachinePairing";
 import { RemoteSetupWizard } from "./RemoteSetupWizard";
@@ -199,6 +200,7 @@ function ClusterSyncGroup({ machines, cluster, joinCode, setJoinCode, reload, bu
     <div className="px-5 py-3.5 text-[12.5px] text-muted">
       {t("settings.machines.nodeSyncDescBefore")}<strong>{t("settings.machines.joinAnotherNode")}</strong>{t("settings.machines.nodeSyncDescAfter")}
     </div>
+    <DeletionQuestions questions={cluster.deletionQuestions ?? []} busy={busy} setBusy={setBusy} reload={reload} />
     {cluster.peers.map((peer) => (
       <div key={peer.url} className="flex items-start gap-3 border-t border-line px-5 py-3 text-[13px]">
         <div className="min-w-0 flex-1">
@@ -293,6 +295,9 @@ export function MachinesPane({ save }: { save: (patch: { codingWork: CodingWork 
     void loadMachines(true).then((result) => setState({ loading: false, linksSupported: result?.linksSupported ?? false }));
     reloadCluster();
     reloadAccess();
+    // Sync also runs by itself, and may leave a question.
+    const timer = setInterval(() => { if (!document.hidden) reloadCluster(); }, 15_000);
+    return () => clearInterval(timer);
   }, []);
   const list = machines ?? [];
   return <>
