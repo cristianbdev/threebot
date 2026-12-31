@@ -55,7 +55,11 @@ export function createHandoffService({
 
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
     if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
-      await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
+      try {
+        await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`);
+      } catch {
+        throw failure("Couldn't safely snapshot this Bot. Check Git and make sure .bot/secrets/ is ignored and untracked before moving it.", 409);
+      }
     }
 
     const handoff = await pool.adapter(sourceEnv).threadHandoffStart({

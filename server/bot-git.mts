@@ -3,14 +3,17 @@
 // conversation + edits) to another machine; turning every Bot folder into a Git repo unlocks
 // native T3 handoffs and gives Bot memory/persona clean history for free.
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { BOT_SECRETS_DIR } from "./bot-secret-file.mts";
+import { hasGitMarker } from "./adopted-bots.mts";
 
 const execFileAsync = promisify(execFile);
 
 const GIT_IGNORE_ENTRIES = [
+  `${BOT_SECRETS_DIR}/`,
   ".bot/tmp/",
   ".bot/*.tmp",
   "*.tmp",
@@ -52,15 +55,42 @@ export async function hasCommits(dir: string): Promise<boolean> {
   }
 }
 
-async function ensureGitIgnore(dir: string) {
+/** Run before publishing botFile instructions, including on upgrade, before T3 can checkpoint a file. */
+export async function ensureBotGitIgnore(dir: string) {
   const ignoreFile = path.join(dir, ".gitignore");
-  const existing = existsSync(ignoreFile) ? await readFile(ignoreFile, "utf8").catch(() => "") : "";
-  const lines = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
-  const missing = GIT_IGNORE_ENTRIES.filter((entry) => !lines.has(entry));
-  if (!missing.length) return;
-  const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
-  if (existing) await appendFile(ignoreFile, prefix + missing.join("\n") + "\n");
-  else await writeFile(ignoreFile, missing.join("\n") + "\n");
+  const file = await open(ignoreFile, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = await file.stat();
+    const named = await lstat(ignoreFile);
+    if (!stat.isFile() || stat.nlink !== 1 || !named.isFile() || named.dev !== stat.dev || named.ino !== stat.ino) {
+      throw new Error("Cannot safely update this Bot's .gitignore.");
+    }
+    const existing = await file.readFile("utf8");
+    const lines = new Set(existing.split(/\r?\n/));
+    const missing = GIT_IGNORE_ENTRIES.filter((entry) => !lines.has(entry));
+    if (!missing.length) return;
+    const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
+    await file.appendFile(prefix + missing.join("\n") + "\n");
+  } finally {
+    await file.close();
+  }
+}
+
+// A nested ignore file or a later negation can undo a rule. Even a working rule
+// cannot protect a file already in the index.
+export async function botSecretsIgnored(dir: string): Promise<boolean> {
+  if (!await hasGitMarker(dir)) return true;
+  try {
+    await git(dir, ["check-ignore", "-q", "--", `${BOT_SECRETS_DIR}/`]);
+    return !await git(dir, ["ls-files", "--", BOT_SECRETS_DIR]);
+  } catch {
+    return false;
+  }
+}
+
+async function stageBotState(dir: string) {
+  if (!await botSecretsIgnored(dir)) throw new Error("Git could include .bot/secrets in this snapshot.");
+  await git(dir, ["add", "-A", "--", ".", `:(exclude,glob)**/${BOT_SECRETS_DIR}/**`]);
 }
 
 /**
@@ -73,9 +103,9 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
     await git(dir, ["init", "-b", "main"]).catch(() => git(dir, ["init"]));
     initialized = true;
   }
-  await ensureGitIgnore(dir);
+  await ensureBotGitIgnore(dir);
   if (!(await hasCommits(dir))) {
-    await git(dir, ["add", "-A"]);
+    await stageBotState(dir);
     const status = await git(dir, ["status", "--porcelain"]);
     if (status) {
       await git(dir, ["commit", "-m", "Initialize Bot workspace"]);
@@ -93,7 +123,7 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
  */
 export async function commitBotState(dir: string, message = "Sync Bot state"): Promise<boolean> {
   await ensureBotGitRepo(dir);
-  await git(dir, ["add", "-A"]);
+  await stageBotState(dir);
   const status = await git(dir, ["status", "--porcelain"]);
   if (!status) return false;
   await git(dir, ["commit", "-m", message]);

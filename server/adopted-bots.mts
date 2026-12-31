@@ -198,7 +198,7 @@ export async function gitRepo(dir: string, git: Git = runGit): Promise<AdoptedBo
   return { exclude: path.resolve(dir, exclude), prefix };
 }
 
-async function hasGitMarker(dir: string) {
+export async function hasGitMarker(dir: string) {
   for (let current = path.resolve(dir); ; current = path.dirname(current)) {
     if (existsSync(path.join(current, ".git"))) return true;
     if (path.dirname(current) === current) return false;

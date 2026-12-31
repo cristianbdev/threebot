@@ -52,7 +52,8 @@ export const PROVIDER_CUT_BYTES = 24 * 1024;
  * part that grows, last. A Bot in its own folder keeps its standing instructions above the block.
  * Long walkthroughs live in the bundled docs (`threebot_docs`); this block keeps the rules.
  */
-export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null }: {
+export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null, botFile = true }: {
+  botFile?: boolean;
   bot: TemplateBot; settings: TemplateSettings; botsRoot: string; executor?: TemplateExecutor | null; memory?: MemorySnapshot | null;
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs above the block. */
   instructions?: string | null;
@@ -152,7 +153,7 @@ ${bot.adopted ? `- Project work goes in the project; your own files in \`.bot/\`
 - API tokens (\`apiToken: true\`): read the \`vault_secret_file\` file inside the command, never print it. It expires, keep the login id, not the path.
 - For user input, the only way to ask for a password, token or key (never in chat, never kept only in T3's secret store or your files) is \`request_secret\` (\`delivery: "file"\`), then immediately \`vault_save_login\` with its file (\`apiToken: true\` for tokens and keys), never read that file yourself. If declined, don't ask again in chat or another way. Say what's blocked.
 - Pasted into chat? Don't ask again: \`request_secret\` with \`value\` set to exactly what they pasted and \`delivery: "file"\`, then \`vault_save_login\`; suggest changing it. Never repeat it.
-- Made a secret? Write it unprinted to a \`.bot/secrets/\` file (mode 600), then \`vault_save_login\` (\`botFile\`).
+${botFile ? "- Made a secret? Write it unprinted to a `.bot/secrets/` file (mode 600), then `vault_save_login` (`botFile`)." : "- Do not generate secret files. Git could include them in a snapshot."}
 - Contacts are for forms: ask in chat for what's missing, then \`vault_save_contact\`. Steps: \`threebot_docs\` slug \`vault\`.
 
 ${docsBotInstructionsSection()}

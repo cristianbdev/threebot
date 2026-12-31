@@ -11,6 +11,17 @@ const sampleBot: Bot = {
   adopted: false, environmentId: "local", dataDir: "/tmp/bots/scout",
 };
 
+test("a failed local snapshot stops handoff before T3 can copy pending secrets", async () => {
+  const service = createHandoffService({
+    pool: { adapter: () => assert.fail("handoff must not start") },
+    getBot: async () => sampleBot,
+    saveBot: async () => assert.fail("placement must not change"),
+    localEnvironmentId: async () => "local",
+    commitLocalBot: async () => { throw new Error("sensitive path"); },
+  });
+  await assert.rejects(service.start({ threadId: "thread-nas", targetEnvironmentId: "env-m5", botSlug: "scout" }), /snapshot/i);
+});
+
 test("handoff commits local Bot workspace, invokes T3 threadHandoff.start, and records new placement", async () => {
   const calls: Array<{ env: string | null | undefined; op: string; arg: unknown }> = [];
   let committed = false;

@@ -493,6 +493,13 @@ function importInto(all: VaultItem[], list: unknown[], replacePasswords: boolean
 }
 
 type Synced = { items: VaultItem[]; gone: string[] };
+
+// Only the key changes in an offline rotation. A Bot cannot undo the owner's edits, even
+// if its machine has a later clock. In particular, never put back savedBy or botCanRead.
+function withRotatedKey(owner: VaultItem, rotation: VaultItem): VaultItem {
+  return { ...owner, password: rotation.password, generated: rotation.generated, replaced: rotation.replaced };
+}
+
 /**
  * Another machine's vault wins a sync, but a generated value it neither replaced nor deleted is put back: the
  * file it came from is gone. Dates can't tell (a hint edited there is newer than a key rotated here), so values
@@ -501,21 +508,66 @@ type Synced = { items: VaultItem[]; gone: string[] };
 function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean } {
   const gone = [...new Set([...theirs.gone, ...ours.gone])];
   const deleted = new Set(gone);
-  const items = theirs.items.filter((x) => !(x.generated && deleted.has(x.generated)));
-  let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length;
-  for (const item of ours.items) {
+  // An owner deleted the login without seeing a key generated offline. Preserve its only
+  // copy separately, with no site to fill, no Bot access and no permission to rotate it.
+  function privateCopy(item: VaultItem, label: string): VaultItem {
+    return {
+      id: randomUUID(), type: "login", title: `${item.title} (${label})`,
+      generated: item.generated, password: item.password, botCanRead: false,
+    };
+  }
+  function recover(item: VaultItem): VaultItem {
+    if (!item.generated || !(deleted.has(`login:${item.id}`) || item.replaced?.some((id) => deleted.has(id)))) return item;
+    return privateCopy(item, "recovered key");
+  }
+  const items = theirs.items.filter((x) => x.generated ? !deleted.has(x.generated) : !deleted.has(`login:${x.id}`)).map(recover);
+  let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length || items.some((x, i) => x !== theirs.items[i]);
+  for (const local of ours.items) {
+    const item = recover(local);
     const value = item.generated;
-    if (!value || deleted.has(value) || items.some((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password))) continue;
+    if (!value) {
+      // Typing a password ends Bot ownership. The owner may have done that while a
+      // different machine was rotating the original key, in either sync direction.
+      if (!item.replaced?.length || deleted.has(`login:${item.id}`)) continue;
+      const i = items.findIndex((x) => x.id === item.id && x.generated);
+      if (i !== -1) {
+        const incoming = items[i];
+        if (!item.replaced.includes(incoming.generated!)) items.push(privateCopy(incoming, "other version"));
+        items[i] = item;
+        changed = true;
+      }
+      continue;
+    }
+    if (deleted.has(value)) continue;
+    const newer = items.findIndex((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password));
+    if (newer !== -1) {
+      const incoming = items[newer];
+      if (!item.savedBy && incoming.savedBy) {
+        items[newer] = withRotatedKey(item, incoming);
+        changed = true;
+      }
+      continue;
+    }
     changed = true;
     const i = items.findIndex((x) => x.id === item.id);
     const there = items[i];
     if (!there) items.push(item);
     else if (there.generated && item.replaced?.includes(there.generated)) {
-      items[i] = (there.updatedAt ?? "") > (item.updatedAt ?? "") ? { ...there, password: item.password, generated: value, replaced: item.replaced } : item;
+      items[i] = !there.savedBy ? withRotatedKey(there, item) : item;
+    } else if (there.generated !== value) {
+      // Sibling rotations, or an owner-typed password against a rotation. Keep the
+      // owner's login in place. A second key must not restore revoked Bot access.
+      if (!item.savedBy && there.savedBy) {
+        items[i] = item;
+        items.push(privateCopy(there, "other version"));
+      } else {
+        items.push(privateCopy(item, "other version"));
+      }
     } else {
       // A machine with an older Threebot changes the value but not its id.
-      if (there.generated === value) { items[i] = { ...there }; delete items[i].generated; }
-      items.push({ ...item, id: randomUUID(), title: `${item.title} (other version)` });
+      items[i] = { ...there };
+      delete items[i].generated;
+      items.push(privateCopy(item, "other version"));
     }
   }
   return { items, gone, changed };
@@ -694,7 +746,8 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         if (next.length === all.length) throw httpError(404, "Not found");
         const nextApple = apple.ids.includes(id) ? { ...apple, ids: apple.ids.filter((queued) => queued !== id) } : apple;
         const removed = all.find((x) => x.id === id);
-        const nextGone = [...new Set([...gone, ...(removed?.replaced ?? []), ...(removed?.generated ? [removed.generated] : [])])];
+        const nextGone = [...new Set([...gone, ...(removed?.replaced ?? []), ...(removed?.generated ? [removed.generated] : []),
+          ...(removed?.generated || removed?.replaced?.length ? [`login:${id}`] : [])])];
         return { next, nextApple, nextGone, result: { ok: true } };
       });
     },
@@ -904,7 +957,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         // An interrupted sync left entries only in memory and in beforeSync, which is about to be written again.
         let kept = Boolean(ours && restored);
         if (ours && restored) await complete(ours);
-        const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated)));
+        const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated || x.replaced?.length)));
         if (stuck) await fs.rename(beforeSync, `${beforeSync}.${randomBytes(4).toString("hex")}`);
         if (guarded) await fs.copyFile(file, beforeSync);
         // Our vault can't be opened right now: keep it as it is, unless an earlier one is waiting there.

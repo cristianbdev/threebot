@@ -12,6 +12,7 @@ import path from "node:path";
 import { isIP, SocketAddress } from "node:net";
 import { fromProxy } from "./auth-limiter.mts";
 import { readBotSecretFile } from "./bot-secret-file.mts";
+import { botSecretsIgnored } from "./bot-git.mts";
 import { secretForms } from "./secret-mask.mts";
 import { CONTACT_FIELDS, fillScope, repeatedValues, matchesSite, siteDomain, type Vault, type VaultInput } from "./vault.mts";
 
@@ -408,6 +409,7 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
     // The shared bearer names no Bot, so any Bot could use it to pass for another.
     if (!auth.botSlug) return toolError("botFile needs your Bot's own tool access. Restart your conversation, then try again.");
     if (!bot.workspaceRoot) return toolError("Your folder isn't known on this server, so botFile can't be read.");
+    if (!await botSecretsIgnored(bot.workspaceRoot)) return toolError("Git could include .bot/secrets/ in a snapshot. Stop and ask the owner to check the ignore rules and rotate any exposed key.");
     const title = String(args.title ?? "").trim();
     if (!title) return toolError("Give a title that says what this secret is, e.g. \"Backup encryption key\".");
     const secret = await readBotSecretFile(bot.workspaceRoot, args.botFile);

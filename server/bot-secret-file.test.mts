@@ -76,6 +76,19 @@ test("a generated secret goes from the Bot's file into the Vault, and nowhere el
   }
 });
 
+test("a stale botFile instruction cannot save a file Git can see", async (t) => {
+  const s = await setup(t);
+  const cwd = path.join(s.dir, "scout");
+  execFileSync("git", ["init", "-q"], { cwd });
+  const botFile = await s.write();
+  await writeFile(path.join(cwd, ".gitignore"), ".bot/secrets/\n!.bot/secrets/\n");
+  assert.match((await s.save({ botFile })).error!, /Git could include/);
+  assert.equal(await readFile(botFile, "utf8"), SECRET);
+  assert.deepEqual(await s.vault.list(), []);
+  await writeFile(path.join(cwd, ".gitignore"), ".bot/secrets/\n");
+  assert.equal((await s.save({ botFile })).error, null);
+});
+
 test("only a private regular file directly in the Bot's own secrets folder is read, and a refused one stays", async (t) => {
   const s = await setup(t);
   const refused = async (botFile: unknown, why: RegExp) => {
@@ -371,6 +384,80 @@ test("a sync that arrives while the vault can't be opened keeps its generated se
   await vault.applySynced(arrive);
   mock.mock.restore();
   assert.equal(await s.value(id), SECRET);
+});
+
+test("owner edits and deletions win over a later offline Bot rotation in either sync direction", async (t) => {
+  const s = await setup(t);
+  const make = async (title: string) => (await s.save({ botFile: await s.write(), title, apiToken: true })).out.loginId;
+  const edited = await make("Edited"), deleted = await make("Deleted"), unchanged = await make("Same value");
+  const peerFile = path.join(s.dir, "owner.enc");
+  await copyFile(s.paths.file, peerFile);
+  const peer = createVault({ file: peerFile, keyFile: s.paths.keyFile });
+  await peer.update(edited, { hints: "private", botCanRead: false, website: "https://owner.example.com" });
+  await peer.update(unchanged, { botCanRead: false });
+  await peer.remove(deleted);
+  for (const [id, value] of [[edited, "replacement-1"], [deleted, "replacement-2"]]) {
+    assert.equal((await s.save({ botFile: await s.write(value), replaceLoginId: id, apiToken: true })).error, null);
+  }
+  const before = path.join(s.dir, "before.enc");
+  await copyFile(s.paths.file, before);
+  const send = (file: string, to: typeof peer) => to.applySynced(async () => { await copyFile(file, to.file); return true; });
+  await send(peerFile, s.vault);
+  await send(before, peer);
+  for (const vault of [s.vault, peer]) {
+    const key = (await vault.get(edited, { reveal: true }))!;
+    assert.equal(key.password, "replacement-1");
+    assert.equal(key.botCanRead, false);
+    assert.equal(key.website, "https://owner.example.com");
+    assert.equal(key.hints, "private");
+    assert.equal(key.savedBy, undefined);
+    assert.equal((await vault.get(unchanged))!.botCanRead, false);
+    assert.equal(await vault.get(deleted), null);
+    const recovered = (await vault.list()).find((x) => x.id !== edited && x.id !== unchanged)!;
+    assert.equal((await vault.get(recovered.id, { reveal: true }))!.password, "replacement-2");
+    assert.equal(recovered.botCanRead, false);
+    assert.equal(recovered.website, undefined);
+    assert.equal((await vault.get(recovered.id, { reveal: true }))!.savedBy, undefined);
+  }
+  await send(before, peer);
+  await send(peerFile, s.vault);
+  assert.equal((await send(s.paths.file, peer)).restored, false);
+  assert.equal((await peer.list()).length, 3);
+  assert.equal(await peer.get(deleted), null);
+});
+
+test("offline rotations cannot replace an owner's password or restore Bot access on another branch", async (t) => {
+  const s = await setup(t);
+  const create = async (title: string) => (await s.save({ botFile: await s.write(), title, apiToken: true })).out.loginId;
+  const typed = await create("Login"), revoked = await create("Token");
+  const machine = async (name: string) => {
+    const file = path.join(s.dir, name);
+    await copyFile(s.paths.file, file);
+    return createVault({ file, keyFile: s.paths.keyFile });
+  };
+  const owner = await machine("owner"), third = await machine("third");
+  const send = (file: string, to: typeof owner) => to.applySynced(async () => { await copyFile(file, to.file); return true; });
+  await owner.update(typed, { password: "typed-by-owner", botCanRead: false });
+  await owner.update(revoked, { botCanRead: false });
+  for (const [id, value] of [[typed, "offline-password-1"], [revoked, "offline-token-2"]]) {
+    assert.equal((await s.save({ botFile: await s.write(value), replaceLoginId: id })).error, null);
+  }
+  const rotated = await machine("rotated");
+  await send(owner.file, s.vault);
+  await send(rotated.file, owner);
+  await third.saveGenerated({ website: "https://pbs.example.com", password: "third-token-3" }, { savedBy: "scout/scout-1", replaceId: revoked });
+  await send(third.file, s.vault);
+  await send(owner.file, third);
+  for (const vault of [s.vault, third]) {
+    const entries = await Promise.all((await vault.list()).map((x) => vault.get(x.id, { reveal: true })));
+    assert.equal(entries.find((x) => x!.id === typed)!.password, "typed-by-owner");
+    assert.deepEqual(entries.map((x) => x!.password).sort(), ["offline-password-1", "offline-token-2", "third-token-3", "typed-by-owner"]);
+    for (const entry of entries) {
+      assert.equal(entry!.botCanRead, false);
+      assert.equal(entry!.savedBy, undefined);
+      if (entry!.id !== typed && entry!.id !== revoked) assert.equal(entry!.website, undefined);
+    }
+  }
 });
 
 test("a generated secret the owner removed stays removed on every machine", async (t) => {

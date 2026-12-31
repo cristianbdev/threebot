@@ -1,6 +1,6 @@
 // Reads a secret a Bot generated itself (vault_save_login's botFile) without trusting its path.
 // Only a private, regular file directly inside the Bot's own `.bot/secrets/` is accepted: that folder is
-// never synced to another machine, is git-ignored for a Bot that lives in the owner's project, and holds
+// never synced to another machine, is git-ignored for both regular and adopted Bots, and holds
 // nothing the owner made. Errors never repeat the path or the content: a Bot may have mixed them up.
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs, type BigIntStats } from "node:fs";
