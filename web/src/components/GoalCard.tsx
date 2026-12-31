@@ -1,5 +1,6 @@
 import { memo } from "react";
-import { useFormat, useT, type MessageKey, type TranslateFn } from "../i18n";
+import { useFormat, useT, type MessageKey } from "../i18n";
+import { goalStatusLabel } from "../lib/goals";
 import {
   activeWork,
   currentGoal,
@@ -12,25 +13,11 @@ import {
 import { Pill } from "./ui";
 import { WorkFeedback } from "./QueuedWork";
 
-const GOAL_STATUS_KEYS: Readonly<Record<string, MessageKey>> = {
-  active: "chat.goal.status.active",
-  paused: "chat.goal.status.paused",
-  blocked: "chat.goal.status.blocked",
-  usage_limited: "chat.goal.status.usageLimited",
-  budget_limited: "chat.goal.status.budgetLimited",
-  complete: "chat.goal.status.complete",
-};
-
 const GOAL_CONTROL_KEYS: Readonly<Record<GoalControl, MessageKey>> = {
   resume: "chat.goal.resume",
   pause: "chat.goal.pause",
   clear: "chat.goal.clear",
 };
-
-function goalStatusLabel(status: string, t: TranslateFn): string {
-  const key = GOAL_STATUS_KEYS[status];
-  return key ? t(key) : status.replaceAll("_", " ");
-}
 
 export const GoalCard = memo(function GoalCard({
   threadId,

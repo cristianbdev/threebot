@@ -138,6 +138,20 @@ export type ModelSelection = {
   options?: ProviderOptionSelection[];
 };
 
+/** A thread's goal as T3 sends it on `orchestration.subscribeShell` (optional, null when none). */
+export type ThreadGoal = {
+  objective: string;
+  /** Known values: active, paused, blocked, usage_limited, budget_limited, complete; newer ones stay strings. */
+  status: string;
+  startedAt?: string | null;
+  resumeOnWake?: boolean;
+  tokensUsed?: number | null;
+  tokenBudget?: number | null;
+  timeUsedSeconds?: number | null;
+  checks?: number | null;
+  lastCheck?: string | null;
+};
+
 export type RunStatus =
   | "idle"
   | "preparing"
@@ -174,6 +188,8 @@ export type ThreadShell = {
   pendingRuntimeRequests?: Array<{ id: string; kind?: string; blocking?: boolean; userOnly?: boolean }>;
   pendingQuestionRequestIds?: string[];
   pendingRequestCount?: number;
+  /** The active provider thread's goal; missing on older servers, null when there is none. */
+  goal?: ThreadGoal | null;
   /** T3 Code's move of this thread to a linked machine (pending, departing, departed or failed). */
   handoff?: unknown;
   latestVisibleMessage: { id: string; role: string; text: string; updatedAt: string } | null;

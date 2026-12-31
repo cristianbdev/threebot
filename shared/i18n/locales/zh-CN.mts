@@ -1008,6 +1008,8 @@ export const catalog: MessageCatalog = {
   "bots.details.thisThreadHelp": "仅更改此对话。",
   "bots.details.thisThreadUsingDefault": "正在使用新对话的默认模型。",
   "bots.details.mainThread": "主对话",
+  "bots.details.goalsTitle": "目标",
+  "bots.details.goalTopic": "话题：{title}",
   "bots.details.newThreads": "新对话",
   "bots.details.newThreadsHelp": "旁聊、例程和后续对话。",
   "bots.details.modelSharedHelp": "用于主对话、新旁聊和例程。",
