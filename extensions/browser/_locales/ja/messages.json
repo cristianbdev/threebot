@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "選んだBotが、このブラウザーの専用タブグループで、あなたの見ている前で作業できるようにします。"
+  },
+  "pairIntro": {
+    "message": "Threebotで「設定 → マシン → My Browser → ブラウザーをペアリング」を開き、アドレスとコードをここに入力してください。"
+  },
+  "address": {
+    "message": "Threebotのアドレス"
+  },
+  "code": {
+    "message": "コード"
+  },
+  "pair": {
+    "message": "ペアリング"
+  },
+  "errAddress": {
+    "message": "https:// のアドレス、またはこのコンピューター上の http://127.0.0.1 か http://localhost を使ってください。"
+  },
+  "errCode": {
+    "message": "コードが違うか、もう使えません。Threebotで新しいコードを取得してください。"
+  },
+  "errUnreachable": {
+    "message": "そのアドレスのThreebotに接続できません。「設定 → Labs」でMy Browserがオンになっているか確認してください。"
+  },
+  "online": {
+    "message": "接続済み"
+  },
+  "connecting": {
+    "message": "接続中…"
+  },
+  "offline": {
+    "message": "接続できません。再試行しています…"
+  },
+  "revoked": {
+    "message": "このブラウザーはThreebotで削除されました。使うにはもう一度ペアリングしてください。"
+  },
+  "outdated": {
+    "message": "この拡張機能はお使いのThreebotと合いません。Threebotと同じバージョンの拡張機能をインストールしてください。"
+  },
+  "replaced": {
+    "message": "別のウィンドウまたはプロファイルが、このブラウザーとして接続しています。"
+  },
+  "useHere": {
+    "message": "ここで使う"
+  },
+  "unpair": {
+    "message": "ペアリングを解除"
+  },
+  "groups": {
+    "message": "作業中"
+  },
+  "noGroups": {
+    "message": "このブラウザーを使っているBotはありません。"
+  },
+  "botControls": {
+    "message": "$1が操作中"
+  },
+  "youControl": {
+    "message": "あなたが操作中"
+  },
+  "takeOver": {
+    "message": "操作を引き継ぐ"
+  },
+  "handBack": {
+    "message": "操作を戻す"
+  },
+  "stop": {
+    "message": "停止"
+  },
+  "stopAll": {
+    "message": "すべてのBotを停止"
+  },
+  "addTab": {
+    "message": "このタブを$1のグループに追加"
+  },
+  "addTabNote": {
+    "message": "$1は、あなたがログインした状態の$2を読み取って操作できるようになります。"
+  },
+  "extraTabs": {
+    "message": "$1が使えるのは、グループの最初の20個のタブだけです。"
+  },
+  "hidden": {
+    "message": "ウィンドウが隠れているか最小化されている間、$1は作業できません。"
+  },
+  "show": {
+    "message": "ウィンドウを表示"
+  },
+  "iframeBlocked": {
+    "message": "別の拡張機能がこのページに独自のコンテンツを追加したため、$1は使えません。この操作はご自身で行うか、このサイトでその拡張機能をオフにしてください。"
+  },
+  "askBot": {
+    "message": "$1にこのブラウザーの使用を許可しますか？"
+  },
+  "askBotDetail": {
+    "message": "$1を開こうとしています。あなたのログイン状態を使い、専用のタブグループで作業します。確認は一度だけです。"
+  },
+  "askPay": {
+    "message": "$1が$2で支払いまたは購入をしようとしています"
+  },
+  "askDelete": {
+    "message": "$1が$2で何かを削除しようとしています"
+  },
+  "askPublish": {
+    "message": "$1が$2で投稿・公開しようとしています"
+  },
+  "askSend": {
+    "message": "$1が$2で何かを送信または承認しようとしています"
+  },
+  "askShare": {
+    "message": "$1が$2で何かを共有しようとしています"
+  },
+  "askSubmit": {
+    "message": "$1が$2でフォームを送信しようとしています"
+  },
+  "askUnnamed": {
+    "message": "$1が$2で名前のないボタンを押そうとしています"
+  },
+  "askKeyboard": {
+    "message": "$1が$2でキーボードショートカットを使おうとしています"
+  },
+  "askDialog": {
+    "message": "$2が$1に確認を求めています"
+  },
+  "pageSays": {
+    "message": "ページの表示：「$1」"
+  },
+  "allow": {
+    "message": "許可"
+  },
+  "allowOnce": {
+    "message": "一度だけ許可"
+  },
+  "deny": {
+    "message": "許可しない"
+  },
+  "timeLeft": {
+    "message": "残り$1秒。回答がなければ許可されません。"
+  },
+  "bots": {
+    "message": "ここで許可されたBot"
+  },
+  "forget": {
+    "message": "$1を削除"
+  }
+}

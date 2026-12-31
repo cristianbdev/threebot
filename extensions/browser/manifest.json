@@ -1,15 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "Threebot: My Browser",
-  "description": "Lets the Bots you choose work in this browser, in their own tab groups, while you watch.",
+  "name": "__MSG_name__",
+  "description": "__MSG_description__",
+  "default_locale": "en",
   "version": "0.0.1",
   "version_name": "0.0.1-dev",
   "minimum_chrome_version": "126",
-  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
+  "permissions": ["debugger", "tabs", "tabGroups", "sidePanel", "storage", "alarms"],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'; connect-src wss: ws://127.0.0.1:* ws://localhost:*"
   },
   "background": { "service_worker": "sw.js", "type": "module" },
-  "action": { "default_title": "Threebot: My Browser" },
-  "commands": { "stop-all": { "suggested_key": { "default": "Alt+Shift+X" }, "description": "Stop all Bots" } }
+  "side_panel": { "default_path": "panel.html" },
+  "action": { "default_title": "__MSG_name__", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "commands": { "stop-all": { "suggested_key": { "default": "Alt+Shift+X" }, "description": "__MSG_stopAll__" } }
 }

@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "Lets the Bots you choose work in this browser, in their own tab groups, while you watch."
+  },
+  "pairIntro": {
+    "message": "In Threebot, open Settings → Machines → My Browser → Pair a browser. Copy the address and the code here."
+  },
+  "address": {
+    "message": "Threebot address"
+  },
+  "code": {
+    "message": "Code"
+  },
+  "pair": {
+    "message": "Pair"
+  },
+  "errAddress": {
+    "message": "Use an https:// address, or http://127.0.0.1 or http://localhost on this computer."
+  },
+  "errCode": {
+    "message": "That code is wrong or no longer works. Get a new one in Threebot."
+  },
+  "errUnreachable": {
+    "message": "Couldn't reach Threebot at that address. Check that My Browser is on in Settings → Labs."
+  },
+  "online": {
+    "message": "Connected"
+  },
+  "connecting": {
+    "message": "Connecting…"
+  },
+  "offline": {
+    "message": "No connection. Trying again…"
+  },
+  "revoked": {
+    "message": "This browser was removed in Threebot. Pair it again to use it."
+  },
+  "outdated": {
+    "message": "This extension and your Threebot don't match. Install the extension of your Threebot's version."
+  },
+  "replaced": {
+    "message": "Another window or profile is connected as this browser."
+  },
+  "useHere": {
+    "message": "Use it here"
+  },
+  "unpair": {
+    "message": "Unpair"
+  },
+  "groups": {
+    "message": "Working now"
+  },
+  "noGroups": {
+    "message": "No Bot is using this browser."
+  },
+  "botControls": {
+    "message": "$1 has control"
+  },
+  "youControl": {
+    "message": "You have control"
+  },
+  "takeOver": {
+    "message": "Take over"
+  },
+  "handBack": {
+    "message": "Hand back"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "stopAll": {
+    "message": "Stop all Bots"
+  },
+  "addTab": {
+    "message": "Add this tab to $1's group"
+  },
+  "addTabNote": {
+    "message": "$1 will be able to read and use $2 with your sign-in."
+  },
+  "extraTabs": {
+    "message": "$1 can only use the first 20 tabs of the group."
+  },
+  "hidden": {
+    "message": "$1 can't work while the window is covered or minimized."
+  },
+  "show": {
+    "message": "Show window"
+  },
+  "iframeBlocked": {
+    "message": "Another extension added its own content to this page, so $1 can't use it. Do this step yourself, or turn that extension off for the site."
+  },
+  "askBot": {
+    "message": "Let $1 use this browser?"
+  },
+  "askBotDetail": {
+    "message": "It wants to open $1. It will work with your sign-ins, in its own tab group. You'll be asked this only once."
+  },
+  "askPay": {
+    "message": "$1 wants to pay or buy on $2"
+  },
+  "askDelete": {
+    "message": "$1 wants to delete something on $2"
+  },
+  "askPublish": {
+    "message": "$1 wants to publish on $2"
+  },
+  "askSend": {
+    "message": "$1 wants to send or accept something on $2"
+  },
+  "askShare": {
+    "message": "$1 wants to share something on $2"
+  },
+  "askSubmit": {
+    "message": "$1 wants to submit a form on $2"
+  },
+  "askUnnamed": {
+    "message": "$1 wants to press a button without a name on $2"
+  },
+  "askKeyboard": {
+    "message": "$1 wants to use a keyboard shortcut on $2"
+  },
+  "askDialog": {
+    "message": "$2 is asking $1 to confirm"
+  },
+  "pageSays": {
+    "message": "The page says: “$1”"
+  },
+  "allow": {
+    "message": "Allow"
+  },
+  "allowOnce": {
+    "message": "Allow once"
+  },
+  "deny": {
+    "message": "Don't allow"
+  },
+  "timeLeft": {
+    "message": "$1 s left. No answer means no."
+  },
+  "bots": {
+    "message": "Bots allowed here"
+  },
+  "forget": {
+    "message": "Remove $1"
+  }
+}

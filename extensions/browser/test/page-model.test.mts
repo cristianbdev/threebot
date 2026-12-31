@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeTarget, indexDom, isSensitive, judgeFrames, renderSnapshot, sensitiveNode, type AxNode, type RawDomNode, type RawFrameTree } from "../src/page-model.mts";
+import { describeTarget, labelsAround, indexDom, isSensitive, judgeFrames, renderSnapshot, sensitiveNode, type AxNode, type RawDomNode, type RawFrameTree } from "../src/page-model.mts";
 
 let ids = 0;
 const el = (nodeName: string, attributes: Record<string, string> = {}, children: RawDomNode[] = [], extra: Partial<RawDomNode> = {}): RawDomNode =>
@@ -116,4 +116,25 @@ test("what a click is for: the nearest control, its form and whether it is a rea
   for (const [kind, input] of [["checkbox", check], ["radio", radio], ["range", slider]] as const) {
     assert.equal(describeTarget(dom, input.backendNodeId, "https://site.example/").submits, true, kind);
   }
+});
+
+test("text that isn't a control is read with what is around it, up to a label's length", () => {
+  const place = el("#text", {}, [], { nodeValue: "Place" });
+  const go = el("#text", {}, [], { nodeValue: "go" });
+  const dom = indexDom(el("#document", {}, [el("P", {}, [
+    el("DIV", {}, [el("SPAN", {}, [place]), el("B", {}, [el("#text", {}, [], { nodeValue: "\n order" })])]),
+    el("SECTION", { "aria-label": "Share" }, [el("DIV", { "aria-label": "Pay now" }, [el("I", {}, [go])])]),
+    el("#text", {}, [], { nodeValue: "word ".repeat(40) }),
+  ])]), "f");
+  assert.ok(labelsAround(dom, place.backendNodeId).includes("Place order"));
+  assert.ok(labelsAround(dom, go.backendNodeId).includes("Pay now"));
+  assert.ok(!labelsAround(dom, go.backendNodeId).includes("Share"), "the name of a part of the page");
+  assert.ok(!labelsAround(dom, go.backendNodeId).some((label) => label.includes("word")));
+});
+
+test("a button inside an editor is a button, and so is what isn't editable in it", () => {
+  const button = el("BUTTON"), text = el("#text"), island = el("SPAN", { contenteditable: "false" });
+  const dom = indexDom(el("#document", {}, [el("DIV", { contenteditable: "" }, [button, text, island])]), "f");
+  const shape = (node: { backendNodeId: number }) => { const { control, editable } = describeTarget(dom, node.backendNodeId, "https://site.example/"); return [control, editable]; };
+  assert.deepEqual([shape(button), shape(text), shape(island)], [[true, false], [true, true], [false, false]]);
 });

@@ -119,6 +119,10 @@ export const GUIDE_SEO: Readonly<Record<string, { title: string; description: st
     title: "Sign In with Google via Cloudflare Access — Threebot Docs",
     description: "Put Threebot on your own domain behind Cloudflare Access and sign in with Google, with no password to type on your phone and a token check on every request.",
   },
+  "my-browser": {
+    title: "My Browser: Let Bots Use Your Own Browser — Threebot Docs",
+    description: "Pair Chrome or Brave with Threebot so your Bots can work with your own sign-ins: install the extension, choose Bots, approve risky steps, take over or stop.",
+  },
   sandbox: {
     title: "Bot Isolation & Sandboxing — Threebot Docs",
     description: "What a Bot can read on your machine, why THREEBOT_SANDBOX_MODE does nothing, and what does keep Bots away from your files.",
