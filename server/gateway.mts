@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, promises as fs, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -269,6 +269,8 @@ function requireLocalT3() {
 }
 
 let localIdentity: { id: string | null; at: number } | null = null;
+/** What T3 last called this machine. */
+let localLabel = hostname();
 const localDescriptor = async () => {
   if (remoteOnly) return null;
   if (checkProfileT3) return checkProfileT3();
@@ -368,6 +370,7 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     return id ?? lastKnownLocalEnvId;
   },
   configuredRoutes,
+  selfLabel: async () => (localLabel = (await localDescriptor().catch(() => null))?.label || localLabel),
   onJoined: async () => { await auth.reloadSessionSecret(); await vault.reload(); void secretMasker?.refresh().catch(() => {}); },
   beforeManifest: () => Promise.all([rooms.flushSnapshot(), projects.flushSnapshot()]),
   applyFile: async (rel, write) => {
@@ -1142,7 +1145,7 @@ const server = http.createServer(async (req, res) => {
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
-    if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file") {
+    if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file" || p === "/api/cluster/deletions") {
       if (await clusterPeerRoutes.handle(req, res, url)) return;
     }
     if ((p.startsWith("/api/") || p.startsWith("/t3/")) && !["GET", "HEAD"].includes(req.method!) && !checkOrigin(req)) {

@@ -40,6 +40,8 @@ export interface ClusterNodeSyncDeps {
   localEnvironmentId?: () => Promise<string | null | undefined>;
   /** Configured remote T3 routes so offline upgrade fallback never treats a paired remote host as local. */
   configuredRoutes?: () => Promise<Record<string, unknown>>;
+  /** What this machine is called on others. */
+  selfLabel?: () => Promise<string>;
 }
 
 type NodeRemoteAccess = { tailscale?: {
@@ -102,6 +104,7 @@ export function createGatewayNodeSync(deps: ClusterNodeSyncDeps) {
     onApplied: deps.onApplied,
     localEnvironmentId: deps.localEnvironmentId,
     configuredRoutes: deps.configuredRoutes,
+    selfLabel: deps.selfLabel,
   });
 
   function syncAfter<Args extends unknown[], Result>(change: (...args: Args) => Promise<Result>) {
