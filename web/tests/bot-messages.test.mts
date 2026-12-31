@@ -341,6 +341,45 @@ test('a later render of the same page file still hides that run\'s Library copy'
  const entries = buildEntries([page('first', 1, 'run-1', 'v1'), saved('copy-1', 2, 'run-1'), page('second', 3, 'run-2', 'v2'), saved('copy-2', 4, 'run-2')], ctx);
  assert.deepEqual(entries.filter(e => e.kind === 'page' || e.kind === 'file').map(e => e.id), ['first']);
 });
+
+test('html_render resolves flat, stringified, structuredContent, and MCP content envelopes without rendering error outputs', () => {
+ const payload = (attachmentId, title, height = 640, heights = [[375, 900], [1000, 640]]) => ({ htmlRender: { attachmentId, title, height, heights }, message: 'Shown above your reply.' });
+ const items = [
+  item({ id: 'flat', ordinal: 1, toolName: 'html_render', input: { path: '/a.html' }, output: payload('att-flat', 'Flat') }),
+  item({ id: 'json-str', ordinal: 2, toolName: 'mcp__t3-code__html_render', input: { path: '/b.html' }, output: JSON.stringify(payload('att-str', 'Stringified')) }),
+  item({
+   id: 'structured', ordinal: 3, toolName: 'mcp__t3-code__html_render', input: { path: '/c.html' },
+   output: { content: JSON.stringify(payload('att-structured', 'Structured', 2000)), _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'T3 Code' } }, structuredContent: payload('att-structured', 'Structured', 2000) },
+  }),
+  item({
+   id: 'content-blocks', ordinal: 4, toolName: 'mcp__t3-code__html_render', input: { path: '/d.html' },
+   output: { content: [{ type: 'text', text: JSON.stringify(payload('att-blocks', 'Blocks')) }] },
+  }),
+  item({
+   id: 'content-str', ordinal: 5, toolName: 'mcp__t3-code__html_render', input: { path: '/e.html' },
+   output: { content: JSON.stringify(payload('att-content-str', 'ContentString')) },
+  }),
+  item({
+   id: 'errored', ordinal: 6, toolName: 'mcp__t3-code__html_render', input: { path: '/f.html' },
+   output: { isError: true, structuredContent: payload('att-err', 'Errored') },
+  }),
+  item({
+   id: 'empty-id', ordinal: 7, toolName: 'mcp__t3-code__html_render', input: { path: '/g.html' },
+   output: { structuredContent: payload('', 'EmptyId') },
+  }),
+ ];
+ const pages = buildEntries(items, ctx).filter(e => e.kind === 'page');
+ assert.deepEqual(
+  pages.map(e => [e.id, e.attachmentId, e.title, e.height, e.heights.length]),
+  [
+   ['flat', 'att-flat', 'Flat', 640, 2],
+   ['json-str', 'att-str', 'Stringified', 640, 2],
+   ['structured', 'att-structured', 'Structured', 2000, 2],
+   ['content-blocks', 'att-blocks', 'Blocks', 640, 2],
+   ['content-str', 'att-content-str', 'ContentString', 640, 2],
+  ],
+ );
+});
 test('a side chat shows a message from its own main chat as a thread report',()=>{
  const incoming=item({type:'user_message',threadId:'side',senderThreadId:'a',createdBy:'agent',text:'From Alpha: Check this'});
  const outgoing=sent({id:'send',threadId:'side',ordinal:2,input:{threadId:'a',message:'Done'},output:{threadId:'a',messageId:'reply'}});

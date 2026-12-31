@@ -1,7 +1,7 @@
 import { automatedMessage, type AutomatedMessage } from "./automatedMessage";
 import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
 import type { Bot, ModelSelection, Run, RuntimeRequest, ScheduledTask, TurnItem } from "./types";
-import { botDelivery, isExchangePeer, selfSent, sendsToSelf, shortToolName } from "./botMessages";
+import { botDelivery, isExchangePeer, resultObject, selfSent, sendsToSelf, shortToolName } from "./botMessages";
 import { findRequest, questionAnswerMessageId, requestStatus } from "./runtimeRequests";
 import { parseReply, type ReplyQuote } from "./reply";
 import { startsDay } from "./messageTime";
@@ -521,8 +521,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           }
           break;
         }
-        if (name.endsWith("html_render") && i.status === "completed" && pageOf(i)) {
-          const page = pageOf(i)!;
+        const page = name.endsWith("html_render") && i.status === "completed" ? pageOf(i) : null;
+        if (page) {
           if (i.runId) pageRuns.add(i.runId);
           // One spelling per file, so a re-render replaces its card; Windows paths match case-insensitively.
           const path = (typeof input?.path === "string" && canonicalHostPath(input.path)) || undefined;
@@ -634,16 +634,11 @@ function outputText(i: TurnItem): string {
 
 /** html_render stores the page as an attachment and reports its height at several widths. */
 function pageOf(i: TurnItem): { attachmentId: string; title?: string; height?: number; heights?: [number, number][] } | null {
-  let out = i.output;
-  if (typeof out === "string") {
-    try {
-      out = JSON.parse(out);
-    } catch {
-      return null;
-    }
-  }
-  const page = out?.htmlRender;
-  return page && typeof page.attachmentId === "string" ? page : null;
+  const out = resultObject(i.output);
+  const page = out?.htmlRender as { attachmentId?: unknown; title?: unknown; height?: unknown; heights?: unknown } | undefined;
+  return page && typeof page === "object" && typeof page.attachmentId === "string" && page.attachmentId.length > 0
+    ? (page as { attachmentId: string; title?: string; height?: number; heights?: [number, number][] })
+    : null;
 }
 
 /** Extract an MCP App interactive widget payload from a native MCP App item or an MCP tool call result. */
