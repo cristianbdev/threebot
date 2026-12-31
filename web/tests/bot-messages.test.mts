@@ -323,23 +323,39 @@ test('phone history can restore Work independently of the selected Bot', () => {
 });
 
 
-test('file-backed page revisions share the first card identity, while inline pages remain distinct', () => {
+test('file-backed page revisions within a turn share the first card identity, while inline pages remain distinct', () => {
  const page = (id, ordinal, path, attachmentId) => item({ id, ordinal, toolName: 'html_render', input: path ? { path } : { html: '<p>inline</p>' }, output: { htmlRender: { attachmentId, title: 'Same title', height: 480 } } });
  const entries = buildEntries([page('first', 1, '/report.html', 'v1'), page('inline', 2, null, 'i1'), page('other', 3, '/other.html', 'o1'), page('second', 4, '/report.html', 'v2')], ctx).filter(e => e.kind === 'page');
  assert.deepEqual(entries.map(e => [e.id, e.attachmentId]), [['first', 'v2'], ['inline', 'i1'], ['other', 'o1']]);
 });
 
-test('a Windows page file re-rendered with other slashes or drive case replaces its card in place', () => {
+test('a Windows page file re-rendered within a turn with other slashes or drive case replaces its card in place', () => {
  const page = (id, ordinal, path, attachmentId) => item({ id, ordinal, toolName: 'html_render', input: { path }, output: { htmlRender: { attachmentId, title: 'Report', height: 480 } } });
  const entries = buildEntries([page('first', 1, 'C:\\Users\\me\\bot\\report.html', 'v1'), page('other', 2, 'C:\\Users\\me\\bot\\other.html', 'o1'), page('second', 3, 'c:/users/me/bot/Report.html', 'v2'), page('third', 4, 'C:/Users/me/bot/./report.html', 'v3'), page('drive', 5, 'D:\\Users\\me\\bot\\report.html', 'd1')], ctx).filter(e => e.kind === 'page');
  assert.deepEqual(entries.map(e => [e.id, e.attachmentId, e.artifactPath]), [['first', 'v3', 'C:\\Users\\me\\bot\\report.html'], ['other', 'o1', 'C:\\Users\\me\\bot\\other.html'], ['drive', 'd1', 'D:\\Users\\me\\bot\\report.html']]);
 });
 
-test('a later render of the same page file still hides that run\'s Library copy', () => {
+test('a later render of the same page file gets its own turn card and still hides that run\'s Library copy', () => {
  const page = (id, ordinal, runId, attachmentId) => item({ id, ordinal, runId, toolName: 'html_render', input: { path: '/report.html' }, output: { htmlRender: { attachmentId, title: 'Report', height: 480 } } });
  const saved = (id, ordinal, runId) => item({ id, ordinal, runId, type: 'file_change', fileName: `${bot.workspaceRoot}/library/report.html` });
  const entries = buildEntries([page('first', 1, 'run-1', 'v1'), saved('copy-1', 2, 'run-1'), page('second', 3, 'run-2', 'v2'), saved('copy-2', 4, 'run-2')], ctx);
- assert.deepEqual(entries.filter(e => e.kind === 'page' || e.kind === 'file').map(e => e.id), ['first']);
+ assert.deepEqual(entries.filter(e => e.kind === 'page' || e.kind === 'file').map(e => [e.id, e.attachmentId, e.newer]), [['first', 'v1', 'v2'], ['second', 'v2', undefined]]);
+});
+
+test('re-rendering the same page across turns or after a steer creates a card per turn and links older cards via newer', () => {
+ const page = (id, ordinal, runId, att, path = '/plan.html') => item({ id, ordinal, runId, toolName: 'html_render', input: { path }, output: { htmlRender: { attachmentId: att, title: 'Plan', height: 480 } } });
+ const user = (id, ordinal, runId) => item({ id, ordinal, runId, type: 'user_message', text: id, createdBy: 'user' });
+ const entries = buildEntries([user('u1', 1, 'r1'), page('a', 2, 'r1', 'v1'), page('a2', 3, 'r1', 'v2'), user('steer', 4, 'r1'), page('b', 5, 'r1', 'v3'), user('u2', 6, 'r2'), page('c', 7, 'r2', 'v4')], ctx).filter(e => e.kind === 'page' || e.kind === 'user');
+ assert.deepEqual(entries.map(e => [e.id, e.attachmentId, e.newer]), [['u1', undefined, undefined], ['a', 'v2', 'v4'], ['steer', undefined, undefined], ['b', 'v3', 'v4'], ['u2', undefined, undefined], ['c', 'v4', undefined]]);
+
+ // Windows paths with different slash styles or casing still link newer across turns.
+ const win = buildEntries([page('w1', 1, 'r1', 'wv1', 'C:\\Users\\me\\bot\\plan.html'), page('w2', 2, 'r2', 'wv2', 'c:/users/me/bot/Plan.html')], ctx).filter(e => e.kind === 'page');
+ assert.deepEqual(win.map(e => [e.id, e.attachmentId, e.newer]), [['w1', 'wv1', 'wv2'], ['w2', 'wv2', undefined]]);
+
+ // Prepending older history keeps the newer turn card's id and attachment intact.
+ const recentOnly = buildEntries([user('u2', 10, 'r2'), page('c', 11, 'r2', 'v4')], ctx).filter(e => e.kind === 'page');
+ const withHistory = buildEntries([user('u1', 1, 'r1'), page('a', 2, 'r1', 'v1'), user('u2', 10, 'r2'), page('c', 11, 'r2', 'v4')], ctx).filter(e => e.kind === 'page');
+ assert.deepEqual(withHistory.at(-1), recentOnly[0]);
 });
 
 test('html_render resolves flat, stringified, structuredContent, and MCP content envelopes without rendering error outputs', () => {

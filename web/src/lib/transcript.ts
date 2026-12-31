@@ -38,7 +38,7 @@ export type Entry =
   | { kind: "plan"; id: string; item: TurnItem }
   | { kind: "file"; id: string; path: string; item: TurnItem }
   | { kind: "image"; id: string; item: TurnItem; index: number }
-  | { kind: "page"; id: string; attachmentId: string; artifactPath?: string; title: string; heights: [number, number][]; height: number }
+  | { kind: "page"; id: string; attachmentId: string; artifactPath?: string; title: string; heights: [number, number][]; height: number; /** A later turn rendered this file again: its attachment. */ newer?: string }
   | { kind: "mcp-app"; id: string; server: string; html?: string; resourceUri?: string; title: string; height?: number }
   | { kind: "workflow"; id: string; workflow: WorkflowView }
   | { kind: "error"; id: string; message: string; detail?: string; link?: { href: string; label: string } }
@@ -202,7 +202,10 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const unknownSeen = new Set<string>();
   // The checklists and pages now in `out`, so a later one finds the row it replaces without reading every row.
   const checklists: Extract<Entry, { kind: "plan" }>[] = [];
-  const pages = new Map<string, Entry>();
+  const pages: Extract<Entry, { kind: "page" }>[] = [];
+  // This turn's page per file: a turn ends at the next user message or run.
+  const turnPages = new Map<string, Extract<Entry, { kind: "page" }>>();
+  let turnRun: string | null = null;
   let peerIds = new Set<string>();
   // The machine the shown thread runs on, by its canonical id when known.
   const senderEnvironmentId = ctx.environmentId ?? ctx.localEnvironmentId ?? null;
@@ -266,6 +269,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   for (const i of sorted) {
     switch (i.type) {
       case "user_message": {
+        turnPages.clear();
         if (answeredMessages.has(i.messageId)) break;
         // T3 Code's own `/compact` before the prompt cache expires: its compaction item marks it.
         if (typeof i.idleCompaction === "string") break;
@@ -524,14 +528,20 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         const page = name.endsWith("html_render") && i.status === "completed" ? pageOf(i) : null;
         if (page) {
           if (i.runId) pageRuns.add(i.runId);
-          // One spelling per file, so a re-render replaces its card; Windows paths match case-insensitively.
+          // One card per file within a turn (Windows paths match case-insensitively); later turns get their own card.
           const path = (typeof input?.path === "string" && canonicalHostPath(input.path)) || undefined;
           const key = path && hostPathKey(path);
-          const shown = key ? pages.get(key) : undefined;
-          const previous = shown ? out.lastIndexOf(shown) : -1;
-          const card: Extract<Entry, { kind: "page" }> = { kind: "page", id: previous >= 0 ? out[previous].id : i.id, attachmentId: page.attachmentId, artifactPath: path, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 };
-          if (previous >= 0) out[previous] = card; else out.push(card);
-          if (key) pages.set(key, card);
+          if ((i.runId ?? null) !== turnRun) turnPages.clear();
+          turnRun = i.runId ?? null;
+          const fields = { attachmentId: page.attachmentId, artifactPath: path, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 };
+          const shown = key ? turnPages.get(key) : undefined;
+          if (shown) Object.assign(shown, fields);
+          else {
+            const card: Extract<Entry, { kind: "page" }> = { kind: "page", id: i.id, ...fields };
+            out.push(card);
+            pages.push(card);
+            if (key) turnPages.set(key, card);
+          }
           break;
         }
         if (i.status === "completed") {
@@ -574,6 +584,15 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
     }
+  }
+  const newest = new Map<string, string>();
+  for (let k = pages.length - 1; k >= 0; k--) {
+    const page = pages[k];
+    if (!page.artifactPath) continue;
+    const key = hostPathKey(page.artifactPath);
+    const latest = newest.get(key);
+    if (!latest) newest.set(key, page.attachmentId);
+    else if (latest !== page.attachmentId) page.newer = latest;
   }
   // A run that showed a page inline doesn't also need a card for the copy it saved to the Library.
   // Also drop earlier-turn todo_list checklists once a newer user message started a subsequent turn.

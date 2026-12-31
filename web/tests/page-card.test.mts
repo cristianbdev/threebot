@@ -343,3 +343,45 @@ test('the sheet a docked page becomes closes on Escape', async () => {
   assert.ok(!document.querySelector('[role=dialog]'));
   assert.ok(!host.querySelector('aside'));
 });
+
+test('a later turn card offers its version to the viewer and dock open on the earlier one', async () => {
+  const old = { ...entry, id: 'old', attachmentId: 'p-v1', artifactPath: '/plan.html' };
+  const next = { ...entry, id: 'next', attachmentId: 'p-v2', artifactPath: '/plan.html' };
+  const show = (...cards) => settle(() => root.render(h(ArtifactHost, { narrow: false, threadId: 'x' }, cards.map(c => h(PageCard, { key: c.id, entry: c, threadId: 'x', onAsk: async () => {} })))));
+  response = () => new Response('<p>Plan one</p>');
+  await show(old);
+  await openDock();
+  const frame = host.querySelector('aside iframe');
+  response = () => new Response('<p>Plan two</p>');
+  await show({ ...old, newer: 'p-v2' }, next);
+  assert.match(frame.srcdoc, /Plan one/);
+  assert.match(host.querySelector('.page-card iframe').srcdoc, /Plan one/, 'the earlier card keeps its snapshot');
+  await click(host.querySelector('.preview-update'));
+  assert.match(host.querySelector('aside iframe').srcdoc, /Plan two/);
+  await click(host.querySelector('[aria-label="Close preview"]'));
+  await click(openButton());
+  await settle(() => {});
+  const dialog = document.querySelector('dialog');
+  assert.match(dialog.querySelector('iframe').srcdoc, /Plan one/);
+  assert.match(dialog.querySelector('.page-viewer-update').textContent, /Update available/);
+  await click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'Reload'));
+  assert.match(dialog.querySelector('iframe').srcdoc, /Plan two/);
+});
+
+test('an older turn card that finishes loading late never offers its stale snapshot to a docked newer version', async () => {
+  let resolveOld;
+  const oldPending = new Promise(done => { resolveOld = done; });
+  rpc = async (_tag, payload) => ({ relativeUrl: `/assets/${payload.resource.attachmentId}` });
+  response = url => url.endsWith('/p-v1') ? oldPending : new Response('<p>Plan two</p>');
+  const old = { ...entry, id: 'old', attachmentId: 'p-v1', artifactPath: '/plan.html', newer: 'p-v2' };
+  const next = { ...entry, id: 'next', attachmentId: 'p-v2', artifactPath: '/plan.html' };
+  await settle(() => root.render(h(ArtifactHost, { narrow: false, threadId: 'late' }, [
+    h(PageCard, { key: old.id, entry: old, threadId: 'late' }),
+    h(PageCard, { key: next.id, entry: next, threadId: 'late' }),
+  ])));
+  await click(host.querySelector('.page-card-dock'));
+  assert.match(host.querySelector('aside iframe').srcdoc, /Plan two/);
+  await settle(() => resolveOld(new Response('<p>Plan one</p>')));
+  assert.equal(host.querySelector('.preview-update'), null, 'stale card must not trigger an update chip on the dock');
+  assert.match(host.querySelector('aside iframe').srcdoc, /Plan two/);
+});
