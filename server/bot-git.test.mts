@@ -6,6 +6,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { botSecretsIgnored, commitBotState, ensureBotGitRepo, hasCommits, isGitRepo } from "./bot-git.mts";
 
+test("a sandbox that cannot inspect parent repos disables secret files without interrupting setup", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "bot-git-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const result = execFileSync(process.execPath, [
+    "--permission", `--allow-fs-read=${dir}`, `--allow-fs-read=${import.meta.dirname}`,
+    `--allow-fs-read=${path.resolve(import.meta.dirname, "../shared")}`,
+    "--input-type=module", "-e",
+    `import { botSecretsIgnored } from ${JSON.stringify(new URL("./bot-git.mts", import.meta.url).href)};
+     console.log(await botSecretsIgnored(process.argv[1]));`, dir,
+  ], { encoding: "utf8" });
+  assert.equal(result.trim(), "false");
+});
+
 test("pending Vault files stay out of initial commits, checkpoints and handoffs on new and existing Bots", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "bot-git-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -79,8 +79,9 @@ export async function ensureBotGitIgnore(dir: string) {
 // A nested ignore file or a later negation can undo a rule. Even a working rule
 // cannot protect a file already in the index.
 export async function botSecretsIgnored(dir: string): Promise<boolean> {
-  if (!await hasGitMarker(dir)) return true;
   try {
+    // A sandbox may allow the Bot folder but deny the search for a parent repo.
+    if (!await hasGitMarker(dir)) return true;
     await git(dir, ["check-ignore", "-q", "--", `${BOT_SECRETS_DIR}/`]);
     return !await git(dir, ["ls-files", "--", BOT_SECRETS_DIR]);
   } catch {
