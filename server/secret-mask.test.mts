@@ -305,3 +305,64 @@ test("server secret masker collects env, Vault, and token files and supports sin
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("long text full of secrets is masked in one read, not one per secret", () => {
+  const count = 20_000;
+  const at = performance.now();
+  const masked = maskText("AKIAIOSFODNN7EXAMPLE ".repeat(count));
+  const took = performance.now() - at;
+  assert.equal(masked.match(/AKIA/g), null);
+  assert.equal(masked.trim().split(" ").length, count);
+  // About 20 ms here. Searching the text again for every secret took 17 seconds.
+  assert.ok(took < 3_000, `took ${Math.round(took)} ms`);
+});
+
+test("a sticky custom pattern still masks after it misses once", () => {
+  const patterns = [{ name: "a", pattern: /AAAA/ }, { name: "token", pattern: /tok_[0-9]{4}/y }];
+  assert.equal(maskText("AAAAtok_1234 end", { patterns }), "[REDACTED][REDACTED] end");
+});
+
+test("a custom pattern that can match nothing still masks after it does", () => {
+  const patterns = [{ name: "a", pattern: /AAAA/ }, { name: "token", pattern: /(?:tok_[0-9]{4})?/ }];
+  assert.equal(maskText("AAAAtok_1234 end", { patterns }), "[REDACTED][REDACTED] end");
+});
+
+test("a secret added or removed while masking counts for the rest of the text", () => {
+  const text = "first-secret then second-secret";
+  const adding = createSecretMasker({
+    secrets: ["first-secret"],
+    patterns: false,
+    formatMask: () => {
+      adding.addSecret("second-secret");
+      return "[X]";
+    },
+  });
+  assert.equal(adding.maskText(text), "[X] then [X]");
+
+  const removing = createSecretMasker({
+    secrets: ["first-secret", "second-secret"],
+    patterns: false,
+    formatMask: () => {
+      removing.removeSecret("second-secret");
+      return "[X]";
+    },
+  });
+  assert.equal(removing.maskText(text), "[X] then second-secret");
+});
+
+test("a mask that pushes to its own stream doesn't reuse matches from the old text", () => {
+  let first = true;
+  const masker = createSecretMasker({
+    patterns: [{ name: "secret", pattern: /secret-(?:one|two)/ }],
+    formatMask: () => {
+      if (first) {
+        first = false;
+        stream.push("asecret-two");
+      }
+      return "[X]";
+    },
+  });
+  const stream = masker.createStreamMasker();
+  assert.equal(stream.push("secret-onesecret-one"), "[X]");
+  assert.equal(stream.flush(), "o");
+});

@@ -1,6 +1,6 @@
 import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech";
-import type { AdoptableProject, Bot, GithubFeedbackMode, Machine, ModelSelection, PeerDiagnostic, Settings, ThreadMeta, ThreadPreview } from "./types";
 import type { ClusterState } from "./remoteSetup";
+import type { AdoptableProject, Bot, GithubFeedbackMode, Machine, ModelSelection, PeerDiagnostic, Settings, SettingsPatch, ThreadMeta, ThreadPreview } from "./types";
 import type { FeedbackClientContext, FeedbackRuntimeContext } from "../../../shared/feedback-context.mts";
 import { isPeerDiagnostic } from "../../../shared/peer-diagnostics.mts";
 
@@ -311,7 +311,7 @@ export const api = {
   dismissFeedback: (id: string, input: { disableForever?: boolean } = {}) =>
     req<{ proposal: FeedbackProposal; mode: GithubFeedbackMode }>(`/api/feedback/${encodeURIComponent(id)}/dismiss`, { method: "POST", body: JSON.stringify(input) }),
   settings: (signal?: AbortSignal) => req<Settings>("/api/settings", { signal }),
-  saveSettings: (patch: Partial<Settings>) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  saveSettings: (patch: SettingsPatch) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
   saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
   bots: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bots", { signal }).then((r) => r.bots),
@@ -372,3 +372,13 @@ export { req as apiRequest };
 export async function signOutTarget() {
   try { return (await api.config()).accessLogout ? "/cdn-cgi/access/logout" : "/"; } catch { return "/"; }
 }
+
+/** A saved "Always", as Settings lists it. `paused` means something in Always Ask stops it. */
+export type SavedApprovalRule = { id: string; bot: string; command: string; cwd: string; reason: string; paused: boolean };
+export const approvalRules = {
+  list: async () => (await req<{ rules: SavedApprovalRule[] }>("/api/approval-rules")).rules,
+  /** The gateway builds the rule from T3's own copy of the request; the text is what the person was shown. */
+  save: (card: { threadId: string; requestId: string; prompt: string; reason?: string }) => req<{ ok: true }>("/api/approval-rules", { method: "POST", body: JSON.stringify(card) }),
+  remove: (id: string) => req<{ ok: true }>(`/api/approval-rules/${id}`, { method: "DELETE" }),
+  alwaysAsk: (line: string) => req<Settings>("/api/settings/always-ask", { method: "POST", body: JSON.stringify({ line }) }),
+};

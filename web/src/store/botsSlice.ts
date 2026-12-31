@@ -10,7 +10,7 @@ import { loadRoutineAlerts } from "../lib/routineAlerts";
 import { loadToolActivity } from "../lib/toolActivity";
 import { keepTasksOf, mergeTasks } from "../lib/remoteTasks";
 import { dispatchThread, environmentT3, t3, threadClient, threadTarget, uuid, type StreamHandle } from "../lib/t3";
-import type { Bot, Machine, ModelSelection, ProjectShell, ScheduledTask, Settings, ThreadPreview, ThreadShell } from "../lib/types";
+import type { Bot, Machine, ModelSelection, ProjectShell, ScheduledTask, Settings, SettingsPatch, ThreadPreview, ThreadShell } from "../lib/types";
 import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, type BotStatus, type State } from "./context";
 import { signedOut } from "./authSlice";
 import { forgetThreadCopy } from "./threadsSlice";
@@ -664,7 +664,7 @@ function queueSettingsSave<T>(operation: () => Promise<T>) {
   return result;
 }
 
-export function saveSettings(patch: Partial<Settings>) {
+export function saveSettings(patch: SettingsPatch) {
   return queueSettingsSave(() => persistSettings(patch));
 }
 
@@ -683,7 +683,7 @@ export function ensureBotSection(name: string) {
   });
 }
 
-async function persistSettings(patch: Partial<Settings>) {
+async function persistSettings(patch: SettingsPatch) {
   if (patch.showToolActivity === true) void loadToolActivity().catch(() => {});
   let next: Settings;
   const executorBefore = get().settings?.beta?.executor === true;

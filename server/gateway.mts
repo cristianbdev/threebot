@@ -57,6 +57,7 @@ import { createProjects } from "./projects.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { startProvisioner } from "./provisioner.mts";
 import { apnsConfigFromEnv, createApnsClient } from "./apns.mts";
+import { approvalSettings, createAutoApprover } from "./auto-approve.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
 import { channelFor, currentVersion, installedRuntime } from "./release.mts";
 import { listRemoteAdoptableProjects, takenProjects } from "./remote-bots.mts";
@@ -396,6 +397,11 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
   // Uses `rosterBots()` (read-only load without mutating `reconcile()`) so individual `PUT /api/cluster/file`
   // deliveries of `bot.json` + `main-bot.json` cannot prematurely unhide a demoted main bot between requests.
   onApplied: async (paths) => {
+    // Another machine's Always Ask. An unreadable one makes every rule ask by itself.
+    if (paths.includes(".botapp/settings.json")) {
+      await settingsStore.getSettings().then(({ rules }) => botWorkspace.policyStore.pauseApprovalRules(rules.alwaysAsk))
+        .catch((error) => console.error("[approval-rules]", (error as Error).message));
+    }
     const botMetaChanged = paths.some((rel) => rel === ".botapp/main-bot.json" || rel.endsWith("/.bot/bot.json"));
     if (botMetaChanged) botWorkspace.mainBots.invalidate();
     const shouldEmitBots = botMetaChanged || paths.some((rel) =>
@@ -1006,6 +1012,16 @@ const settleBots = () => {
   settling = true;
   void botEnvs.settleBotThreads().catch((error) => console.error("[settle]", (error as Error).message ?? error)).finally(() => { settling = false; });
 };
+// "Always" on an approval card, enforced on the pending request it covers (#597).
+const autoApprover = createAutoApprover({
+  streams: localStreams, rpc: t3rpc, bots: botWorkspace.listBots, audit: recordAudit, maskText: secretMasker.maskText,
+  policy: (slug) => ({
+    ...approvalSettings(readFileSync(settingsStore.settingsPath, "utf8")),
+    instance: botWorkspace.openTasksInstanceId(slug),
+    rules: botWorkspace.policyStore.readApprovalRules().get(slug) ?? [],
+  }),
+  updateRules: botWorkspace.policyStore.updateApprovalRules,
+});
 const settingsRoutes = createSettingsRoutes({
   settingsStore, auth, botsRoot: cfg.botsRoot, remoteOnly,
   hasLocalToken: () => Boolean(localToken),
@@ -1013,13 +1029,14 @@ const settingsRoutes = createSettingsRoutes({
   executorConfigured: Boolean(executorConfig.profile),
   watchdogNotices: monitors.watchdogNotices, db, recordAudit, devServers, telemetry: monitors.telemetry,
   usagePass: monitors.usagePass, t3rpc, withTimeout, siteIcons, threadPreviews, threadMeta, secretMasker,
-  onProjectsDisabled: () => projectRoutes.closeStreams(), onSettleBotsEnabled: settleBots,
+  onProjectsDisabled: () => projectRoutes.closeStreams(), onMyBrowserDisabled: () => browserBridge.cutOff(), onSettleBotsEnabled: settleBots,
   onProfilesToggled: () => profileRoutes.syncProfileGateways(),
   onGithubFeedbackChanged: (mode) => {
     if (mode === "off") db.dismissAllPendingFeedback();
     events.emit("feedback", { action: "mode", mode });
   },
   onAgentsMdChanged: botWorkspace.refreshAllAgentsMd,
+  approvalRules: { policyStore: botWorkspace.policyStore, instanceOf: botWorkspace.openTasksInstanceId, saveFromCard: autoApprover.saveFromCard },
   isHttps, send, readBody, requireJson,
 });
 
@@ -1060,11 +1077,11 @@ function activateLocalT3(nextToken: string) {
   settingsRoutes.clearUsageAccounts();
   secretMasker.addSecret(trimmed);
   if (!remoteOnly) { provisioner?.stop(); provisioner = createLocalProvisioner(); }
-  if (!remoteOnly && !pushNotifierStarted) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); }
+  if (!remoteOnly && !pushNotifierStarted) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); autoApprover.start(); }
   events.emit("machines", { action: "connected" });
   void monitors.scanWatchdog();
 }
-if (!remoteOnly && localToken) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); }
+if (!remoteOnly && localToken) { pushNotifierStarted = true; pushNotifier.start(); modelFailover.start(); autoApprover.start(); }
 const setupRoutes = createSetupRoutes({
   t3Url: cfg.t3Url, tokenFile: setupTokenFile, hasLocalToken: () => Boolean(localToken), localToken: () => localToken,
   remoteOnly, secondaryProfile, isLocalRequest: (req) => isLocalProfileRequest(req, profileId, cfg.port),
@@ -1242,6 +1259,7 @@ function stopGateway() {
   for (const socket of auth.upgraded) socket.destroy();
   pushNotifier.stop();
   modelFailover.stop();
+  autoApprover.stop();
   routineHistoryRoutes.close();
   localStreams.close();
   monitors.stopTimers();

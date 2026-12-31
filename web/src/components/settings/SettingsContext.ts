@@ -2,9 +2,9 @@ import { createContext, useState } from "react";
 import { api, signOutTarget } from "../../lib/api";
 import { forgetDeviceCopy, toast } from "../../store";
 import { useT } from "../../i18n";
-import type { Settings } from "../../lib/types";
+import type { SettingsPatch } from "../../lib/types";
 
-export type SaveSettings = (patch: Partial<Settings>) => Promise<boolean>;
+export type SaveSettings = (patch: SettingsPatch) => Promise<boolean>;
 
 export const SettingsSave = createContext<SaveSettings>(async () => false);
 
@@ -44,5 +44,5 @@ export const PANE_KEYWORDS: Record<string, string> = {
   notifications: "push alerts browser device bell test",
   access: "remote tailscale cloudflare tunnel qr mobile phone url",
   updates: "version release notes channel nightly stable check update",
-  beta: "labs experimental projects board settle threads profiles",
+  beta: "labs experimental projects board settle threads profiles my browser extension chrome brave",
 };

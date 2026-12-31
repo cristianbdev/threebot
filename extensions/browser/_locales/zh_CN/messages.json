@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "让你选择的 Bot 在此浏览器中工作：它们使用自己的标签页分组，你随时可见。"
+  },
+  "pairIntro": {
+    "message": "在 Threebot 中打开“设置 → 机器 → My Browser → 配对浏览器”，把地址和代码填到这里。"
+  },
+  "address": {
+    "message": "Threebot 地址"
+  },
+  "code": {
+    "message": "代码"
+  },
+  "pair": {
+    "message": "配对"
+  },
+  "errAddress": {
+    "message": "请使用 https:// 地址，或本机的 http://127.0.0.1 或 http://localhost。"
+  },
+  "errCode": {
+    "message": "代码错误或已失效。请在 Threebot 中获取新代码。"
+  },
+  "errUnreachable": {
+    "message": "无法连接到该地址的 Threebot。请确认已在“设置 → 实验室”中开启 My Browser。"
+  },
+  "online": {
+    "message": "已连接"
+  },
+  "connecting": {
+    "message": "正在连接…"
+  },
+  "offline": {
+    "message": "无连接。正在重试…"
+  },
+  "revoked": {
+    "message": "此浏览器已在 Threebot 中移除。要继续使用，请重新配对。"
+  },
+  "outdated": {
+    "message": "此扩展程序与你的 Threebot 不匹配。请安装与 Threebot 版本对应的扩展程序。"
+  },
+  "replaced": {
+    "message": "另一个窗口或个人资料正以此浏览器的身份连接。"
+  },
+  "useHere": {
+    "message": "在此使用"
+  },
+  "unpair": {
+    "message": "取消配对"
+  },
+  "groups": {
+    "message": "正在工作"
+  },
+  "noGroups": {
+    "message": "没有 Bot 正在使用此浏览器。"
+  },
+  "botControls": {
+    "message": "$1 正在控制"
+  },
+  "youControl": {
+    "message": "由你控制"
+  },
+  "takeOver": {
+    "message": "接管"
+  },
+  "handBack": {
+    "message": "交还"
+  },
+  "stop": {
+    "message": "停止"
+  },
+  "stopAll": {
+    "message": "停止所有 Bot"
+  },
+  "addTab": {
+    "message": "将此标签页添加到 $1 的分组"
+  },
+  "addTabNote": {
+    "message": "$1 将能以你的登录身份读取和使用 $2。"
+  },
+  "extraTabs": {
+    "message": "$1 只能使用分组中的前 20 个标签页。"
+  },
+  "hidden": {
+    "message": "窗口被遮挡或最小化时，$1 无法工作。"
+  },
+  "show": {
+    "message": "显示窗口"
+  },
+  "iframeBlocked": {
+    "message": "另一个扩展程序在此页面中添加了自己的内容，因此 $1 无法使用该页面。请自行完成这一步，或在该网站上关闭那个扩展程序。"
+  },
+  "askBot": {
+    "message": "允许 $1 使用此浏览器吗？"
+  },
+  "askBotDetail": {
+    "message": "它想打开 $1。它将使用你已登录的账号，在自己的标签页分组中工作。只会询问你这一次。"
+  },
+  "askPay": {
+    "message": "$1 想在 $2 上付款或购买"
+  },
+  "askDelete": {
+    "message": "$1 想在 $2 上删除内容"
+  },
+  "askPublish": {
+    "message": "$1 想在 $2 上发布内容"
+  },
+  "askSend": {
+    "message": "$1 想在 $2 上发送或接受内容"
+  },
+  "askShare": {
+    "message": "$1 想在 $2 上分享内容"
+  },
+  "askSubmit": {
+    "message": "$1 想在 $2 上提交表单"
+  },
+  "askUnnamed": {
+    "message": "$1 想在 $2 上点击一个没有名称的按钮"
+  },
+  "askKeyboard": {
+    "message": "$1 想在 $2 上使用键盘快捷键"
+  },
+  "askDialog": {
+    "message": "$2 要求 $1 确认"
+  },
+  "pageSays": {
+    "message": "页面提示：“$1”"
+  },
+  "allow": {
+    "message": "允许"
+  },
+  "allowOnce": {
+    "message": "仅允许一次"
+  },
+  "deny": {
+    "message": "不允许"
+  },
+  "timeLeft": {
+    "message": "剩余 $1 秒。不回应即视为拒绝。"
+  },
+  "bots": {
+    "message": "此处允许的 Bot"
+  },
+  "forget": {
+    "message": "移除 $1"
+  }
+}

@@ -125,7 +125,7 @@ The `bot` server exposes:
 
 ## `my-browser` server (Labs)
 
-A Bot allowed to use one of the user's own browsers ([My Browser](architecture.md#my-browser-labs); **the extension isn't published yet**) gets a second server, `my-browser` (`POST /mcp/browser`, loopback-only, forwarding headers refused). It needs the Bot's own bearer: the shared one gets 403. While Labs is off the route answers 404.
+A Bot allowed to use one of the user's own browsers ([My Browser](my-browser.md); [how it works](architecture.md#my-browser-labs)) gets a second server, `my-browser` (`POST /mcp/browser`, loopback-only, forwarding headers refused). It needs the Bot's own bearer: the shared one gets 403. While Labs is off the route answers 404.
 
 | Tool | Does |
 |---|---|

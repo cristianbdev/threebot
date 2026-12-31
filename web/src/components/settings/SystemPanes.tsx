@@ -392,11 +392,14 @@ const BETA_FEATURES = [
   { key: "projects", title: "Projects board", desc: "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots." },
   { key: "settleBotThreads", title: "Settle Bot threads in T3 Code", desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual. Threebot still shows every Bot." },
   { key: "profiles", title: "User profiles", desc: "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault and its own T3 Code environment. Adds a profile switcher to the sidebar. Profiles open only on this device." },
+  // Its name is the feature's, in every language.
+  { key: "myBrowser", title: "My Browser", desc: "" },
 ] as const;
 /** The other profiles answer at <id>.threebot.localhost; only the default profile turns profiles on or off. */
 const onOtherProfile = () => location.hostname.endsWith(".threebot.localhost");
 
 export function BetaPane({ s }: { s: Settings }) {
+  const t = useT();
   const save = useContext(SettingsSave);
   const beta: Settings["beta"] = s.beta ?? { projects: false };
   return (
@@ -404,7 +407,7 @@ export function BetaPane({ s }: { s: Settings }) {
       <p className="mb-4 text-[13px] text-muted">Features that are still taking shape. Switching one off hides it from you and your Bots; nothing is deleted.</p>
       <Group>
         {BETA_FEATURES.filter((f) => f.key !== "profiles" || !onOtherProfile()).map((f) => (
-          <Row key={f.key} title={<span className="inline-flex items-center gap-2">{f.title}<span className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">Labs</span></span>} desc={f.desc}>
+          <Row key={f.key} title={<span className="inline-flex items-center gap-2">{f.title}<span className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">Labs</span></span>} desc={f.key === "myBrowser" ? t("settings.myBrowser.labsDesc") : f.desc}>
             <Switch checked={beta[f.key] === true} onChange={(v) => save({ beta: { ...beta, [f.key]: v } })} label={f.title} />
           </Row>
         ))}

@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "Permite que los Bots que elijas trabajen en este navegador, en sus propios grupos de pestañas, a tu vista."
+  },
+  "pairIntro": {
+    "message": "En Threebot, abre Configuración → Equipos → My Browser → Vincular un navegador. Copia aquí la dirección y el código."
+  },
+  "address": {
+    "message": "Dirección de Threebot"
+  },
+  "code": {
+    "message": "Código"
+  },
+  "pair": {
+    "message": "Vincular"
+  },
+  "errAddress": {
+    "message": "Usa una dirección https://, o http://127.0.0.1 o http://localhost en este equipo."
+  },
+  "errCode": {
+    "message": "Ese código no es correcto o ya no sirve. Pide uno nuevo en Threebot."
+  },
+  "errUnreachable": {
+    "message": "No se pudo conectar con Threebot en esa dirección. Comprueba que My Browser está activado en Configuración → Labs."
+  },
+  "online": {
+    "message": "Conectado"
+  },
+  "connecting": {
+    "message": "Conectando…"
+  },
+  "offline": {
+    "message": "Sin conexión. Reintentando…"
+  },
+  "revoked": {
+    "message": "Este navegador se quitó en Threebot. Vincúlalo de nuevo para usarlo."
+  },
+  "outdated": {
+    "message": "Esta extensión no corresponde a tu Threebot. Instala la extensión de la versión de tu Threebot."
+  },
+  "replaced": {
+    "message": "Otra ventana u otro perfil está conectado como este navegador."
+  },
+  "useHere": {
+    "message": "Usar aquí"
+  },
+  "unpair": {
+    "message": "Desvincular"
+  },
+  "groups": {
+    "message": "Trabajando ahora"
+  },
+  "noGroups": {
+    "message": "Ningún Bot está usando este navegador."
+  },
+  "botControls": {
+    "message": "$1 tiene el control"
+  },
+  "youControl": {
+    "message": "Tienes el control"
+  },
+  "takeOver": {
+    "message": "Tomar el control"
+  },
+  "handBack": {
+    "message": "Devolver"
+  },
+  "stop": {
+    "message": "Detener"
+  },
+  "stopAll": {
+    "message": "Detener todos los Bots"
+  },
+  "addTab": {
+    "message": "Añadir esta pestaña al grupo de $1"
+  },
+  "addTabNote": {
+    "message": "$1 podrá leer y usar $2 con tu sesión iniciada."
+  },
+  "extraTabs": {
+    "message": "$1 solo puede usar las 20 primeras pestañas del grupo."
+  },
+  "hidden": {
+    "message": "$1 no puede trabajar con la ventana tapada o minimizada."
+  },
+  "show": {
+    "message": "Mostrar ventana"
+  },
+  "iframeBlocked": {
+    "message": "Otra extensión añadió su propio contenido a esta página, así que $1 no puede usarla. Haz tú este paso o desactiva esa extensión en el sitio."
+  },
+  "askBot": {
+    "message": "¿Permitir que $1 use este navegador?"
+  },
+  "askBotDetail": {
+    "message": "Quiere abrir $1. Trabajará con tus sesiones iniciadas, en su propio grupo de pestañas. Solo te lo preguntaremos una vez."
+  },
+  "askPay": {
+    "message": "$1 quiere pagar o comprar en $2"
+  },
+  "askDelete": {
+    "message": "$1 quiere borrar algo en $2"
+  },
+  "askPublish": {
+    "message": "$1 quiere publicar en $2"
+  },
+  "askSend": {
+    "message": "$1 quiere enviar o aceptar algo en $2"
+  },
+  "askShare": {
+    "message": "$1 quiere compartir algo en $2"
+  },
+  "askSubmit": {
+    "message": "$1 quiere enviar un formulario en $2"
+  },
+  "askUnnamed": {
+    "message": "$1 quiere pulsar un botón sin nombre en $2"
+  },
+  "askKeyboard": {
+    "message": "$1 quiere usar un atajo de teclado en $2"
+  },
+  "askDialog": {
+    "message": "$2 le pide a $1 que confirme"
+  },
+  "pageSays": {
+    "message": "La página dice: «$1»"
+  },
+  "allow": {
+    "message": "Permitir"
+  },
+  "allowOnce": {
+    "message": "Permitir una vez"
+  },
+  "deny": {
+    "message": "No permitir"
+  },
+  "timeLeft": {
+    "message": "Quedan $1 s. Sin respuesta, no se hace."
+  },
+  "bots": {
+    "message": "Bots permitidos aquí"
+  },
+  "forget": {
+    "message": "Quitar $1"
+  }
+}

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import type { WebSocket } from "ws";
 import {
-  BROWSER_PROTOCOL, CLOSE, CONFIRM_MS, HELLO_TIMEOUT_MS, MAX_DEVICE_LEASES, MAX_FRAME_BYTES, MAX_HELLO_FRAME_BYTES, MAX_LEASE_TABS, MAX_ORIGIN_CHARS, MAX_UNAUTHENTICATED_FRAME_BYTES, MAX_WAITS, RETRYABLE,
+  BROWSER_PROTOCOL, CLOSE, CONFIRM_MS, HELLO_TIMEOUT_MS, MAX_DEVICE_LEASES, MAX_FRAME_BYTES, MAX_HELLO_FRAME_BYTES, MAX_LEASE_TABS, MAX_ORIGIN_CHARS, MAX_UNAUTHENTICATED_FRAME_BYTES, MAX_WAITS, NO_PAGE_MESSAGE, RETRYABLE, STOPPED_MESSAGE,
   SOCKET_SILENCE_MS, canonicalHost, checkUrl, parseKey, toWirePolicy, unmapIpv4,
   type BrowserAction, type BrowserCommand, type BrowserErrorCode, type BrowserResult, type BrowserStatus, type ClientFrame, type LeaseControl,
   type LeaseEndReason, type LeaseSnapshot, type LeaseTab, type ServerFrame, type UrlPolicy, type WireCommand,
@@ -551,7 +551,10 @@ export function createBrowserBridge(deps: {
 
   type Failure = Extract<BrowserResult, { ok: false }>;
   const deny = (code: BrowserErrorCode, extra: Partial<Failure["error"]> = {}): Failure =>
-    ({ ok: false, error: { code, message: MESSAGES[code], retryable: RETRYABLE.has(code), ...extra } });
+    ({ ok: false, error: { code, message: extra.reason === "stopped" ? STOPPED_MESSAGE : MESSAGES[code], retryable: RETRYABLE.has(code), ...extra } });
+  /** The browser's refusal in the gateway's words, or in the few of its own that both sides know. */
+  const denied = ({ code, message }: Extract<ResultFrame, { ok: false }>["error"]): Failure =>
+    deny(code, message === STOPPED_MESSAGE || message === NO_PAGE_MESSAGE ? { message } : {});
 
   async function policyNow(): Promise<(blockedHosts: readonly string[]) => UrlPolicy> {
     const self = await deps.self();
@@ -593,7 +596,8 @@ export function createBrowserBridge(deps: {
     const lease = leases.get(leaseId);
     if (lease && owns(lease.bot) && !expire(lease)) return lease;
     const past = ended.get(leaseId);
-    return past && owns(past.bot) ? deny("lease_ended", { reason: past.reason }) : deny("no_lease");
+    if (!past || !owns(past.bot)) return deny("no_lease");
+    return deny("lease_ended", { reason: past.reason });
   }
 
   type Audit = { host: string | null; device?: string; lease?: string };
@@ -614,7 +618,13 @@ export function createBrowserBridge(deps: {
     const connection = online.get(device.id);
     if (!connection) return deny("device_offline");
     let held = 0;
-    for (const lease of [...leases.values()]) if (lease.deviceId === device.id && !expire(lease)) held++;
+    for (const lease of [...leases.values()]) {
+      if (lease.deviceId !== device.id || expire(lease)) continue;
+      if (lease.control === "human" && lease.bot.slug === bot.slug && lease.bot.instance === bot.instance) {
+        return deny("human_in_control");
+      }
+      held++;
+    }
     if (held >= MAX_DEVICE_LEASES) return deny("too_many_leases");
 
     const leaseId = randomBytes(16).toString("base64url");
@@ -641,7 +651,7 @@ export function createBrowserBridge(deps: {
       return deny("lease_ended", { reason });
     }
     if (outcome.type !== "result") return giveUp(deny(outcome.type === "offline" ? "device_offline" : "timeout"));
-    if (!outcome.frame.ok) return giveUp(deny(outcome.frame.error.code));
+    if (!outcome.frame.ok) return giveUp(denied(outcome.frame.error));
     lease.lastActivityAt = now();
     // Read again: the extension may have changed it while the group opened.
     if ((lease.control as LeaseControl) === "human") return { ok: true, lease: leaseId, tab: null, origin: null };
@@ -728,7 +738,7 @@ export function createBrowserBridge(deps: {
     if (!outcome.frame.ok) {
       const { code } = outcome.frame.error;
       if (mutates && (code === "timeout" || code === "device_offline" || code === "ambiguous_outcome")) return discard("ambiguous_outcome");
-      return deny(code);
+      return denied(outcome.frame.error);
     }
     if (command.op === "close") return { ok: true, lease: lease.leaseId, tab: tabId, origin: null };
     // The data was read from the tab as this answer reports it; the lease's live list only says it is still ours.
@@ -897,29 +907,29 @@ export function createBrowserBridge(deps: {
 
   // ---------- housekeeping ----------
 
-  let sweeping = false;
-  async function sweep() {
-    if (sweeping) return;
-    sweeping = true;
-    try {
-      flushRejected();
-      // Nothing to watch: don't read the settings on every install that never uses this.
-      if (!connections.size && !leases.size && !pairing) return;
-      if (!(await labOn())) {
-        pairing = null;
-        for (const lease of [...leases.values()]) endLease(lease, "labs_off");
-        for (const connection of connections) drop(connection, CLOSE.SHUTDOWN);
-        return;
-      }
-      for (const connection of online.values()) {
-        if (now() - connection.lastHeardAt < timing.silenceMs) continue;
-        detach(connection);
-        connection.ws.terminate();
-      }
-      for (const lease of [...leases.values()]) expire(lease);
-    } finally {
-      sweeping = false;
+  let sweeping: Promise<void> | null = null;
+  const sweep = () => sweeping ??= sweepOnce().finally(() => { sweeping = null; });
+  /** Labs was turned off. A sweep already running may have read the switch before that, so it isn't the one that counts. */
+  async function cutOff() {
+    await sweeping;
+    await sweep();
+  }
+  async function sweepOnce() {
+    flushRejected();
+    // Nothing to watch: don't read the settings on every install that never uses this.
+    if (!connections.size && !leases.size && !pairing) return;
+    if (!(await labOn())) {
+      pairing = null;
+      for (const lease of [...leases.values()]) endLease(lease, "labs_off");
+      for (const connection of connections) drop(connection, CLOSE.SHUTDOWN);
+      return;
     }
+    for (const connection of online.values()) {
+      if (now() - connection.lastHeardAt < timing.silenceMs) continue;
+      detach(connection);
+      connection.ws.terminate();
+    }
+    for (const lease of [...leases.values()]) expire(lease);
   }
   const sweeper = setInterval(() => void sweep(), timing.sweepMs);
   sweeper.unref();
@@ -937,7 +947,7 @@ export function createBrowserBridge(deps: {
     return closed || !load() ? "unavailable" : null;
   }
 
-  return { overview, createPairingCode, revokeDevice, setBotAllowed, botAllowed, setBlockedHosts, accept, unavailable, status, run, close };
+  return { overview, createPairingCode, revokeDevice, setBotAllowed, botAllowed, setBlockedHosts, accept, unavailable, status, run, cutOff, close };
 }
 
 export type BrowserBridge = ReturnType<typeof createBrowserBridge>;

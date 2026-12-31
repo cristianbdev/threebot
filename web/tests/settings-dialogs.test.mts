@@ -63,23 +63,28 @@ const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
 const { parseVaultCsv, parseCsv, createElement: h, act, useState, createRoot, SettingsDialog, t3, AvatarPicker, NewBotDialog, RenameBotDialog, AvatarEditorDialog, AvatarDialog, Avatar, Modal, I18nProvider, zhCN, useApp, createCharacter, AvatarPlayer, Sidebar, keepFullscreen, forgetPetdexManifest } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
-let root, host, requests, settings, handleRequest;
+let root, host, requests, settings, handleRequest, cardRules;
 beforeEach(() => {
   window.happyDOM.setWindowSize({ width: 390, height: 844 });
-  requests = []; forgetPetdexManifest();
+  requests = []; cardRules = []; forgetPetdexManifest();
   settings = { userName: "Person", theme: "system", accent: "bot", timezone: "", autoReview: true, rules: { alwaysAsk: ["Ask before buying"], allowWithoutAsking: [] }, sections: [], defaultModel: null, beta: { projects: false, executor: true } };
   handleRequest = async (url, init) => {
     if (url === "https://petdex.dev/api/manifest") return Response.json({ pets: [{ slug: "boba", displayName: "Boba", submittedBy: "Petdex", spritesheetUrl: "https://assets.petdex.dev/pets/boba/sprite.webp", spriteVersionNumber: 1 }, { slug: "nukey", displayName: "Nukey", submittedBy: "Petdex", spritesheetUrl: "https://assets.petdex.dev/pets/nukey/sprite.webp", spriteVersionNumber: 1 }] });
     if (url === "https://assets.petdex.dev/pets/boba/sprite.webp") return new Response("unavailable", { status: 503 });
     if (url === "https://assets.petdex.dev/pets/nukey/sprite.webp") return new Response("sheet");
-    if (url === "/api/settings") { if (init.method === "PUT") settings = { ...settings, ...JSON.parse(init.body) }; return Response.json(settings); }
+    if (url === "/api/settings") { if (init.method === "PUT") { const patch = JSON.parse(init.body); settings = { ...settings, ...patch, rules: { ...settings.rules, ...patch.rules } }; } return Response.json(settings); }
     if (url === "/api/executor") return Response.json({ configured: false });
     if (url === "/api/vault") return Response.json({ items: [] });
     if (url === "/api/skills/shared") return new Response(null, { status: 404 });
     if (url === "/t3/.well-known/t3/environment") return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
     throw new Error(`Unexpected request: ${url}`);
   };
-  globalThis.fetch = async (url, init = {}) => { requests.push({ url, ...init }); return handleRequest(url, init); };
+  globalThis.fetch = async (url, init = {}) => {
+    // Opening Permissions lists the rules saved from cards; only a change is a request worth counting.
+    if (url === "/api/approval-rules") return Response.json({ rules: cardRules });
+    requests.push({ url, ...init });
+    return handleRequest(url, init);
+  };
   useApp.setState({ settingsPane: "overview", settings, vault: null, bots: {}, threads: {}, providers: [], connection: "open", botsRoot: "/example/bots" });
   host = document.createElement("main"); document.body.append(host); root = createRoot(host);
 });
@@ -162,7 +167,7 @@ const appsRequests = (executor: (url: string, init) => Response | Promise<Respon
   if (url === "/api/mcp/icons") return Response.json({ icons: {} });
   if (url.startsWith("/api/catalog")) return new Response("offline", { status: 503 });
   if (url.startsWith("/api/executor")) return executor(url, init);
-  if (url === "/api/settings") { if (init.method === "PUT") settings = { ...settings, ...JSON.parse(init.body) }; return Response.json(settings); }
+  if (url === "/api/settings") { if (init.method === "PUT") { const patch = JSON.parse(init.body); settings = { ...settings, ...patch, rules: { ...settings.rules, ...patch.rules } }; } return Response.json(settings); }
   if (url === "/api/config") return Response.json({ botsRoot: "/example/bots", executorUrl: settings.beta.executor ? "https://executor.example" : null, executorConfigured: true });
   return new Response("not here", { status: 404 });
 };
@@ -430,6 +435,21 @@ test("permission add/edit/delete and Approvals save their values, editing inline
   assert.deepEqual(settings.rules.alwaysAsk, ["Ask before spending\nCheck the amount", "Ask before deleting"]);
   await click(labeled("Delete rule")); assert.deepEqual(settings.rules.alwaysAsk, ["Ask before deleting"]);
   await click(labeled("Chats can give permissions")); assert.equal(settings.chatPermissions, false);
+});
+
+test("rules saved from cards show what they cover, say when Always Ask pauses them, and are deleted one at a time", async () => {
+  const rule = { bot: "alpha", cwd: "/work/app", reason: "", paused: false };
+  cardRules = [{ ...rule, id: "one", command: "npm test" }, { ...rule, id: "two", command: "npm publish", paused: true }];
+  handleRequest = async (url, init) => {
+    assert.equal(init.method, "DELETE"); cardRules = cardRules.filter((saved) => url !== `/api/approval-rules/${saved.id}`); return Response.json({ ok: true });
+  };
+  useApp.setState({ settingsPane: "permissions" }); await render();
+  const list = document.querySelector("[data-card-rules]")!;
+  assert.match(list.textContent, /npm testalpha · \/work\/appnpm publishalpha · \/work\/appPaused by Always Ask/);
+  assert.equal(labeled("Edit rule", list), null);
+  await click(labeled("Delete rule", list));
+  assert.deepEqual(requests.map(({ url }) => url), ["/api/approval-rules/one"]);
+  assert.doesNotMatch(list.textContent, /npm test/); assert.match(list.textContent, /npm publish/);
 });
 
 test("Escape cancels the rule editor without closing Settings", async () => {

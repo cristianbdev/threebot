@@ -13,13 +13,20 @@ export function fakeChrome() {
   const stored = { local: {} as Record<string, unknown>, session: {} as Record<string, unknown> };
   const alarms = new Set<string>();
   const sent: Array<{ tabId?: number; method: string }> = [];
+  /** Windows opened for a question (`type: "popup"`), by id, and the badge's text. */
+  const popups = new Map<number, string>();
+  const badge = { text: "" };
   const events = {
     created: event(), updated: event(), removed: event(), attached: event(), detached: event(), replaced: event(), groupRemoved: event(),
     alarm: event(), startup: event(), installed: event(), command: event(), debuggerEvent: event(), debuggerDetach: event(),
+    connect: event(), storageChanged: event(), windowRemoved: event(), activated: event(),
   };
   const area = (values: Record<string, unknown>) => ({
     get: async (key: string) => key in values ? { [key]: structuredClone(values[key]) } : {},
-    set: async (items: Record<string, unknown>) => void Object.assign(values, structuredClone(items)),
+    set: async (items: Record<string, unknown>) => {
+      Object.assign(values, structuredClone(items));
+      events.storageChanged.emit();
+    },
     remove: async (key: string) => void delete values[key],
   });
   const copy = (tab: FakeTab) => ({ ...tab });
@@ -33,8 +40,13 @@ export function fakeChrome() {
   }
 
   const api = {
-    runtime: { getManifest: () => ({ version: "0.0.1" }), onStartup: events.startup, onInstalled: events.installed },
-    storage: { local: area(stored.local), session: area(stored.session) },
+    runtime: {
+      id: "self", getManifest: () => ({ version: "0.0.1" }), getURL: (path: string) => `chrome-extension://self/${path}`,
+      onStartup: events.startup, onInstalled: events.installed, onConnect: events.connect,
+    },
+    storage: { local: area(stored.local), session: area(stored.session), onChanged: events.storageChanged },
+    action: { setBadgeText: async ({ text }: { text: string }) => void (badge.text = text) },
+    sidePanel: { setPanelBehavior: async () => {} },
     alarms: {
       create: async (name: string) => void alarms.add(name),
       clear: async (name: string) => alarms.delete(name),
@@ -53,13 +65,26 @@ export function fakeChrome() {
         return group;
       },
       ungroup: async (ids: number[]) => { for (const id of ids) get(id).groupId = -1; },
-      onCreated: events.created, onUpdated: events.updated, onRemoved: events.removed, onAttached: events.attached, onDetached: events.detached, onReplaced: events.replaced,
+      onCreated: events.created, onUpdated: events.updated, onRemoved: events.removed, onAttached: events.attached, onDetached: events.detached, onReplaced: events.replaced, onActivated: events.activated,
     },
     tabGroups: { update: async () => ({}), onRemoved: events.groupRemoved },
     windows: {
-      create: async ({ url }: { url?: string }) => { const id = nextWindow++; return { id, tabs: [copy(add(id, url))] }; },
+      create: async ({ url, type }: { url?: string; type?: string }) => {
+        const id = nextWindow++;
+        if (type === "popup") {
+          popups.set(id, url!);
+          return { id };
+        }
+        return { id, tabs: [copy(add(id, url))] };
+      },
+      update: async (id: number) => ({ id }),
+      onRemoved: events.windowRemoved,
       get: async (id: number) => ({ id, state: "normal" }),
-      remove: async (id: number) => { for (const tab of [...tabs.values()]) if (tab.windowId === id) tabs.delete(tab.id); },
+      remove: async (id: number) => {
+        popups.delete(id);
+        for (const tab of [...tabs.values()]) if (tab.windowId === id) tabs.delete(tab.id);
+        events.windowRemoved.emit(id);
+      },
     },
     debugger: {
       attach: async () => {},
@@ -70,7 +95,27 @@ export function fakeChrome() {
     commands: { onCommand: events.command },
   };
   (globalThis as any).chrome = api;
-  return { api, tabs, stored, alarms, events, add, sent };
+  /** A page of the extension connecting, as the panel does. */
+  function connect(url = "chrome-extension://self/panel.html", id = "self") {
+    const messages: any[] = [];
+    const onMessage = event(), onDisconnect = event();
+    let open = true;
+    const port = {
+      name: "panel", sender: { id, url }, onMessage, onDisconnect,
+      postMessage: (message: unknown) => void messages.push(structuredClone(message)),
+      disconnect: () => { open = false; },
+    };
+    events.connect.emit(port);
+    return {
+      messages,
+      open: () => open,
+      say: (request: object) => onMessage.emit(request),
+      close: () => { open = false; onDisconnect.emit(); },
+      state: () => messages.filter((message) => message.type === "state").at(-1)?.state,
+    };
+  }
+
+  return { api, tabs, stored, alarms, events, add, sent, popups, badge, connect };
 }
 
 export class FakeSocket extends EventTarget {

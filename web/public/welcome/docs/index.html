@@ -248,10 +248,12 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="/docs/mcp/">MCP servers: the T3 Code contract</a>
     <a href="/docs/harnesses/">Harnesses</a>
     <a href="/docs/connected-apps/">Connected apps: Executor and Google OAuth setup</a>
+    <a href="/docs/my-browser/">My Browser: let Bots use your own browser</a>
     <a href="/docs/home-server-routines/">Run scheduled AI routines 24/7 on a Mac mini, home server, or TrueNAS</a>
     <a href="/docs/self-hosting/">Self-hosting</a>
     <a href="/docs/cloudflare-access/">Sign in with Google through Cloudflare</a>
     <a href="/docs/sandbox/">Bot Isolation &amp; Sandboxing Guide</a>
+    <a href="/docs/approvals/">Approvals</a>
     <a href="/docs/vault/">Vault: how Bots sign in and use API tokens</a>
     <a href="/docs/troubleshooting/">Troubleshooting</a>
     <a href="/docs/architecture/">Architecture</a>
@@ -393,6 +395,11 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
             <span class="guide-card-summary">How Bots connect your apps through Executor, and the Google Cloud console steps a Bot follows to create the OAuth client a Google sign-in needs.</span>
             <span class="guide-card-slug">/docs/connected-apps/</span>
           </a>
+          <a class="guide-card" href="/docs/my-browser/">
+            <span class="guide-card-title">My Browser: let Bots use your own browser</span>
+            <span class="guide-card-summary">My Browser lets a Bot you choose work in your own Chrome or Brave, with the sign-ins you already have, while you watch. It is a Labs feature: it is off until you turn it on, and it needs the Threebot extension.</span>
+            <span class="guide-card-slug">/docs/my-browser/</span>
+          </a>
         </div>
       </div>
       <div class="guide-group">
@@ -417,6 +424,11 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
             <span class="guide-card-title">Bot Isolation &amp; Sandboxing Guide</span>
             <span class="guide-card-summary">Threebot does not sandbox Bots. T3 Code starts every Bot&#39;s agent as the user it runs as, normally the same user as the gateway. A Bot with full-access permissions can read and change whatever that user can, including ~/.threebot/.vault-key, ~/.threebot/vault.enc and your home di…</span>
             <span class="guide-card-slug">/docs/sandbox/</span>
+          </a>
+          <a class="guide-card" href="/docs/approvals/">
+            <span class="guide-card-title">Approvals</span>
+            <span class="guide-card-summary">When a Bot&#39;s agent wants to do something its provider won&#39;t allow by itself, T3 Code shows an approval card and the Bot waits. This page says what the choices on that card do, which requests Always can cover, and which ones always ask.</span>
+            <span class="guide-card-slug">/docs/approvals/</span>
           </a>
           <a class="guide-card" href="/docs/vault/">
             <span class="guide-card-title">Vault: how Bots sign in and use API tokens</span>
