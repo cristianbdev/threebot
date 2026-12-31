@@ -460,6 +460,57 @@ test("offline rotations cannot replace an owner's password or restore Bot access
   }
 });
 
+test("replaying a rotation after deleting its conflict copy keeps the typed password", async (t) => {
+  const s = await setup(t);
+  const id = (await s.save({ botFile: await s.write(), apiToken: true })).out.loginId;
+  const file = path.join(s.dir, "peer.enc");
+  await copyFile(s.paths.file, file);
+  const peer = createVault({ file, keyFile: s.paths.keyFile });
+  await peer.update(id, { password: "typed-password", botCanRead: false });
+  await s.save({ botFile: await s.write("rotated-key-1"), replaceLoginId: id });
+  const send = () => peer.applySynced(async () => { await copyFile(s.paths.file, file); return true; });
+  await send();
+  await peer.remove((await peer.list()).find((x) => x.id !== id)!.id);
+  await send();
+  assert.equal((await peer.get(id, { reveal: true }))?.password, "typed-password");
+  assert.equal((await peer.list()).length, 1);
+});
+
+test("concurrent sibling rotations keep one usable login and respect a later revocation", async (t) => {
+  const s = await setup(t);
+  const id = (await s.save({ botFile: await s.write(), apiToken: true })).out.loginId;
+  const file = path.join(s.dir, "peer.enc");
+  await copyFile(s.paths.file, file);
+  const peer = createVault({ file, keyFile: s.paths.keyFile });
+  const send = (file: string, to: typeof peer) => to.applySynced(async () => { await copyFile(file, to.file); return true; });
+  const snapshots = new Map<string, string>();
+  for (const [vault, password] of [[s.vault, "first-rotation"], [peer, "second-rotation"]] as const) {
+    await vault.saveGenerated({ website: "https://pbs.example.com", password }, { savedBy: "scout/scout-1", replaceId: id });
+    const snapshot = path.join(s.dir, password);
+    await copyFile(vault.file, snapshot);
+    snapshots.set(password, snapshot);
+  }
+  await send(snapshots.get("second-rotation")!, s.vault);
+  await send(snapshots.get("first-rotation")!, peer);
+  await send(s.paths.file, peer);
+  await send(file, s.vault);
+  const login = await peer.get(id, { reveal: true });
+  assert.equal(login?.website, "https://pbs.example.com");
+  const extra = (await peer.list()).find((x) => x.id !== id)!;
+  assert.equal(extra.botCanRead, false);
+  assert.equal(extra.website, undefined);
+  const other = (await peer.get(extra.id, { reveal: true }))!.password!;
+  assert.deepEqual([login?.password, other].sort(), ["first-rotation", "second-rotation"]);
+  const owner = createVault({ file: snapshots.get(other)!, keyFile: s.paths.keyFile });
+  await owner.update(id, { botCanRead: false });
+  await send(file, owner);
+  await send(owner.file, peer);
+  assert.equal((await peer.get(id, { reveal: true }))?.password, other);
+  assert.equal((await peer.list()).length, 2);
+  assert.ok((await peer.list()).every((x) => x.botCanRead === false));
+  assert.equal((await send(file, owner)).restored, false);
+});
+
 test("a generated secret the owner removed stays removed on every machine", async (t) => {
   const s = await setup(t);
   const id = (await s.save({ botFile: await s.write(), title: "Key" })).out.loginId;

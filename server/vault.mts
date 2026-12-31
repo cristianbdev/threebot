@@ -522,53 +522,72 @@ function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean 
   }
   const items = theirs.items.filter((x) => x.generated ? !deleted.has(x.generated) : !deleted.has(`login:${x.id}`)).map(recover);
   let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length || items.some((x, i) => x !== theirs.items[i]);
+  // Resolve the original login before comparing the extra copies. A private copy has a
+  // different id and must never displace a login or hide an edit to its permissions.
+  const conflicts: VaultItem[] = [];
   for (const local of ours.items) {
     const item = recover(local);
     const value = item.generated;
+    if (value ? deleted.has(value) : !item.replaced?.length || deleted.has(`login:${item.id}`)) continue;
+    const i = items.findIndex((x) => x.id === item.id);
+    const there = items[i];
     if (!value) {
       // Typing a password ends Bot ownership. The owner may have done that while a
       // different machine was rotating the original key, in either sync direction.
-      if (!item.replaced?.length || deleted.has(`login:${item.id}`)) continue;
-      const i = items.findIndex((x) => x.id === item.id && x.generated);
-      if (i !== -1) {
-        const incoming = items[i];
-        if (!item.replaced.includes(incoming.generated!)) items.push(privateCopy(incoming, "other version"));
+      if (!there) {
+        items.push(item);
+        changed = true;
+      } else if (there.generated) {
+        if (!item.replaced?.includes(there.generated)) conflicts.push(there);
         items[i] = item;
         changed = true;
       }
       continue;
     }
-    if (deleted.has(value)) continue;
-    const newer = items.findIndex((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password));
-    if (newer !== -1) {
-      const incoming = items[newer];
-      if (!item.savedBy && incoming.savedBy) {
-        items[newer] = withRotatedKey(item, incoming);
+    if (!there) {
+      if (items.some((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password))) continue;
+      items.push(item);
+      changed = true;
+      continue;
+    }
+    if (there.replaced?.includes(value) || (there.generated === value && there.password === item.password)) {
+      if (!item.savedBy && there.savedBy) {
+        items[i] = withRotatedKey(item, there);
         changed = true;
       }
       continue;
     }
-    changed = true;
-    const i = items.findIndex((x) => x.id === item.id);
-    const there = items[i];
-    if (!there) items.push(item);
-    else if (there.generated && item.replaced?.includes(there.generated)) {
+    if (there.generated && item.replaced?.includes(there.generated)) {
       items[i] = !there.savedBy ? withRotatedKey(there, item) : item;
+      changed = true;
     } else if (there.generated !== value) {
       // Sibling rotations, or an owner-typed password against a rotation. Keep the
       // owner's login in place. A second key must not restore revoked Bot access.
-      if (!item.savedBy && there.savedBy) {
+      // Pick the same login on both machines when both rotations came from Bots.
+      if (there.savedBy && there.generated && (!item.savedBy || value > there.generated)) {
         items[i] = item;
-        items.push(privateCopy(there, "other version"));
+        conflicts.push(there);
+        changed = true;
       } else {
-        items.push(privateCopy(item, "other version"));
+        conflicts.push(item);
       }
     } else {
       // A machine with an older Threebot changes the value but not its id.
       items[i] = { ...there };
       delete items[i].generated;
-      items.push(privateCopy(item, "other version"));
+      conflicts.push(item);
+      changed = true;
     }
+    const duplicate = items.findIndex((x) => x.id !== item.id && x.generated && x.generated === items[i].generated && x.password === items[i].password);
+    if (duplicate !== -1) {
+      items.splice(duplicate, 1);
+      changed = true;
+    }
+  }
+  for (const extra of conflicts) {
+    if (items.some((x) => x.generated === extra.generated && x.password === extra.password)) continue;
+    items.push(privateCopy(extra, "other version"));
+    changed = true;
   }
   return { items, gone, changed };
 }
