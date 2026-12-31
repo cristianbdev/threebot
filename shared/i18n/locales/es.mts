@@ -2074,6 +2074,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "Este nodo no pudo verificar la dirección. Usa una dirección HTTPS privada que el otro equipo pueda alcanzar.",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "Los Bots que elijas pueden trabajar en tu propio navegador, con tus sesiones iniciadas. Elígelos en los detalles de cada Bot, en Computadora.",
+  "settings.myBrowser.labsDesc": "Los Bots que elijas pueden trabajar en tu propio Chrome o Brave, con tus sesiones iniciadas. Necesita la extensión de Threebot.",
+  "settings.myBrowser.getExtension": "Cómo instalar la extensión",
   "settings.myBrowser.empty": "Aún no hay ningún navegador vinculado.",
   "settings.myBrowser.pair": "Vincular un navegador",
   "settings.myBrowser.pairDesc": "Escribe esta dirección y este código en la extensión de Threebot. El código sirve una sola vez.",

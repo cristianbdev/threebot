@@ -2074,6 +2074,8 @@ export const en = {
   "settings.machines.unverifiedAddress": "This node could not verify the address. Use a private HTTPS address that the other machine can reach.",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "Bots you choose can work in your own browser, with your sign-ins. Choose them in each Bot's details, under Computer.",
+  "settings.myBrowser.labsDesc": "Bots you choose can work in your own Chrome or Brave, with your sign-ins. Needs the Threebot extension.",
+  "settings.myBrowser.getExtension": "How to install the extension",
   "settings.myBrowser.empty": "No browser paired yet.",
   "settings.myBrowser.pair": "Pair a browser",
   "settings.myBrowser.pairDesc": "Enter this address and code in the Threebot extension. The code works once.",

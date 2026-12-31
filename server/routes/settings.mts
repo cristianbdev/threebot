@@ -317,6 +317,7 @@ export function createSettingsRoutes({
   threadMeta,
   secretMasker,
   onProjectsDisabled,
+  onMyBrowserDisabled,
   onSettleBotsEnabled,
   onProfilesToggled,
   onGithubFeedbackChanged,
@@ -357,6 +358,7 @@ export function createSettingsRoutes({
   threadMeta: ReturnType<typeof createThreadMeta>;
   secretMasker: GatewaySecretMasker;
   onProjectsDisabled: () => void;
+  onMyBrowserDisabled?: () => Promise<void> | void;
   onSettleBotsEnabled: () => void;
   onProfilesToggled: () => Promise<void>;
   onGithubFeedbackChanged?: (mode: GithubFeedbackMode) => void;
@@ -548,6 +550,7 @@ export function createSettingsRoutes({
       }
       if (next.chatPermissions !== current.chatPermissions) await settingsStore.syncChatPermissions(next.chatPermissions);
       if (!next.beta.projects) onProjectsDisabled();
+      if (!next.beta.myBrowser && current.beta.myBrowser) await onMyBrowserDisabled?.();
       if (next.beta.settleBotThreads && !current.beta.settleBotThreads) onSettleBotsEnabled();
       if (next.beta.profiles !== current.beta.profiles) await onProfilesToggled();
       if (next.githubFeedback !== current.githubFeedback) onGithubFeedbackChanged?.(next.githubFeedback);

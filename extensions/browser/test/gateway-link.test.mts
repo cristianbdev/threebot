@@ -22,6 +22,7 @@ function setup(state: LocalState = paired(), version = "0.0.1") {
     onUnpaired: () => { seen.unpaired++; },
     socket: (url) => new FakeSocket(url) as unknown as WebSocket,
     random: () => 0,
+    pairMs: 30,
   });
   async function connect() {
     await link.ensure();
@@ -107,4 +108,14 @@ test("pairing: a wrong code says so; a good one is saved, forgets the allowed Bo
   assert.deepEqual(await good, { ok: true });
   assert.deepEqual(ctx.state(), { pairing: { address: "https://bots.example", deviceId: "d2", token: "t2" }, halted: null, bots: [] });
   assert.equal(socket.frames[1].type, "hello");
+});
+
+test("pairing with a server that never answers gives up", async (t) => {
+  const { link } = setup({ pairing: null, halted: null, bots: [] });
+  t.after(() => link.close());
+  const result = link.pair("https://bots.example", "ABCDE-FGHJ2");
+  FakeSocket.all.at(-1)!.open();
+  assert.equal(link.connecting(), true);
+  assert.deepEqual(await result, { ok: false, error: "unreachable" });
+  assert.equal(link.connecting(), false);
 });

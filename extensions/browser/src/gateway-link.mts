@@ -32,6 +32,9 @@ export type LinkDeps = {
   onDrop(): void;
   /** The pairing is gone: end every lease. */
   onUnpaired(): void;
+  /** `connecting()`, `online()` or the stored state may have changed. */
+  onChange?: () => void;
+  pairMs?: number;
   socket?: (url: string) => WebSocket;
   pingMs?: number;
   silenceMs?: number;
@@ -67,6 +70,7 @@ export function createGatewayLink(deps: LinkDeps) {
     clearInterval(ping);
     old.close();
     deps.onDrop();
+    deps.onChange?.();
   }
 
   async function halt(halted: NonNullable<LocalState["halted"]>) {
@@ -76,6 +80,7 @@ export function createGatewayLink(deps: LinkDeps) {
     const forget = halted === "revoked" || halted === "unpaired";
     await deps.save({ ...state, halted, haltedVersion: deps.version, ...(forget ? { pairing: null, bots: [] } : {}) });
     if (forget) deps.onUnpaired();
+    deps.onChange?.();
   }
 
   function scheduleRetry() {
@@ -114,6 +119,7 @@ export function createGatewayLink(deps: LinkDeps) {
             if (Date.now() - heardAt >= silenceMs) { drop(); return scheduleRetry(); }
             transmit(ws, { type: "ping" });
           }, pingMs);
+          deps.onChange?.();
           return deps.onWelcome(frame.leases);
         case "policy": policy = fromWirePolicy(frame.policy); return;
         case "lease.open":
@@ -154,6 +160,7 @@ export function createGatewayLink(deps: LinkDeps) {
       const ws = socket = open(socketUrl(pairing.address));
       heardAt = Date.now();
       listen(ws, null);
+      deps.onChange?.();
       ws.addEventListener("open", () => {
         void deps.leases().then((leases) => {
           if (socket === ws) transmit(ws, { type: "hello", deviceId: pairing.deviceId, token: pairing.token, extensionVersion: deps.version, leases });
@@ -174,7 +181,9 @@ export function createGatewayLink(deps: LinkDeps) {
       return new Promise((resolve) => {
         const ws = socket = open(socketUrl(address));
         heardAt = Date.now();
-        listen(ws, { resolve, address });
+        // A server that takes the socket and never answers would leave the person waiting for good.
+        const timer = setTimeout(() => ws.close(), deps.pairMs ?? 15_000);
+        listen(ws, { resolve: (result) => { clearTimeout(timer); resolve(result); }, address });
         ws.addEventListener("open", () => transmit(ws, { type: "pair", code, label: deps.label }));
       });
     },
@@ -195,6 +204,8 @@ export function createGatewayLink(deps: LinkDeps) {
     },
     policy: () => policy,
     online: () => welcomed,
+    /** A socket is open or opening and Threebot hasn't welcomed it yet. */
+    connecting: () => !!socket && !welcomed,
     close() {
       clearTimeout(retry);
       drop();

@@ -53,4 +53,4 @@ jobs:
           test -x "$CHROME"
           echo "CHROME=$CHROME" >> "$GITHUB_ENV"
       # With a window, on a virtual display: a headless browser would not show a hidden tab as hidden.
-      - run: xvfb-run -a node --test --test-timeout=300000 extensions/browser/e2e/browser.e2e.mts
+      - run: xvfb-run -a node --test --test-concurrency=1 --test-timeout=300000 extensions/browser/e2e/browser.e2e.mts extensions/browser/e2e/product.e2e.mts

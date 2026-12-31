@@ -1,0 +1,149 @@
+{
+  "name": {
+    "message": "Threebot: My Browser"
+  },
+  "description": {
+    "message": "선택한 Bot이 이 브라우저의 전용 탭 그룹에서, 내가 보는 앞에서 작업할 수 있게 해요."
+  },
+  "pairIntro": {
+    "message": "Threebot에서 설정 → 머신 → My Browser → 브라우저 페어링을 열고, 주소와 코드를 여기에 입력하세요."
+  },
+  "address": {
+    "message": "Threebot 주소"
+  },
+  "code": {
+    "message": "코드"
+  },
+  "pair": {
+    "message": "페어링"
+  },
+  "errAddress": {
+    "message": "https:// 주소, 또는 이 컴퓨터의 http://127.0.0.1이나 http://localhost를 사용하세요."
+  },
+  "errCode": {
+    "message": "코드가 틀렸거나 더 이상 쓸 수 없어요. Threebot에서 새 코드를 받으세요."
+  },
+  "errUnreachable": {
+    "message": "그 주소의 Threebot에 연결할 수 없어요. 설정 → 실험실에서 My Browser가 켜져 있는지 확인하세요."
+  },
+  "online": {
+    "message": "연결됨"
+  },
+  "connecting": {
+    "message": "연결 중…"
+  },
+  "offline": {
+    "message": "연결이 끊겼어요. 다시 시도 중…"
+  },
+  "revoked": {
+    "message": "이 브라우저는 Threebot에서 삭제됐어요. 사용하려면 다시 페어링하세요."
+  },
+  "outdated": {
+    "message": "이 확장 프로그램은 내 Threebot과 맞지 않아요. Threebot 버전에 맞는 확장 프로그램을 설치하세요."
+  },
+  "replaced": {
+    "message": "다른 창이나 프로필이 이 브라우저로 연결되어 있어요."
+  },
+  "useHere": {
+    "message": "여기에서 사용"
+  },
+  "unpair": {
+    "message": "페어링 해제"
+  },
+  "groups": {
+    "message": "작업 중"
+  },
+  "noGroups": {
+    "message": "이 브라우저를 사용하는 Bot이 없어요."
+  },
+  "botControls": {
+    "message": "$1이(가) 제어 중"
+  },
+  "youControl": {
+    "message": "내가 제어 중"
+  },
+  "takeOver": {
+    "message": "제어 가져오기"
+  },
+  "handBack": {
+    "message": "돌려주기"
+  },
+  "stop": {
+    "message": "중지"
+  },
+  "stopAll": {
+    "message": "모든 Bot 중지"
+  },
+  "addTab": {
+    "message": "이 탭을 $1 그룹에 추가"
+  },
+  "addTabNote": {
+    "message": "$1이(가) 내 로그인 상태로 $2을(를) 읽고 사용할 수 있게 돼요."
+  },
+  "extraTabs": {
+    "message": "$1은(는) 그룹의 처음 20개 탭만 쓸 수 있어요."
+  },
+  "hidden": {
+    "message": "창이 가려지거나 최소화되면 $1이(가) 작업할 수 없어요."
+  },
+  "show": {
+    "message": "창 보기"
+  },
+  "iframeBlocked": {
+    "message": "다른 확장 프로그램이 이 페이지에 자체 콘텐츠를 추가해서 $1이(가) 사용할 수 없어요. 이 단계는 직접 하거나, 이 사이트에서 그 확장 프로그램을 끄세요."
+  },
+  "askBot": {
+    "message": "$1이(가) 이 브라우저를 쓰도록 허용할까요?"
+  },
+  "askBotDetail": {
+    "message": "$1을(를) 열려고 해요. 내 로그인 상태로 전용 탭 그룹에서 작업해요. 한 번만 물어볼게요."
+  },
+  "askPay": {
+    "message": "$1이(가) $2에서 결제하거나 구매하려고 해요"
+  },
+  "askDelete": {
+    "message": "$1이(가) $2에서 무언가를 삭제하려고 해요"
+  },
+  "askPublish": {
+    "message": "$1이(가) $2에 게시하려고 해요"
+  },
+  "askSend": {
+    "message": "$1이(가) $2에서 무언가를 보내거나 수락하려고 해요"
+  },
+  "askShare": {
+    "message": "$1이(가) $2에서 무언가를 공유하려고 해요"
+  },
+  "askSubmit": {
+    "message": "$1이(가) $2에서 양식을 제출하려고 해요"
+  },
+  "askUnnamed": {
+    "message": "$1이(가) $2에서 이름 없는 버튼을 누르려고 해요"
+  },
+  "askKeyboard": {
+    "message": "$1이(가) $2에서 키보드 단축키를 사용하려고 해요"
+  },
+  "askDialog": {
+    "message": "$2에서 $1에게 확인을 요청해요"
+  },
+  "pageSays": {
+    "message": "페이지 내용: “$1”"
+  },
+  "allow": {
+    "message": "허용"
+  },
+  "allowOnce": {
+    "message": "한 번만 허용"
+  },
+  "deny": {
+    "message": "허용 안 함"
+  },
+  "timeLeft": {
+    "message": "$1초 남았어요. 답하지 않으면 거절돼요."
+  },
+  "bots": {
+    "message": "여기에서 허용된 Bot"
+  },
+  "forget": {
+    "message": "$1 삭제"
+  }
+}

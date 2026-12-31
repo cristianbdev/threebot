@@ -2074,6 +2074,8 @@ export const catalog: MessageCatalog = {
   "settings.machines.unverifiedAddress": "此节点无法验证该地址。请使用另一台机器可访问的私有 HTTPS 地址。",
   "settings.myBrowser.title": "My Browser",
   "settings.myBrowser.desc": "你选择的 Bot 可以在你自己的浏览器中工作，并使用你已登录的账号。请在各个 Bot 的详情里，从「电脑」中选择。",
+  "settings.myBrowser.labsDesc": "你选择的 Bot 可以在你自己的 Chrome 或 Brave 中工作，并使用你已登录的账号。需要安装 Threebot 扩展程序。",
+  "settings.myBrowser.getExtension": "如何安装扩展程序",
   "settings.myBrowser.empty": "还没有配对的浏览器。",
   "settings.myBrowser.pair": "配对浏览器",
   "settings.myBrowser.pairDesc": "在 Threebot 扩展中输入此地址和配对码。配对码只能使用一次。",

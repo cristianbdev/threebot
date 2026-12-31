@@ -1026,7 +1026,7 @@ const settingsRoutes = createSettingsRoutes({
   executorConfigured: Boolean(executorConfig.profile),
   watchdogNotices: monitors.watchdogNotices, db, recordAudit, devServers, telemetry: monitors.telemetry,
   usagePass: monitors.usagePass, t3rpc, withTimeout, siteIcons, threadPreviews, threadMeta, secretMasker,
-  onProjectsDisabled: () => projectRoutes.closeStreams(), onSettleBotsEnabled: settleBots,
+  onProjectsDisabled: () => projectRoutes.closeStreams(), onMyBrowserDisabled: () => browserBridge.cutOff(), onSettleBotsEnabled: settleBots,
   onProfilesToggled: () => profileRoutes.syncProfileGateways(),
   onGithubFeedbackChanged: (mode) => {
     if (mode === "off") db.dismissAllPendingFeedback();

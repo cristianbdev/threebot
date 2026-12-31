@@ -44,5 +44,5 @@ export const PANE_KEYWORDS: Record<string, string> = {
   notifications: "push alerts browser device bell test",
   access: "remote tailscale cloudflare tunnel qr mobile phone url",
   updates: "version release notes channel nightly stable check update",
-  beta: "labs experimental projects board settle threads profiles",
+  beta: "labs experimental projects board settle threads profiles my browser extension chrome brave",
 };

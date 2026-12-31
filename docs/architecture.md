@@ -73,7 +73,7 @@ T3 Code's MCP servers are the default way to connect apps. Executor is opt-in, f
 
 ## My Browser (Labs)
 
-Lets a Bot work in the user's own browser, with their sign-ins, through the Threebot extension. **The extension isn't published yet**, so there is no switch for it in Labs: the gateway and the screens are in place, off behind `beta.myBrowser` in `settings.json`.
+Lets a Bot work in the user's own browser, with their sign-ins, through the Threebot extension. Off until **Settings → Labs → My Browser** is on (`beta.myBrowser` in `settings.json`). The extension is in `extensions/browser`, built by `scripts/build-extension.mts` and attached to each release as `threebot-browser-extension.zip`. Guide: [My Browser](my-browser.md).
 
 - **Flow:** the Bot calls a `browser_*` tool on the `my-browser` MCP server ([MCP servers](mcp.md#my-browser-server-labs)). `server/browser-mcp.mts` turns it into a command, `server/browser-bridge.mts` decides whether it may run, and the paired extension runs it over its own WebSocket. Every answer is checked again before the Bot sees it. Commands, frames and the address policy are in `shared/browser-protocol.mts`.
 - **Pairing:** **Settings → Machines → My Browser** shows this gateway's address and a single-use code that lasts ten minutes. The extension trades it for its own token; the gateway keeps only the token's hash, in `browser-devices.json` (owner-readable only).
