@@ -1,4 +1,5 @@
 // Authentication routes: /api/login, /api/logout, /api/session.
+import { isIPv6 } from "node:net";
 import { TLSSocket } from "node:tls";
 import type { IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -44,12 +45,27 @@ export function createAuthRoutes({
   /** Optional locale resolver for translated login errors (defaults to exact English strings). */
   getLocale?: (req?: IncomingMessage) => string | Promise<string>;
 }) {
+  /**
+   * One IPv6 client owns at least a /64, so its guesses count together whichever address of it they come from.
+   * Tailscale gives each device one address and puts all of them in one /64, so there every address counts alone.
+   */
+  function network(address: string) {
+    if (!isIPv6(address) || /^::(?:1$|ffff:)/i.test(address)) return address;
+    const [head, tail] = address.split("%")[0].toLowerCase().split("::");
+    const groups = head.split(":").filter(Boolean);
+    const after = (tail ?? "").split(":").filter(Boolean);
+    const zeros = tail === undefined ? 0 : Math.max(0, 8 - groups.length - after.length);
+    const full = [...groups, ...Array(zeros).fill("0"), ...after].map((group) => group.replace(/^0+(?=.)/, ""));
+    if (full.slice(0, 3).join(":") === "fd7a:115c:a1e0") return full.join(":");
+    return `${full.slice(0, 4).join(":")}::/64`;
+  }
+
   function clientIp(req: IncomingMessage) {
     const peer = req.socket.remoteAddress ?? "?";
     // Only a proxy on this machine (cloudflared, tailscale serve) is trusted to say who the client is.
     // It appends the client it saw as the last hop; earlier entries come from the client and can be anything.
-    if (!LOOPBACK.test(peer)) return peer;
-    return String(req.headers["x-forwarded-for"] ?? "").split(",").pop()!.trim() || peer;
+    if (!LOOPBACK.test(peer)) return network(peer);
+    return network(String(req.headers["x-forwarded-for"] ?? "").split(",").pop()!.trim() || peer);
   }
 
   // A browser that has signed in before carries a signed device cookie, and its attempts are counted
@@ -68,6 +84,24 @@ export function createAuthRoutes({
     return `${DEVICE_COOKIE}=${v}.${sign(`device.${v}`)}; HttpOnly; SameSite=Lax; Path=/api/login; Max-Age=${DEVICE_MAX_AGE_S}${secure}`;
   }
 
+  const turns = new Map<string, Promise<void>>();
+  /**
+   * Checks one password at a time per client. Guesses sent together count one by one, and a right password isn't
+   * refused because of another request that is still on its way.
+   */
+  function checkPassword(key: string, req: IncomingMessage, password: string) {
+    const turn = (turns.get(key) ?? Promise.resolve()).then(async () => {
+      const state = limiter.check(key);
+      if (!state.allowed) return { result: "wait" as const, state };
+      if (!(req.socket instanceof TLSSocket) && !(await passwordRequired())) return { result: "ok" as const };
+      if (await passwordMatches(password)) return { result: "ok" as const };
+      return { result: "wrong" as const, delayMs: limiter.recordFailure(key).delayMs };
+    });
+    const settled = turn.then(() => {}, () => {}).then(() => { if (turns.get(key) === settled) turns.delete(key); });
+    turns.set(key, settled);
+    return turn;
+  }
+
   const router = createRouter();
 
   router.post("/api/login", async ({ req, res }) => {
@@ -77,30 +111,29 @@ export function createAuthRoutes({
     const ip = clientIp(req);
     const device = deviceKey(req);
     const key = device ?? ip;
-    const state = limiter.check(key);
     const locale = getLocale ? await getLocale(req) : "en";
-    if (!state.allowed) {
-      const retryAfterSeconds = Math.max(1, state.retryAfterSeconds);
+    const { password } = await readBody(req, 4096);
+    const check = await checkPassword(key, req, password);
+    if (check.result === "wait") {
+      const { retryAfterMs } = check.state;
+      const retryAfterSeconds = Math.max(1, check.state.retryAfterSeconds);
       const error = locale === "en"
         ? `Too many attempts. Try again in ${retryAfterSeconds}s.`
         : tr(locale, "gateway.error.rateLimited");
       return send(
         res,
         429,
-        { error, retryAfterMs: state.retryAfterMs, retryAfterSeconds },
+        { error, retryAfterMs, retryAfterSeconds },
         { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" },
       );
     }
-    const { password } = await readBody(req, 4096);
-    const ok = (!(req.socket instanceof TLSSocket) && !(await passwordRequired())) || (await passwordMatches(password));
-    if (!ok) {
-      const failure = limiter.recordFailure(key);
+    if (check.result === "wrong") {
       console.warn(`failed login from ${ip}${device ? " (known device)" : ""}`);
       const error = locale === "en" ? "wrong password" : tr(locale, "gateway.error.loginWrongPassword");
       return send(
         res,
         401,
-        { error, ...(failure.delayMs > 0 ? { retryAfterMs: failure.delayMs } : {}) },
+        { error, ...(check.delayMs > 0 ? { retryAfterMs: check.delayMs } : {}) },
         { "cache-control": "no-store" },
       );
     }
@@ -117,7 +150,9 @@ export function createAuthRoutes({
     return send(res, 200, { authenticated: await authed(req), passwordRequired: needsPassword, accessLogin });
   });
 
-  router.any("/api/logout", ({ res }) => {
+  router.any("/api/logout", ({ req, res }) => {
+    // The app signs out with a GET, which another site's image tag can send too.
+    if (!["same-origin", "none"].includes(String(req.headers["sec-fetch-site"] ?? "none"))) return send(res, 403, { error: "bad origin" });
     return send(res, 200, { ok: true }, { "set-cookie": `${cookieName}=; Path=/; Max-Age=0` });
   });
 

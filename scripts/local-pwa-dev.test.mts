@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
-import http from 'node:http';
+import http, { request } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
@@ -46,6 +46,22 @@ test('actual HMR frontend, API/RPC proxy and built PWA assets share only disposa
     assert.deepEqual(await (await fetch(loop.hmrUrl + '/api/session')).json(), { authenticated: true, passwordRequired: false, accessLogin: false });
     const bots = await (await fetch(loop.hmrUrl + '/api/bots')).json();
     assert.deepEqual(bots.bots.map((bot: { slug: string }) => bot.slug).sort(), ['alpha', 'beta', 'gamma']);
+    // The gateway takes writes from the HMR page, and not from another local page that goes through it.
+    const write = async (origin: string) => (await fetch(loop.hmrUrl + '/api/session', { method: 'POST', headers: { origin } })).status;
+    assert.equal(await write(loop.hmrUrl), 200);
+    assert.equal(await write('http://127.0.0.1:9'), 403);
+    // Nor from a page whose name another site can point here. Vite doesn't check the name on a WebSocket.
+    const upgrade = (name: string) => new Promise<number>((resolve, reject) => {
+      const { port } = new URL(loop.hmrUrl);
+      const socket = request({ host: '127.0.0.1', port, path: '/t3/ws', headers: { host: `${name}:${port}`, origin: `http://${name}:${port}`, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' } });
+      socket.once('upgrade', (res, stream) => { stream.destroy(); resolve(res.statusCode!); });
+      socket.once('response', (res) => { res.resume(); resolve(res.statusCode!); });
+      socket.once('error', reject);
+      socket.end();
+    });
+    assert.equal(await upgrade('127.0.0.1'), 101);
+    assert.equal(await upgrade('localhost'), 101);
+    assert.equal(await upgrade('evil.test'), 403);
     const environment = await (await fetch(loop.hmrUrl + '/t3/.well-known/t3/environment')).json();
     assert.equal(environment.label, 'Disposable local fixture (fake T3)');
     await rpc.connect();

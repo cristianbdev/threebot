@@ -58,6 +58,10 @@ export async function hashPassword(password: string): Promise<StoredPassword> {
   const hash = await scrypt(password, salt, 32);
   return { salt: salt.toString("base64"), hash: hash.toString("base64"), setAt: new Date().toISOString() };
 }
+/** A key made from a secret and a password, slow to work out so that whoever has the secret can't test guesses quickly. */
+export async function passwordKey(secret: string, password: string): Promise<string> {
+  return (await scrypt(password, secret, 32)).toString("hex");
+}
 export async function verifyPassword(password: unknown, stored: StoredPassword | null | undefined): Promise<boolean> {
   if (typeof password !== "string" || !stored?.salt || !stored?.hash) return false;
   const expected = Buffer.from(stored.hash, "base64");

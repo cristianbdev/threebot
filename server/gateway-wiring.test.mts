@@ -131,6 +131,33 @@ async function callUsageLimits(url: string, sharedToken: string, slug: string, a
   return JSON.parse(result.content[0]!.text);
 }
 
+it("the gateway starts again after BOT_PASSWORD changes, and old sessions end", async () => {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "threebot-password-"));
+  const env = { PORT: "0", HOST: "127.0.0.1", THREEBOT_HOME: dir, BOTS_ROOT: path.join(dir, "bots"), STATIC_DIR: dir };
+  const login = async (url: string, password: string) => {
+    const res = await fetch(`${url}/api/login`, { method: "POST", headers: { origin: url, "content-type": "application/json" }, body: JSON.stringify({ password }) });
+    return { status: res.status, cookie: res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") };
+  };
+  const authenticated = async (url: string, cookie: string) => (await (await fetch(`${url}/api/session`, { headers: { cookie } })).json()).authenticated;
+  try {
+    let cookie = "";
+    for (const password of ["first password", "first password", "second password"]) {
+      const gateway = await startGateway({ ...env, BOT_PASSWORD: password });
+      try {
+        if (cookie) assert.equal(await authenticated(gateway.url, cookie), password === "first password");
+        const signedIn = await login(gateway.url, password);
+        assert.equal(signedIn.status, 200);
+        cookie = signedIn.cookie;
+        assert.equal(await authenticated(gateway.url, cookie), true);
+      } finally {
+        await gateway.stop();
+      }
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 describe("Wave 1A gateway decomposition & Wave 3/4/5 full server wiring", () => {
   const cleanups: Array<() => Promise<void>> = [];
   let gateway: { url: string; child: ChildProcess; stop: () => Promise<void> } | null = null;

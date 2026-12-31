@@ -16,6 +16,7 @@ test("other websites are refused, including lookalikes and opaque origins", () =
 
 test("a browser request marked cross-site is refused even without an Origin", () => {
   assert.equal(sameOriginRequest(request({ "sec-fetch-site": "cross-site" })), false);
+  assert.equal(sameOriginRequest(request({ "sec-fetch-site": "same-site" })), false, "another port of this machine");
   assert.equal(sameOriginRequest(request({ "sec-fetch-site": "same-origin" })), true);
 });
 
@@ -23,10 +24,13 @@ test("non-browser clients send no Origin and still depend on their credential", 
   assert.equal(sameOriginRequest(request({})), true);
 });
 
-test("loopback only passes in an open dev setup", () => {
-  assert.equal(sameOriginRequest(request({ origin: "http://localhost:5173" })), false);
-  assert.equal(sameOriginRequest(request({ origin: "http://localhost:5173" }), { allowLoopback: true }), true);
-  assert.equal(sameOriginRequest(request({ origin: "http://localhost.evil.example" }), { allowLoopback: true }), false);
+test("another port on this machine is another app", () => {
+  for (const host of ["localhost:3780", "127.0.0.1:3780", "[::1]:3780", "bot.swk.tools"]) {
+    assert.equal(sameOriginRequest({ headers: { host, origin: "http://localhost:5173" } }), false, host);
+  }
+  for (const host of ["localhost:3780", "127.0.0.1:3780", "[::1]:3780"]) {
+    assert.equal(sameOriginRequest({ headers: { host, origin: `http://${host}` } }), true, host);
+  }
 });
 
 test("extra origins are explicit", () => {

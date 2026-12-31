@@ -187,3 +187,20 @@ test("proxyT3 restricts forwarded accept-encoding to gzip, deflate, br so zstd i
 
   assert.deepEqual(seenAcceptEncoding, ["gzip, deflate, br", "gzip, deflate, br"]);
 });
+
+test("proxyT3 doesn't pass on T3's permission for other pages to read its answers", async (t) => {
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-expose-headers": "etag", etag: "x" });
+    res.end("{}");
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  let sent: Record<string, string> = {};
+  const downstream = new Writable({ write(_data, _encoding, callback) { callback(); } }) as Writable & { writeHead: (code: number, headers?: Record<string, string>) => unknown };
+  downstream.writeHead = (_code, headers = {}) => { sent = headers; return downstream; };
+  const baseUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+  await proxyT3(fakeReq(), downstream as unknown as ServerResponse, "/api/orchestration/snapshot", { baseUrl, token: "secret" });
+  assert.equal(sent.etag, "x");
+  assert.deepEqual(Object.keys(sent).filter((name) => name.startsWith("access-control-")), []);
+});
