@@ -70,7 +70,7 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-const NOW = Date.parse("2026-12-17T09:00:00Z");
+const NOW = Date.now();
 const model = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
 const bot = (slug: string, over: Record<string, unknown> = {}) => ({
   slug, name: slug[0].toUpperCase() + slug.slice(1), label: "", shape: "blob", color: "teal", workspaceRoot: `/bots/${slug}`, section: null,
