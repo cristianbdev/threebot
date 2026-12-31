@@ -14,8 +14,11 @@ test("clicks", () => {
   assert.equal(classifyActivation({ ...base, link: true, names: ["Buy now"] }), "pay");
   assert.equal(classifyActivation({ ...base, link: true, names: ["Pay $50"] }), "pay");
   assert.equal(classifyActivation({ ...base, link: true, names: ["Delete repository"] }), "delete");
-  // Ordinary non-control text stays quiet; non-semantic controls are classified as controls by page-model.
-  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay $50"] }), null);
+  assert.equal(classifyActivation({ ...base, names: ["Allow"] }), "send");
+  // Plain <div> with exact action text asks; ordinary prose stays quiet.
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay now"] }), "pay");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Delete account"] }), "delete");
+  assert.equal(classifyActivation({ ...base, control: false, names: ["Pay $50 is the total"] }), null);
   assert.equal(classifyActivation({ ...base, control: false, names: ["Plain text"] }), null);
   assert.equal(classifyActivation(base), null);
   assert.equal(classifyActivation({ ...base, names: ["", " "] }), "unnamed");
@@ -28,6 +31,18 @@ test("clicks", () => {
   const card: Target = { ...field, submits: true, form: { method: "post", payment: true, submitNames: [] } };
   assert.equal(classifyActivation(card), null);
   assert.equal(classifyKey("Enter", [], card), "pay");
+});
+test("plain text asks when one of the words is all it says, in any language and with an icon, and only then", () => {
+  const kind = (name: string) => classifyActivation({ ...base, control: false, names: [name] });
+  for (const [name, expected] of [
+    ["  PAY \n now ", "pay"], ["🗑 Delete account", "delete"], ["Pay now →", "pay"], ["Buy now!", "pay"], ["Pay $49.99", "pay"], ["Pay 49,99 € now", "pay"],
+    ["De\u00adlete account", "delete"], ["Ｄｅｌｅｔｅ", "delete"], ["Share (3)", "share"], ["Confirm order", "send"],
+    ["Pagar ahora", "pay"], ["Jetzt kaufen", "pay"], ["Payer maintenant", "pay"], ["S’abonner", "pay"], ["Comprar agora", "pay"], ["Kjøp nå", "pay"],
+    ["削除", "delete"], ["今すぐ購入", "pay"], ["アカウントを削除する", "delete"], ["立即购买", "pay"], ["确认支付", "pay"], ["删除账户", "delete"], ["계정 삭제", "delete"], ["결제하기", "pay"],
+  ] as const) assert.equal(kind(name), expected, name);
+  for (const name of ["Pay $50 is the total", "Read the post", "Post 3", "Order history", "Sort order", "Now", "$49.99", "Next", "Release notes", "How to delete things",
+    "公開日は明日です", "注文番号", "确认邮件已发送给您", "공개 일정"]) assert.equal(kind(name), null, name);
+  assert.equal(kindOfName(["Sort order"]), null, "nor on a button");
 });
 test("keys", () => {
   assert.equal(classifyKey("Enter", [], null), "keyboard");
@@ -43,7 +58,10 @@ test("keys", () => {
   assert.equal(classifyKey("Enter", [], { ...base, names: ["I agree"], submits: true, form: { method: "get", payment: false, submitNames: ["Delete account"] } }), "delete");
   assert.equal(classifyKey("Space", [], { ...base, names: ["Pay"] }), "pay");
   assert.equal(classifyKey("Space", [], { ...base, names: ["Send"] }), "send");
-  assert.equal(classifyKey("Space", [], { ...base, control: false, names: ["Send"] }), null);
+  // Something that isn't a control can still have the focus and listen for keys.
+  assert.equal(classifyKey("Space", [], { ...base, control: false, names: ["Send"] }), "send");
+  assert.equal(classifyKey("Space", [], { ...base, control: false, names: ["Read more"] }), null);
+  assert.equal(classifyKey("Enter", [], { ...base, control: false, names: ["Delete account"], form: { method: "get", payment: false, submitNames: [] } }), "delete");
   assert.equal(classifyKey("a", ["Control"], field), null);
   assert.equal(classifyKey("#", [], null), "keyboard");
   assert.equal(classifyKey("Delete", [], null), "delete");

@@ -22,7 +22,7 @@ export type Target = {
 };
 
 const WORDS: ReadonlyArray<[ActionKind, string[]]> = [
-  ["pay", ["pay", "buy", "purchase", "checkout", "place order", "order now", "subscribe", "donate", "transfer", "withdraw",
+  ["pay", ["pay", "buy", "buy it", "purchase", "complete purchase", "checkout", "place order", "order now", "subscribe", "donate", "transfer", "withdraw",
     "pagar", "comprar", "realizar pedido", "suscribirse", "donar", "transferir",
     "bezahlen", "zahlen", "kaufen", "bestellen", "abonnieren", "spenden", "überweisen",
     "payer", "acheter", "commander", "s'abonner", "virer",
@@ -36,11 +36,11 @@ const WORDS: ReadonlyArray<[ActionKind, string[]]> = [
     "slett", "slett konto", "fjern", "forkast"]],
   ["publish", ["publish", "post", "tweet", "go live", "deploy", "merge", "release",
     "publicar", "desplegar", "fusionar", "veröffentlichen", "posten", "publier", "déployer", "postar", "publiser", "legg ut"]],
-  ["send", ["send", "reply", "forward", "submit", "apply", "book", "confirm", "accept", "authorize", "approve", "grant access",
-    "enviar", "responder", "reenviar", "confirmar", "firmar", "aceptar", "autorizar", "aprobar", "reservar",
-    "senden", "absenden", "antworten", "weiterleiten", "bestätigen", "akzeptieren", "genehmigen", "buchen",
+  ["send", ["send", "reply", "forward", "submit", "apply", "book", "confirm", "confirm order", "confirm purchase", "confirm payment", "accept", "allow", "authorize", "approve", "grant access",
+    "enviar", "responder", "reenviar", "confirmar", "firmar", "aceptar", "permitir", "autorizar", "aprobar", "reservar",
+    "senden", "absenden", "antworten", "weiterleiten", "bestätigen", "akzeptieren", "erlauben", "genehmigen", "buchen",
     "envoyer", "répondre", "transférer", "confirmer", "signer", "accepter", "autoriser", "approuver", "réserver",
-    "encaminhar", "assinar", "aceitar", "aprovar", "send inn", "svar", "bekreft", "godta", "godkjenn"]],
+    "encaminhar", "assinar", "aceitar", "aprovar", "send inn", "svar", "bekreft", "godta", "tillat", "godkjenn"]],
   ["share", ["share", "invite", "compartir", "invitar", "teilen", "einladen", "partager", "inviter", "compartilhar", "convidar", "inviter"]],
 ];
 /** Languages written without spaces: looked for anywhere in the name. */
@@ -51,18 +51,43 @@ const PARTS: ReadonlyArray<[ActionKind, string[]]> = [
   ["send", ["送信", "返信", "確認", "承認", "同意", "发送", "提交", "回复", "确认", "批准", "보내기", "전송", "제출", "확인", "승인", "동의"]],
   ["share", ["共有", "招待", "分享", "邀请", "공유", "초대"]],
 ];
+/** "Now", which may stand before or after any of the words without changing them. */
+const NOW = ["now", "ahora", "ya", "jetzt", "maintenant", "agora", "nå"];
+/** What may stand around a word of PARTS, in the languages without spaces, when it is all there is. */
+const AROUND = ["今すぐ", "アカウント", "お", "を", "する", "う", "い", "確定", "立即", "马上", "现在", "去", "账户", "账号", "帐户", "订单", "지금", "바로", "계정", "을", "를", "하기", "합니다"];
+/** An amount of money: "Pay $49.99" is a button, whatever it costs. */
+const CURRENCY = "[A-Z]{0,2}\\p{Sc}|USD|EUR|GBP|JPY|CNY|KRW|BRL|CHF|NOK|SEK|DKK|CAD|AUD|NZD|MXN|INR|PLN|kr|元|円|원";
+const AMOUNT = new RegExp(`(?:${CURRENCY})\\s*\\d[\\d.,]*|\\d[\\d.,]*\\s*(?:${CURRENCY})(?![\\p{L}\\p{N}])`, "giu");
+
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const MATCHERS = WORDS.map(([kind, words]) => {
-  const any = words.map(escape).join("|");
-  return [kind, new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "iu"), new RegExp(`^\\s*(?:${any})\\s*$`, "imu")] as const;
+  const any = words.map(escape).join("|"), now = NOW.join("|");
+  return [kind, new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "iu"), new RegExp(`^(?:(?:${now}) )?(?:${any})(?: (?:${now}))?$`, "iu")] as const;
 });
+const FILLING = [...AROUND, ...PARTS.flatMap(([, parts]) => parts)].join("|");
+const PART_MATCHERS = PARTS.map(([kind, parts]) => [kind, new RegExp(`^(?=(?:${FILLING})+$).*(?:${parts.join("|")})`, "u")] as const);
+
+/** One spelling for what reads the same: full-width letters, soft hyphens, joiners and apostrophes. */
+const readable = (name: string) => name.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/’/g, "'");
+/** The words alone: no icons, arrows, punctuation, amount or a count at the end. */
+const bare = (name: string) => readable(name).replace(AMOUNT, " ").replace(/\(\s*\d+\s*\)\s*$/, "")
+  .replace(/[^\p{L}\p{N}\p{M}'-]+/gu, " ").trim();
 
 /** On navigation links, pay/delete words always match inside the label ("Buy now", "Delete repository"); softer verbs require the whole label so "Release notes" stays quiet. */
 const ALWAYS_INSIDE_KINDS = new Set<ActionKind>(["pay", "delete"]);
 
-export function kindOfName(names: readonly string[], whole = false): ActionKind | null {
-  const text = names.join(" \n ").normalize("NFC");
-  for (const [kind, inside, alone] of MATCHERS) if ((whole && !ALWAYS_INSIDE_KINDS.has(kind) ? alone : inside).test(text)) return kind;
+export function kindOfName(names: readonly string[], mode: boolean | "link" | "exact" = false): ActionKind | null {
+  const text = names.map(readable).join(" \n ");
+  const phrases = names.map(bare).filter(Boolean);
+  const exact = mode === "exact";
+  const link = mode === true || mode === "link";
+  for (const [kind, inside, alone] of MATCHERS) {
+    if (exact || (link && !ALWAYS_INSIDE_KINDS.has(kind)) ? phrases.some((phrase) => alone.test(phrase)) : inside.test(text)) return kind;
+  }
+  if (exact) {
+    for (const [kind, alone] of PART_MATCHERS) if (phrases.some((phrase) => alone.test(phrase.replaceAll(" ", "")))) return kind;
+    return null;
+  }
   for (const [kind, parts] of PARTS) if (parts.some((part) => text.includes(part))) return kind;
   return null;
 }
@@ -70,7 +95,12 @@ export function kindOfName(names: readonly string[], whole = false): ActionKind 
 /** A click, or Enter or Space on a control. */
 export function classifyActivation(target: Target): ActionKind | null {
   // Putting the caret in an editable field does not submit or trigger a button; Enter there is handled by `classifyKey`.
-  if (target.editable || !target.control) return null;
+  if (target.editable) return null;
+  if (!target.control) {
+    // A plain <div> with an addEventListener handler has no DOM control attributes: ask only when its whole
+    // visible text or label is one of the listed action words ("🗑 Delete account", "Pay $5 →"), leaving prose quiet.
+    return kindOfName(target.names, "exact");
+  }
   if (target.form?.payment && target.submits) return "pay";
   const named = kindOfName(target.names, target.link);
   if (named) return named;
@@ -84,6 +114,8 @@ export function classifyKey(key: string, modifiers: readonly string[], target: T
   if (key === "Enter") {
     if (!target) return "keyboard";
     if (command) return "send"; // Control+Enter sends in most mail and chat apps.
+    const said = !target.control && classifyActivation(target);
+    if (said) return said;
     if (target.control && !target.editable) {
       const act = classifyActivation(target);
       if (act) return act;
@@ -99,7 +131,7 @@ export function classifyKey(key: string, modifiers: readonly string[], target: T
     if (target.form.payment) return "pay";
     return kindOfName(target.form.submitNames) ?? (target.form.method === "post" ? "submit" : null);
   }
-  if (key === "Space" && target?.control && !target.editable) return classifyActivation(target);
+  if (key === "Space" && target && !target.editable) return classifyActivation(target);
   if (target?.editable) return null;
   // Outside a field, one letter or Delete can be the site's own shortcut (# deletes in Gmail).
   if (key === "Delete" || key === "Backspace") return "delete";

@@ -60,13 +60,16 @@ async function cdpSocket(url: string) {
 }
 type Socket = Awaited<ReturnType<typeof cdpSocket>>;
 
-export async function launch(pages: Pages, { flags = [] as string[], extensions = [] as string[] } = {}) {
+/** `packaged`: load this folder as it is, the way a person loads the released zip, instead of the test build. */
+export async function launch(pages: Pages, { flags = [] as string[], extensions = [] as string[], packaged = "" } = {}) {
   const chrome = process.env.CHROME;
   assert.ok(chrome && existsSync(chrome), "Set CHROME to a Chromium or Chrome for Testing binary.");
   const dir = mkdtempSync(path.join(tmpdir(), "threebot-extension-e2e-"));
-  const build = path.join(dir, "extension");
-  const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-extension.mts"), "--entry", path.join(HERE, "sw.mts"), "--out", build], { encoding: "utf8" });
-  assert.equal(built.status, 0, built.stderr);
+  const build = packaged || path.join(dir, "extension");
+  if (!packaged) {
+    const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-extension.mts"), "--entry", path.join(HERE, "sw.mts"), "--out", build], { encoding: "utf8" });
+    assert.equal(built.status, 0, built.stderr);
+  }
 
   const origins = { a: "", b: "", gateway: "" };
   const site: http.RequestListener = (request, response) => {
@@ -83,12 +86,13 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   Object.assign(origins, { a: `http://127.0.0.1:${a.port}`, b: `http://localhost:${b.port}`, gateway: `http://127.0.0.1:${gateway.port}` });
 
   const audit: Array<{ action: string; status?: string; details?: unknown }> = [];
-  const bridge = createBrowserBridge({
+  const newBridge = () => createBrowserBridge({
     file: path.join(dir, "browser-devices.json"),
     labOn: async () => true,
     self: () => ({ selfHosts: new Set<string>(), localNames: new Set<string>(), localPorts: new Set([gateway.port]) }),
     recordAudit: (entry) => audit.push(entry as (typeof audit)[number]),
   });
+  let bridge = newBridge();
   const wss = new WebSocketServer({ noServer: true });
   gateway.server.on("upgrade", (request, socket, head) => {
     if (request.url !== BROWSER_WS_PATH) return socket.destroy();
@@ -108,12 +112,16 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   const workerTarget = async () => (await targets()).find((target) => target.type === "service_worker" && target.url.endsWith("/sw.js"));
   async function sw<T = any>(expression: string): Promise<T> {
     if (!worker) {
-      // A worker on its way out is still listed for a moment and refuses the socket.
+      // A worker on its way out is still listed for a moment. It refuses the socket, or takes it and never answers.
       worker = await until(async () => {
         const target = await workerTarget();
-        return target && cdpSocket(target.webSocketDebuggerUrl).catch(() => null);
-      }, "the service worker", 45_000);
-      await until(() => worker!.evaluate<boolean>("!!globalThis.e2e"), "the extension to start");
+        const socket = target && await cdpSocket(target.webSocketDebuggerUrl).catch(() => null);
+        if (!socket) return null;
+        const started = await Promise.race([socket.evaluate<boolean>("!!globalThis.e2e").catch(() => false), sleep(2000)]);
+        if (started) return socket;
+        socket.close();
+        return null;
+      }, "the extension to start", 45_000);
     }
     return worker.evaluate<T>(expression);
   }
@@ -158,13 +166,21 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
   const code = (result: BrowserResult) => result.ok ? "ok" : result.error.code;
 
   return {
-    origins, bridge, audit, sw, inPage, targets, root, pair, run, ok, open, snapshot, ref, act, code,
+    get bridge() { return bridge; },
+    origins, audit, sw, inPage, targets, root, pair, connectTo: cdpSocket, run, ok, open, snapshot, ref, act, code,
+    /** Threebot restarts: the registry stays on disk, the groups are forgotten. */
+    restartGateway() {
+      bridge.close();
+      bridge = newBridge();
+    },
     /** Stops the service worker, as Chrome does with an idle one. */
     async killWorker() {
       const target = await workerTarget();
       worker?.close();
       worker = null;
       await root.send("Target.closeTarget", { targetId: target!.id });
+      // Chrome may start it again under the same id before this looks, which is as good as gone.
+      await until(async () => !(await targets()).some(({ id }) => id === target!.id), "the service worker to stop", 3000).catch(() => {});
     },
     async close() {
       worker?.close();

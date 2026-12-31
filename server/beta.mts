@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
  * profiles: other user profiles, each with its own gateway and T3 Code environment (see profiles.mts).
  * executor: Executor's connected apps (docs/architecture.md). T3 Code's own MCP servers are the default way to
  * connect apps; Executor is for people who already run it.
- * myBrowser: the bridge to the user's own browser (browser-bridge.mts). No switch in the app yet.
+ * myBrowser: the bridge to the user's own browser (browser-bridge.mts).
  */
 export type BetaSettings = { projects: boolean; settleBotThreads: boolean; profiles: boolean; executor: boolean; myBrowser: boolean };
 /** Saved switches as read from settings.json: anything, until `betaSettings` cleans it up. */

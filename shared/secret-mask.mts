@@ -430,47 +430,40 @@ export function createSecretMasker(options: SecretMaskerOptions = {}): SecretMas
     return placeholder;
   }
 
-  function findEarliestMatch(text: string, fromIndex: number): MatchHit | null {
-    let best: MatchHit | null = null;
-
-    if (knownPatternSource) {
-      const re = new RegExp(knownPatternSource, "g");
-      re.lastIndex = fromIndex;
-      const m = re.exec(text);
-      if (m && m[0].length > 0) {
-        best = {
-          index: m.index,
-          end: m.index + m[0].length,
-          raw: m[0],
-          source: "known",
-          label: "secret",
-        };
+  /**
+   * Finds the earliest secret at or after a position in `text`. The position may only grow from call to call, so a
+   * pattern searches again only once the text has moved past its last match. Searching again for every secret made
+   * long text full of them take seconds.
+   */
+  function matcher(): (text: string, fromIndex: number) => MatchHit | null {
+    const build = () => [
+      ...(knownPatternSource ? [{ re: new RegExp(knownPatternSource, "g"), found: { source: "known" as const, label: "secret" } }] : []),
+      ...compiledPatterns.map(({ spec, flags }) => ({ re: new RegExp(spec.pattern.source, flags), found: { source: "pattern" as const, label: spec.name, spec } })),
+    ].map((search) => ({ ...search, next: undefined as MatchHit | null | undefined }));
+    let searches: ReturnType<typeof build> = [];
+    let builtText = "";
+    let builtSource: string | null = null;
+    return (text, fromIndex) => {
+      // A formatMask callback can add or remove secrets, or push more text, before the next search.
+      if (builtText !== text || builtSource !== knownPatternSource) {
+        searches = build();
+        builtText = text;
+        builtSource = knownPatternSource;
       }
-    }
-
-    for (const { spec, flags } of compiledPatterns) {
-      const re = new RegExp(spec.pattern.source, flags);
-      re.lastIndex = fromIndex;
-      const m = re.exec(text);
-      if (!m || m[0].length === 0) continue;
-      const end = m.index + m[0].length;
-      if (
-        !best ||
-        m.index < best.index ||
-        (m.index === best.index && end > best.end)
-      ) {
-        best = {
-          index: m.index,
-          end,
-          raw: m[0],
-          source: "pattern",
-          label: spec.name,
-          spec,
-        };
+      let best: MatchHit | null = null;
+      for (const search of searches) {
+        if (search.next === undefined || (search.next && search.next.index < fromIndex)) {
+          search.re.lastIndex = fromIndex;
+          const m = search.re.exec(text);
+          // An empty match, or a miss by a sticky pattern, says nothing about the text after it, so look again next time.
+          if (m?.[0]) search.next = { index: m.index, end: m.index + m[0].length, raw: m[0], ...search.found };
+          else search.next = m || search.re.sticky ? undefined : null;
+        }
+        const hit = search.next;
+        if (hit && (!best || hit.index < best.index || (hit.index === best.index && hit.end > best.end))) best = hit;
       }
-    }
-
-    return best;
+      return best;
+    };
   }
 
   function renderHit(hit: MatchHit): string {
@@ -485,10 +478,11 @@ export function createSecretMasker(options: SecretMaskerOptions = {}): SecretMas
     if (!text) return text;
     if (!knownPatternSource && compiledPatterns.length === 0) return text;
 
+    const nextMatch = matcher();
     let cursor = 0;
     let out = "";
     while (cursor < text.length) {
-      const hit = findEarliestMatch(text, cursor);
+      const hit = nextMatch(text, cursor);
       if (!hit) {
         out += cursor === 0 ? text : text.slice(cursor);
         break;
@@ -591,8 +585,9 @@ export function createSecretMasker(options: SecretMaskerOptions = {}): SecretMas
       let cursor = 0;
       let emitted = "";
 
+      const nextMatch = matcher();
       while (cursor < pending.length) {
-        const hit = findEarliestMatch(pending, cursor);
+        const hit = nextMatch(pending, cursor);
         if (!hit) break;
 
         if (compiledPatterns.length > 0) {
