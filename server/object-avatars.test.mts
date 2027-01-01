@@ -70,7 +70,7 @@ test("eyes stay readable on dark bodies", () => {
 
 test("Bots know how to change their look and draw themselves", () => {
   const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: {}, botsRoot: "/bots" });
-  assert.match(text, /`avatarDefinition` set your look \(`threebot_docs` slug `bot-avatars`\)/);
+  assert.match(text, /your look \(`threebot_docs` slug `bot-avatars`\)/);
   // The object ids and drawing format are in the guide AGENTS.md points to.
   const guide = readFileSync(new URL("../docs/bot-avatars.md", import.meta.url), "utf8");
   assert.match(guide, /`object:<id>`/);

@@ -16,7 +16,7 @@ export type BotFor = (threadId: unknown) => Promise<{ name?: string; slug?: stri
 /** A tool call's arguments: the Bot's MCP JSON. Each tool checks what it uses. */
 type ToolArgs = Record<string, unknown>;
 
-const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions). Changes are shown as made by you." };
+const threadIdProp = { type: "string", description: "Your main thread id. Changes are shown as made by you." };
 const statusHelp = Object.entries(STATUSES).filter(([, list]) => list.length).map(([kind, list]) => `${kind}: ${list.join("|")}`).join("; ");
 
 const linkSchema = {
@@ -34,8 +34,8 @@ const linkSchema = {
   },
   required: ["type"],
 };
-/** The same link, where addLinks beside it already explains the fields. */
-const sameLinkSchema = { ...linkSchema, description: "A link, as in addLinks." };
+/** The same link, where addLinks beside it already gives the fields. */
+const sameLinkSchema = { type: "object", description: "A link, as in addLinks." };
 
 const itemSchema = {
   type: "object",

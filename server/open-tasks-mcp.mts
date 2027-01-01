@@ -18,7 +18,7 @@ type ToolArgs = Record<string, unknown>;
 
 const threadIdProp = {
   type: "string",
-  description: "Your main T3 thread id (in your instructions).",
+  description: "Your main thread id.",
 };
 
 /** The open-tasks tools, listed beside Vault, Projects, and Routine Progress on the `bot` MCP server. */
@@ -27,14 +27,14 @@ export const OPEN_TASKS_TOOLS = [
     name: "open_tasks_list",
     title: "List open tasks",
     description:
-      "Your active, then paused, open tasks, newest first. Check it after a detour or topic change so a paused task isn't dropped.",
+      "Your active and paused tasks. Check it when the topic changes and after a detour.",
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
         includeClosed: {
           type: "boolean",
-          description: "Also include recent done and cancelled tasks. Defaults to false.",
+          description: "Also recent done and cancelled ones.",
         },
       },
       required: ["threadId"],
@@ -45,31 +45,31 @@ export const OPEN_TASKS_TOOLS = [
     name: "open_tasks_save",
     title: "Save or update an open task",
     description:
-      `Create or update a task in your open-tasks list (at most ${OPEN_TASKS_MAX_OPEN} active/paused tasks). Pass id to update a task; omit it to create one. A closed (done/cancelled) task reopens only with reopen: true. Never include passwords, keys, or tokens.`,
+      `Create a task in your open-tasks list (at most ${OPEN_TASKS_MAX_OPEN} open), or update the one with this id. Never include passwords, keys, or tokens.`,
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
         id: {
           type: "string",
-          description: "The task to update, or a short lowercase slug (letters, digits, - and _) for a new one. Omit to generate one.",
+          description: "The task to update, or a short lowercase slug for a new one. Optional.",
         },
         title: {
           type: "string",
-          description: `Concise plain-English task name (at most ${OPEN_TASK_TITLE_MAX} characters).`,
+          description: `At most ${OPEN_TASK_TITLE_MAX} characters.`,
         },
         status: {
           type: "string",
           enum: [...OPEN_TASK_STATUSES],
-          description: 'Defaults to "active" on create, or the current status on update.',
+          description: 'A new task is active by default.',
         },
         lastVerified: {
           type: "string",
-          description: `The last verified result or checkpoint (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
+          description: `The last verified result, at most ${OPEN_TASK_FIELD_MAX} characters.`,
         },
         nextStep: {
           type: "string",
-          description: `The exact next step to resume from (at most ${OPEN_TASK_FIELD_MAX} characters; empty string clears it).`,
+          description: `The exact step to resume from, at most ${OPEN_TASK_FIELD_MAX} characters.`,
         },
         reopen: {
           type: "boolean",

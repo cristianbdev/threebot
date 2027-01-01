@@ -7,8 +7,8 @@ import type { BotRef } from "./vault-mcp.mts";
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type ToolArgs = Record<string, unknown>;
 
-const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
-const routineIdProp = { type: "string", description: "The routine's id from T3's list_scheduled_tasks." };
+const threadIdProp = { type: "string", description: "Your main thread id." };
+const routineIdProp = { type: "string", description: "From T3's list_scheduled_tasks." };
 
 /** The progress tools, listed beside the Vault and Projects tools on the same server. */
 export const ROUTINE_PROGRESS_TOOLS = [
@@ -16,7 +16,7 @@ export const ROUTINE_PROGRESS_TOOLS = [
     name: "routine_progress_read",
     title: "Read a routine's progress note",
     description:
-      "The one progress note a routine keeps between runs: where its work stands and what is left. Read it at the start of a run. Returns null until a run saves one.",
+      "The one progress note a routine keeps between runs. Read it at the start of a run.",
     inputSchema: { type: "object", properties: { routineId: routineIdProp, threadId: threadIdProp }, required: ["routineId", "threadId"] },
     annotations: { readOnlyHint: true },
   },
@@ -24,11 +24,11 @@ export const ROUTINE_PROGRESS_TOOLS = [
     name: "routine_progress_save",
     title: "Replace a routine's progress note",
     description:
-      "Replace a routine's whole progress note. An empty content clears it. Write where things stand and what is left as a position (\"handled up to #60\"), not a log of everything done; earlier runs' reports stay in the chat. At most 8 KB (about 2,000 tokens), and never passwords, keys or tokens (the Vault holds those).",
+      "Replace a routine's whole progress note. Write a position (\"handled up to #60\") and what is left, not a log; never passwords, keys or tokens.",
     inputSchema: {
       type: "object",
       properties: {
-        content: { type: "string", description: `The whole note, Markdown, at most ${ROUTINE_PROGRESS_MAX_BYTES} bytes; an empty string clears it.` },
+        content: { type: "string", description: `At most ${ROUTINE_PROGRESS_MAX_BYTES} bytes; empty clears it.` },
         routineId: routineIdProp,
         threadId: threadIdProp,
       },

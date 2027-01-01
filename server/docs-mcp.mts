@@ -31,7 +31,7 @@ export const DOCS_MCP_INSTRUCTIONS =
  * Keeps Bots grounded in the exact docs bundled with the running Threebot installation.
  */
 export const BOT_DOCS_INSTRUCTIONS_SNIPPET = `## Threebot documentation
-- Don't guess how to set up or fix Threebot (phone app, remote access, node sync, MCP, OAuth, routines, Fallback Model Chains, Zero-Token Gate Scripts, themes, updates): \`threebot_docs\` on the \`bot\` MCP server, \`{"action": "search", "query": "..."}\` or \`{"action": "list"}\`, then \`{"action": "read", "slug": "..."}\`.`;
+- Don't guess how to set up or fix Threebot (phone app, remote access, node sync, apps, routines, updates…): \`threebot_docs\` with \`{"action": "search", "query": "..."}\` or \`{"action": "list"}\`, then \`{"action": "read", "slug": "..."}\`.`;
 
 /** Helper returning the Bot system instructions snippet for `threebot_docs`. */
 export function docsBotInstructionsSection(): string {
@@ -44,7 +44,7 @@ export const DOCS_MCP_TOOLS = [
     name: "threebot_docs",
     title: "Read Threebot documentation",
     description:
-      "List, search, or read the offline documentation bundled with this running Threebot version (iOS/Android PWA setup, Web Push, Tailscale & Cloudflare Access, machine linking & node sync, MCP servers & OAuth, connected apps, the Vault, Bot avatars, routines, Fallback Model Chains, Zero-Token Gate Scripts, themes, Bot templates, troubleshooting). Read-only.",
+      "The guides bundled with this running Threebot version: phone setup, remote access, machines, MCP and connected apps, the Vault, avatars, routines, themes, templates, troubleshooting. Read-only.",
     inputSchema: {
       type: "object",
       properties: {

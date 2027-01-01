@@ -54,10 +54,10 @@ export type HandoffAudit = {
 /** At most this many handoffs, and about this many bytes, in one routine_handoff_list page. */
 export const HANDOFF_LIST_LIMITS = { defaultLimit: 20, maxLimit: 100, maxBytes: 48 * 1024 } as const;
 
-const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
-const routineIdProp = { type: "string", description: "This run's routine id, from T3's list_scheduled_tasks. It must be one of your own routines." };
-const keyProp = { type: "string", description: "A stable id for the item, the same every run (e.g. \"invoice-1042\" or \"pr/418\"). Letters, digits and . _ : / # @ + -." };
-const SAME_GATEWAY = "Both Bots must run on this machine (the same Threebot gateway); for a Bot on another machine, use t3_thread_send.";
+const threadIdProp = { type: "string", description: "Your main thread id." };
+const routineIdProp = { type: "string", description: "This run's routine id, from T3's list_scheduled_tasks." };
+const keyProp = { type: "string", description: "A stable id for the item, the same every run, e.g. \"invoice-1042\". No spaces." };
+const SAME_GATEWAY = "Both Bots must run on this machine (the same Threebot gateway). On another machine or outside a routine, use t3_thread_send.";
 
 /** The handoff tools, listed beside Routine Progress and Open Tasks on the same server. */
 export const ROUTINE_HANDOFF_TOOLS = [
@@ -66,23 +66,23 @@ export const ROUTINE_HANDOFF_TOOLS = [
     title: "Send a routine handoff to another Bot",
     description:
       "From one of your routines, ask or update another Bot about one item, without waking it twice for the same evidence. "
-      + "mode \"wake_if_changed\" (default) delivers message to that Bot's main thread only when evidenceRev differs from the last one it was woken for (per routine, key and Bot); otherwise it returns the last request and answer. "
-      + "\"record_only\" logs an update that Bot can read with routine_handoff_list; it never counts as a wake. "
+      + "mode \"wake_if_changed\" (default) wakes that Bot only when evidenceRev differs from the last time for this key; otherwise it returns the last request and answer. "
+      + "\"record_only\" logs an update it can read in routine_handoff_list. "
       + "\"force_wake\" always delivers: only for an explicit request from the user, due monitoring, or verifying an uncertain write. "
-      + "Retry an unconfirmed delivery by sending again with the same evidence (no duplicate). "
-      + `${SAME_GATEWAY} Never put passwords, keys or tokens in it. For anything outside a routine, use t3_thread_send.`,
+      + "Retry an unconfirmed delivery with the same evidence. "
+      + `${SAME_GATEWAY} Never put passwords, keys or tokens in it.`,
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
         routineId: routineIdProp,
-        toBot: { type: "string", description: "The other Bot's slug (its folder name) or exact name." },
+        toBot: { type: "string", description: "Its slug (folder name) or exact name." },
         key: keyProp,
-        evidenceRev: { type: "string", description: "Changes only when the evidence behind this request changes: a content hash, updatedAt time, version or last event id. The same evidence must give the same value every run." },
-        message: { type: "string", description: `The request or update, at most ${HANDOFF_LIMITS.message} characters. Write it so it stands on its own.` },
-        changeSummary: { type: "string", description: `What changed since the last handoff for this item, in one line (at most ${HANDOFF_LIMITS.changeSummary} characters).` },
-        mode: { type: "string", enum: [...HANDOFF_MODES], description: "Defaults to wake_if_changed." },
-        routineTitle: { type: "string", description: "The routine's name, used only if T3 doesn't give one." },
+        evidenceRev: { type: "string", description: "The evidence's version: a content hash, updatedAt time or last event id. The same evidence must give the same value every run." },
+        message: { type: "string", description: `At most ${HANDOFF_LIMITS.message} characters. It must stand on its own.` },
+        changeSummary: { type: "string", description: `What changed since the last one, at most ${HANDOFF_LIMITS.changeSummary} characters.` },
+        mode: { type: "string", enum: [...HANDOFF_MODES] },
+        routineTitle: { type: "string", description: "Only if T3 doesn't give one." },
       },
       required: ["threadId", "routineId", "toBot", "key", "evidenceRev", "message"],
     },
@@ -91,18 +91,18 @@ export const ROUTINE_HANDOFF_TOOLS = [
     name: "routine_handoff_list",
     title: "List routine handoffs",
     description:
-      "Routine handoffs you sent or received, newest first: the last request, its requestId and answer, the evidence it woke for, record-only updates, and counts. "
-      + "As a sender, check it before asking again; as a recipient, it shows record-only updates that didn't wake you. Paged: pass nextCursor back as cursor for more.",
+      "Routine handoffs you sent or received, newest first, with the last request, its answer and record-only updates. "
+      + "As a sender, check it before asking again.",
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
-        role: { type: "string", enum: [...HANDOFF_ROLES], description: "sender (sent by you), recipient (sent to you) or all (default)." },
-        routineId: { type: "string", description: "Only this routine's handoffs." },
-        key: { type: "string", description: "Only handoffs about this item key." },
-        limit: { type: "number", description: `At most this many (1–${HANDOFF_LIST_LIMITS.maxLimit}, default ${HANDOFF_LIST_LIMITS.defaultLimit}).` },
-        cursor: { type: "string", description: "nextCursor from the previous page." },
-        includeEvents: { type: "boolean", description: "Also return each handoff's recent events. Defaults to false." },
+        role: { type: "string", enum: [...HANDOFF_ROLES], description: "sender: sent by you; recipient: sent to you." },
+        routineId: { type: "string" },
+        key: { type: "string" },
+        limit: { type: "number", description: `1–${HANDOFF_LIST_LIMITS.maxLimit}, default ${HANDOFF_LIST_LIMITS.defaultLimit}.` },
+        cursor: { type: "string", description: "The last page's nextCursor." },
+        includeEvents: { type: "boolean", description: "Also recent events." },
       },
       required: ["threadId"],
     },
@@ -112,20 +112,20 @@ export const ROUTINE_HANDOFF_TOOLS = [
     name: "routine_handoff_reply",
     title: "Record your answer to a routine handoff",
     description:
-      "Record your concise answer to a routine handoff that woke you, for the sender's later runs. "
-      + "Pass the handoffId and requestId from the handoff message, or fromBot with routineId and key. "
+      "Record your answer to a routine handoff that woke you, for the sender's later runs. "
+      + "Pass the message's handoffId and requestId, or fromBot with routineId and key. "
       + "Only the Bot a handoff was sent to can answer it; record-only updates need no answer. It doesn't message the sender.",
     inputSchema: {
       type: "object",
       properties: {
         threadId: threadIdProp,
-        handoffId: { type: "string", description: "The handoff id from the message (h_…)." },
-        requestId: { type: "string", description: "The request id from the message (r_…). Defaults to the latest request that woke you." },
-        fromBot: { type: "string", description: "The sending Bot's slug or name, when no handoffId is at hand." },
-        routineId: { type: "string", description: "With fromBot: the sender's routine id." },
-        key: { type: "string", description: "With fromBot: the item key." },
-        answer: { type: "string", description: `Your answer in a line or two, at most ${HANDOFF_LIMITS.answer} characters.` },
-        evidenceRev: { type: "string", description: "Optional check: the evidence revision the request was about." },
+        handoffId: { type: "string", description: "h_…" },
+        requestId: { type: "string", description: "r_… Defaults to the latest that woke you." },
+        fromBot: { type: "string", description: "The sender, without a handoffId." },
+        routineId: { type: "string", description: "With fromBot." },
+        key: { type: "string", description: "With fromBot." },
+        answer: { type: "string", description: `A line or two, at most ${HANDOFF_LIMITS.answer} characters.` },
+        evidenceRev: { type: "string", description: "Optional: the evidence it was about." },
       },
       required: ["threadId", "answer"],
     },

@@ -14,7 +14,7 @@
 // calls, their arguments and what was left behind). Its words count only where they are the result: a question, a
 // report, or a quiet `(pass)`. Nobody answers the Bot, and it has no shell.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -389,7 +389,14 @@ const GEMINI_PRICE = { input: 3, cacheRead: 0.15, output: 15 };
 /** Gemini through `agy acp`, the way T3 Code runs it. */
 async function runGemini(root: string, home: string, model: string, prompt: string, geminiDir: string): Promise<Said> {
   const cwd = path.join(home, "ada");
-  const child = spawn("agy", ["acp", "--gemini-dir", geminiDir, "--app-data-dir", "antigravity-acp"], { cwd, stdio: ["pipe", "pipe", "ignore"], timeout: LIMIT_MS, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), GEMINI_HOME: geminiDir, AGY_ACP_FORCE_FILE_STORAGE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" } });
+  // `agy` writes each MCP server's tools into its folder for the model to read, so every run gets a folder of its own, signed in through a link.
+  const profile = await mkdtemp(path.join(tmpdir(), "bot-behaviour-gemini-"));
+  for (const dir of ["antigravity-acp", "antigravity-cli"]) {
+    mkdirSync(path.join(profile, dir));
+    const token = path.join(geminiDir, dir, "antigravity-oauth-token");
+    if (existsSync(token)) symlinkSync(realpathSync(token), path.join(profile, dir, "antigravity-oauth-token"));
+  }
+  const child = spawn("agy", ["acp", "--gemini-dir", profile, "--app-data-dir", "antigravity-acp"], { cwd, stdio: ["pipe", "pipe", "ignore"], timeout: LIMIT_MS, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), GEMINI_HOME: profile, AGY_ACP_FORCE_FILE_STORAGE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" } });
   const waiting = new Map<number, { done: (value: any) => void; fail: (error: Error) => void }>();
   let next = 0, said = "", asked = "";
   const write = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -428,7 +435,10 @@ async function runGemini(root: string, home: string, model: string, prompt: stri
     })()]);
   } catch (error) {
     return { said: "", cost: 0, spent: { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }, refused: (error as Error).message };
-  } finally { child.kill(); }
+  } finally {
+    child.kill();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }
 
 // ---------- a run ----------

@@ -8,7 +8,7 @@ import type { BotRef, McpAuth } from "./vault-mcp.mts";
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type ToolArgs = Record<string, unknown>;
 
-const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
+const threadIdProp = { type: "string", description: "Your main thread id." };
 
 /** The search tool, listed beside the Vault, Projects and progress tools on the same server. */
 export const MEMORY_SEARCH_TOOLS = [
@@ -16,14 +16,14 @@ export const MEMORY_SEARCH_TOOLS = [
     name: "memory_search",
     title: "Search your memory",
     description:
-      "Search what you saved earlier: memory/MEMORY.md, the notes in memory/notes/, memory/log.md and the shared memory file. Returns only the matching blocks, each with its path and line numbers; read the file a hit names for its full context. Read-only.",
+      "Search MEMORY.md, your notes, your log and the shared memory. Returns the matching blocks with their path and line numbers.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "What to look for, in words: a topic, decision, person or project. Accents and case don't matter." },
+        query: { type: "string", description: "Words to look for." },
         threadId: threadIdProp,
-        scope: { type: "string", enum: ["all", "memory", "shared", "notes", "log"], description: "Only this source. Defaults to all of them." },
-        limit: { type: "integer", minimum: 1, maximum: MEMORY_SEARCH_MAX_LIMIT, description: `How many blocks to return, 1 to ${MEMORY_SEARCH_MAX_LIMIT}. Defaults to 10.` },
+        scope: { type: "string", enum: ["all", "memory", "shared", "notes", "log"] },
+        limit: { type: "integer", minimum: 1, maximum: MEMORY_SEARCH_MAX_LIMIT, description: "Defaults to 10." },
       },
       required: ["query", "threadId"],
     },
