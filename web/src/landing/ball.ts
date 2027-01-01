@@ -6,7 +6,23 @@
 import { COLORS, createCharacter, type AvatarState } from "../lib/character";
 
 // Only states where the whole ball stays on screen. The folded ones shrink it to a dot.
-const STATES = ["sleeping", "angry", "happy", "surprised", "laughing", "humming", "scared", "curious", "proud", "suspicious", "excited", "sad"];
+// Each with its name as the page's language has it (scripts/landing-i18n.mts reads and fills these).
+const strings = (window as unknown as { threebotI18n?: { strings: Record<string, string> } }).threebotI18n?.strings;
+const tr = (key: string, english: string) => strings?.[key] ?? english;
+const STATES: [AvatarState, string][] = [
+  ["sleeping", tr("ball.sleeping", "sleeping")],
+  ["angry", tr("ball.angry", "angry")],
+  ["happy", tr("ball.happy", "happy")],
+  ["surprised", tr("ball.surprised", "surprised")],
+  ["laughing", tr("ball.laughing", "laughing")],
+  ["humming", tr("ball.humming", "humming")],
+  ["scared", tr("ball.scared", "scared")],
+  ["curious", tr("ball.curious", "curious")],
+  ["proud", tr("ball.proud", "proud")],
+  ["suspicious", tr("ball.suspicious", "suspicious")],
+  ["excited", tr("ball.excited", "excited")],
+  ["sad", tr("ball.sad", "sad")],
+];
 type Face = { element: HTMLElement; character: ReturnType<typeof createCharacter>; visible: boolean };
 const faces: Face[] = [];
 // With reduced motion every face still appears, drawn once as a still frame.
@@ -36,12 +52,12 @@ function mount(element: HTMLElement) {
   if (ball) {
     let next = 0;
     element.addEventListener("click", () => {
-      const state = STATES[next++ % STATES.length];
+      const [state, name] = STATES[next++ % STATES.length];
       character.setState(state);
       if (still) character.holdFrame();
       else element.animate([{ transform: "scale(1)" }, { transform: "scale(1.12, .9)" }, { transform: "scale(.96, 1.05)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
       const hint = element.parentElement?.querySelector<HTMLElement>("[data-ball-state]");
-      if (hint) hint.textContent = state;
+      if (hint) hint.textContent = name;
     });
   }
   new MutationObserver(() => { character.setState(element.dataset.state ?? "idle"); if (still) character.holdFrame(); }).observe(element, { attributeFilter: ["data-state"] });

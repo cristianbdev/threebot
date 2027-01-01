@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { landingPath } from '../../server/exposure.mts';
 import { assertSafeSvgContent } from '../../scripts/catalog-svg.mts';
 import { currentVersion } from '../../server/release.mts';
+import { LANDING_LOCALES, landingUrl } from '../../scripts/landing-i18n.mts';
+import { columns, readPage } from './landing-page.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
-const read = (file: string) => readFileSync(site + file, 'utf8');
+const read = readPage;
 // Like assert.match, but names the pattern instead of printing the whole page when it fails.
 const has = (text: string, pattern: RegExp, where: string) => assert.ok(pattern.test(text), `${where}: expected ${pattern}`);
 const lacks = (text: string, pattern: RegExp, where: string) => assert.ok(!pattern.test(text), `${where}: unexpected ${pattern}`);
@@ -26,6 +28,8 @@ const PAGES: Record<string, string> = {
   'https://threebot.dev/vs/openclaw/': 'vs/openclaw/index.html',
   'https://threebot.dev/hermes/': 'hermes/index.html',
   'https://threebot.dev/stats/': 'stats/index.html',
+  // The home page in the other languages, which the deploy builds.
+  ...Object.fromEntries(LANDING_LOCALES.map(({ code }) => [landingUrl(code), `${code}/index.html`])),
 };
 const VS_PAGES = ['vs/grok-bot/index.html', 'vs/openclaw/index.html'];
 const RELEASES = 'https://github.com/swk-tools/threebot/releases/latest';
@@ -676,18 +680,18 @@ test('every page in the sitemap has a search title and description that fit a se
     assert.equal(descriptionTags.length, 1, `/${path} has one meta description`);
     const title = text(titleTags[0].slice('<title>'.length, -'</title>'.length));
     const description = text(descriptionTags[0].slice('<meta name="description" content="'.length, -'" />'.length));
-    assert.ok(title.length >= 20 && title.length <= 68, `/${path} title is ${title.length} characters: "${title}"`);
+    assert.ok(columns(title) >= 20 && columns(title) <= 68, `/${path} title is ${columns(title)} columns wide: "${title}"`);
     assert.ok(!titles.has(title), `/${path} title is unique`);
     titles.add(title);
-    assert.ok(description.length >= 80 && description.length <= 170, `/${path} description is ${description.length} characters`);
+    assert.ok(columns(description) >= 80 && columns(description) <= 170, `/${path} description is ${columns(description)} columns wide`);
     // A complete sentence, never one clipped mid-word with an ellipsis.
-    assert.ok(/[.!?]$/.test(description) && !/(…|\.\.\.)$/.test(description), `/${path} description ends a sentence: "${description}"`);
+    assert.ok(/[.!?。！？]$/.test(description) && !/(…|\.\.\.)$/.test(description), `/${path} description ends a sentence: "${description}"`);
   }
 });
 
 test('high-intent guides answer their own FAQ, and every FAQPage matches the questions on the page', () => {
   const graphOf = (html: string) => jsonLd(html).flatMap((doc) => doc['@graph'] ?? [doc]);
-  const shown = (html: string, name: string) => [name, name.replace(/&/g, '&amp;').replace(/'/g, '&#39;')].some((text) => html.includes(`>${text}</h3>`) || html.includes(`>${text}</h2>`));
+  const shown = (html: string, name: string) => [name, name.replace(/&/g, '&amp;').replace(/'/g, '&#39;'), name.replace(/\u00a0/g, '&nbsp;')].some((text) => html.includes(`>${text}</h3>`) || html.includes(`>${text}</h2>`));
   const expected: Record<string, number> = {
     'cloudflare-access': 5, mcp: 4, 'existing-subscriptions': 7, 'home-server-routines': 7, 'multi-provider-fallback': 5,
     'phone-access': 5, 'github-daily-digest': 4,
@@ -705,7 +709,7 @@ test('high-intent guides answer their own FAQ, and every FAQPage matches the que
       checked++;
       for (const { name, acceptedAnswer } of faq.mainEntity) {
         assert.ok(shown(html, name), `/${path} shows "${name}"`);
-        assert.ok(acceptedAnswer.text.length > 40 && !/[`*<>]|\]\(/.test(acceptedAnswer.text), `/${path} answer to "${name}" is plain text`);
+        assert.ok(columns(acceptedAnswer.text) > 40 && !/[`*<>]|\]\(/.test(acceptedAnswer.text), `/${path} answer to "${name}" is plain text`);
       }
     }
   }

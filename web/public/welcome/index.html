@@ -3,19 +3,37 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Threebot: open-source, self-hosted personal AI agents on T3 Code</title>
-<meta name="description" content="Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and the AI subscriptions you already pay for." />
+<title data-i18n="meta.title">Threebot: open-source, self-hosted personal AI agents on T3 Code</title>
+<meta name="description" content="Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and the AI subscriptions you already pay for." data-i18n-content="meta.description" />
 <meta name="theme-color" content="#0b0a12" />
 <meta name="color-scheme" content="dark" />
 <meta name="google-site-verification" content="Kn0xrl7pFbAYy3NZLUPVzDrbXQvQJNoNC6C_GlqFyYA" />
 <meta name="msvalidate.01" content="425AE3493216E58E9ABF371E92E89836" />
 <link rel="canonical" href="https://threebot.dev/" />
+<!-- The same page in the other languages, built on deploy by scripts/landing-i18n.mts. -->
+<link rel="alternate" hreflang="en" href="https://threebot.dev/" />
+<link rel="alternate" hreflang="es" href="https://threebot.dev/es/" />
+<link rel="alternate" hreflang="pt-BR" href="https://threebot.dev/pt-BR/" />
+<link rel="alternate" hreflang="fr" href="https://threebot.dev/fr/" />
+<link rel="alternate" hreflang="de" href="https://threebot.dev/de/" />
+<link rel="alternate" hreflang="ja" href="https://threebot.dev/ja/" />
+<link rel="alternate" hreflang="zh-CN" href="https://threebot.dev/zh-CN/" />
+<link rel="alternate" hreflang="ko" href="https://threebot.dev/ko/" />
+<link rel="alternate" hreflang="x-default" href="https://threebot.dev/" />
 <link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
 <link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
-<meta property="og:title" content="Threebot — Open-source, self-hosted personal AI agents on T3 Code" />
-<meta property="og:description" content="Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and the AI subscriptions you already pay for." />
+<meta property="og:title" content="Threebot — Open-source, self-hosted personal AI agents on T3 Code" data-i18n-content="meta.ogTitle" />
+<meta property="og:description" content="Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and the AI subscriptions you already pay for." data-i18n-content="meta.description" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://threebot.dev/" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:locale:alternate" content="es_ES" />
+<meta property="og:locale:alternate" content="pt_BR" />
+<meta property="og:locale:alternate" content="fr_FR" />
+<meta property="og:locale:alternate" content="de_DE" />
+<meta property="og:locale:alternate" content="ja_JP" />
+<meta property="og:locale:alternate" content="zh_CN" />
+<meta property="og:locale:alternate" content="ko_KR" />
 <meta property="og:image" content="https://threebot.dev/welcome/img/og.png?v=2" />
 <meta name="twitter:card" content="summary_large_image" />
 <link rel="icon" href="/welcome/img/favicon-32.png" type="image/png" sizes="32x32" />
@@ -146,12 +164,17 @@
   --line: #ffffff12; --line-2: #ffffff21; --line-3: #ffffff33;
   --violet: #A97EFE; --done: #00C972;
   --mx: 0; --my: 0; --open: 1; --ease: cubic-bezier(.2, .7, .2, 1); --spring: cubic-bezier(.34, 1.4, .5, 1); --wrap: 1200px;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "Rubik", -apple-system, system-ui, sans-serif; --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: dark;
 }
+/* Rubik has no Japanese, Chinese or Korean: name each system's own face, so no glyph falls back to another language's. */
+:root:lang(ja) { --cjk: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", "Source Han Sans JP"; }
+:root:lang(zh-CN) { --cjk: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC"; }
+:root:lang(ko) { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", "Source Han Sans KR"; }
+:root:is(:lang(ja), :lang(zh-CN), :lang(ko)) { --sans: "Rubik", var(--cjk), system-ui, sans-serif; --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, var(--cjk), monospace; line-break: strict; overflow-wrap: break-word; }
 * { box-sizing: border-box; }
 html { overflow-x: clip; scroll-behavior: smooth; scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; background: var(--bg); }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 400 17px/1.55 "Rubik", -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-x: clip; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-x: clip; }
 /* Film grain, drawn in place, so the black has some depth */
 body::after { content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: .045; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 a { color: inherit; text-decoration: none; }
@@ -176,6 +199,22 @@ button { font: inherit; color: inherit; }
 .nav .links a { padding: 7px 12px; border-radius: 999px; font-size: 14px; color: var(--muted); transition: color .15s, background .15s; }
 .nav .links a:hover { color: var(--fg); background: #ffffff0a; }
 .nav .dl { margin-left: 4px; }
+/* Languages: a menu in the header, every name in the footer */
+.lang { position: relative; margin-right: 4px; }
+.lang summary { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; height: 36px; padding: 0 11px; border-radius: 999px; font-size: 13px; color: var(--muted); transition: color .15s, background .15s; }
+.lang summary:hover, .lang[open] summary { color: var(--fg); background: #ffffff0f; }
+.lang summary svg { width: 16px; height: 16px; flex: none; }
+.lang ul { position: absolute; right: 0; top: calc(100% + 8px); z-index: 2; min-width: 190px; padding: 6px; border-radius: 16px; background: var(--elev); box-shadow: 0 0 0 1px var(--line-2), 0 24px 60px -16px #000; }
+.lang li a { display: block; padding: 9px 12px; border-radius: 10px; font-size: 14.5px; line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.lang li a:hover { color: var(--fg); background: #ffffff0f; }
+.lang li a[aria-current] { color: var(--fg); background: #ffffff14; }
+.langs { display: flex; flex-wrap: wrap; flex: 1 0 100%; gap: 6px 18px; margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--line); }
+.langs a { text-decoration: none; }
+.langs a[aria-current] { color: var(--fg); }
+.offer { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 32px); padding: 4px 4px 4px 6px; border-radius: 999px; background: var(--elev); box-shadow: 0 0 0 1px var(--line-3), 0 20px 50px -12px #000; font-size: 14.5px; white-space: nowrap; transform: translateX(-50%); }
+.offer a { padding: 8px 10px 8px 12px; text-decoration: underline; text-decoration-color: var(--ghost); text-underline-offset: 4px; }
+.offer button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.offer button:hover { background: #ffffff14; color: var(--fg); }
 
 /* Buttons */
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding-inline: 20px; border: 0; border-radius: 999px; background: var(--fg); color: #0b0a12; font-size: 15px; font-weight: 500; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: transform .25s var(--spring), background .2s, box-shadow .2s; }
@@ -341,7 +380,7 @@ img.pi { border-radius: 4px; }
 .dlg-body { display: grid; justify-items: center; gap: 16px; padding: 22px 20px 20px; }
 .dlg-face { display: grid; place-items: center; width: 104px; height: 104px; }
 .dlg-face .av { --s: 104px; }
-.dlg-name { width: 100%; height: 40px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg); font: 500 15px/1 "Rubik", system-ui, sans-serif; text-align: center; outline: none; }
+.dlg-name { width: 100%; height: 40px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg); font: 500 15px/1 var(--sans); text-align: center; outline: none; }
 .dlg-name:focus-visible { box-shadow: inset 0 0 0 1px #ffffff66, 0 0 0 2px var(--violet); }
 .dlg-shapes { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 300px; }
 .dlg-shapes button, .dlg-colors button { display: grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
@@ -369,7 +408,7 @@ img.pi { border-radius: 4px; }
 .t3-proj.dim, .t3-thread.dim { opacity: .5; }
 .t3-thread.dim { padding-bottom: 4px; }
 .t3-thread svg, .t3-model svg { width: 12px; height: 12px; flex: none; }
-.ty { display: inline-grid; place-items: center; width: 15px; height: 13px; border-radius: 3px; background: #3c1730; color: #ff6bb5; font: 700 7.5px/1 "Rubik", system-ui, sans-serif; font-style: normal; letter-spacing: .02em; }
+.ty { display: inline-grid; place-items: center; width: 15px; height: 13px; border-radius: 3px; background: #3c1730; color: #ff6bb5; font: 700 7.5px/1 var(--sans); font-style: normal; letter-spacing: .02em; }
 .t3-foot { display: flex; justify-content: space-between; margin-top: auto; padding: 0 12px; color: #ffffff99; font-size: 11.5px; }
 .t3-main { display: flex; flex-direction: column; min-width: 0; }
 .t3-crumb { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; color: #ffffffa0; white-space: nowrap; overflow: hidden; }
@@ -428,7 +467,7 @@ img.pi { border-radius: 4px; }
 .m { max-width: 88%; padding: 8px 12px; border-radius: 18px; background: var(--bubble-bot); text-wrap: pretty; }
 .m.u { align-self: flex-end; background: var(--bubble-user); }
 .quote { padding: 8px 12px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 13px; }
-.rows { display: grid; gap: 4px; width: 100%; }
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; }
 .row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--card); }
 .row .av { --s: 20px; }
 .row .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -482,7 +521,7 @@ img.pi { border-radius: 4px; }
 .mp-tab svg.pi-meta { width: 17px; height: 14px; }
 .mp-search-wrap { position: relative; }
 .mp-search-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
-.mp-search { width: 100%; height: 38px; padding: 0 32px 0 34px; border: 0; border-radius: 12px; background: #0a0912c7; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--fg); font: 400 13.5px/1 "Rubik", system-ui, sans-serif; outline: none; transition: box-shadow .18s, background .18s; }
+.mp-search { width: 100%; height: 38px; padding: 0 32px 0 34px; border: 0; border-radius: 12px; background: #0a0912c7; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--fg); font: 400 13.5px/1 var(--sans); outline: none; transition: box-shadow .18s, background .18s; }
 .mp-search::placeholder { color: var(--faint); }
 .mp-search:focus { background: #08070f; box-shadow: inset 0 0 0 1px #ffffff44, 0 0 0 2px #a97efe55; }
 .mp-clear { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: #ffffff14; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
@@ -536,13 +575,13 @@ img.pi { border-radius: 4px; }
 .moon:nth-child(2) { --x: 34cqw; --y: 0cqw; } .moon:nth-child(3) { --x: 17cqw; --y: 12.4cqw; } .moon:nth-child(4) { --x: -17cqw; --y: 12.4cqw; }
 .moon:nth-child(5) { --x: -34cqw; --y: 0cqw; } .moon:nth-child(6) { --x: -17cqw; --y: -12.4cqw; } .moon:nth-child(7) { --x: 17cqw; --y: -12.4cqw; }
 /* The vault, drawn the way the app draws it */
-.vault { display: grid; gap: 8px; width: min(100%, 400px); }
+.vault { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(100%, 400px); }
 .vrow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px -18px #000; }
 .vrow img { flex: none; width: 30px; height: 30px; padding: 5px; border-radius: 9px; background: #fff; }
-.vrow div { flex: 1; min-width: 0; }
+.vrow div { flex: 1; min-width: 56px; }
 .vrow b { display: block; font-weight: 500; font-size: 14.5px; }
 .vrow span { display: block; font-size: 12.5px; color: var(--faint); letter-spacing: .14em; white-space: nowrap; overflow: hidden; }
-.vrow em { flex: none; display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.vrow em { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .vrow em .av { --s: 18px; }
 /* The rows arrive one by one once the card is in view */
 .js .seq > * { opacity: 0; transform: translateY(12px); transition: opacity .5s var(--ease), transform .6s var(--ease); }
@@ -632,14 +671,15 @@ img.pi { border-radius: 4px; }
 .faq-lead { display: grid; gap: 18px; justify-items: start; position: sticky; top: 100px; }
 .faq-lead p { color: var(--muted); font-size: 16px; }
 .faq { border-top: 1px solid var(--line); }
-details { border-bottom: 1px solid var(--line); }
-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 2px; font-size: 17px; font-weight: 500; cursor: pointer; list-style: none; border-radius: 8px; }
-summary h3 { font: inherit; margin: 0; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 2px; font-size: 17px; font-weight: 500; cursor: pointer; list-style: none; border-radius: 8px; }
+.faq summary h3 { font: inherit; margin: 0; }
+summary { cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: "+"; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #ffffff0a; font-size: 18px; font-weight: 300; line-height: 1; color: var(--muted); transition: transform .3s var(--ease); }
-details[open] summary::after { transform: rotate(45deg); }
-details p { padding: 0 2px 22px; color: var(--muted); }
-details a { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.faq summary::after { content: "+"; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #ffffff0a; font-size: 18px; font-weight: 300; line-height: 1; color: var(--muted); transition: transform .3s var(--ease); }
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq details p { padding: 0 2px 22px; color: var(--muted); }
+.faq details a { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 
 /* The end */
 .end { position: relative; display: flex; flex-direction: column; align-items: center; padding: clamp(64px, 9vw, 120px) 20px clamp(56px, 7vw, 96px); text-align: center; background: radial-gradient(50% 60% at 50% 0%, #7867f024, transparent 70%), linear-gradient(180deg, #14121f, var(--card)); }
@@ -649,6 +689,22 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
 footer a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 footer a:hover { color: var(--fg); }
 footer span { max-width: 620px; }
+
+/* Square characters need more air between lines and none taken out between letters. Japanese breaks between phrases
+   where the browser can, Korean between words. */
+:lang(ja) { word-break: auto-phrase; }
+:lang(ko) { word-break: keep-all; }
+/* Chinese headlines break at their punctuation and spaces, not inside a word. */
+:lang(zh-CN) :is(h1, h2) { word-break: keep-all; }
+:lang(en) { word-break: normal; }
+:root:is(:lang(ja), :lang(zh-CN), :lang(ko)) {
+  & h1 { font-size: clamp(36px, 6vw, 84px); line-height: 1.16; letter-spacing: -.02em; }
+  & h2 { font-size: clamp(28px, 3.7vw, 48px); line-height: 1.24; letter-spacing: -.01em; }
+  & :is(.pulse-head, .rm-strip-head) h2 { font-size: clamp(24px, 2.8vw, 36px); }
+  & .jobs h3 { font-size: clamp(25px, 2.6vw, 34px); line-height: 1.3; letter-spacing: 0; }
+  & :is(h3, .brand, .btn, .names, .play .label, .t3-ask p, .mp-title) { letter-spacing: 0; }
+  & :is(.eyebrow, .rm-col-title, .compare thead th, .cinema .tag) { letter-spacing: .05em; line-height: 1.3; }
+}
 
 /* Things rise as they scroll in */
 .js .reveal { opacity: 0; transform: translateY(28px); transition: opacity .8s var(--ease), transform 1s var(--ease); }
@@ -671,7 +727,15 @@ footer span { max-width: 620px; }
   .b-routine .pic { padding: 0 clamp(18px, 2.4vw, 32px) clamp(18px, 2.4vw, 32px); }
   .sheet { width: min(100%, 400px); }
   }
+@media (max-width: 940px) {
+  /* The bar holds the links, the picker and both buttons in the longest language. */
+  .nav .links a { padding-inline: 8px; }
+  .nav .lang summary { justify-content: center; width: 36px; padding: 0; }
+  .nav [data-lang-code] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @media (max-width: 860px) {
+  .nav .links a { padding-inline: 6px; }
+  .nav .hide-sm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .models, .jobs, .rm-strip-cols { grid-template-columns: minmax(0, 1fr); }
   .models .head { margin-bottom: 0; }
 }
@@ -684,7 +748,6 @@ footer span { max-width: 620px; }
   .nav .links::-webkit-scrollbar { display: none; }
   .nav .links a { flex: none; padding: 6px 12px; font-size: 13.5px; background: #ffffff08; box-shadow: inset 0 0 0 1px var(--line); }
   .nav .btn.sm { padding-inline: 12px; }
-  .nav .hide-sm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav .stars { margin-left: 0; padding-left: 0; box-shadow: none; }
   .hero { padding: 18px 0 44px; }
   .hero .orb { --size: 112px; margin: 20px auto 16px; }
@@ -745,6 +808,11 @@ footer span { max-width: 620px; }
   .mp-tab svg { width: 13px; height: 13px; }
   .mp-tab svg.pi-meta { width: 15px; height: 12px; }
 }
+@media (max-width: 430px) {
+  /* The header holds one row: the star count is right below, on the page's own GitHub button. */
+  .nav .stars { display: none; }
+  .os button { padding-inline: 9px; white-space: nowrap; }
+}
 @media (max-width: 420px) {
   .end { padding-inline: 12px; }
   .end .cta { gap: 6px; }
@@ -755,6 +823,7 @@ footer span { max-width: 620px; }
   .cta { gap: 6px; }
   .cta .btn { padding-inline: 12px; gap: 6px; font-size: 14px; }
   .cta .btn .stars { margin-left: 2px; padding-left: 8px; }
+  .stat b { font-size: 36px; }
   .mp-tabs { gap: 3px; }
   .mp-tab { flex: 1 1 0; min-width: 0; justify-content: center; padding: 0 6px; font-size: 12px; }
   .mp-tab svg { display: none; }
@@ -771,7 +840,7 @@ footer span { max-width: 620px; }
 </style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main" data-i18n="nav.skip">Skip to content</a>
 <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
   <defs>
     <linearGradient id="g-gemini" x1="0" y1="1" x2="1" y2="0">
@@ -804,25 +873,39 @@ footer span { max-width: 620px; }
   <symbol id="i-pi" viewBox="165.29 165.29 469.43 469.43"><path fill-rule="evenodd" d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z" fill="currentColor"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="currentColor"/></symbol>
   <symbol id="i-ollama" viewBox="0 0 24 24"><path d="M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z" fill="currentColor"/></symbol>
   <symbol id="i-acp" viewBox="0 0 576 220"><path d="M568.003 115.821L517.278 27.9661C507.183 10.4816 489.084 0.0227367 468.894 0.0227367C448.727 0.0227367 430.674 10.4361 420.556 27.8752L343.251 161.749H242.755C236.23 161.749 230.386 158.384 227.135 152.745C223.861 147.106 223.861 140.376 227.135 134.715L277.861 46.8603C281.112 41.2216 286.955 37.8338 293.481 37.8338C300.006 37.8338 305.827 41.1988 309.101 46.8603L312.125 52.0897C313.353 54.2042 315.604 55.5002 318.036 55.5002C320.469 55.5002 322.743 54.1815 323.948 52.067L337.385 28.5118C338.795 26.0335 338.522 22.9413 336.703 20.7586C325.699 7.57131 309.874 0 293.322 0C292.662 0 292.003 0 291.321 0.0454733C272.04 0.75031 254.76 11.1864 245.074 27.9434L200.215 105.657L155.81 29.1484C145.465 11.2092 126.594 0.0227367 106.608 0.0227367C105.949 0.0227367 105.289 0.0227367 104.607 0.06821C85.3265 0.773047 68.0467 11.2092 58.3608 27.9661L7.65806 115.821C-6.25678 139.899 -0.868187 168.82 21.05 187.759C29.8945 195.422 41.6039 199.628 54.0181 199.628H148.648C151.081 199.628 153.332 198.332 154.56 196.217L168.52 172.026C169.748 169.911 169.748 167.319 168.52 165.205C167.292 163.09 165.041 161.794 162.608 161.794H56.0417C49.5163 161.794 43.6729 158.429 40.4216 152.79C37.1475 147.152 37.1475 140.422 40.4216 134.76L91.1471 46.9057C94.3985 41.2671 100.242 37.8793 106.767 37.8793C113.293 37.8793 119.113 41.2443 122.387 46.9057L194.826 172.526C195.031 172.89 195.258 173.208 195.531 173.526C198.76 178.665 202.83 183.485 207.786 187.782C216.631 195.444 228.34 199.651 240.754 199.651H321.424L315.581 209.769C314.353 211.883 314.353 214.475 315.581 216.59C316.809 218.704 319.059 220 321.492 220H349.436C351.868 220 354.119 218.704 355.347 216.59L364.396 200.901L367.17 196.468C367.17 196.468 367.261 196.331 367.284 196.263L453.274 46.9285C456.525 41.2898 462.369 37.902 468.894 37.902C475.42 37.902 481.263 41.2671 484.514 46.9285L535.24 134.783C538.491 140.422 538.514 147.174 535.24 152.813C531.988 158.452 526.145 161.84 519.62 161.84H418.669C416.236 161.84 413.985 163.136 412.757 165.25L398.774 189.442C397.546 191.556 397.546 194.148 398.774 196.263C400.002 198.377 402.253 199.673 404.686 199.673H518.21C539.81 199.673 559.295 188.237 569.026 169.843C578.053 152.79 577.666 132.623 567.981 115.843L568.003 115.821Z" fill="currentColor"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" d="M8 1.7a6.3 6.3 0 1 0 0 12.6A6.3 6.3 0 0 0 8 1.7ZM1.9 8h12.2M8 1.7c1.7 1.8 2.5 3.9 2.5 6.3S9.7 12.5 8 14.3C6.3 12.5 5.5 10.4 5.5 8S6.3 3.5 8 1.7Z"/></symbol>
   <symbol id="i-check" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m3.5 8.5 3 3 6-7"/></symbol>
   <symbol id="i-x" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
 </svg>
 
-<nav class="nav" aria-label="Main">
+<nav class="nav" aria-label="Main" data-i18n-aria-label="nav.label">
   <div class="wrap">
     <a class="brand" href="#top"><img src="/welcome/img/mark.webp" width="28" height="28" alt="" />Threebot</a>
     <div class="links">
-      <a href="#how">Product</a>
-      <a href="#models" class="opt">Models</a>
-      <a href="#compare" class="opt">Compare</a>
-      <a href="#film" class="opt">Film</a>
-      <a href="https://threebot.dev/catalog/">Catalog</a>
-      <a href="https://threebot.dev/stats/">Stats</a>
-      <a href="https://threebot.dev/roadmap/">Roadmap</a>
-      <a href="https://threebot.dev/docs/">Docs</a>
+      <a href="#how" data-i18n="nav.product">Product</a>
+      <a href="#models" class="opt" data-i18n="nav.models">Models</a>
+      <a href="#compare" class="opt" data-i18n="nav.compare">Compare</a>
+      <a href="#film" class="opt" data-i18n="nav.film">Film</a>
+      <a href="https://threebot.dev/catalog/" data-i18n="nav.catalog">Catalog</a>
+      <a href="https://threebot.dev/stats/" data-i18n="nav.stats">Stats</a>
+      <a href="https://threebot.dev/roadmap/" data-i18n="nav.roadmap">Roadmap</a>
+      <a href="https://threebot.dev/docs/" data-i18n="nav.docs">Docs</a>
     </div>
-    <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span class="hide-sm">GitHub</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr"> stars on GitHub</span></span></a>
-    <a class="btn sm dl" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
+    <details class="lang" data-lang-menu>
+      <summary><svg aria-hidden="true"><use href="#i-globe"/></svg><span class="sr" data-i18n="lang.current">Language:</span><span data-lang-code>EN</span></summary>
+      <ul>
+        <li><a href="https://threebot.dev/" aria-current="page" data-lang="en" hreflang="en" lang="en">English</a></li>
+        <li><a href="https://threebot.dev/es/" data-lang="es" hreflang="es" lang="es">Español</a></li>
+        <li><a href="https://threebot.dev/pt-BR/" data-lang="pt-BR" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li>
+        <li><a href="https://threebot.dev/fr/" data-lang="fr" hreflang="fr" lang="fr">Français</a></li>
+        <li><a href="https://threebot.dev/de/" data-lang="de" hreflang="de" lang="de">Deutsch</a></li>
+        <li><a href="https://threebot.dev/ja/" data-lang="ja" hreflang="ja" lang="ja">日本語</a></li>
+        <li><a href="https://threebot.dev/zh-CN/" data-lang="zh-CN" hreflang="zh-CN" lang="zh-CN">简体中文</a></li>
+        <li><a href="https://threebot.dev/ko/" data-lang="ko" hreflang="ko" lang="ko">한국어</a></li>
+      </ul>
+    </details>
+    <a class="btn sm ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span class="hide-sm">GitHub</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr" data-i18n="stars.onGithub"> stars on GitHub</span></span></a>
+    <a class="btn sm dl" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-i18n="cta.download">Download</a>
   </div>
 </nav>
 
@@ -830,63 +913,63 @@ footer span { max-width: 620px; }
   <header class="hero" id="top">
     <div class="horizon" aria-hidden="true"></div>
     <div class="wrap">
-      <a class="badge blur-in" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-release><span class="dot" aria-hidden="true"></span><b data-release-name>Threebot 0.1.71</b><span>is out</span><i aria-hidden="true">&#8599;</i></a>
+      <a class="badge blur-in" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-release><span class="dot" aria-hidden="true"></span><b data-release-name>Threebot 0.1.71</b><span data-i18n="hero.isOut">is out</span><i aria-hidden="true">&#8599;</i></a>
       <div class="orb">
         <i class="halo" aria-hidden="true"></i>
         <div class="tilt">
           <i class="floor" aria-hidden="true"></i>
           <i class="ring" aria-hidden="true"><i></i></i>
-          <button type="button" class="ball" data-live-ball aria-label="Threebot's ball. Click for its next mood"><img src="/welcome/img/ball.webp" width="720" height="720" alt="" fetchpriority="high" /><i class="pill l"></i><i class="pill r"></i></button>
-          <span class="ball-hint" data-ball-state aria-live="polite">click me</span>
+          <button type="button" class="ball" data-live-ball aria-label="Threebot's ball. Click for its next mood" data-i18n-aria-label="ball.label"><img src="/welcome/img/ball.webp" width="720" height="720" alt="" fetchpriority="high" /><i class="pill l"></i><i class="pill r"></i></button>
+          <span class="ball-hint" data-ball-state aria-live="polite" data-i18n="ball.hint">click me</span>
         </div>
       </div>
-      <h1 class="blur-in d1"><span class="sheen">Your Bot is a T3&nbsp;thread.</span></h1>
-      <p class="lede blur-in d2">Personal AI agents you <b>self-host</b> on the AI subscriptions you already pay for. <b>$0 markup. MIT open source.</b></p>
+      <h1 class="blur-in d1"><span class="sheen" data-i18n="hero.title">Your Bot is a T3&nbsp;thread.</span></h1>
+      <p class="lede blur-in d2" data-i18n="hero.lede">Personal AI agents you <b>self-host</b> on the AI subscriptions you already pay for. <b>$0 markup. MIT open source.</b></p>
 
       <div class="cta blur-in d3">
-        <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
-        <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr"> stars</span></span></a>
+        <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-i18n="cta.download"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+        <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span data-i18n="cta.github">View on GitHub</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr" data-i18n="stars.stars"> stars</span></span></a>
       </div>
       <div class="install blur-in d4" data-install id="install">
-        <div class="os"><div class="tabs" role="tablist" aria-label="Install for">
+        <div class="os"><div class="tabs" role="tablist" aria-label="Install for" data-i18n-aria-label="install.tabs">
           <button type="button" role="tab" data-os="unix" aria-selected="true">macOS / Linux</button>
           <button type="button" role="tab" data-os="win" aria-selected="false" tabindex="-1">Windows</button>
-          <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1">From source</button></div>
-          <a class="doc" href="https://threebot.dev/docs/#install">Install guide &rarr;</a>
+          <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1" data-i18n="install.fromSource">From source</button></div>
+          <a class="doc" href="https://threebot.dev/docs/#install" data-i18n="install.guide">Install guide &rarr;</a>
         </div>
-        <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
-        <div class="line" role="tabpanel" aria-label="Install command">
+        <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" hidden data-i18n="install.exe"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
+        <div class="line" role="tabpanel" aria-label="Install command" data-i18n-aria-label="install.command">
           <span class="ps" aria-hidden="true">$</span>
           <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh</code>
-          <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
+          <button type="button" class="copy" data-copy aria-label="Copy the install command" data-i18n-aria-label="install.copyLabel"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label data-i18n="install.copy">Copy</span></button>
         </div>
-        <p class="install-note" data-note>Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
+        <p class="install-note" data-note data-i18n="install.note.unix">Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
         <span class="sr" aria-live="polite" data-copy-status></span>
       </div>
       <div class="trust blur-in d5">
-        <span><svg aria-hidden="true"><use href="#i-check"/></svg>MIT licensed</span>
-        <span><svg aria-hidden="true"><use href="#i-check"/></svg>Runs on your machine</span>
+        <span data-i18n="trust.mit"><svg aria-hidden="true"><use href="#i-check"/></svg>MIT licensed</span>
+        <span data-i18n="trust.local"><svg aria-hidden="true"><use href="#i-check"/></svg>Runs on your machine</span>
         <span><svg aria-hidden="true"><use href="#i-check"/></svg>macOS · Linux · Windows</span>
-        <span><svg aria-hidden="true"><use href="#i-check"/></svg>Phone app (PWA)</span>
+        <span data-i18n="trust.phone"><svg aria-hidden="true"><use href="#i-check"/></svg>Phone app (PWA)</span>
       </div>
 
       <div class="cinema reveal" id="film" data-film>
-        <span class="tag" aria-hidden="true">Launch film · 0:36</span>
+        <span class="tag" aria-hidden="true" data-i18n="film.tag">Launch film · 0:36</span>
         <div class="screen">
           <video controls playsinline preload="none" poster="/welcome/img/film-poster.webp?v=3" width="1920" height="1080" aria-label="Threebot — At Home" data-video>
             <source src="https://nist.al/films/media/threebot-at-home.mp4" type="video/mp4" />
             <track kind="captions" label="English" srclang="en" src="/welcome/img/at-home.vtt" />
-            <a href="https://nist.al/films/media/threebot-at-home.mp4">Watch Threebot — At Home</a>
+            <a href="https://nist.al/films/media/threebot-at-home.mp4" data-i18n="film.fallback">Watch Threebot — At Home</a>
           </video>
-          <button type="button" class="play" data-play><span class="disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 2.6v10.8a.7.7 0 0 0 1.07.6l8.6-5.4a.7.7 0 0 0 0-1.2l-8.6-5.4A.7.7 0 0 0 4 2.6Z"/></svg></span><span class="label">Watch “At Home”<small>Five machines. One phone.</small></span></button>
+          <button type="button" class="play" data-play><span class="disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 2.6v10.8a.7.7 0 0 0 1.07.6l8.6-5.4a.7.7 0 0 0 0-1.2l-8.6-5.4A.7.7 0 0 0 4 2.6Z"/></svg></span><span class="label" data-i18n="film.play">Watch “At Home”<small>Five machines. One phone.</small></span></button>
         </div>
       </div>
     </div>
   </header>
 
-  <section class="runs" aria-label="Supported AI providers">
+  <section class="runs" aria-label="Supported AI providers" data-i18n-aria-label="runs.label">
     <div class="wrap">
-      <p>Runs on whatever T3 Code runs. Threebot doesn't sell you AI.</p>
+      <p data-i18n="runs.line">Runs on whatever T3 Code runs. Threebot doesn't sell you AI.</p>
       <ul class="names">
         <li><svg class="pi" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li>
         <li><svg class="pi" aria-hidden="true"><use href="#i-openai"/></svg>Codex</li>
@@ -899,7 +982,7 @@ footer span { max-width: 620px; }
         <li><svg class="pi" aria-hidden="true"><use href="#i-pi"/></svg>Pi</li>
         <li><img class="pi" src="/welcome/img/p-hermes.webp" width="48" height="48" alt="" loading="lazy" />Hermes</li>
         <li><svg class="pi" aria-hidden="true"><use href="#i-ollama"/></svg>Ollama</li>
-        <li><svg class="pi acp" aria-hidden="true"><use href="#i-acp"/></svg>any ACP agent</li>
+        <li data-i18n="runs.acp"><svg class="pi acp" aria-hidden="true"><use href="#i-acp"/></svg>any ACP agent</li>
       </ul>
     </div>
   </section>
@@ -907,49 +990,49 @@ footer span { max-width: 620px; }
   <section class="sec" id="how">
     <div class="wrap">
       <div class="head reveal">
-        <span class="eyebrow">01 · The Bot ↔ the thread</span>
-        <h2>Same Bot, same face. <br /><span class="dim">A real T3 Code thread underneath.</span></h2>
-        <p class="sub">Pick a face and a name. Threebot opens the Bot's own long-lived thread in T3 Code, wearing the same face, with the same tools, models and subagents.</p>
+        <span class="eyebrow" data-i18n="how.eyebrow">01 · The Bot ↔ the thread</span>
+        <h2 data-i18n="how.title">Same Bot, same face. <br /><span class="dim">A real T3 Code thread underneath.</span></h2>
+        <p class="sub" data-i18n="how.sub">Pick a face and a name. Threebot opens the Bot's own long-lived thread in T3 Code, wearing the same face, with the same tools, models and subagents.</p>
       </div>
       <div class="mirror reveal d1">
         <div class="pair">
           <div class="dlg ui" data-create>
-            <div class="dlg-head">Create New Bot<span aria-hidden="true">&times;</span></div>
+            <div class="dlg-head" data-i18n="demo.create.title">Create New Bot<span aria-hidden="true">&times;</span></div>
             <div class="dlg-body">
               <div class="dlg-face" data-create-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></div>
-              <input class="dlg-name" value="Ship" maxlength="20" spellcheck="false" autocomplete="off" aria-label="The Bot's name" data-create-name />
-              <div class="dlg-shapes" role="radiogroup" aria-label="Shape" data-create-shapes></div>
-              <div class="dlg-colors" role="radiogroup" aria-label="Colour" data-create-colors></div>
+              <input class="dlg-name" value="Ship" maxlength="20" spellcheck="false" autocomplete="off" aria-label="The Bot's name" data-i18n-aria-label="demo.create.name" data-create-name />
+              <div class="dlg-shapes" role="radiogroup" aria-label="Shape" data-i18n-aria-label="demo.create.shape" data-create-shapes></div>
+              <div class="dlg-colors" role="radiogroup" aria-label="Colour" data-i18n-aria-label="demo.create.colour" data-create-colors></div>
             </div>
-            <div class="dlg-foot"><span class="btn sm" aria-hidden="true">Create</span></div>
+            <div class="dlg-foot"><span class="btn sm" aria-hidden="true" data-i18n="demo.create.button">Create</span></div>
           </div>
           <span class="arrow" aria-hidden="true">&rarr;</span>
-          <div class="t3win" role="img" aria-label="T3 Code's sidebar with the new Bot's thread, wearing the same face and name" data-t3win>
+          <div class="t3win" role="img" aria-label="T3 Code's sidebar with the new Bot's thread, wearing the same face and name" data-i18n-aria-label="demo.t3.label" data-t3win>
             <div class="t3-side">
               <div class="t3-top"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6.5 2.5v11"/></svg><b>T3</b> Code</div>
-              <div class="t3-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search</div>
-              <div class="t3-proj"><span data-t3-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></span><span data-t3-proj>Ship</span><small>now</small></div>
+              <div class="t3-search" data-i18n="demo.t3.search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search</div>
+              <div class="t3-proj"><span data-t3-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></span><span data-t3-proj>Ship</span><small data-i18n="demo.now">now</small></div>
               <div class="t3-thread is-new"><span data-t3-name>Ship</span><svg aria-hidden="true"><use href="#i-claude"/></svg></div>
-              <div class="t3-proj dim"><i class="ty">TY</i>Tally<small>2h</small></div>
-              <div class="t3-thread dim">Fix 3-way split losing a cent</div>
-              <div class="t3-thread dim">Make search case-insensitive</div>
-              <div class="t3-foot">Settled<span>0 &rsaquo;</span></div>
+              <div class="t3-proj dim"><i class="ty">TY</i>Tally<small data-i18n="demo.hoursAgo">2h</small></div>
+              <div class="t3-thread dim" data-i18n="demo.t3.thread1">Fix 3-way split losing a cent</div>
+              <div class="t3-thread dim" data-i18n="demo.t3.thread2">Make search case-insensitive</div>
+              <div class="t3-foot" data-i18n="demo.t3.settled">Settled<span>0 &rsaquo;</span></div>
             </div>
             <div class="t3-main">
               <div class="t3-crumb"><span data-t3-crumb-face><i class="av" data-bot data-shape="t3" data-color="violet" style="--c:#9159FE"></i></span><span data-t3-crumb>Ship</span><span class="sep">/</span><span data-t3-crumb-thread>Ship</span></div>
               <div class="t3-ask">
-                <p>What should we build in <b data-t3-ask>Ship</b>?</p>
-                <div class="t3-box"><span>Ask anything. @ files, $ skills, / commands</span><span class="t3-model"><svg aria-hidden="true"><use href="#i-claude"/></svg>Opus 5.5 <em>Medium</em></span></div>
+                <p data-i18n="demo.t3.ask">What should we build in <b data-t3-ask>Ship</b>?</p>
+                <div class="t3-box"><span data-i18n="demo.t3.composer">Ask anything. @ files, $ skills, / commands</span><span class="t3-model"><svg aria-hidden="true"><use href="#i-claude"/></svg>Opus 5.5 <em>Medium</em></span></div>
               </div>
             </div>
           </div>
         </div>
-        <p class="try">Try it: pick a shape, a colour or a name. T3 Code follows.</p>
+        <p class="try" data-i18n="how.try">Try it: pick a shape, a colour or a name. T3 Code follows.</p>
       </div>
       <ol class="steps reveal">
-        <li><span><b>Create a Bot.</b> 14 shapes, 11 colours, a name.</span></li>
-        <li><span><b>It's a T3 thread.</b> Open it in T3 Code any time and keep going.</span></li>
-        <li><span><b>Message it like a person</b> from your desktop or phone.</span></li>
+        <li><span data-i18n="how.step1"><b>Create a Bot.</b> 14 shapes, 11 colours, a name.</span></li>
+        <li><span data-i18n="how.step2"><b>It's a T3 thread.</b> Open it in T3 Code any time and keep going.</span></li>
+        <li><span data-i18n="how.step3"><b>Message it like a person</b> from your desktop or phone.</span></li>
       </ol>
     </div>
   </section>
@@ -957,43 +1040,43 @@ footer span { max-width: 620px; }
   <section class="sec" id="bots">
     <div class="wrap">
       <div class="head center reveal">
-        <span class="eyebrow">02 · Desktop &amp; phone</span>
-        <h2>A crew on your desktop. <span class="dim">Approvals in your pocket.</span></h2>
-        <p class="sub">One Bot runs real T3 threads and subagents for you. When something is yours to decide, it asks on your phone.</p>
+        <span class="eyebrow" data-i18n="bots.eyebrow">02 · Desktop &amp; phone</span>
+        <h2 data-i18n="bots.title">A crew on your desktop. <span class="dim">Approvals in your pocket.</span></h2>
+        <p class="sub" data-i18n="bots.sub">One Bot runs real T3 threads and subagents for you. When something is yours to decide, it asks on your phone.</p>
       </div>
       <div class="showcase reveal d1">
         <figure class="window">
           <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:3780</span></div>
-          <img src="/welcome/img/desktop.webp" width="1800" height="1125" alt="Threebot on the desktop: Ship's chat with its subagents, a question waiting for an answer, and its details panel with lineage and a morning routine" loading="lazy" />
+          <img src="/welcome/img/desktop.webp" width="1800" height="1125" alt="Threebot on the desktop: Ship's chat with its subagents, a question waiting for an answer, and its details panel with lineage and a morning routine" data-i18n-alt="bots.desktop" loading="lazy" />
         </figure>
         <figure class="toast">
-          <figcaption><i class="av" data-bot data-shape="t3" style="--c:#A97EFE"></i><b>Ship</b> is waiting for you<time>now</time></figcaption>
-          <img src="/welcome/img/ask.webp" width="780" height="748" alt="On the phone, Ship asks: Send this note to Priya? with Send and Not yet buttons" loading="lazy" />
+          <figcaption data-i18n="bots.toast"><i class="av" data-bot data-shape="t3" style="--c:#A97EFE"></i><b>Ship</b> is waiting for you<time>now</time></figcaption>
+          <img src="/welcome/img/ask.webp" width="780" height="748" alt="On the phone, Ship asks: Send this note to Priya? with Send and Not yet buttons" data-i18n-alt="bots.ask" loading="lazy" />
         </figure>
-        <figure class="phone"><img src="/welcome/img/m-bot.webp" width="560" height="1212" alt="Ship's details on the phone app: routines, library, model and lineage" loading="lazy" /></figure>
+        <figure class="phone"><img src="/welcome/img/m-bot.webp" width="560" height="1212" alt="Ship's details on the phone app: routines, library, model and lineage" data-i18n-alt="bots.details" loading="lazy" /></figure>
       </div>
       <div class="feats reveal">
-        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="m9.5 12 2 2 3.5-4"/></svg><h3>Approve from your phone</h3><p>Bots act on their own and stop only for what's yours to decide. Tap Send or Not yet.</p></div>
-        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 8v8a3 3 0 0 0 3 3h6.5M6 9.5a2.5 2.5 0 0 0 2.5 2.5h7"/></svg><h3>Subagents &amp; other machines</h3><p>One Bot starts real T3 threads and subagents, here or on another machine you link.</p></div>
-        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v13a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5Z"/><path d="M13.5 2.5V7.5H18.5M8 13l1.5 3 1.5-3 1.5 3L14 13"/></svg><h3>Markdown memory</h3><p>Each Bot keeps a <code>MEMORY.md</code> you can read and edit. Plain files on your disk.</p></div>
-        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.7 3.8 6 3.8 9.5S14.6 18.8 12 21.5C9.4 18.8 8.2 15.5 8.2 12S9.4 5.2 12 2.5Z"/></svg><h3>One-click remote access</h3><p>Tailscale or Cloudflare from Settings. An installable phone app with notifications.</p></div>
+        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="m9.5 12 2 2 3.5-4"/></svg><h3 data-i18n="feat.approve.title">Approve from your phone</h3><p data-i18n="feat.approve.text">Bots act on their own and stop only for what's yours to decide. Tap Send or Not yet.</p></div>
+        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 8v8a3 3 0 0 0 3 3h6.5M6 9.5a2.5 2.5 0 0 0 2.5 2.5h7"/></svg><h3 data-i18n="feat.machines.title">Subagents &amp; other machines</h3><p data-i18n="feat.machines.text">One Bot starts real T3 threads and subagents, here or on another machine you link.</p></div>
+        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v13a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5Z"/><path d="M13.5 2.5V7.5H18.5M8 13l1.5 3 1.5-3 1.5 3L14 13"/></svg><h3 data-i18n="feat.memory.title">Markdown memory</h3><p data-i18n="feat.memory.text">Each Bot keeps a <code>MEMORY.md</code> you can read and edit. Plain files on your disk.</p></div>
+        <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.7 3.8 6 3.8 9.5S14.6 18.8 12 21.5C9.4 18.8 8.2 15.5 8.2 12S9.4 5.2 12 2.5Z"/></svg><h3 data-i18n="feat.remote.title">One-click remote access</h3><p data-i18n="feat.remote.text">Tailscale or Cloudflare from Settings. An installable phone app with notifications.</p></div>
       </div>
       <div class="card jobs reveal" id="crew">
         <div>
-          <h3>One or two Bots for each part of your life</h3>
-          <p>Each one is its own thread with its own memory. Pick one to see its morning.</p>
-          <div class="who" role="tablist" aria-label="Example Bots" data-chips></div>
-          <p class="job-copy" data-job-copy><b>Runs the code side.</b> Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies.</p>
+          <h3 data-i18n="jobs.title">One or two Bots for each part of your life</h3>
+          <p data-i18n="jobs.text">Each one is its own thread with its own memory. Pick one to see its morning.</p>
+          <div class="who" role="tablist" aria-label="Example Bots" data-i18n-aria-label="jobs.tabs" data-chips></div>
+          <p class="job-copy" data-job-copy data-i18n="bot.ship.intro"><b>Runs the code side.</b> Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies.</p>
         </div>
-        <div class="jphone ui" role="tabpanel" aria-label="The Bot's chat on the phone" data-jphone>
+        <div class="jphone ui" role="tabpanel" aria-label="The Bot's chat on the phone" data-i18n-aria-label="jobs.phone" data-jphone>
           <div class="jscreen">
             <div class="notch" aria-hidden="true"></div>
             <div class="p-head" data-p-head><i class="av" data-bot data-shape="t3" data-color="purple" style="--c:#A97EFE"></i>Ship</div>
             <div class="p-feed" data-p-feed>
-              <p class="m u">Anything broken overnight?</p>
-              <p class="m">Two tests failed on main. I started a thread for each and both are green now.</p>
+              <p class="m u" data-i18n="bot.ship.chat1">Anything broken overnight?</p>
+              <p class="m" data-i18n="bot.ship.chat2">Two tests failed on main. I started a thread for each and both are green now.</p>
             </div>
-            <div class="p-comp" aria-hidden="true"><span data-p-ask>Ask Ship</span><i></i></div>
+            <div class="p-comp" aria-hidden="true"><span data-p-ask data-i18n="bot.askShip">Ask Ship</span><i></i></div>
           </div>
         </div>
       </div>
@@ -1003,15 +1086,15 @@ footer span { max-width: 620px; }
   <section class="sec" id="models">
     <div class="wrap models">
       <div class="head reveal">
-        <span class="eyebrow">03 · Models</span>
-        <h2>Bring every model <span class="dim">you already pay for.</span></h2>
-        <p class="sub">A Bot is a T3 thread, so it runs on whatever T3 Code runs: Claude, Codex, Google Gemini, Meta Muse Code, Cursor, Grok Build, OpenCode, Pi, Hermes, or local models on your own hardware. Pick one per Bot.</p>
+        <span class="eyebrow" data-i18n="models.eyebrow">03 · Models</span>
+        <h2 data-i18n="models.title">Bring every model <span class="dim">you already pay for.</span></h2>
+        <p class="sub" data-i18n="models.sub">A Bot is a T3 thread, so it runs on whatever T3 Code runs: Claude, Codex, Google Gemini, Meta Muse Code, Cursor, Grok Build, OpenCode, Pi, Hermes, or local models on your own hardware. Pick one per Bot.</p>
         <div class="stats">
-          <div class="stat"><b>$0</b><span>API markup</span></div>
-          <div class="stat"><b>0</b><span>new accounts</span></div>
-          <div class="stat"><b>MIT</b><span>open source</span></div>
+          <div class="stat"><b data-i18n="models.stat.price">$0</b><span data-i18n="models.stat.markup">API markup</span></div>
+          <div class="stat"><b>0</b><span data-i18n="models.stat.accounts">new accounts</span></div>
+          <div class="stat"><b>MIT</b><span data-i18n="models.stat.source">open source</span></div>
         </div>
-        <ul class="chips" aria-label="Providers">
+        <ul class="chips" aria-label="Providers" data-i18n-aria-label="models.providers">
           <li><svg class="pi" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li>
           <li><svg class="pi" aria-hidden="true"><use href="#i-openai"/></svg>Codex</li>
           <li><svg class="pi" aria-hidden="true"><use href="#i-gemini"/></svg>Google Gemini</li>
@@ -1021,17 +1104,17 @@ footer span { max-width: 620px; }
           <li><svg class="pi" aria-hidden="true"><use href="#i-opencode"/></svg>OpenCode</li>
           <li><svg class="pi" aria-hidden="true"><use href="#i-pi"/></svg>Pi</li>
           <li><img class="pi" src="/welcome/img/p-hermes.webp" width="48" height="48" alt="" loading="lazy" />Hermes</li>
-          <li><svg class="pi" aria-hidden="true"><use href="#i-ollama"/></svg>Local models</li>
+          <li data-i18n="models.local"><svg class="pi" aria-hidden="true"><use href="#i-ollama"/></svg>Local models</li>
         </ul>
       </div>
       <div class="sheet reveal d1" data-provider="claude" data-mp-sheet>
-        <div class="mp ui" data-mp aria-label="Interactive model picker">
+        <div class="mp ui" data-mp aria-label="Interactive model picker" data-i18n-aria-label="picker.label">
           <div class="mp-head">
-            <span class="mp-title">Model</span>
-            <button type="button" class="mp-reset" data-mp-reset aria-label="Reset model picker to default" title="Reset to default"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+            <span class="mp-title" data-i18n="picker.title">Model</span>
+            <button type="button" class="mp-reset" data-mp-reset aria-label="Reset model picker to default" data-i18n-aria-label="picker.resetLabel" title="Reset to default" data-i18n-title="picker.reset"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <div class="mp-body">
-            <div class="mp-tabs" role="tablist" aria-label="Model providers" data-mp-tabs>
+            <div class="mp-tabs" role="tablist" aria-label="Model providers" data-i18n-aria-label="picker.providers" data-mp-tabs>
               <button type="button" class="mp-tab" role="tab" id="mp-tab-claude" data-mp-tab="claude" aria-selected="true" aria-controls="mp-panel"><svg aria-hidden="true"><use href="#i-claude"/></svg>Claude</button>
               <button type="button" class="mp-tab" role="tab" id="mp-tab-codex" data-mp-tab="codex" aria-selected="false" tabindex="-1" aria-controls="mp-panel"><svg aria-hidden="true"><use href="#i-openai"/></svg>Codex</button>
               <button type="button" class="mp-tab" role="tab" id="mp-tab-gemini" data-mp-tab="gemini" aria-selected="false" tabindex="-1" aria-controls="mp-panel"><svg aria-hidden="true"><use href="#i-gemini"/></svg>Gemini</button>
@@ -1039,11 +1122,11 @@ footer span { max-width: 620px; }
             </div>
             <div class="mp-search-wrap">
               <svg class="mp-search-ico" aria-hidden="true"><use href="#i-search"/></svg>
-              <input type="text" class="mp-search" placeholder="Search models" autocomplete="off" spellcheck="false" aria-label="Search models" data-mp-search />
-              <button type="button" class="mp-clear" data-mp-clear aria-label="Clear search" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+              <input type="text" class="mp-search" placeholder="Search models" data-i18n-placeholder="picker.search" autocomplete="off" spellcheck="false" aria-label="Search models" data-i18n-aria-label="picker.search" data-mp-search />
+              <button type="button" class="mp-clear" data-mp-clear aria-label="Clear search" data-i18n-aria-label="picker.clear" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
             </div>
             <div id="mp-panel" role="tabpanel" aria-labelledby="mp-tab-claude" data-mp-panel>
-              <div class="mp-list" role="listbox" aria-label="Models" data-mp-list>
+              <div class="mp-list" role="listbox" aria-label="Models" data-i18n-aria-label="picker.models" data-mp-list>
                 <button type="button" class="mp-item" role="option" aria-selected="true" data-mp-model="Claude Opus 5.5" data-mp-prov="claude"><span class="mp-item-name">Claude Opus 5.5</span><svg class="mp-item-check" aria-hidden="true"><use href="#i-check"/></svg></button>
                 <button type="button" class="mp-item" role="option" aria-selected="false" tabindex="-1" data-mp-model="Claude Sonnet 5.5" data-mp-prov="claude"><span class="mp-item-name">Claude Sonnet 5.5</span><svg class="mp-item-check" aria-hidden="true"><use href="#i-check"/></svg></button>
                 <button type="button" class="mp-item" role="option" aria-selected="false" tabindex="-1" data-mp-model="Claude Fable 5.2" data-mp-prov="claude"><span class="mp-item-name">Claude Fable 5.2</span><svg class="mp-item-check" aria-hidden="true"><use href="#i-check"/></svg></button>
@@ -1052,7 +1135,7 @@ footer span { max-width: 620px; }
               <div class="mp-empty" role="status" data-mp-empty hidden></div>
             </div>
             <div class="mp-sec">
-              <span class="mp-label" id="mp-reason-label">Reasoning</span>
+              <span class="mp-label" id="mp-reason-label" data-i18n="picker.reasoning">Reasoning</span>
               <div class="mp-pills" role="radiogroup" aria-labelledby="mp-reason-label" data-mp-reasoning>
                 <button type="button" class="mp-pill" role="radio" aria-checked="false" tabindex="-1" data-mp-effort="Low">Low</button>
                 <button type="button" class="mp-pill" role="radio" aria-checked="true" tabindex="0" data-mp-effort="Medium">Medium</button>
@@ -1077,17 +1160,17 @@ footer span { max-width: 620px; }
   <section class="sec" id="apps">
     <div class="wrap">
       <div class="head reveal">
-        <span class="eyebrow">04 · Apps, vault &amp; routines</span>
-        <h2>It does the work. <span class="dim">Even while you sleep.</span></h2>
+        <span class="eyebrow" data-i18n="apps.eyebrow">04 · Apps, vault &amp; routines</span>
+        <h2 data-i18n="apps.title">It does the work. <span class="dim">Even while you sleep.</span></h2>
       </div>
       <div class="bento">
         <article class="card b-apps reveal">
           <div class="txt">
-            <h3>Connect your apps</h3>
-            <p>GitHub, Linear, Slack, Notion, Stripe and more via built-in MCP servers — plus optional Gmail &amp; Calendar through Executor (Labs) or custom MCP.</p>
-            <a class="catalog-link" href="https://threebot.dev/catalog/">Browse the Catalog: 18 MCP connectors &amp; 14 Bot templates <span aria-hidden="true">&rarr;</span></a>
+            <h3 data-i18n="apps.connect.title">Connect your apps</h3>
+            <p data-i18n="apps.connect.text">GitHub, Linear, Slack, Notion, Stripe and more via built-in MCP servers — plus optional Gmail &amp; Calendar through Executor (Labs) or custom MCP.</p>
+            <a class="catalog-link" href="https://threebot.dev/catalog/" data-i18n="apps.connect.catalog">Browse the Catalog: 18 MCP connectors &amp; 14 Bot templates <span aria-hidden="true">&rarr;</span></a>
           </div>
-          <div class="scene" role="img" aria-label="GitHub, Slack, Linear, Notion, Stripe and Gmail going round a Bot">
+          <div class="scene" role="img" aria-label="GitHub, Slack, Linear, Notion, Stripe and Gmail going round a Bot" data-i18n-aria-label="apps.connect.scene">
             <div class="sky" data-sky>
               <i class="av core" data-bot data-shape="t3" style="--c:#A97EFE"></i>
               <i class="moon"><img src="/welcome/img/logo-gmail.webp" width="96" height="96" alt="" loading="lazy" /></i>
@@ -1101,13 +1184,13 @@ footer span { max-width: 620px; }
         </article>
         <article class="card b-vault reveal d1">
           <div class="txt">
-            <h3>An encrypted vault</h3>
-            <p>Bots fill website logins without ever seeing the password, and nothing leaks into the chat. It all stays on your machine.</p>
-            <span class="lock"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>passwords never reach the chat</span>
+            <h3 data-i18n="vault.title">An encrypted vault</h3>
+            <p data-i18n="vault.text">Bots fill website logins without ever seeing the password, and nothing leaks into the chat. It all stays on your machine.</p>
+            <span class="lock" data-i18n="vault.lock"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>passwords never reach the chat</span>
           </div>
-          <div class="scene" role="img" aria-label="Saved logins for GitHub, Stripe and Gmail, each shown as dots and filled by a Bot">
+          <div class="scene" role="img" aria-label="Saved logins for GitHub, Stripe and Gmail, each shown as dots and filled by a Bot" data-i18n-aria-label="vault.scene">
             <div class="vault seq">
-              <div class="vrow"><img src="/welcome/img/logo-github.webp" width="96" height="96" alt="" loading="lazy" /><div><b>GitHub</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="t3" style="--c:#A97EFE"></i>Ship, just now</em></div>
+              <div class="vrow"><img src="/welcome/img/logo-github.webp" width="96" height="96" alt="" loading="lazy" /><div><b>GitHub</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em data-i18n="vault.justNow"><i class="av" data-bot data-shape="t3" style="--c:#A97EFE"></i>Ship, just now</em></div>
               <div class="vrow"><img src="/welcome/img/logo-stripe.webp" width="96" height="96" alt="" loading="lazy" /><div><b>Stripe</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="squircle" data-color="green" style="--c:#00C972"></i>Ledger</em></div>
               <div class="vrow"><img src="/welcome/img/logo-gmail.webp" width="96" height="96" alt="" loading="lazy" /><div><b>Gmail</b><span>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span></div><em><i class="av" data-bot data-shape="spark" data-color="magenta" style="--c:#FF309B"></i>Inbox</em></div>
             </div>
@@ -1115,16 +1198,16 @@ footer span { max-width: 620px; }
         </article>
         <article class="card b-routine reveal">
           <div class="txt">
-            <h3>Routines while you sleep</h3>
-            <p>Say "do this every weekday at 8." It becomes a routine: the Bot wakes on time, does the work, and tells you how it went.</p>
-            <div class="sleepy"><i class="av" data-bot data-shape="t3" data-state="sleeping" style="--c:#A97EFE"></i><span><b>Ship is asleep</b>Next run: weekdays at 8:00</span></div>
+            <h3 data-i18n="routines.title">Routines while you sleep</h3>
+            <p data-i18n="routines.text">Say "do this every weekday at 8." It becomes a routine: the Bot wakes on time, does the work, and tells you how it went.</p>
+            <div class="sleepy"><i class="av" data-bot data-shape="t3" data-state="sleeping" style="--c:#A97EFE"></i><span data-i18n="routines.asleep"><b>Ship is asleep</b>Next run: weekdays at 8:00</span></div>
           </div>
           <div class="pic">
-            <div class="rchat ui seq" role="img" aria-label="Chat: Do this every weekday at 8. Ship created the routine Morning feedback triage, weekdays at 8:00, and will wait for your Send before any replies go out.">
-              <p class="m u">Do this every weekday at 8.</p>
-              <p class="ev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>Created routine <b>Morning feedback triage</b></p>
-              <div class="routine"><div><small>Routine</small><b>Morning feedback triage</b><span>Weekdays at 8:00 AM</span></div><i class="toggle"></i></div>
-              <p class="m">Done: I'll run the triage here every weekday at 8, starting tomorrow, and wait for your Send before any replies go out.</p>
+            <div class="rchat ui seq" role="img" aria-label="Chat: Do this every weekday at 8. Ship created the routine Morning feedback triage, weekdays at 8:00, and will wait for your Send before any replies go out." data-i18n-aria-label="routines.scene">
+              <p class="m u" data-i18n="routines.chat1">Do this every weekday at 8.</p>
+              <p class="ev" data-i18n="routines.chat2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>Created routine <b>Morning feedback triage</b></p>
+              <div class="routine"><div><small data-i18n="routines.label">Routine</small><b data-i18n="routines.name">Morning feedback triage</b><span data-i18n="routines.when">Weekdays at 8:00 AM</span></div><i class="toggle"></i></div>
+              <p class="m" data-i18n="routines.chat3">Done: I'll run the triage here every weekday at 8, starting tomorrow, and wait for your Send before any replies go out.</p>
             </div>
           </div>
         </article>
@@ -1135,27 +1218,27 @@ footer span { max-width: 620px; }
   <section class="sec" id="compare">
     <div class="wrap">
       <div class="head center reveal">
-        <span class="eyebrow">05 · Why Threebot</span>
-        <h2>Your agents. <span class="dim">Your machine. Your rules.</span></h2>
+        <span class="eyebrow" data-i18n="compare.eyebrow">05 · Why Threebot</span>
+        <h2 data-i18n="compare.title">Your agents. <span class="dim">Your machine. Your rules.</span></h2>
       </div>
       <div class="compare reveal d1">
         <table>
-          <thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/mark.webp" width="22" height="22" alt="" loading="lazy" />Threebot <small class="ver">v0.1.71</small></span></th><th scope="col">Typical hosted agent</th></tr></thead>
+          <thead><tr><th scope="col"><span class="sr" data-i18n="compare.what">What</span></th><th scope="col" class="us"><span><img src="/welcome/img/mark.webp" width="22" height="22" alt="" loading="lazy" />Threebot <small class="ver">v0.1.71</small></span></th><th scope="col" data-i18n="compare.them">Typical hosted agent</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Where it runs</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Self-hosted on your own machine or server</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Someone else's cloud</em></span></td></tr>
-            <tr><th scope="row">Setup</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>One command or a Windows <code>.exe</code>, then a 1&ndash;3 step first run</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Another account, app and bill</em></span></td></tr>
-            <tr><th scope="row">AI</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Your own AI subscriptions or local models, $0 markup</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Another subscription, on their models</em></span></td></tr>
-            <tr><th scope="row">Memory</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Local Markdown files you own, read and edit</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Kept in their database</em></span></td></tr>
-            <tr><th scope="row">Agent harness</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Real T3 Code threads, subagents, MCP tools, a browser you can watch beside chat, and skills synced across harnesses with per-Bot switches</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>A closed, proprietary runtime</em></span></td></tr>
-            <tr><th scope="row">Apps</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>One Settings &rarr; Apps, plus a public catalog of 18 brand-logo connectors and Bot templates</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Their own integration list</em></span></td></tr>
-            <tr><th scope="row">You stay in control</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Review and edit a message before a Bot sends it to another Bot, email or SMS, and revert to before one of your messages where the provider supports it</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Whatever their app allows</em></span></td></tr>
-            <tr><th scope="row">Updates</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>SHA-256-verified one-click updates, Windows <code>.exe</code> included; macOS and Linux installs roll back automatically if a new build fails to start. Opt-in Nightly every 4 hours</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Changed for you, on their schedule</em></span></td></tr>
-            <tr><th scope="row">Make it yours</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>Open VSX themes, live HTML &amp; Mermaid visuals, Usage Dashboard, 8 languages</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Their app, their look</em></span></td></tr>
-            <tr><th scope="row">Source</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em>MIT open source. Fork it, read it, change it</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em>Closed source</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.runs.label">Where it runs</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.runs.us">Self-hosted on your own machine or server</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.runs.them">Someone else's cloud</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.setup.label">Setup</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.setup.us">One command or a Windows <code>.exe</code>, then a 1&ndash;3 step first run</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.setup.them">Another account, app and bill</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.ai.label">AI</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.ai.us">Your own AI subscriptions or local models, $0 markup</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.ai.them">Another subscription, on their models</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.memory.label">Memory</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.memory.us">Local Markdown files you own, read and edit</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.memory.them">Kept in their database</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.harness.label">Agent harness</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.harness.us">Real T3 Code threads, subagents, MCP tools, a browser you can watch beside chat, and skills synced across harnesses with per-Bot switches</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.harness.them">A closed, proprietary runtime</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.apps.label">Apps</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.apps.us">One Settings &rarr; Apps, plus a public catalog of 18 brand-logo connectors and Bot templates</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.apps.them">Their own integration list</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.control.label">You stay in control</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.control.us">Review and edit a message before a Bot sends it to another Bot, email or SMS, and revert to before one of your messages where the provider supports it</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.control.them">Whatever their app allows</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.updates.label">Updates</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.updates.us">SHA-256-verified one-click updates, Windows <code>.exe</code> included; macOS and Linux installs roll back automatically if a new build fails to start. Opt-in Nightly every 4 hours</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.updates.them">Changed for you, on their schedule</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.yours.label">Make it yours</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.yours.us">Open VSX themes, live HTML &amp; Mermaid visuals, Usage Dashboard, 8 languages</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.yours.them">Their app, their look</em></span></td></tr>
+            <tr><th scope="row" data-i18n="compare.source.label">Source</th><td class="us"><span><svg aria-hidden="true"><use href="#i-check"/></svg><em data-i18n="compare.source.us">MIT open source. Fork it, read it, change it</em></span></td><td class="them"><span><svg aria-hidden="true"><use href="#i-x"/></svg><em data-i18n="compare.source.them">Closed source</em></span></td></tr>
           </tbody>
         </table>
       </div>
-      <p class="vs-links reveal">Weighing a specific app?<a href="https://threebot.dev/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a><a href="https://threebot.dev/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p>
+      <p class="vs-links reveal" data-i18n="compare.links">Weighing a specific app?<a href="https://threebot.dev/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a><a href="https://threebot.dev/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p>
     </div>
   </section>
 
@@ -1164,40 +1247,40 @@ footer span { max-width: 620px; }
       <div class="pulse-card reveal" data-pulse>
         <div class="pulse-head">
           <div>
-            <span class="eyebrow">06 · Open Telemetry</span>
-            <h2>Real usage, in the open. <span class="dim">Every lab welcome.</span></h2>
-            <p>Each day&rsquo;s split across AI labs and platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
+            <span class="eyebrow" data-i18n="pulse.eyebrow">06 · Open Telemetry</span>
+            <h2 data-i18n="pulse.title">Real usage, in the open. <span class="dim">Every lab welcome.</span></h2>
+            <p data-i18n="pulse.text">Each day&rsquo;s split across AI labs and platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
           </div>
-          <a class="btn ghost sm" href="https://threebot.dev/stats/">Explore full stats &rarr;</a>
+          <a class="btn ghost sm" href="https://threebot.dev/stats/" data-i18n="pulse.explore">Explore full stats &rarr;</a>
         </div>
         <div class="slop-toolbar">
-          <div class="slop-switch" data-tabs="view" role="group" aria-label="Breakdown">
-            <button type="button" class="active" data-view="labs">AI Labs</button>
-            <button type="button" data-view="os">OS</button>
-            <button type="button" data-view="arch">Architecture</button>
+          <div class="slop-switch" data-tabs="view" role="group" aria-label="Breakdown" data-i18n-aria-label="pulse.tabs.view">
+            <button type="button" class="active" data-view="labs" data-i18n="pulse.labs">AI Labs</button>
+            <button type="button" data-view="os" data-i18n="pulse.os">OS</button>
+            <button type="button" data-view="arch" data-i18n="pulse.arch">Architecture</button>
           </div>
-          <div class="slop-switch right" data-tabs="range" role="group" aria-label="Date range">
-            <button type="button" data-range="30">30 days</button>
-            <button type="button" class="active" data-range="14">14 days</button>
-            <button type="button" data-range="7">7 days</button>
+          <div class="slop-switch right" data-tabs="range" role="group" aria-label="Date range" data-i18n-aria-label="pulse.tabs.range">
+            <button type="button" data-range="30" data-i18n="pulse.days30">30 days</button>
+            <button type="button" class="active" data-range="14" data-i18n="pulse.days14">14 days</button>
+            <button type="button" data-range="7" data-i18n="pulse.days7">7 days</button>
           </div>
           <span class="slop-sep" aria-hidden="true"></span>
-          <div class="slop-switch" data-tabs="style" role="group" aria-label="Chart style">
-            <button type="button" class="active" data-style="area">Area</button>
-            <button type="button" data-style="bar">Bars</button>
+          <div class="slop-switch" data-tabs="style" role="group" aria-label="Chart style" data-i18n-aria-label="pulse.tabs.style">
+            <button type="button" class="active" data-style="area" data-i18n="pulse.area">Area</button>
+            <button type="button" data-style="bar" data-i18n="pulse.bars">Bars</button>
           </div>
         </div>
-        <div class="slop-context"><span data-context-left>Daily share of total tokens (input + output)</span><span class="mono" data-context-right></span></div>
+        <div class="slop-context"><span data-context-left data-i18n="pulse.context.labs">Daily share of total tokens (input + output)</span><span class="mono" data-context-right></span></div>
         <div class="slop-body">
           <div class="slop-chart-wrap">
-            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab, operating system or CPU architecture. Use the left and right arrow keys to read each day."></svg>
+            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab, operating system or CPU architecture. Use the left and right arrow keys to read each day." data-i18n-aria-label="pulse.chart"></svg>
             <div class="slop-tt" data-tooltip hidden></div>
           </div>
           <div class="slop-rank-panel" data-ranks></div>
         </div>
         <div class="pulse-optin">
-          <span><b>Off by default.</b> No prompts, no IP addresses, no accounts. Turn it on in <b>Settings &rarr; General &rarr; Privacy</b> to add your lab mix.</span>
-          <a class="btn ghost sm" href="https://threebot.dev/stats/#payload">Inspect the exact payload &rarr;</a>
+          <span data-i18n="pulse.optin"><b>Off by default.</b> No prompts, no IP addresses, no accounts. Turn it on in <b>Settings &rarr; General &rarr; Privacy</b> to add your lab mix.</span>
+          <a class="btn ghost sm" href="https://threebot.dev/stats/#payload" data-i18n="pulse.payload">Inspect the exact payload &rarr;</a>
         </div>
       </div>
     </div>
@@ -1208,37 +1291,37 @@ footer span { max-width: 620px; }
       <div class="card rm-strip reveal">
         <div class="rm-strip-head">
           <div>
-            <span class="eyebrow">07 · Roadmap</span>
-            <h2>Built in the open. <span class="dim">Nightlies every 4 hours.</span></h2>
+            <span class="eyebrow" data-i18n="roadmap.eyebrow">07 · Roadmap</span>
+            <h2 data-i18n="roadmap.title">Built in the open. <span class="dim">Nightlies every 4 hours.</span></h2>
           </div>
-          <a class="btn ghost sm" href="https://threebot.dev/roadmap/">View full roadmap &rarr;</a>
+          <a class="btn ghost sm" href="https://threebot.dev/roadmap/" data-i18n="roadmap.full">View full roadmap &rarr;</a>
         </div>
         <div class="rm-strip-cols">
           <div>
-            <div class="rm-col-title soon"><i aria-hidden="true"></i>Coming Soon&trade;</div>
+            <div class="rm-col-title soon" data-i18n="roadmap.soon"><i aria-hidden="true"></i>Coming Soon&trade;</div>
             <ul class="rm-mini-list">
               <li class="rm-mini">
-                <div class="rm-mini-top"><b>Topics: several named conversations per Bot</b><span class="rm-tag soon">Soon&trade;</span></div>
-                <p>Separate, named T3 threads per Bot sharing instructions, memory and tools. Greenlit proposal by <a href="https://github.com/juavazmor" rel="noopener">@juavazmor</a> (<a href="https://github.com/swk-tools/threebot/issues/443" rel="noopener">#443</a>).</p>
+                <div class="rm-mini-top"><b data-i18n="roadmap.topics.title">Topics: several named conversations per Bot</b><span class="rm-tag soon" data-i18n="roadmap.tag">Soon&trade;</span></div>
+                <p data-i18n="roadmap.topics.text">Separate, named T3 threads per Bot sharing instructions, memory and tools. Greenlit proposal by <a href="https://github.com/juavazmor" rel="noopener">@juavazmor</a> (<a href="https://github.com/swk-tools/threebot/issues/443" rel="noopener">#443</a>).</p>
               </li>
               <li class="rm-mini">
-                <div class="rm-mini-top"><b>Sandboxed desktop per Bot</b><span class="rm-tag soon">Soon&trade;</span></div>
-                <p>Watch a Bot work or take control on its own desktop, with one shared VM or one per Bot on small VPS hosts (<a href="https://github.com/swk-tools/threebot/issues/37" rel="noopener">#37</a>).</p>
+                <div class="rm-mini-top"><b data-i18n="roadmap.desktop.title">Sandboxed desktop per Bot</b><span class="rm-tag soon" data-i18n="roadmap.tag">Soon&trade;</span></div>
+                <p data-i18n="roadmap.desktop.text">Watch a Bot work or take control on its own desktop, with one shared VM or one per Bot on small VPS hosts (<a href="https://github.com/swk-tools/threebot/issues/37" rel="noopener">#37</a>).</p>
               </li>
               <li class="rm-mini">
-                <div class="rm-mini-top"><b>Standalone Hermes gateway client</b><span class="rm-tag soon">Soon&trade;</span></div>
-                <p>A GUI for your existing Hermes gateways with zero T3 Code, in progress in <a href="https://github.com/swk-tools/threebot/pull/316" rel="noopener">#316</a>. <a href="https://threebot.dev/hermes/">Try it early</a>.</p>
+                <div class="rm-mini-top"><b data-i18n="roadmap.hermes.title">Standalone Hermes gateway client</b><span class="rm-tag soon" data-i18n="roadmap.tag">Soon&trade;</span></div>
+                <p data-i18n="roadmap.hermes.text">A GUI for your existing Hermes gateways with zero T3 Code, in progress in <a href="https://github.com/swk-tools/threebot/pull/316" rel="noopener">#316</a>. <a href="https://threebot.dev/hermes/">Try it early</a>.</p>
               </li>
               <li class="rm-mini">
-                <div class="rm-mini-top"><b>Compact read-only Bot Details overview</b><span class="rm-tag soon">Soon&trade;</span></div>
-                <p>Task status, skills, memory and MCP scope at a glance in Bot Details (<a href="https://github.com/swk-tools/threebot/issues/335" rel="noopener">#335</a>), with more ways to contribute on <a href="https://github.com/swk-tools/threebot/labels/help%20wanted" rel="noopener">help wanted</a>.</p>
+                <div class="rm-mini-top"><b data-i18n="roadmap.details.title">Compact read-only Bot Details overview</b><span class="rm-tag soon" data-i18n="roadmap.tag">Soon&trade;</span></div>
+                <p data-i18n="roadmap.details.text">Task status, skills, memory and MCP scope at a glance in Bot Details (<a href="https://github.com/swk-tools/threebot/issues/335" rel="noopener">#335</a>), with more ways to contribute on <a href="https://github.com/swk-tools/threebot/labels/help%20wanted" rel="noopener">help wanted</a>.</p>
               </li>
             </ul>
           </div>
           <div>
-            <div class="rm-col-title done"><i aria-hidden="true"></i>Recently shipped</div>
-            <ul class="rm-mini-list">
-              <!-- The newest releases, generated from release-notes/v*.md by scripts/sync-docs.mts. -->
+            <div class="rm-col-title done" data-i18n="roadmap.shipped"><i aria-hidden="true"></i>Recently shipped</div>
+            <ul class="rm-mini-list" lang="en">
+              <!-- The newest releases, generated from release-notes/v*.md by scripts/sync-docs.mts. They stay English in every language. -->
               <!-- sync:recent-releases:start -->
               <li class="rm-mini">
                 <div class="rm-mini-top"><b>Threebot 0.1.71 — Connect AI providers in one place, slash commands &amp; right-to-left text</b><a class="rm-tag ver" href="https://github.com/swk-tools/threebot/releases/tag/v0.1.71" rel="noopener">v0.1.71</a></div>
@@ -1263,24 +1346,24 @@ footer span { max-width: 620px; }
   <section class="sec" id="faq">
     <div class="wrap faq-grid">
       <div class="faq-lead reveal">
-        <span class="eyebrow">FAQ</span>
-        <h2>Good questions</h2>
-        <p>Looking for setup guides, architecture, or a full comparison?</p>
-        <a class="btn ghost sm" href="https://threebot.dev/docs/">Read the docs &rarr;</a>
+        <span class="eyebrow" data-i18n="faq.eyebrow">FAQ</span>
+        <h2 data-i18n="faq.title">Good questions</h2>
+        <p data-i18n="faq.sub">Looking for setup guides, architecture, or a full comparison?</p>
+        <a class="btn ghost sm" href="https://threebot.dev/docs/" data-i18n="faq.docs">Read the docs &rarr;</a>
       </div>
       <div class="faq reveal d1">
-        <details open><summary><h3>What is Threebot?</h3></summary><p>Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. It gives a long-lived T3 Code thread a face, persistent Markdown memory, scheduled routines, an encrypted login vault, connected apps, and a place on your phone. You message it like a person, and it runs your other threads for you.</p></details>
-        <details open><summary><h3>Is Threebot a Grok Bot alternative?</h3></summary><p>Think Grok Bot, except you self-host Threebot on your own machine or server, own all your Markdown memory and files locally, and use the AI subscriptions or local models you already have in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more). Threebot is free, MIT-licensed open source, and an alternative to Grok Bot and hosted personal AI assistants. <a href="https://threebot.dev/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a></p></details>
-        <details><summary><h3>Is Threebot an OpenClaw alternative?</h3></summary><p>Both are open-source personal AI agents you host yourself. OpenClaw runs its own gateway and agent runtime; Threebot has none of its own: every Bot is a real T3 Code thread, so it uses T3 Code's providers, subagents, browser, secure requests and linked machines, and you can open any Bot in T3 Code and keep going. <a href="https://threebot.dev/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p></details>
-        <details><summary><h3>How is it different from T3 Code?</h3></summary><p>T3 Code is where threads run. Threebot sits on top of it and keeps things small: one or two Bots for each part of your life, each with its own thread, running the others.</p></details>
-        <details><summary><h3>Do I need another subscription?</h3></summary><p>No. Your Bots run on the Claude, ChatGPT (Codex), Gemini or other subscriptions you already use with T3 Code, so there's no per-token API bill, or on your own local models. Threebot has no account of its own. <a href="https://threebot.dev/docs/existing-subscriptions/">How it works &rarr;</a></p></details>
-        <details><summary><h3>Where does it run?</h3></summary><p>On your own machine or server. Your Bots, their memory and your saved logins all stay there. Nothing is hosted for you.</p></details>
-        <details><summary><h3>How do I install Threebot?</h3></summary><p>On macOS or Linux run <code>curl -fsSL https://threebot.dev/install.sh | sh</code>. On Windows, download <a href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" data-exe-link>Threebot-Setup.exe</a> or run <code>irm https://threebot.dev/install.ps1 | iex</code> in PowerShell. The installer fetches Node.js and T3 Code if they're missing, starts Threebot and opens it in your browser.</p></details>
-        <details><summary><h3>Can I use T3 Code from my phone?</h3></summary><p>Yes. Threebot runs next to T3 Code on your computer and serves a phone app for your Bots over Tailscale, a Cloudflare link or your own domain. Scan the QR code from <b>Get Threebot for mobile</b>, add it to your Home Screen and turn on push notifications. <a href="https://threebot.dev/docs/phone-access/">Phone guide &rarr;</a></p></details>
-        <details><summary><h3>Can a Bot send me a daily GitHub repo digest?</h3></summary><p>Yes. Ask a Bot for a routine that reads your repository each weekday and lists merged pull requests, new issues, failed CI runs and releases. It only reads, uses your own GitHub sign-in, and ends quiet days with <code>(pass)</code> so you get no notification. <a href="https://threebot.dev/docs/github-daily-digest/">Copy the prompt &rarr;</a></p></details>
-        <details><summary><h3>Can Bots run scheduled routines 24/7 on a Mac mini or home server?</h3></summary><p>Yes. Install Threebot on an always-on Mac mini, Linux home server or a Linux VM on TrueNAS, and it runs as a background service. Routines run in their own conversation, a gate script skips quiet runs for zero tokens, and push alerts reach your phone only when there's news. <a href="https://threebot.dev/docs/home-server-routines/">Set it up &rarr;</a></p></details>
-        <details><summary><h3>Can I use it?</h3></summary><p>Yes, if you run T3 Code. It's free and open source: install it with the one-line installer at the top of this page, or from the <a href="https://github.com/swk-tools/threebot" rel="noopener">repository</a>. Settings then gets it onto your phone through Tailscale or a Cloudflare link in one click.</p></details>
-        <details><summary><h3>Is this made by the T3 Code team?</h3></summary><p>No. Threebot is an independent project built on T3 Code. It isn't affiliated with or endorsed by its team.</p></details>
+        <details open><summary><h3 data-i18n="faq.what.q">What is Threebot?</h3></summary><p data-i18n="faq.what.a">Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. It gives a long-lived T3 Code thread a face, persistent Markdown memory, scheduled routines, an encrypted login vault, connected apps, and a place on your phone. You message it like a person, and it runs your other threads for you.</p></details>
+        <details open><summary><h3 data-i18n="faq.grok.q">Is Threebot a Grok Bot alternative?</h3></summary><p data-i18n="faq.grok.a">Think Grok Bot, except you self-host Threebot on your own machine or server, own all your Markdown memory and files locally, and use the AI subscriptions or local models you already have in T3 Code (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, Ollama, and more). Threebot is free, MIT-licensed open source, and an alternative to Grok Bot and hosted personal AI assistants. <a href="https://threebot.dev/vs/grok-bot/">Threebot vs Grok Bot &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.openclaw.q">Is Threebot an OpenClaw alternative?</h3></summary><p data-i18n="faq.openclaw.a">Both are open-source personal AI agents you host yourself. OpenClaw runs its own gateway and agent runtime; Threebot has none of its own: every Bot is a real T3 Code thread, so it uses T3 Code's providers, subagents, browser, secure requests and linked machines, and you can open any Bot in T3 Code and keep going. <a href="https://threebot.dev/vs/openclaw/">Threebot vs OpenClaw &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.t3.q">How is it different from T3 Code?</h3></summary><p data-i18n="faq.t3.a">T3 Code is where threads run. Threebot sits on top of it and keeps things small: one or two Bots for each part of your life, each with its own thread, running the others.</p></details>
+        <details><summary><h3 data-i18n="faq.subscription.q">Do I need another subscription?</h3></summary><p data-i18n="faq.subscription.a">No. Your Bots run on the Claude, ChatGPT (Codex), Gemini or other subscriptions you already use with T3 Code, so there's no per-token API bill, or on your own local models. Threebot has no account of its own. <a href="https://threebot.dev/docs/existing-subscriptions/">How it works &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.where.q">Where does it run?</h3></summary><p data-i18n="faq.where.a">On your own machine or server. Your Bots, their memory and your saved logins all stay there. Nothing is hosted for you.</p></details>
+        <details><summary><h3 data-i18n="faq.install.q">How do I install Threebot?</h3></summary><p data-i18n="faq.install.a">On macOS or Linux run <code>curl -fsSL https://threebot.dev/install.sh | sh</code>. On Windows, download <a href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" data-exe-link>Threebot-Setup.exe</a> or run <code>irm https://threebot.dev/install.ps1 | iex</code> in PowerShell. The installer fetches Node.js and T3 Code if they're missing, starts Threebot and opens it in your browser.</p></details>
+        <details><summary><h3 data-i18n="faq.phone.q">Can I use T3 Code from my phone?</h3></summary><p data-i18n="faq.phone.a">Yes. Threebot runs next to T3 Code on your computer and serves a phone app for your Bots over Tailscale, a Cloudflare link or your own domain. Scan the QR code from <b>Get Threebot for mobile</b>, add it to your Home Screen and turn on push notifications. <a href="https://threebot.dev/docs/phone-access/">Phone guide &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.digest.q">Can a Bot send me a daily GitHub repo digest?</h3></summary><p data-i18n="faq.digest.a">Yes. Ask a Bot for a routine that reads your repository each weekday and lists merged pull requests, new issues, failed CI runs and releases. It only reads, uses your own GitHub sign-in, and ends quiet days with <code>(pass)</code> so you get no notification. <a href="https://threebot.dev/docs/github-daily-digest/">Copy the prompt &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.server.q">Can Bots run scheduled routines 24/7 on a Mac mini or home server?</h3></summary><p data-i18n="faq.server.a">Yes. Install Threebot on an always-on Mac mini, Linux home server or a Linux VM on TrueNAS, and it runs as a background service. Routines run in their own conversation, a gate script skips quiet runs for zero tokens, and push alerts reach your phone only when there's news. <a href="https://threebot.dev/docs/home-server-routines/">Set it up &rarr;</a></p></details>
+        <details><summary><h3 data-i18n="faq.use.q">Can I use it?</h3></summary><p data-i18n="faq.use.a">Yes, if you run T3 Code. It's free and open source: install it with the one-line installer at the top of this page, or from the <a href="https://github.com/swk-tools/threebot" rel="noopener">repository</a>. Settings then gets it onto your phone through Tailscale or a Cloudflare link in one click.</p></details>
+        <details><summary><h3 data-i18n="faq.team.q">Is this made by the T3 Code team?</h3></summary><p data-i18n="faq.team.a">No. Threebot is an independent project built on T3 Code. It isn't affiliated with or endorsed by its team.</p></details>
       </div>
     </div>
   </section>
@@ -1292,29 +1375,29 @@ footer span { max-width: 620px; }
           <i class="halo" aria-hidden="true"></i>
           <div class="tilt">
             <i class="floor" aria-hidden="true"></i>
-            <button type="button" class="ball" data-live-ball aria-label="Threebot's ball. Click for its next mood"><img src="/welcome/img/ball.webp" width="720" height="720" alt="" loading="lazy" /><i class="pill l"></i><i class="pill r"></i></button>
-            <span class="ball-hint" data-ball-state aria-live="polite">click me</span>
+            <button type="button" class="ball" data-live-ball aria-label="Threebot's ball. Click for its next mood" data-i18n-aria-label="ball.label"><img src="/welcome/img/ball.webp" width="720" height="720" alt="" loading="lazy" /><i class="pill l"></i><i class="pill r"></i></button>
+            <span class="ball-hint" data-ball-state aria-live="polite" data-i18n="ball.hint">click me</span>
           </div>
         </div>
-        <h2>Give your thread a face.</h2>
+        <h2 data-i18n="end.title">Give your thread a face.</h2>
         <div class="cta">
-          <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
-          <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub<span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr"> stars</span></span></a>
+          <a class="btn" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener" data-i18n="cta.download"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+          <a class="btn ghost" href="https://github.com/swk-tools/threebot" rel="noopener"><svg aria-hidden="true"><use href="#i-gh"/></svg><span data-i18n="cta.github">View on GitHub</span><span class="stars" data-stars><svg aria-hidden="true"><use href="#i-star"/></svg><span class="sr">, </span><span data-star-count>96</span><span class="sr" data-i18n="stars.stars"> stars</span></span></a>
         </div>
         <div class="install" data-install>
-          <div class="os"><div class="tabs" role="tablist" aria-label="Install for">
+          <div class="os"><div class="tabs" role="tablist" aria-label="Install for" data-i18n-aria-label="install.tabs">
             <button type="button" role="tab" data-os="unix" aria-selected="true">macOS / Linux</button>
             <button type="button" role="tab" data-os="win" aria-selected="false" tabindex="-1">Windows</button>
-            <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1">From source</button></div>
-            <a class="doc" href="https://threebot.dev/docs/#install">Install guide &rarr;</a>
+            <button type="button" role="tab" data-os="src" aria-selected="false" tabindex="-1" data-i18n="install.fromSource">From source</button></div>
+            <a class="doc" href="https://threebot.dev/docs/#install" data-i18n="install.guide">Install guide &rarr;</a>
           </div>
-          <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
-          <div class="line" role="tabpanel" aria-label="Install command">
+          <a class="exe" data-exe href="https://github.com/swk-tools/threebot/releases/download/v0.1.71/Threebot-Setup-0.1.71.exe" rel="noopener" hidden data-i18n="install.exe"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download Threebot for Windows <span>(.exe)</span></a>
+          <div class="line" role="tabpanel" aria-label="Install command" data-i18n-aria-label="install.command">
             <span class="ps" aria-hidden="true">$</span>
             <code data-cmd>curl -fsSL https://threebot.dev/install.sh | sh</code>
-            <button type="button" class="copy" data-copy aria-label="Copy the install command"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label>Copy</span></button>
+            <button type="button" class="copy" data-copy aria-label="Copy the install command" data-i18n-aria-label="install.copyLabel"><svg class="cp" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke-linecap="round"/></svg><svg class="ok" aria-hidden="true"><use href="#i-check"/></svg><span data-copy-label data-i18n="install.copy">Copy</span></button>
           </div>
-          <p class="install-note" data-note>Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
+          <p class="install-note" data-note data-i18n="install.note.unix">Installs Node &amp; T3 Code automatically if needed, then opens Threebot.</p>
           <span class="sr" aria-live="polite" data-copy-status></span>
         </div>
       </div>
@@ -1323,13 +1406,27 @@ footer span { max-width: 620px; }
 </main>
 
 <footer class="wrap">
-  <span>Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>. · <a href="https://threebot.dev/catalog/">Catalog</a> · <a href="https://threebot.dev/stats/">Stats</a> · <a href="https://threebot.dev/roadmap/">Roadmap</a> · <a href="https://threebot.dev/docs/">Docs</a> · <a href="https://threebot.dev/vs/grok-bot/">vs Grok Bot</a> · <a href="https://threebot.dev/vs/openclaw/">vs OpenClaw</a> · <a href="https://threebot.dev/hermes/">For Hermes</a> · <a href="https://threebot.dev/llms.txt">llms.txt</a> · <a href="https://threebot.dev/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener">MIT License</a> This site counts anonymous visits, with no cookies (<a href="https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#the-threebotdev-website" rel="noopener">privacy</a>).</span>
-  <span>Screenshots use sample data. <a href="#film">At Home</a> by Jaime Nistal features <a href="https://www.youtube.com/watch?v=mimgWuGJKqE">“Out of My Mind” by Ye</a>.</span>
+  <span><span data-i18n="footer.about">Threebot is an independent project, built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>), and isn't affiliated with its team. Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span> · <a href="https://threebot.dev/catalog/" data-i18n="nav.catalog">Catalog</a> · <a href="https://threebot.dev/stats/" data-i18n="nav.stats">Stats</a> · <a href="https://threebot.dev/roadmap/" data-i18n="nav.roadmap">Roadmap</a> · <a href="https://threebot.dev/docs/" data-i18n="nav.docs">Docs</a> · <a href="https://threebot.dev/vs/grok-bot/" data-i18n="footer.grok">vs Grok Bot</a> · <a href="https://threebot.dev/vs/openclaw/" data-i18n="footer.openclaw">vs OpenClaw</a> · <a href="https://threebot.dev/hermes/" data-i18n="footer.hermes">For Hermes</a> · <a href="https://threebot.dev/llms.txt">llms.txt</a> · <a href="https://threebot.dev/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/swk-tools/threebot/blob/main/LICENSE" rel="noopener" data-i18n="footer.license">MIT License</a> <span data-i18n="footer.privacy">This site counts anonymous visits, with no cookies (<a href="https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#the-threebotdev-website" rel="noopener">privacy</a>).</span></span>
+  <span data-i18n="footer.credits">Screenshots use sample data. <a href="#film">At Home</a> by Jaime Nistal features <a href="https://www.youtube.com/watch?v=mimgWuGJKqE">“Out of My Mind” by Ye</a>.</span>
+  <nav class="langs" aria-label="Language" data-i18n-aria-label="lang.label">
+    <a href="https://threebot.dev/" aria-current="page" data-lang="en" hreflang="en" lang="en">English</a>
+    <a href="https://threebot.dev/es/" data-lang="es" hreflang="es" lang="es" data-offer="Lee esta página en español" data-close="Cerrar">Español</a>
+    <a href="https://threebot.dev/pt-BR/" data-lang="pt-BR" hreflang="pt-BR" lang="pt-BR" data-offer="Leia esta página em português" data-close="Fechar">Português (Brasil)</a>
+    <a href="https://threebot.dev/fr/" data-lang="fr" hreflang="fr" lang="fr" data-offer="Lire cette page en français" data-close="Fermer">Français</a>
+    <a href="https://threebot.dev/de/" data-lang="de" hreflang="de" lang="de" data-offer="Diese Seite auf Deutsch lesen" data-close="Schließen">Deutsch</a>
+    <a href="https://threebot.dev/ja/" data-lang="ja" hreflang="ja" lang="ja" data-offer="このページを日本語で読む" data-close="閉じる">日本語</a>
+    <a href="https://threebot.dev/zh-CN/" data-lang="zh-CN" hreflang="zh-CN" lang="zh-CN" data-offer="阅读简体中文版" data-close="关闭">简体中文</a>
+    <a href="https://threebot.dev/ko/" data-lang="ko" hreflang="ko" lang="ko" data-offer="이 페이지를 한국어로 보기" data-close="닫기">한국어</a>
+  </nav>
 </footer>
 
 <script>
 (() => {
   const root = document.documentElement, reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Text this script writes goes through tr(key, English). A language's page carries its own strings (scripts/landing-i18n.mts);
+  // without them, as here, the English shows. trHtml is the same for strings that hold markup.
+  const I18N = window.threebotI18n, LOCALE = I18N?.locale ?? "en";
+  const tr = (key, english, values = {}) => (I18N?.strings[key] ?? english).replace(/\{(\w+)\}/g, (slot, name) => values[name] ?? slot), trHtml = tr;
 
   // bot.swk.tools once ran a real Threebot; drop its leftover service worker (sw.js on the landing retires it too).
   // Only on the landing's own hosts: this page is also served by every Threebot at /welcome, under the app's own worker.
@@ -1337,7 +1434,7 @@ footer span { max-width: 620px; }
 
   // The star count in the HTML is a fallback (the Pages workflow updates it on deploy); the live one replaces it when GitHub answers.
   const stars = (n) => {
-    const text = n >= 1000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n);
+    const text = n >= 1000 ? new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(n) : String(n);
     for (const el of document.querySelectorAll("[data-star-count]")) el.textContent = text;
     for (const el of document.querySelectorAll("[data-stars]")) el.hidden = n < 1;
   };
@@ -1362,11 +1459,11 @@ footer span { max-width: 620px; }
   /* ---------- Install: one command per OS, the same choice in every box ---------- */
   const INSTALL = {
     unix: { cmd: "curl -fsSL https://threebot.dev/install.sh | sh", ps: "$",
-      note: "Installs Node &amp; T3 Code automatically if needed, then opens Threebot." },
+      note: trHtml("install.note.unix", "Installs Node &amp; T3 Code automatically if needed, then opens Threebot.") },
     win: { cmd: "irm https://threebot.dev/install.ps1 | iex", ps: "PS>", exe: true,
-      note: "One click: the installer brings its own Node and opens Threebot. Or paste the line above in PowerShell." },
+      note: trHtml("install.note.win", "One click: the installer brings its own Node and opens Threebot. Or paste the line above in PowerShell.") },
     src: { cmd: "git clone https://github.com/swk-tools/threebot.git && cd threebot && npm run setup", ps: "$",
-      note: 'Then put a T3 token in <code>.env</code> and run <code>npm start</code>. <a href="https://threebot.dev/docs/#install">Full steps</a>' },
+      note: trHtml("install.note.src", "Then put a T3 token in <code>.env</code> and run <code>npm start</code>. <a href=\"https://threebot.dev/docs/#install\">Full steps</a>") },
   };
   const boxes = [...document.querySelectorAll("[data-install]")];
   const choose = (os) => {
@@ -1397,16 +1494,39 @@ footer span { max-width: 620px; }
     let timer = 0;
     button.addEventListener("click", async () => {
       const code = box.querySelector("[data-cmd]");
-      try { await navigator.clipboard.writeText(code.textContent); label.textContent = "Copied"; button.classList.add("done"); status.textContent = "Copied the install command"; window.threebotCount?.("install_copy"); }
-      catch { getSelection().selectAllChildren(code); label.textContent = /mac/.test(platform) ? "Press ⌘C" : "Press Ctrl+C"; status.textContent = "Command selected; copy it with your keyboard"; }
+      try { await navigator.clipboard.writeText(code.textContent); label.textContent = tr("install.copied", "Copied"); button.classList.add("done"); status.textContent = tr("install.copiedStatus", "Copied the install command"); window.threebotCount?.("install_copy"); }
+      catch { getSelection().selectAllChildren(code); label.textContent = tr("install.press", "Press {keys}", { keys: /mac/.test(platform) ? "⌘C" : "Ctrl+C" }); status.textContent = tr("install.selected", "Command selected; copy it with your keyboard"); }
       clearTimeout(timer);
-      timer = setTimeout(() => { label.textContent = "Copy"; button.classList.remove("done"); status.textContent = ""; }, 1800);
+      timer = setTimeout(() => { label.textContent = tr("install.copy", "Copy"); button.classList.remove("done"); status.textContent = ""; }, 1800);
     });
   }
 
   const nav = document.querySelector(".nav");
   const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
   addEventListener("scroll", onScroll, { passive: true }); onScroll();
+
+  /* ---------- Languages: plain links in a <details>; this closes it, and offers the page in the visitor's language ---------- */
+  const langMenu = document.querySelector("[data-lang-menu]");
+  document.addEventListener("click", (e) => { if (!langMenu.contains(e.target)) langMenu.open = false; });
+  langMenu.addEventListener("keydown", (e) => { if (e.key === "Escape" && langMenu.open) { langMenu.open = false; langMenu.querySelector("summary").focus(); } });
+  langMenu.addEventListener("focusout", (e) => { if (e.relatedTarget && !langMenu.contains(e.relatedTarget)) langMenu.open = false; });
+  // One line, on the English home page of threebot.dev only (a Threebot's own /welcome copy has no other languages beside
+  // it), when the browser prefers one of them. It never redirects, and nothing is stored (PRIVACY.md): closing it lasts
+  // for this view, and someone who came from another page here, say by picking English, isn't asked.
+  if (location.hostname === "threebot.dev" && /^\/(index\.html)?$/.test(location.pathname) && !document.referrer.startsWith(`${location.origin}/`)) {
+    const base = (tag) => String(tag).toLowerCase().split("-")[0];
+    const links = [...document.querySelectorAll(".langs [data-lang]")];
+    const wanted = (navigator.languages ?? []).map((tag) => links.find((link) => base(link.dataset.lang) === base(tag))).find(Boolean);
+    if (wanted?.dataset.offer) {
+      const offer = document.createElement("aside"), link = document.createElement("a"), close = document.createElement("button");
+      offer.className = "offer"; offer.lang = link.hreflang = wanted.lang; offer.setAttribute("aria-label", wanted.textContent);
+      link.href = wanted.href; link.textContent = wanted.dataset.offer;
+      close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", wanted.dataset.close);
+      close.addEventListener("click", () => offer.remove());
+      offer.append(link, close);
+      nav.before(offer);
+    }
+  }
 
   /* ---------- The film ---------- */
   const film = document.querySelector("[data-film]"), video = film.querySelector("[data-video]");
@@ -1429,6 +1549,8 @@ footer span { max-width: 620px; }
   /* ---------- Create New Bot: the real shapes and colours, and T3 Code follows ---------- */
   const SHAPES = ["ball", "cloud", "squircle", "spark", "clover", "heart", "flower", "drop", "tablet", "wedge", "dome", "star", "hex", "t3"];
   const SWATCHES = ["white", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray"];
+  const SHAPE_NAMES = { ball: tr("shape.ball", "ball"), cloud: tr("shape.cloud", "cloud"), squircle: tr("shape.squircle", "squircle"), spark: tr("shape.spark", "spark"), clover: tr("shape.clover", "clover"), heart: tr("shape.heart", "heart"), flower: tr("shape.flower", "flower"), drop: tr("shape.drop", "drop"), tablet: tr("shape.tablet", "tablet"), wedge: tr("shape.wedge", "wedge"), dome: tr("shape.dome", "dome"), star: tr("shape.star", "star"), hex: tr("shape.hex", "hex"), t3: tr("shape.t3", "The T3 ball") };
+  const COLOR_NAMES = { white: tr("color.white", "white"), brown: tr("color.brown", "brown"), red: tr("color.red", "red"), orange: tr("color.orange", "orange"), yellow: tr("color.yellow", "yellow"), green: tr("color.green", "green"), cyan: tr("color.cyan", "cyan"), blue: tr("color.blue", "blue"), violet: tr("color.violet", "violet"), magenta: tr("color.magenta", "magenta"), gray: tr("color.gray", "gray") };
   const create = document.querySelector("[data-create]"), t3win = document.querySelector("[data-t3win]");
   const shapesEl = create.querySelector("[data-create-shapes]"), colorsEl = create.querySelector("[data-create-colors]"), nameEl = create.querySelector("[data-create-name]");
   const pick = { shape: "t3", color: "violet" };
@@ -1441,9 +1563,9 @@ footer span { max-width: 620px; }
     radios(colorsEl, colorsEl.querySelector(`[data-swatch="${pick.color}"]`));
     mount(create); mount(t3win);
   };
-  colorsEl.innerHTML = SWATCHES.map((c) => `<button type="button" role="radio" aria-label="${c}" data-swatch="${c}" style="--c:${COLORS[c]}"></button>`).join("");
+  colorsEl.innerHTML = SWATCHES.map((c) => `<button type="button" role="radio" aria-label="${esc(COLOR_NAMES[c])}" data-swatch="${c}" style="--c:${COLORS[c]}"></button>`).join("");
   const paint = () => {
-    shapesEl.innerHTML = SHAPES.map((s) => `<button type="button" role="radio" aria-label="${s === "t3" ? "The T3 ball" : s}" data-pick="${s}">${face(s, pick.color)}</button>`).join("");
+    shapesEl.innerHTML = SHAPES.map((s) => `<button type="button" role="radio" aria-label="${esc(SHAPE_NAMES[s])}" data-pick="${s}">${face(s, pick.color)}</button>`).join("");
     wear();
   };
   const select = { shape: (s) => { pick.shape = s; wear(); }, color: (c) => { pick.color = c; if (pick.shape === "t3") pick.shape = "ball"; paint(); } };
@@ -1467,35 +1589,35 @@ footer span { max-width: 620px; }
 
   /* ---------- One or two Bots for each part of your life ---------- */
   const BOTS = [
-    { name: "Ship", shape: "t3", color: "purple", role: "Runs the code side.", blurb: "Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies.",
-      chat: [["u", "Anything broken overnight?"], ["b", "Two tests failed on main. I started a thread for each and both are green now."], ["rows", [["Fix the flaky date test", "drop", "teal"], ["Pin the parser version", "hex", "blue"]]], ["ask", "Tell the two people who reported it?", "I'll let them both know it's fixed."]] },
-    { name: "Inbox", shape: "spark", color: "magenta", role: "Keeps your email at zero.", blurb: "Reads everything, archives the noise, drafts in your voice and only sends what you approve.",
-      chat: [["u", "What came in?"], ["b", "23 new. I archived 19, passed 2 invoices to Ledger and drafted a reply to Noor."], ["q", "\"Hi Noor, thanks for the report. It's fixed in 1.2.1, out today.\""], ["ask", "Send this to Noor?", "Sent to Noor."]] },
-    { name: "Ledger", shape: "squircle", color: "green", role: "Watches the money.", blurb: "Checks payouts, chases late invoices and tells you when a number looks wrong.",
-      chat: [["u", "Anything I should know this week?"], ["b", "Stripe paid out €4,210 on Tuesday. Two invoices from Globex are 30 days late."], ["b", "I drafted a polite reminder for each."], ["ask", "Send both reminders?", "Both reminders are out."]] },
-    { name: "Scout", shape: "cloud", color: "blue", role: "Reads so you don't.", blurb: "Follows the repos, papers and feeds you care about and sends you a short digest.",
-      chat: [["u", "Morning digest, please."], ["b", "Three things: a new release of the parser you pin, a paper on agent memory and a price drop on your hosting plan."], ["b", "The release fixes the bug Ship pinned around."], ["ask", "Ask Ship to unpin it?", "Asked Ship. It's on it."]] },
-    { name: "Home", shape: "heart", color: "orange", role: "Remembers the rest.", blurb: "Renewals, bookings, birthdays: the small admin of a life.",
-      chat: [["u", "When does my passport expire?"], ["b", "March 14. Renewals open six months before, on September 14."], ["b", "I put a reminder on that Monday at 9:00 with the form linked."], ["ask", "Book the photo appointment too?", "Booked for Saturday at 10:00."]] },
+    { name: "Ship", shape: "t3", color: "purple", intro: trHtml("bot.ship.intro", "<b>Runs the code side.</b> Turns feedback into fixed bugs: starts T3 threads and subagents, reviews the work and drafts the replies."),
+      chat: [["u", tr("bot.ship.chat1", "Anything broken overnight?")], ["b", tr("bot.ship.chat2", "Two tests failed on main. I started a thread for each and both are green now.")], ["rows", [[tr("bot.ship.row1", "Fix the flaky date test"), "drop", "teal"], [tr("bot.ship.row2", "Pin the parser version"), "hex", "blue"]]], ["ask", tr("bot.ship.ask", "Tell the two people who reported it?"), tr("bot.ship.done", "I'll let them both know it's fixed.")]] },
+    { name: "Inbox", shape: "spark", color: "magenta", intro: trHtml("bot.inbox.intro", "<b>Keeps your email at zero.</b> Reads everything, archives the noise, drafts in your voice and only sends what you approve."),
+      chat: [["u", tr("bot.inbox.chat1", "What came in?")], ["b", tr("bot.inbox.chat2", "23 new. I archived 19, passed 2 invoices to Ledger and drafted a reply to Noor.")], ["q", tr("bot.inbox.chat3", "\"Hi Noor, thanks for the report. It's fixed in 1.2.1, out today.\"")], ["ask", tr("bot.inbox.ask", "Send this to Noor?"), tr("bot.inbox.done", "Sent to Noor.")]] },
+    { name: "Ledger", shape: "squircle", color: "green", intro: trHtml("bot.ledger.intro", "<b>Watches the money.</b> Checks payouts, chases late invoices and tells you when a number looks wrong."),
+      chat: [["u", tr("bot.ledger.chat1", "Anything I should know this week?")], ["b", tr("bot.ledger.chat2", "Stripe paid out €4,210 on Tuesday. Two invoices from Globex are 30 days late.")], ["b", tr("bot.ledger.chat3", "I drafted a polite reminder for each.")], ["ask", tr("bot.ledger.ask", "Send both reminders?"), tr("bot.ledger.done", "Both reminders are out.")]] },
+    { name: "Scout", shape: "cloud", color: "blue", intro: trHtml("bot.scout.intro", "<b>Reads so you don't.</b> Follows the repos, papers and feeds you care about and sends you a short digest."),
+      chat: [["u", tr("bot.scout.chat1", "Morning digest, please.")], ["b", tr("bot.scout.chat2", "Three things: a new release of the parser you pin, a paper on agent memory and a price drop on your hosting plan.")], ["b", tr("bot.scout.chat3", "The release fixes the bug Ship pinned around.")], ["ask", tr("bot.scout.ask", "Ask Ship to unpin it?"), tr("bot.scout.done", "Asked Ship. It's on it.")]] },
+    { name: "Home", shape: "heart", color: "orange", intro: trHtml("bot.home.intro", "<b>Remembers the rest.</b> Renewals, bookings, birthdays: the small admin of a life."),
+      chat: [["u", tr("bot.home.chat1", "When does my passport expire?")], ["b", tr("bot.home.chat2", "March 14. Renewals open six months before, on September 14.")], ["b", tr("bot.home.chat3", "I put a reminder on that Monday at 9:00 with the form linked.")], ["ask", tr("bot.home.ask", "Book the photo appointment too?"), tr("bot.home.done", "Booked for Saturday at 10:00.")]] },
   ];
   const chips = document.querySelector("[data-chips]"), jobCopy = document.querySelector("[data-job-copy]"), jphone = document.querySelector("[data-jphone]");
   const pHead = jphone.querySelector("[data-p-head]"), pFeed = jphone.querySelector("[data-p-feed]"), pAsk = jphone.querySelector("[data-p-ask]");
-  const row = (title, shape, color) => `<div class="row">${face(shape, color)}<span class="t">${esc(title)}</span><span class="st">Done</span><span class="chev" aria-hidden="true">&rsaquo;</span></div>`;
+  const row = (title, shape, color) => `<div class="row">${face(shape, color)}<span class="t">${esc(title)}</span><span class="st">${esc(tr("bot.rowDone", "Done"))}</span><span class="chev" aria-hidden="true">&rsaquo;</span></div>`;
   chips.innerHTML = BOTS.map((b, i) => `<button type="button" class="who-chip" role="tab" id="who-${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" style="--c:${COLORS[b.color]}" data-i="${i}">${face(b.shape, b.color)}${b.name}</button>`).join("");
   let current = 0, touched = false;
   const show = (i) => {
     const b = BOTS[current = i];
     chips.querySelectorAll(".who-chip").forEach((c, j) => { c.setAttribute("aria-selected", String(i === j)); c.tabIndex = i === j ? 0 : -1; });
     jphone.setAttribute("aria-labelledby", `who-${i}`);
-    jobCopy.innerHTML = `<b>${b.role}</b> ${esc(b.blurb)}`;
-    pHead.innerHTML = `${face(b.shape, b.color)}${b.name}`; pAsk.textContent = `Ask ${b.name}`;
+    jobCopy.innerHTML = b.intro;
+    pHead.innerHTML = `${face(b.shape, b.color)}${b.name}`; pAsk.textContent = tr("bot.ask", "Ask {name}", { name: b.name });
     pFeed.innerHTML = b.chat.map(([k, v, done], n) => {
       const d = ` style="animation-delay:${n * .18}s"`;
       if (k === "u") return `<p class="m u"${d}>${esc(v)}</p>`;
       if (k === "b") return `<p class="m"${d}>${esc(v)}</p>`;
       if (k === "q") return `<p class="quote"${d}>${esc(v)}</p>`;
       if (k === "rows") return `<div class="rows"${d}>${v.map(([t, s, c]) => row(t, s, c)).join("")}</div>`;
-      return `<div class="ask"${d}><p>${esc(v)}</p><div class="opts"><button type="button" class="yes" data-answer="${esc(done)}">Send</button><button type="button" data-answer="OK, not yet. I'll ask again tomorrow.">Not yet</button><button type="button" class="else" data-answer="Tell me what you'd like instead.">Something else</button></div><p class="ans" aria-live="polite"></p></div>`;
+      return `<div class="ask"${d}><p>${esc(v)}</p><div class="opts"><button type="button" class="yes" data-answer="${esc(done)}">${esc(tr("bot.send", "Send"))}</button><button type="button" data-answer="${esc(tr("bot.notYet.done", "OK, not yet. I'll ask again tomorrow."))}">${esc(tr("bot.notYet", "Not yet"))}</button><button type="button" class="else" data-answer="${esc(tr("bot.else.done", "Tell me what you'd like instead."))}">${esc(tr("bot.else", "Something else"))}</button></div><p class="ans" aria-live="polite"></p></div>`;
     }).join("");
     mount(chips); mount(pHead); mount(pFeed);
   };
@@ -1513,7 +1635,7 @@ footer span { max-width: 620px; }
     if (!b) return;
     touched = true;
     const ask = b.closest(".ask");
-    ask.querySelector(".ans").innerHTML = `You chose ${esc(b.textContent)}<b>${esc(b.dataset.answer)}</b>`;
+    ask.querySelector(".ans").innerHTML = `${esc(tr("bot.chose", "You chose {choice}", { choice: b.textContent }))}<b>${esc(b.dataset.answer)}</b>`;
     ask.classList.add("answered");
   });
   for (const el of [chips, jphone]) { el.addEventListener("focusin", () => { touched = true; }); el.addEventListener("pointerenter", () => { touched = true; }); }
@@ -1613,7 +1735,7 @@ footer span { max-width: 620px; }
         mpListEl.innerHTML = "";
         mpListEl.hidden = true;
         mpEmptyEl.hidden = false;
-        mpEmptyEl.innerHTML = `<strong>No models match "${esc(q)}"</strong><span>Try Claude, GPT, Gemini, or Muse.</span>`;
+        mpEmptyEl.innerHTML = `<strong>${esc(tr("picker.none", "No models match \"{query}\"", { query: q }))}</strong><span>${esc(tr("picker.try", "Try Claude, GPT, Gemini, or Muse."))}</span>`;
       } else {
         mpEmptyEl.hidden = true;
         mpEmptyEl.innerHTML = "";
@@ -1732,7 +1854,7 @@ footer span { max-width: 620px; }
       mpState = freshState();
       mpActive = "claude";
       mpSearchEl.value = "";
-      mpRender("Reset to Claude Opus 5.5 · Medium");
+      mpRender(tr("picker.resetDone", "Reset to {model}", { model: mpSummary() }));
     });
 
     mpRender();
@@ -1798,6 +1920,7 @@ footer span { max-width: 620px; }
 (() => {
   const S = window.ThreebotStats, root = document.querySelector("[data-pulse]");
   if (!S || !root) return;
+  const tr = S.tr;
   const panel = S.createPanel({
     svg: root.querySelector("[data-chart]"), tooltip: root.querySelector("[data-tooltip]"), ranks: root.querySelector("[data-ranks]"),
     contextLeft: root.querySelector("[data-context-left]"), contextRight: root.querySelector("[data-context-right]"), height: 285,
@@ -1810,7 +1933,9 @@ footer span { max-width: 620px; }
     panel.update({
       rows, style: view.style, metric: labs ? "tokens" : null, partialDay: data.partialDay,
       series: labs ? S.LAB_SERIES : view.kind === "os" ? S.OS_SERIES : S.ARCH_SERIES,
-      context: (labs ? "Daily share of total tokens (input + output)" : `Daily share of opted-in installs by ${view.kind === "os" ? "operating system" : "CPU architecture"}`) + (data.partialDay ? " · latest day still being counted" : ""),
+      context: (labs ? tr("pulse.context.labs", "Daily share of total tokens (input + output)")
+        : view.kind === "os" ? tr("pulse.context.os", "Daily share of opted-in installs by operating system")
+        : tr("pulse.context.arch", "Daily share of opted-in installs by CPU architecture")) + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
     });
   };
   for (const tabs of root.querySelectorAll("[data-tabs]")) {

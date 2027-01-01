@@ -14,7 +14,8 @@
   /** The page group for a path: one of a fixed list, never the path itself. */
   function pageOf(pathname) {
     const path = String(pathname || "/").replace(/^\/welcome(?=\/|$)/, "") || "/";
-    if (path === "/" || path === "/index.html") return "home";
+    // The home page in any language (/ja/, /pt-BR/ …). Which language is never sent.
+    if (/^\/((es|pt-BR|fr|de|ja|zh-CN|ko)\/?)?(index\.html)?$/.test(path)) return "home";
     if (/^\/docs\/github-daily-digest\//.test(path)) return "digest";
     if (/^\/docs\/routines\//.test(path)) return "routines";
     if (/^\/docs\/phone-access\//.test(path)) return "phone";
@@ -85,8 +86,7 @@
     let url;
     try { url = new URL(href); } catch { return ""; }
     if (url.hostname === ownHost) {
-      const home = url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/welcome/";
-      return home && url.hash === "#install" && page !== "home" ? "install_link" : "";
+      return pageOf(url.pathname) === "home" && url.hash === "#install" && page !== "home" ? "install_link" : "";
     }
     if (url.hostname !== "github.com") return "";
     if (/^\/swk-tools\/threebot\/releases\/(download\/[^/]+\/[^/]+|latest\/?)$/i.test(url.pathname)) return "download";

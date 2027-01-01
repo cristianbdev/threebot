@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { LANDING_LOCALES } from '../../scripts/landing-i18n.mts';
+import { readPage } from './landing-page.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -68,6 +70,16 @@ test('pages map to the fixed page groups, with or without the /welcome/ prefix',
   for (const [path, page] of Object.entries(cases)) assert.equal(api.pageOf(path), page, path);
 });
 
+test('the home page in any language counts as home, and the language is never sent', () => {
+  const actions = (run: ReturnType<typeof visit>) => { run.click('https://github.com/swk-tools/threebot'); run.counter('install_copy'); return run.calls.map(({ url, init }) => [url, init.body]); };
+  const english = actions(visit('https://threebot.dev/'));
+  for (const { code } of LANDING_LOCALES) {
+    for (const path of [`/${code}/`, `/${code}`, `/${code}/index.html`]) assert.equal(api.pageOf(path), 'home', path);
+    assert.deepEqual(actions(visit(`https://threebot.dev/${code}/`)), english, code);
+  }
+  for (const path of ['/it/', '/jam/', '/ja/docs/', '/docs/ja/']) assert.notEqual(api.pageOf(path), 'home', path);
+});
+
 test('the source is worked out in the browser and is always one of the fixed values, never a host', () => {
   const own = 'threebot.dev';
   const cases: Array<[string, string, string]> = [
@@ -111,6 +123,12 @@ test('only app downloads, the repository itself and the install steps (from anot
   assert.equal(api.eventForLink('https://threebot.dev/welcome/#install', 'threebot.dev', 'phone'), 'install_link');
   assert.equal(api.eventForLink('https://threebot.dev/#install', 'threebot.dev', 'home'), '', "not the home page's own anchors");
   assert.equal(api.eventForLink('https://threebot.dev/#faq', 'threebot.dev', 'digest'), '');
+  // The home page is the home page in every language.
+  for (const { code } of LANDING_LOCALES) {
+    assert.equal(api.eventForLink(`https://threebot.dev/${code}/#install`, 'threebot.dev', 'phone'), 'install_link', code);
+    assert.equal(api.eventForLink(`https://threebot.dev/${code}/#install`, 'threebot.dev', 'home'), '', code);
+    assert.equal(api.eventForLink(`https://threebot.dev/${code}/`, 'threebot.dev', 'home'), '', code);
+  }
   assert.equal(api.eventForLink('https://threebot.dev/docs/#install', 'threebot.dev', 'phone'), '', 'the docs hub install section is not the home page');
   assert.equal(api.eventForLink('https://evil.example/#install', 'threebot.dev', 'phone'), '');
 });
@@ -205,7 +223,7 @@ const PUBLIC_PAGES = [
 
 test('every public page loads the counter once and discloses it in the footer', () => {
   for (const file of PUBLIC_PAGES) {
-    const html = readFileSync(site + file, 'utf8');
+    const html = readPage(file);
     assert.equal(html.split('<script src="/welcome/img/count.js" defer></script>').length - 1, 1, `${file} loads count.js once`);
     const footer = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
     assert.match(footer, /counts anonymous visits, with no cookies \(<a href="https:\/\/github\.com\/swk-tools\/threebot\/blob\/main\/PRIVACY\.md#the-threebotdev-website"/, `${file} footer`);
@@ -231,7 +249,7 @@ test('every page in the sitemap loads the counter once and maps to a page group 
   const pages = sitemapPages();
   assert.ok(pages.length >= 30, 'the sitemap lists the site');
   for (const { path, file } of pages) {
-    const html = readFileSync(site + file, 'utf8');
+    const html = readPage(file);
     assert.equal(html.split('<script src="/welcome/img/count.js" defer></script>').length - 1, 1, `${file} loads count.js once`);
     assert.ok(PAGES.includes(api.pageOf(path)), `${path} -> ${api.pageOf(path)} is in the collector's allowlist`);
   }
