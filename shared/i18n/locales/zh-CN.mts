@@ -2856,7 +2856,6 @@ export const catalog: MessageCatalog = {
   "setup.wizard.botNameHint": "简短好记，之后可以用 @ 提及它。",
   "setup.wizard.shapeThreebotAria": "形状：Threebot",
   "setup.wizard.shapeAria": "形状：{shape}",
-  "setup.wizard.roomTint": "· 房间色调",
   "setup.wizard.colorAria": "颜色：{color}",
   "setup.wizard.shape.ball": "圆球",
   "setup.wizard.shape.squircle": "圆角方块",

@@ -114,6 +114,9 @@ struct QuickComposeOutline: Shape {
 
 /// Threebot's own avatar (server/avatar-t3.mts) as a still: a night sky over three banks of cloud.
 struct QuickComposeNightSky: View {
+    /// The Bot's color, which dyes the whole scene.
+    let fill: QuickComposeColor
+
     private struct Bank {
         let base: UInt32
         let tip: UInt32
@@ -132,20 +135,20 @@ struct QuickComposeNightSky: View {
     ]
     private static let stars: [(x: Double, y: Double, r: Double)] = [(59, 47, 9.5), (100, 22, 6.5), (174, 27, 3.8), (197, 76, 3.2), (29, 92, 3)]
 
-    private static func color(_ hex: UInt32, _ opacity: Double = 1) -> Color { Color(quickCompose: QuickComposeColor(hex: hex), opacity: opacity) }
-
     var body: some View {
-        Canvas { context, size in
+        let dye = QuickComposeNightDye(fill: fill)
+        func color(_ hex: UInt32, _ opacity: Double = 1) -> Color { Color(quickCompose: dye(hex), opacity: opacity) }
+        return Canvas { context, size in
             let side = 2 * QuickComposeShape.unit
             let scale = min(size.width, size.height) / side
             context.scaleBy(x: scale, y: scale)
             let disc = Path(ellipseIn: CGRect(x: 0, y: 0, width: side, height: side))
             context.clip(to: disc)
             context.fill(disc, with: .linearGradient(
-                Gradient(colors: [Self.color(0x07152F), Self.color(0x151443), Self.color(0x32155B)]),
+                Gradient(colors: [color(0x07152F), color(0x151443), color(0x32155B)]),
                 startPoint: CGPoint(x: side * 0.08, y: 0), endPoint: CGPoint(x: side * 0.86, y: side)))
             context.fill(disc, with: .radialGradient(
-                Gradient(colors: [Self.color(0x5165D8, 0.42), Self.color(0x283075, 0.16), Self.color(0x111635, 0)]),
+                Gradient(colors: [color(0x5165D8, 0.42), color(0x283075, 0.16), color(0x111635, 0)]),
                 center: CGPoint(x: side * 0.68, y: side * 0.21), startRadius: 0, endRadius: side * 0.68))
             for star in Self.stars {
                 var path = Path()
@@ -154,7 +157,7 @@ struct QuickComposeNightSky: View {
                 path.addQuadCurve(to: CGPoint(x: star.x, y: star.y + star.r), control: CGPoint(x: star.x + 0.3, y: star.y + 0.3))
                 path.addQuadCurve(to: CGPoint(x: star.x - star.r, y: star.y), control: CGPoint(x: star.x - 0.3, y: star.y + 0.3))
                 path.addQuadCurve(to: CGPoint(x: star.x, y: star.y - star.r), control: CGPoint(x: star.x - 0.3, y: star.y - 0.3))
-                context.fill(path, with: .color(Self.color(0xF4F6FF)))
+                context.fill(path, with: .color(color(0xF4F6FF)))
             }
             for bank in Self.banks {
                 let ridge = bank.puffs.sorted { $0.x < $1.x }
@@ -165,10 +168,10 @@ struct QuickComposeNightSky: View {
                 mass.addLine(to: CGPoint(x: 270, y: ridge[ridge.count - 1].y))
                 mass.addLine(to: CGPoint(x: 270, y: 270))
                 mass.closeSubpath()
-                context.fill(mass, with: .color(Self.color(bank.base)))
+                context.fill(mass, with: .color(color(bank.base)))
                 let crest = Gradient(stops: [
-                    .init(color: Self.color(bank.tip), location: 0), .init(color: Self.color(bank.middle), location: 0.2),
-                    .init(color: Self.color(bank.base), location: 0.56),
+                    .init(color: color(bank.tip), location: 0), .init(color: color(bank.middle), location: 0.2),
+                    .init(color: color(bank.base), location: 0.56),
                 ])
                 for puff in bank.puffs {
                     context.fill(Path(ellipseIn: CGRect(x: puff.x - puff.r, y: puff.y - puff.r, width: puff.r * 2, height: puff.r * 2)),
@@ -217,7 +220,7 @@ struct QuickComposeBody: View {
                         .frame(width: size * 1.1, height: size * 1.1)
                 }
             } else if appearance.look.form == .nightSky {
-                QuickComposeNightSky()
+                QuickComposeNightSky(fill: appearance.fill(dark: colorScheme == .dark))
             } else {
                 let fill = appearance.fill(dark: colorScheme == .dark)
                 QuickComposeOutline(shape: appearance.shape)

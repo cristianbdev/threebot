@@ -45,7 +45,7 @@ export function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; 
       <input autoFocus={!narrow} type="search" aria-label="Search Bots" placeholder="Search Bots" disabled={busy} value={query} onChange={(event) => setQuery(event.target.value)} className="mb-3 h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[16px] outline-none focus:border-line-strong" />
       {candidates.length ? <div role="radiogroup" aria-label="Main Bot" className="space-y-1">
         {matches.map((bot) => <label key={bot.slug} className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left focus-within:border-line-strong ${choice === bot.slug ? "border-line-strong bg-active" : "border-transparent hover:bg-hover"}`}>
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={36} />
+          <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={36} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{bot.name}</span>{bot.hidden && <span className="text-[12px] text-muted">Hidden · will be shown in sidebar</span>}</span>
           <input type="radio" name="primary-bot" value={bot.slug} checked={choice === bot.slug} disabled={busy} onChange={() => setChoice(bot.slug)} className="size-4 shrink-0 accent-[var(--fg)]" />
         </label>)}

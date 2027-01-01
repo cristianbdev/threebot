@@ -8,7 +8,7 @@ import { useT, type TranslateFn } from "../i18n";
 import type { Bot } from "../lib/types";
 import "./ChatActivity.css";
 
-type Look = { shape: Bot["shape"]; color: Bot["color"]; picture: Bot["avatarImage"]; petdex: Bot["avatarPetdex"]; animation: Bot["avatarAnimation"] };
+type Look = { shape: Bot["shape"]; color: Bot["color"]; material: Bot["material"]; picture: Bot["avatarImage"]; petdex: Bot["avatarPetdex"]; animation: Bot["avatarAnimation"] };
 
 /** Phases where the run is actually moving; only these animate. */
 const MOVING = new Set<ChatActivity["phase"]>(["preparing", "working", "background"]);
@@ -48,7 +48,7 @@ function WithBackground({ threadId, activity, live, ...look }: Look & { threadId
   return <ActivityLine threadId={threadId} activity={withBackground(activity, background)} {...look} />;
 }
 
-const ActivityLine = memo(function ActivityLine({ threadId, activity, shape, color, picture, petdex, animation }: Look & { threadId: string | null; activity: ChatActivity | null }) {
+const ActivityLine = memo(function ActivityLine({ threadId, activity, shape, color, material, picture, petdex, animation }: Look & { threadId: string | null; activity: ChatActivity | null }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -81,7 +81,7 @@ const ActivityLine = memo(function ActivityLine({ threadId, activity, shape, col
       >
         {activity.phase === "offline" ? <CloudOff size={16} aria-hidden="true" className="chat-activity-icon" />
           : activity.phase === "catching-up" ? <RefreshCw size={16} aria-hidden="true" className="chat-activity-icon" />
-          : <ActivityAvatar threadId={threadId} status={activity.phase === "waiting-user" ? "waiting" : "working"} shape={shape} color={color} picture={picture} petdex={petdex} animation={animation} size={24} className={moving ? "chat-activity-live" : undefined} />}
+          : <ActivityAvatar threadId={threadId} status={activity.phase === "waiting-user" ? "waiting" : "working"} shape={shape} color={color} material={material} picture={picture} petdex={petdex} animation={animation} size={24} className={moving ? "chat-activity-live" : undefined} />}
         <span className="chat-activity-label">{summary}</span>
         <ChevronDown size={16} aria-hidden="true" className={clsx("chat-activity-chevron", open && "is-open")} />
       </button>

@@ -2856,7 +2856,6 @@ export const catalog: MessageCatalog = {
   "setup.wizard.botNameHint": "Court et convivial. C’est ainsi que vous le mentionnerez avec @.",
   "setup.wizard.shapeThreebotAria": "Forme : Threebot",
   "setup.wizard.shapeAria": "Forme : {shape}",
-  "setup.wizard.roomTint": "· teinte du salon",
   "setup.wizard.colorAria": "Couleur : {color}",
   "setup.wizard.shape.ball": "sphère",
   "setup.wizard.shape.squircle": "squircle",

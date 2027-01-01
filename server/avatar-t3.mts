@@ -1,4 +1,5 @@
 import { sleepInkPair } from "../shared/avatar-color.mts";
+import { NIGHT_COLOR, nightTint } from "../shared/avatar-night.mts";
 import type { CharacterParts } from "./character.mts";
 
 // T3 Nightly world. Cloud silhouette and palette: ./t3-artwork/.
@@ -58,7 +59,9 @@ type Stop = [number, string, number?];
 type CloudName = keyof typeof PUFFS;
 interface Puff { el: SVGCircleElement; x: number; y: number; r: number; depth: number; phase: number; drift: number; ox: number; oy: number; vx: number; vy: number; dx: number; dy: number }
 
-export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterParts) {
+/** `fill` is the Bot's colour: the sky and clouds are dyed with it. Alarm reds and lightning stay as they are. */
+export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterParts, fill: string = NIGHT_COLOR) {
+  const dye = nightTint(fill);
   const document = svg.ownerDocument;
   const defs = svg.querySelector("defs");
   // The engine always draws its clip path first.
@@ -70,9 +73,9 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
     parent?.appendChild(el);
     return el;
   };
-  const gradient = (tag: "radialGradient" | "linearGradient", name: string, attrs: Attrs, stops: Stop[]) => {
+  const gradient = (tag: "radialGradient" | "linearGradient", name: string, attrs: Attrs, stops: Stop[], paint = dye) => {
     const el = node(tag, { id: `${prefix}-${name}`, ...attrs }, defs);
-    for (const [offset, color, opacity = 1] of stops) node("stop", { offset, "stop-color": color, "stop-opacity": opacity }, el);
+    for (const [offset, color, opacity = 1] of stops) node("stop", { offset, "stop-color": paint(color), "stop-opacity": opacity }, el);
     return `url(#${el.id})`;
   };
   const radial = (name: string, attrs: Attrs, stops: Stop[]) => gradient("radialGradient", name, attrs, stops);
@@ -80,7 +83,7 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
   const sky = linear("sky", { x1: "8%", y1: "0%", x2: "86%", y2: "100%" }, [[0, "#07152F"], [0.5, "#151443"], [1, "#32155B"]]);
   const skyLight = radial("sky-light", { cx: "68%", cy: "21%", r: "68%" }, [[0, "#5165D8", 0.42], [0.5, "#283075", 0.16], [1, "#111635", 0]]);
   const valleyLight = radial("valley-light", { cx: "54%", cy: "78%", r: "58%" }, [[0, "#a06df0", 0.5], [0.55, "#6646B6", 0.17], [1, "#352066", 0]]);
-  const emberLight = radial("ember-light", { cx: "50%", cy: "92%", r: "70%" }, [[0, "#ff5a6e", 0.8], [0.6, "#b02a6a", 0.32], [1, "#3a1050", 0]]);
+  const emberLight = gradient("radialGradient", "ember-light", { cx: "50%", cy: "92%", r: "70%" }, [[0, "#ff5a6e", 0.8], [0.6, "#b02a6a", 0.32], [1, "#3a1050", 0]], color => color);
   // Banks are one soft mass: lobes lift gently at the crest and settle to a shared
   // base tone by mid-height, so they layer without reading as separate spheres.
   const CLOUD_BASE = { far: "#29296c", middle: "#413499", near: "#6048bf" };
@@ -95,10 +98,10 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
   // The engine owns these shapes; a scoped sheet recolours them untouched.
   const glyphInk = linear("glyph", { x1: "0%", y1: "0%", x2: "100%", y2: "100%" }, [[0, "#e6e9ff"], [0.5, "#b7a6ff"], [1, "#8f7bf0"]]);
   for (const layer of svg.querySelectorAll(":scope > g[aria-hidden]")) layer.setAttribute("data-t3-fx", "");
-  node("style", {}, defs).textContent = `[data-t3-fx] stop:nth-child(odd){stop-color:#8d9bff}[data-t3-fx] stop:nth-child(even){stop-color:#e7d9ff}[data-t3-fx] rect{fill:#b7a6ff}[data-t3-fx] circle[fill]:not([fill="none"]){fill:#e6e9ff}[data-t3-fx] path[fill^="#"]{fill:#ffffff}`;
+  node("style", {}, defs).textContent = `[data-t3-fx] stop:nth-child(odd){stop-color:${dye("#8d9bff")}}[data-t3-fx] stop:nth-child(even){stop-color:${dye("#e7d9ff")}}[data-t3-fx] rect{fill:${dye("#b7a6ff")}}[data-t3-fx] circle[fill]:not([fill="none"]){fill:${dye("#e6e9ff")}}[data-t3-fx] path[fill^="#"]{fill:#ffffff}`;
   svg.style?.setProperty("--fg", glyphInk);
-  // Sleep Zzz strokes sit over the sidebar rather than the night sky; keep T3's purple hue legible on both themes.
-  svg.style?.setProperty("--sleep-z", sleepInkPair("#A97EFE"));
+  // Sleep Zzz strokes sit over the sidebar rather than the night sky; keep its hue legible on both themes.
+  svg.style?.setProperty("--sleep-z", sleepInkPair(fill));
 
   const planetGlow = radial("planet-glow", {}, [[0.34, "#a48cff", 0.5], [0.62, "#7a68e0", 0.14], [1, "#6a5cff", 0]]);
   const halo = node("circle", { "data-layer": "planet-glow", cx: CENTER, cy: CENTER, r: 58, fill: planetGlow, opacity: 0 });
@@ -119,13 +122,13 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
     const x = 6 + fract(i * 0.6180339) * 216;
     const y = 5 + fract(i * 0.7548777) * 158;
     const r = 0.3 + scatter(i) ** 3 * 0.85;
-    node("circle", { "data-star": i, cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(2), fill: "#E4EAFF", opacity: (0.4 + scatter(i + 40) * 0.6).toFixed(2) }, starFields[i % 6].el);
+    node("circle", { "data-star": i, cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(2), fill: dye("#E4EAFF"), opacity: (0.4 + scatter(i + 40) * 0.6).toFixed(2) }, starFields[i % 6].el);
   }
   const sparkleLayer = node("g", { "data-layer": "sparkles" }, scene);
   const sparkles = SPARKLES.map(([x, y, r], i) => {
     const el = node("g", { "data-sparkle": i }, sparkleLayer);
     node("circle", { r: r * 1.5, fill: starHalo }, el);
-    node("path", { d: `M0 ${-r}Q0.3 -0.3 ${r} 0Q0.3 0.3 0 ${r}Q-0.3 0.3 ${-r} 0Q-0.3 -0.3 0 ${-r}Z`, fill: "#F4F6FF" }, el);
+    node("path", { d: `M0 ${-r}Q0.3 -0.3 ${r} 0Q0.3 0.3 0 ${r}Q-0.3 0.3 ${-r} 0Q-0.3 -0.3 0 ${-r}Z`, fill: dye("#F4F6FF") }, el);
     return { el, x, y, phase: i * 1.93 };
   });
 
@@ -144,14 +147,14 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
 
   // The comet lives in the sky behind every cloud, so nothing crosses the valley.
   const cometLayer = node("g", { "data-layer": "comet" }, scene);
-  const trails = [[0.8, 0.28, 18], [1.5, 0.42, 11], [2.4, 0.75, 5]].map(([width, opacity, length]) => ({ el: node("polyline", { fill: "none", stroke: "#cfd6ff", "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-opacity": opacity, points: "" }, cometLayer), length }));
+  const trails = [[0.8, 0.28, 18], [1.5, 0.42, 11], [2.4, 0.75, 5]].map(([width, opacity, length]) => ({ el: node("polyline", { fill: "none", stroke: dye("#cfd6ff"), "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-opacity": opacity, points: "" }, cometLayer), length }));
   const cometSprite = node("g", { "data-comet": "", opacity: 0, transform: "translate(118 240)" }, cometLayer);
   node("circle", { r: 11, fill: starHalo }, cometSprite);
   node("path", { d: "M0 -6Q0.3 -0.3 6 0Q0.3 0.3 0 6Q-0.3 0.3 -6 0Q-0.3 -0.3 0 -6Z", fill: "#ffffff" }, cometSprite);
 
   const drifter = node("g", { "data-layer": "drifter" }, scene);
   const drifterVolume = node("g", { transform: "scale(1.15) translate(-32 -18)" }, drifter);
-  node("path", { d: CLOUD_FLOAT, fill: "#5550b4" }, drifterVolume);
+  node("path", { d: CLOUD_FLOAT, fill: dye("#5550b4") }, drifterVolume);
 
   const puffs: Puff[] = [];
   const buildClouds = (name: CloudName, depth: number) => {
@@ -159,7 +162,7 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
     const list = PUFFS[name];
     // The mass keeps the valley solid while its puffs billow independently.
     const outline = [...list].sort((a, b) => a[0] - b[0]);
-    node("path", { "data-cloud-mass": name, d: `M-40 270L-40 ${outline[0][1]}${outline.map(([x, y]) => `L${x} ${y}`).join("")}L270 ${outline.at(-1)![1]}L270 270Z`, fill: CLOUD_BASE[name] }, layer);
+    node("path", { "data-cloud-mass": name, d: `M-40 270L-40 ${outline[0][1]}${outline.map(([x, y]) => `L${x} ${y}`).join("")}L270 ${outline.at(-1)![1]}L270 270Z`, fill: dye(CLOUD_BASE[name]) }, layer);
     list.forEach(([x, y, r], i) => {
       const el = node("circle", { "data-puff": `${name}-${i}`, r, fill: puffFills[name] }, layer);
       puffs.push({ el, x, y, r, depth, phase: x * 0.036 + depth * 2.1, drift: scatter(i + depth * 13) * 6.28, ox: 0, oy: 0, vx: 0, vy: 0, dx: x, dy: y });
@@ -176,12 +179,12 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
   scene.insertBefore(lightning, skies[1].layer);
 
   skies.push(buildClouds("near", 1));
-    const shade = node("rect", { "data-layer": "shade", ...full, fill: "#090a26", opacity: 0 }, scene);
+  const shade = node("rect", { "data-layer": "shade", ...full, fill: dye("#090a26"), opacity: 0 }, scene);
   const overcast = node("g", { "data-layer": "overcast", opacity: 0 }, scene);
-  for (const [cx, cy, r] of OVERCAST) node("circle", { cx, cy, r, fill: "#231d58" }, overcast);
+  for (const [cx, cy, r] of OVERCAST) node("circle", { cx, cy, r, fill: dye("#231d58") }, overcast);
   const moon = node("g", { "data-layer": "moon", opacity: 0, transform: "translate(166 -30)" }, scene);
   node("circle", { r: 38, fill: moonHalo }, moon);
-  node("path", { d: "M3.5 -17A17.4 17.4 0 1 0 17.4 3.8A14 14 0 0 1 3.5 -17Z", fill: "#EEF0FF" }, moon);
+  node("path", { d: "M3.5 -17A17.4 17.4 0 1 0 17.4 3.8A14 14 0 0 1 3.5 -17Z", fill: dye("#EEF0FF") }, moon);
 
   const beacon = node("g", { "data-layer": "beacon", opacity: 0, transform: "translate(170 52)" }, scene);
   node("circle", { r: 24, fill: starHalo }, beacon);
@@ -189,7 +192,7 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
 
   const rim = node("g", { "data-layer": "rim", fill: "none" }, scene);
   // A stroke of the body path, unlike a gradient, follows every squash.
-  const rimStrokes = [[2, 0.16]].map(([width, opacity]) => node("path", { stroke: "#cfcaff", "stroke-width": width, "stroke-opacity": opacity }, rim));
+  const rimStrokes = [[2, 0.16]].map(([width, opacity]) => node("path", { stroke: dye("#cfcaff"), "stroke-width": width, "stroke-opacity": opacity }, rim));
   const statusArc = node("path", { "data-status-arc": "", stroke: "#ff6b7d", "stroke-width": 11, "stroke-linecap": "round", opacity: 0 }, rim);
 
   let time = 0;

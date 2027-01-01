@@ -3,6 +3,7 @@ import { avatarInk, contrast, isCustomColor, isNamedColor, NAMED_COLORS, normali
 import { cutoutEyes } from "../../../server/avatar-eyes.mts";
 import { decorateT3Avatar } from "../../../server/avatar-t3.mts";
 import { Character as Engine } from "../../../server/character.mts";
+import { NIGHT_COLOR } from "../../../shared/avatar-night.mts";
 
 export type AppAvatarState = "idle" | "working" | "thinking" | "waiting" | "sleeping" | "happy" | "failed";
 export type AvatarState = keyof typeof config.states;
@@ -73,6 +74,9 @@ export function applyInk(svg: SVGSVGElement, character: Pick<Character, "parts">
   svg.style.setProperty("--fg", ink?.ink ?? fill);
 }
 
+/** Threebot's own avatar is drawn for one colour at a time, so a fill that follows the theme (black) is black in both. */
+export const nightFill = (fill: string) => fill.startsWith("#") ? fill : "#000000";
+
 interface Character {
   overlay: { x: number };
   setState(state: string, options?: { resetEyes: boolean }): void;
@@ -89,17 +93,17 @@ interface Character {
 export function createCharacter(svg: SVGSVGElement, props: { shape: string; state: AvatarState; fill: string; size: number }): Character {
   const t3 = props.shape === "t3";
   const character: Character = new Engine(svg, {
-    shape: t3 ? "ball" : avatarShape(props.shape), state: config.states[props.state], inkFlat: t3 ? COLORS.purple : props.fill,
+    shape: t3 ? "ball" : avatarShape(props.shape), state: config.states[props.state], inkFlat: t3 ? NIGHT_COLOR : props.fill,
     eyeColor: t3 ? "#ffffff" : EYE_BG, sizePx: props.size,
   });
   if (t3) {
-    const skin = decorateT3Avatar(svg, character.parts());
+    const skin = decorateT3Avatar(svg, character.parts(), nightFill(props.fill));
     skin.setState(config.states[props.state]);
     skin.setSize(props.size);
     return {
       setState(state, options) { character.setState(state, options); skin.setState(state); },
-      // Special editions own their silhouette and palette. AvatarPlayer rebuilds
-      // the character when entering or leaving a special edition.
+      // Special editions own their silhouette and dye their whole scene. AvatarPlayer rebuilds
+      // the character when entering, leaving or recolouring a special edition.
       setShape() {},
       setInk() {},
       setSize(size) { character.setSize(size); skin.setSize(size); },

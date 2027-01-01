@@ -1,4 +1,5 @@
 import { mentionQueryAt } from "../../../server/mention-rules.mts";
+import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 
 export type MentionBot = {
   slug: string;
@@ -7,6 +8,7 @@ export type MentionBot = {
   hidden?: boolean;
   shape?: string;
   color?: string;
+  material?: AvatarMaterialName;
   avatarImage?: string | null;
   avatarPetdex?: string | null;
   avatarAnimation?: string | null;

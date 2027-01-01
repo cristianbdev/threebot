@@ -134,8 +134,8 @@ export class AvatarPlayer {
   update(next: AvatarProps) {
     const prev = this.props;
     this.props = next;
-    // Entering or leaving T3, or switching between cut-out and painted eyes, rebuilds the character.
-    if ((prev.shape !== next.shape && (prev.shape === "t3" || next.shape === "t3")) || (next.shape !== "t3" && paintsEyes(prev.fill) !== paintsEyes(next.fill))) {
+    // Entering, leaving or recolouring T3, or switching between cut-out and painted eyes, rebuilds the character.
+    if (((prev.shape !== next.shape || prev.fill !== next.fill) && (prev.shape === "t3" || next.shape === "t3")) || (next.shape !== "t3" && paintsEyes(prev.fill) !== paintsEyes(next.fill))) {
       this.character.destroy();
       this.character = createCharacter(this.svg, next);
       this.still = false;

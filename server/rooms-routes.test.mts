@@ -20,7 +20,7 @@ const request = ({ method = "GET", body, origin = "https://bot.example", json = 
 });
 
 const bots = [
-  { slug: "alpha", name: "Alpha", label: "First", color: "teal", shape: "sphere", avatarImage: null, projectId: "project-alpha", mainThreadId: "main-alpha" },
+  { slug: "alpha", name: "Alpha", label: "First", color: "teal", shape: "sphere", material: "glass" as const, avatarImage: null, projectId: "project-alpha", mainThreadId: "main-alpha" },
   { slug: "beta", name: "Beta", label: "Second", color: "violet", shape: "blob", avatarImage: null, projectId: "project-beta", mainThreadId: "main-beta" },
   { slug: "gamma", name: "Gamma", label: "Third", color: "amber", shape: "sphere", avatarImage: null, projectId: "project-gamma", mainThreadId: "main-gamma" },
 ];
@@ -98,6 +98,8 @@ test("creating a room validates, persists and launches one thread per member", a
   const listed = await call(routes, request(), "/api/rooms");
   assert.equal(listed.res.status, 200);
   assert.deepEqual((listed.res.body as any).rooms.map((entry: any) => entry.name), ["Design"]);
+  // A member looks the same in the room and in the list as it does in the sidebar.
+  for (const members of [room.members, (listed.res.body as any).rooms[0].members]) assert.deepEqual(members.map((member: any) => member.material), ["glass", "flat"]);
   assert.equal((await rooms.list()).length, 1);
   await done();
 });

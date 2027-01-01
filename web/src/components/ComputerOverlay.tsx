@@ -156,8 +156,8 @@ export function ComputerView({ bot, threadId, variant, actions }: { bot: Bot; th
   const detail = pinned ? t("computer.pinned") : control ? null : t("computer.following", { name: bot.name });
   const linked = !!threadTarget(threadId).environmentId;
   const avatar = controlling
-    ? <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={full ? 28 : 22} state="waiting" />
-    : <ActivityAvatar threadId={threadId} status={status} shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={full ? 28 : 22} />;
+    ? <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={full ? 28 : 22} state="waiting" />
+    : <ActivityAvatar threadId={threadId} status={status} shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={full ? 28 : 22} />;
   const openButton = <button type="button" className="computer-primary" onClick={() => void open()} disabled={pending || state.kind !== "ready"}>
     {pending ? <Spinner size={14} /> : <Plus size={16} aria-hidden="true" />}
     {pending ? t("computer.opening") : tab ? t("computer.openTab") : t("computer.openBrowser")}
@@ -237,7 +237,7 @@ function DesktopView({ bot, url }: { bot: Bot; url: string }) {
   return <div role="dialog" aria-modal="true" aria-label={t("computer.desktopLabel", { name: bot.name })} className="computer-view computer-fullscreen fixed inset-0 z-50 flex flex-col" style={{ paddingTop: "env(safe-area-inset-top)", paddingRight: "env(safe-area-inset-right)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)" }}>
     <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 py-3">
       <button type="button" aria-label={t("computer.backToChat")} onClick={close} className="computer-nav-button"><ArrowLeft size={23} /></button>
-      <ActivityAvatar threadId={bot.mainThreadId} status={status} shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={28} />
+      <ActivityAvatar threadId={bot.mainThreadId} status={status} shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={28} />
       <span className="min-w-0 flex-1 truncate text-[18px]">{bot.name}</span>
       <a href={url} target="_blank" rel="noreferrer" className="computer-primary">{t("computer.openInNewTab")}</a>
     </header>
