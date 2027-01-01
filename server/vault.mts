@@ -51,6 +51,10 @@ export interface VaultItem {
   replaced?: string[];
   /** That Bot. Gone once anyone else changes the entry: then the Bot can't replace it either. */
   savedBy?: string;
+  /** When the owner last turned Bot access on or off, so a later edit of something else elsewhere can't undo it. */
+  accessAt?: string;
+  /** A second copy a sync made of a value it couldn't keep in the login itself. */
+  spare?: boolean;
   // contact
   label?: string;
   name?: string;
@@ -308,6 +312,7 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   out.updatedAt = Number.isFinite(prevMs) && nowIso <= existing!.updatedAt!
     ? new Date(prevMs + 1).toISOString()
     : nowIso;
+  if ((existing?.generated || existing?.replaced?.length) && Boolean(out.botCanRead) !== Boolean(existing.botCanRead)) out.accessAt = out.updatedAt;
   return out;
 }
 
@@ -335,7 +340,7 @@ function generatePassword(length: unknown = 20, symbols: unknown = "!@#$%*-_?"):
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, source: _source, savedBy: _savedBy, generated: _generated, replaced: _replaced, ...rest } = item;
+  const { password, source: _source, savedBy: _savedBy, generated: _generated, replaced: _replaced, accessAt: _accessAt, spare: _spare, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -514,33 +519,40 @@ function ownerLatest(kept: VaultItem, other: VaultItem): VaultItem {
 function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean } {
   const gone = [...new Set([...theirs.gone, ...ours.gone])];
   const deleted = new Set(gone);
+  // Removing a spare copy removes that value's other copies, whose ids differ, but not the login that uses it.
+  const isDeleted = (x: VaultItem) => x.generated
+    ? deleted.has(x.generated) && (x.spare === true || deleted.has(`login:${x.id}`))
+    : deleted.has(`login:${x.id}`);
   // An owner deleted the login without seeing a key generated offline. Preserve its only
   // copy separately, with no site to fill, no Bot access and no permission to rotate it.
   function privateCopy(item: VaultItem, label: string): VaultItem {
     return {
       id: randomUUID(), type: "login", title: `${item.title} (${label})`,
-      generated: item.generated, password: item.password, botCanRead: false,
+      generated: item.generated, password: item.password, botCanRead: false, spare: true,
     };
   }
   function recover(item: VaultItem): VaultItem {
-    if (!item.generated || !(deleted.has(`login:${item.id}`) || item.replaced?.some((id) => deleted.has(id)))) return item;
+    if (!item.generated || !deleted.has(`login:${item.id}`)) return item;
     return privateCopy(item, "recovered key");
   }
-  const items = theirs.items.filter((x) => x.generated ? !deleted.has(x.generated) : !deleted.has(`login:${x.id}`)).map(recover);
+  const items = theirs.items.filter((x) => !isDeleted(x)).map(recover);
   let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length || items.some((x, i) => x !== theirs.items[i]);
   // Resolve the original login before comparing the extra copies. A private copy has a
   // different id and must never displace a login or hide an edit to its permissions.
   const conflicts: VaultItem[] = [];
   for (const local of ours.items) {
+    if (isDeleted(local) || !(local.generated || local.replaced?.length)) continue;
     const item = recover(local);
     const value = item.generated;
-    if (value ? deleted.has(value) : !item.replaced?.length || deleted.has(`login:${item.id}`)) continue;
     const i = items.findIndex((x) => x.id === item.id);
     const there = items[i];
     /** Keeps this version's value, with the owner's latest settings: an older copy must not turn Bot access back on. */
     const settle = (kept: VaultItem) => {
-      const owner = ownerLatest(kept, kept === item ? there : item);
-      const next = owner === kept ? kept : withRotatedKey(owner, kept);
+      const other = kept === item ? there : item;
+      const owner = ownerLatest(kept, other);
+      let next = owner === kept ? kept : withRotatedKey(owner, kept);
+      const access = (other.accessAt ?? "") > (kept.accessAt ?? "") ? other : kept;
+      if (access.accessAt && next.accessAt !== access.accessAt) next = { ...next, botCanRead: access.botCanRead, accessAt: access.accessAt };
       if (next === there) return;
       items[i] = next;
       changed = true;
@@ -581,8 +593,8 @@ function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean 
         conflicts.push(item);
       }
     } else {
-      // A machine with an older Threebot changes the value but not its id.
-      const { generated: _old, ...older } = there;
+      // A machine with an older Threebot changes the value but not its id. Only the owner could type it there.
+      const { generated: _old, savedBy: _by, ...older } = there;
       settle(older);
       conflicts.push(item);
     }
@@ -593,7 +605,7 @@ function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean 
     }
   }
   for (const extra of conflicts) {
-    if (items.some((x) => x.generated === extra.generated && x.password === extra.password)) continue;
+    if (deleted.has(extra.generated!) || items.some((x) => x.generated === extra.generated && x.password === extra.password)) continue;
     items.push(privateCopy(extra, "other version"));
     changed = true;
   }
@@ -822,6 +834,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
           if (i === -1) {
             const taken = all.find((x) => sameAccount(x) && (sameTitle(x) || (user && !own(x))));
             if (taken && own(taken)) throw httpError(409, `You already saved an entry with this site, username and title. To replace its value for good, pass replaceLoginId "${taken.id}". For a different secret, use another title.`);
+            if (taken?.generated) throw httpError(409, "The Vault already has a secret a Bot generated for this site and username, which this conversation can't replace, and it may be the only copy. Save yours as a new entry: leave the username out and use another title. Then tell the user there are two.");
             if (taken) throw httpError(409, "The Vault already has an entry for this site and username that isn't yours to replace. Ask the user to remove it in Settings › Vault, then save again. For a different secret (a key, say), leave the username out and use another title.");
           }
         }
@@ -829,6 +842,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         // A replacement changes the value, and the hints and apiToken it gives; the rest stays.
         const saved = updated ? normalize({ password: item.password, ...("hints" in input ? { hints: input.hints } : {}), ...("botCanRead" in input ? { botCanRead: input.botCanRead } : {}) }, all[i]) : item;
         saved.savedBy = savedBy;
+        delete saved.accessAt; // Only the owner's own switch counts.
         saved.generated ??= randomUUID();
         if (updated) all[i] = saved;
         else if (all.filter(own).length >= MAX_GENERATED) throw httpError(409, `You already have ${MAX_GENERATED} secrets saved this way. Replace one you no longer need, or ask the user to remove some in Settings › Vault.`);
@@ -985,7 +999,10 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         let kept = Boolean(ours && restored);
         if (ours && restored) await complete(ours);
         const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated || x.replaced?.length)));
-        if (stuck) await fs.rename(beforeSync, `${beforeSync}.${randomBytes(4).toString("hex")}`);
+        if (stuck) {
+          await fs.rename(beforeSync, `${beforeSync}.${randomBytes(4).toString("hex")}`);
+          stuck = false; // Set aside for good: what is there from now on is ours.
+        }
         if (guarded) await fs.copyFile(file, beforeSync);
         // Our vault can't be opened right now: keep it as it is, unless an earlier one is waiting there.
         else if (!ours) await fs.copyFile(file, beforeSync, constants.COPYFILE_EXCL).catch((error) => { if (!["EEXIST", "ENOENT"].includes(error.code)) throw error; });

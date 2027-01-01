@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botSecretsExposed, botSecretsIgnored, commitBotState, ensureBotGitRepo, hasCommits, isGitRepo } from "./bot-git.mts";
+import { botSecretsExposed, botSecretsIgnored, commitBotState, ensureBotGitIgnore, ensureBotGitRepo, hasCommits, isGitRepo } from "./bot-git.mts";
 
 test("a sandbox that cannot inspect parent repos disables secret files without interrupting setup", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "bot-git-"));
@@ -56,7 +56,13 @@ test("upgrading a Bot never follows a linked ignore file", { skip: process.platf
   const other = path.join(dir, "other");
   await writeFile(other, "untouched");
   await symlink(other, path.join(dir, ".gitignore"));
-  await assert.rejects(ensureBotGitRepo(dir));
+  await assert.rejects(ensureBotGitIgnore(dir));
+  await mkdir(path.join(dir, ".bot/secrets"), { recursive: true });
+  await writeFile(path.join(dir, ".bot/secrets/key"), "pending test value");
+  await assert.rejects(ensureBotGitRepo(dir), /\.bot\/secrets/, "nothing ignores the secret, so nothing is committed");
+  await rm(path.join(dir, ".bot/secrets/key"));
+  await ensureBotGitRepo(dir); // With no secret at risk, the Bot can still be committed and moved.
+  assert.equal(await hasCommits(dir), true);
   assert.equal(await readFile(other, "utf8"), "untouched");
 });
 

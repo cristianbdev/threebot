@@ -11,32 +11,30 @@ const sampleBot: Bot = {
   adopted: false, environmentId: "local", dataDir: "/tmp/bots/scout",
 };
 
-test("a failed local snapshot stops handoff before T3 can copy pending secrets", async () => {
-  const service = createHandoffService({
-    pool: { adapter: () => assert.fail("handoff must not start") },
-    getBot: async () => sampleBot,
-    saveBot: async () => assert.fail("placement must not change"),
-    localEnvironmentId: async () => "local",
-    commitLocalBot: async () => { throw new Error("sensitive path"); },
-  });
-  await assert.rejects(service.start({ threadId: "thread-nas", targetEnvironmentId: "env-m5", botSlug: "scout" }), /snapshot/i);
-});
-
-test("an adopted project moves only when its Git holds no secret files, and is never committed", async () => {
-  const start = (exposed: boolean, sourceEnvironmentId: string, started: string[]) => createHandoffService({
-    pool: { adapter: () => ({ threadHandoffStart: async () => { started.push(sourceEnvironmentId); return { state: "moving" }; } }) as any },
-    getBot: async () => ({ ...sampleBot, adopted: true }),
-    saveBot: async () => assert.fail("placement must not change"),
-    localEnvironmentId: async () => "env-nas",
-    commitLocalBot: async () => assert.fail("the project's own history is the owner's"),
-    secretsExposed: async (dir) => { assert.equal(dir, sampleBot.workspaceRoot); return exposed; },
-  }).start({ sourceEnvironmentId, threadId: "side-thread", targetEnvironmentId: "env-m5", botSlug: "scout" });
-  const started: string[] = [];
-  await assert.rejects(start(true, "env-nas", started), (error: Error & { status?: number }) => error.status === 409 && /\.bot\/secrets/.test(error.message));
-  assert.deepEqual(started, []);
-  await start(false, "env-nas", started);
-  await start(true, "env-elsewhere", started); // Its files are on that machine, not here.
-  assert.deepEqual(started, ["env-nas", "env-elsewhere"]);
+test("a Bot moves only when its Git holds no secret files, whether or not it could be committed", async () => {
+  const start = async (bot: Partial<Bot>, { exposed = false, commitFails = false, from = "env-nas" } = {}) => {
+    const calls: string[] = [];
+    await createHandoffService({
+      pool: { adapter: () => ({ threadHandoffStart: async () => { calls.push("start"); return { state: "moving" }; } }) as any },
+      getBot: async () => ({ ...sampleBot, ...bot }),
+      saveBot: async () => assert.fail("placement must not change"),
+      localEnvironmentId: async () => "env-nas",
+      commitLocalBot: async () => { calls.push("commit"); if (commitFails) throw new Error("sensitive path"); return true; },
+      secretsExposed: async (dir) => { assert.equal(dir, sampleBot.workspaceRoot); return exposed; },
+    }).start({ sourceEnvironmentId: from, threadId: "side-thread", targetEnvironmentId: "env-m5", botSlug: "scout" })
+      .catch((error: Error & { status?: number }) => { assert.equal(error.status, 409); assert.match(error.message, /\.bot\/secrets/); assert.ok(!error.message.includes("sensitive")); calls.push("refused"); });
+    return calls;
+  };
+  assert.deepEqual(await start({}), ["commit", "start"]);
+  assert.deepEqual(await start({}, { exposed: true }), ["commit", "refused"]);
+  assert.deepEqual(await start({}, { exposed: true, commitFails: true }), ["commit", "refused"]);
+  // A nested repo with edits or a signing key that isn't there: T3 decides, as before.
+  assert.deepEqual(await start({}, { commitFails: true }), ["commit", "start"]);
+  // An adopted project's history is the owner's: checked, never committed.
+  assert.deepEqual(await start({ adopted: true }), ["start"]);
+  assert.deepEqual(await start({ adopted: true }, { exposed: true }), ["refused"]);
+  // Its files are on that other machine, not here.
+  assert.deepEqual(await start({ adopted: true }, { exposed: true, from: "env-elsewhere" }), ["start"]);
 });
 
 test("handoff commits local Bot workspace, invokes T3 threadHandoff.start, and records new placement", async () => {

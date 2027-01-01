@@ -100,7 +100,7 @@ export async function botSecretsExposed(dir: string): Promise<boolean> {
 }
 
 async function stageBotState(dir: string) {
-  if (!await botSecretsIgnored(dir)) throw new Error("Git could include .bot/secrets in this snapshot.");
+  if (await botSecretsExposed(dir)) throw new Error("Git could include .bot/secrets in this snapshot.");
   await git(dir, ["add", "-A", "--", ".", `:(exclude,glob)**/${BOT_SECRETS_DIR}/**`]);
 }
 
@@ -114,7 +114,7 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
     await git(dir, ["init", "-b", "main"]).catch(() => git(dir, ["init"]));
     initialized = true;
   }
-  await ensureBotGitIgnore(dir);
+  await ensureBotGitIgnore(dir).catch(() => {}); // A .gitignore we may not touch: staging still checks for secrets.
   if (!(await hasCommits(dir))) {
     await stageBotState(dir);
     const status = await git(dir, ["status", "--porcelain"]);

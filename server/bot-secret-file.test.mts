@@ -7,7 +7,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { MAX_BOT_SECRET_BYTES, readBotSecretFile } from "./bot-secret-file.mts";
 import { createGatewaySecretMasker, secretForms } from "./secret-mask.mts";
-import { createVault } from "./vault.mts";
+import { createVault, decrypt, encrypt } from "./vault.mts";
 import { createBotTools, type BotRef, type McpAuth, type ToolResult } from "./vault-mcp.mts";
 
 const posix = process.platform !== "win32";
@@ -205,7 +205,7 @@ test("a Bot replaces only an entry it generated itself, by naming it", async (t)
   await refused({ username: "other-user", replaceLoginId: mine.out.loginId }, /another site or username/);
   await refused({ website: "https://evil.example", username: "backup@pbs", replaceLoginId: mine.out.loginId }, /another site/);
   await refused({ username: "backup@pbs", replaceLoginId: mine.out.loginId }, /only replace an entry you saved/, "other");
-  await refused({ username: "backup@pbs", title: "Theirs" }, /isn't yours to replace/, "other");
+  await refused({ username: "backup@pbs", title: "Theirs" }, /may be the only copy.*new entry/, "other"); // Never "ask the user to remove it".
   // Another Bot's token or the shared one can't pass for this Bot.
   await refused({}, /belongs to another Bot/, "scout", { botSlug: "other", legacy: false });
   await refused({}, /own tool access/, "scout", { botSlug: null, legacy: true });
@@ -238,6 +238,9 @@ test("the secret part of a key file can't be saved as the username or in the web
       assert.ok(!error!.includes(secret));
       assert.equal(await exists(file), true);
     }
+  }
+  for (const [content, website] of [["WEBHOOK_URL=https://hooks.example.com/T01/x9y8z7w6v5u4t3s2r1\n", "https://hooks.example.com/T01/x9y8z7w6v5u4t3s2r1"], [JSON.stringify({ url: "https://blob.example.com/c?sig=x9y8z7w6v5u4t3s2r1" }), "https://blob.example.com/c?sig=x9y8z7w6v5u4t3s2r1"]]) {
+    assert.match((await s.save({ botFile: await s.write(content!), title: "Hook", website })).error ?? "saved", /contain the secret/);
   }
   assert.deepEqual(await s.vault.list(), []);
   // What a key file says about its account is fine there.
@@ -515,6 +518,66 @@ test("a later unrelated sync can't turn Bot access back on, whoever edited or ro
     await send(file, s.vault);
     assert.equal((await s.vault.get(id))!.botCanRead, true, `${scenario}: on again`);
   }
+});
+
+test("removing a spare copy or editing something else elsewhere never undoes the owner's turn-off", async (t) => {
+  const s = await setup(t);
+  const id = (await s.save({ botFile: await s.write(), username: "root@pam", apiToken: true })).out.loginId;
+  const file = path.join(s.dir, "peer.enc");
+  await copyFile(s.paths.file, file);
+  const peer = createVault({ file, keyFile: s.paths.keyFile });
+  const send = (from: string, to: typeof peer) => to.applySynced(async () => { await copyFile(from, to.file); return true; });
+  const agree = async () => { await send(file, s.vault); await send(s.paths.file, peer); assert.equal((await send(file, s.vault)).restored, false); };
+  // The Bot rotates here while the owner types a password there; only the peer hears about both.
+  await peer.update(id, { password: "typed-on-peer" });
+  await s.save({ botFile: await s.write("rotated-key-2"), username: "root@pam", replaceLoginId: id, apiToken: true });
+  await send(s.paths.file, peer);
+  const copy = (await peer.list()).find((x) => x.id !== id)!;
+  assert.ok(!("spare" in copy) && !("accessAt" in copy), "the app and Bots don't see the sync's own marks");
+  await s.vault.update(id, { botCanRead: false });
+  await peer.remove(copy.id);
+  await agree();
+  for (const vault of [s.vault, peer]) {
+    const entries = await Promise.all((await vault.list()).map((x) => vault.get(x.id, { reveal: true })));
+    assert.deepEqual(entries.map((x) => [x!.id, x!.password, x!.botCanRead, x!.username]), [[id, "typed-on-peer", false, "root@pam"]]);
+  }
+  // Turned off on one machine; on the other, which hasn't heard, a later edit of the hints.
+  const token = (await s.save({ botFile: await s.write("token-value-1"), title: "Token", apiToken: true })).out.loginId;
+  await send(s.paths.file, peer);
+  await s.vault.update(token, { botCanRead: false });
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  await peer.update(token, { hints: "later note" });
+  await agree();
+  for (const vault of [s.vault, peer]) {
+    const entry = await vault.get(token);
+    assert.deepEqual([entry!.botCanRead, entry!.hints], [false, "later note"]);
+  }
+});
+
+test("a password typed on a machine with an older Threebot isn't the Bot's to replace", async (t) => {
+  const s = await setup(t);
+  const id = (await s.save({ botFile: await s.write(), apiToken: true })).out.loginId;
+  const file = path.join(s.dir, "old.enc");
+  await copyFile(s.paths.file, file);
+  // The older version changes only the fields it knows: savedBy and the value's id stay.
+  const key = await readFile(s.paths.keyFile);
+  const payload = decrypt(key, JSON.parse(await readFile(file, "utf8"))) as { items: Record<string, unknown>[] };
+  Object.assign(payload.items[0]!, { password: "typed-by-owner", updatedAt: new Date(Date.now() + 5).toISOString() });
+  await writeFile(file, JSON.stringify(encrypt(key, payload)));
+  await s.vault.applySynced(async () => { await copyFile(file, s.paths.file); return true; });
+  assert.equal(await s.value(id), "typed-by-owner");
+  assert.match((await s.save({ botFile: await s.write("bots-new-value"), replaceLoginId: id })).error ?? "saved", /only replace an entry you saved/);
+  assert.ok((await Promise.all((await s.vault.list()).map((x) => s.value(x.id)))).includes(SECRET), "the Bot's own value is kept beside it");
+});
+
+test("a half-written safety copy is set aside once, and later syncs go on", async (t) => {
+  const s = await setup(t);
+  await s.save({ botFile: await s.write() });
+  const before = `${s.paths.file}.before-sync`;
+  await writeFile(before, (await readFile(s.paths.file, "utf8")).slice(0, 60));
+  const vault = createVault(s.paths);
+  for (let i = 0; i < 3; i++) assert.deepEqual(await vault.applySynced(async () => false), { applied: false, restored: false });
+  assert.equal((await readdir(path.dirname(s.paths.file))).filter((name) => name.includes(".before-sync")).length, 1);
 });
 
 test("replaying a rotation after deleting its conflict copy keeps the typed password", async (t) => {

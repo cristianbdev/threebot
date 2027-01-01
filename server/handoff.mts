@@ -56,16 +56,12 @@ export function createHandoffService({
     const isSourceLocal = sourceEnv === "local" || (Boolean(localId) && sourceEnv === localId);
 
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
-    if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
-      try {
-        await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`);
-      } catch {
-        throw failure("Couldn't safely snapshot this Bot. Check Git and make sure .bot/secrets/ is ignored and untracked before moving it.", 409);
+    if (bot && isSourceLocal && bot.workspaceRoot) {
+      // An adopted project's history is the owner's. Elsewhere a failed commit (a nested repo, signing) leaves it to T3.
+      if (!bot.adopted) await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
+      if (await secretsExposed(bot.workspaceRoot)) {
+        throw failure("Git includes files in this Bot's .bot/secrets/ folder, so moving it would copy them. Ignore that folder and stop tracking it, then try again.", 409);
       }
-    }
-    // An adopted project keeps its own Git history, so it isn't committed for the owner, only checked.
-    if (bot?.adopted && isSourceLocal && bot.workspaceRoot && await secretsExposed(bot.workspaceRoot)) {
-      throw failure("This project's Git includes files in .bot/secrets/. Ignore that folder and stop tracking it before moving this Bot.", 409);
     }
 
     const handoff = await pool.adapter(sourceEnv).threadHandoffStart({

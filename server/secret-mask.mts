@@ -166,7 +166,7 @@ export function secretParts(value: string): { forms: string[]; certain: string[]
       const at = rest.split("/")[0].lastIndexOf("@");
       const login = at < 0 ? "" : rest.slice(0, at);
       if (login.includes(":")) add(login.slice(login.indexOf(":") + 1), 8, true);
-      for (const part of rest.slice(at + 1).split(/[/?#&=]/).slice(1)) if (mixed(part)) add(part, 16);
+      for (const part of rest.slice(at + 1).split(/[/?#&=]/).slice(1)) if (mixed(part)) add(part, 16, true);
     }
   };
   const field = (name: string, text: string) => {
