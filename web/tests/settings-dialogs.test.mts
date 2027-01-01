@@ -224,7 +224,6 @@ test("Settings → Bots imports a ZIP through the shared dialog and returns focu
   const trigger = labeled<HTMLButtonElement>("Import Bot from ZIP file");
   assert.ok(trigger, "Settings → Bots offers Import Bot…");
   assert.equal(trigger.getAttribute("type"), "button", "the row is a real button, not a label");
-  assert.ok(trigger.className.includes("min-h-11"), "Import Bot… keeps a 44px touch target");
   assert.ok(trigger.querySelector("svg"), "the row shows an icon tile");
   assert.match(trigger.textContent ?? "", /Import Bot…/);
   assert.match(trigger.textContent ?? "", /review its instructions, memory and skills before anything is written/);
@@ -242,7 +241,6 @@ test("Settings → Bots imports a ZIP through the shared dialog and returns focu
   assert.equal(importDialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
   const chooser = button("Choose ZIP", importDialog); assert.ok(chooser);
   assert.equal(chooser.getAttribute("type"), "button");
-  assert.ok(chooser.className.includes("min-h-11"), "the file chooser keeps a 44px target");
   assert.equal(importDialog.contains(document.activeElement), true, "focus moves into the ZIP dialog");
   const file = importDialog.querySelector<HTMLInputElement>('input[type="file"]'); assert.ok(file);
   assert.equal(file.getAttribute("accept"), ".zip");

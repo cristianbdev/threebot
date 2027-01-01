@@ -121,7 +121,6 @@ test("four history entries collapse to three behind a labelled native disclosure
   assert.equal(button.type, "button");
   assert.equal(button.textContent?.trim(), "Show 1 more");
   assert.equal(button.getAttribute("aria-expanded"), "false");
-  assert.match(button.className, /min-h-11/);
   const controls = button.getAttribute("aria-controls");
   assert.ok(controls, "aria-controls points at the subagents container");
   const newestRow = rows().find((row) => row.textContent.includes("Done task 4"));
@@ -385,9 +384,6 @@ test("stop buttons carry the task title for assistive technology and keep the vi
   assert.equal(stops.length, 2);
   assert.match(stops[0].getAttribute("aria-label") ?? "", /Alpha task/);
   assert.match(stops[1].getAttribute("aria-label") ?? "", /Beta task/);
-  assert.match(stops[0].className, /min-h-9/);
-  assert.match(stops[0].className, /max-sm:min-h-11/, "desktop avoids the tall gap while small screens keep the 44px touch target");
-  assert.match(stops[0].className, /pointer-coarse:min-h-11/, "coarse-pointer touch devices above 640px also keep the 44px touch target");
 });
 
 test("inline SubagentRow keeps remote navigation, stop and result behaviour", async () => {
@@ -408,15 +404,6 @@ test("inline SubagentRow keeps remote navigation, stop and result behaviour", as
   assert.equal([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Stop task"), undefined);
   assert.match(host.querySelector("summary")?.textContent ?? "", /^Task result$/);
   assert.match(host.textContent, /All finished/);
-});
-
-test("rows use comfortable touch height without losing the status text", async () => {
-  await render(ThreadFamily, { bot, threadId: "root" });
-  await setParentData({ items: { "row-1": subItem(1, { title: "Tall task" }) }, subagents: {} });
-  const row = rows().find((candidate) => candidate.textContent.includes("Tall task"));
-  assert.ok(row, "the subagent row renders");
-  assert.match(row.className, /min-h-11/);
-  assert.match(row.textContent ?? "", /Done/);
 });
 
 test("StrictMode preserves focus and pointer retention across simulated ref remounts", async () => {

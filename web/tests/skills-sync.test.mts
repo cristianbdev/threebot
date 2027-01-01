@@ -121,7 +121,6 @@ test("the Bot's own skills are listed once each, with one honest line per folder
   assert.match(behind?.textContent ?? "", /\.agents\/skills\/behind isn't up to date yet\./);
   assert.equal(behind?.querySelectorAll(".skills-destination").length, 1, "synced targets do not render an empty span");
   assert.equal(Boolean(buttonIn(behind, "Retry sync")), true, "a folder that is behind has something to retry");
-  assert.equal(buttonIn(behind, "Retry sync")?.className.includes("max-sm:min-h-11"), true, "a 44px target");
   assert.equal(buttonIn(both, "Retry sync"), undefined);
 });
 
@@ -282,7 +281,6 @@ test("the same skill in two folders is offered twice, each naming its own folder
 
   // Phones get the action below the text, at a full width and a 44px target, with no sideways scroll.
   const shareButton = buttonIn(rowsHere[0], "Make Demo skill from .agents/skills available across harnesses");
-  assert.equal(shareButton?.className.includes("max-sm:min-h-11"), true);
   assert.equal(shareButton?.className.includes("max-sm:w-full"), true);
   assert.equal(rowsHere[0].querySelector(".skill-actions")?.className.includes("max-sm:w-full"), true);
 

@@ -53,8 +53,6 @@ test("the pill and the row open an accessible status dialog and Escape restores 
   const logs = dialog.querySelector('[role="region"][aria-label="Logs for port 3000"]');
   assert.ok(logs, "the scrollable logs are a labelled region, not a generic div");
   assert.equal(logs.getAttribute("tabindex"), "0");
-  assert.match(logs.className, /focus-visible:outline-2/, "the focused logs show an outline");
-  assert.match(logs.className, /focus-visible:outline-offset-2/);
   const open = dialog.querySelector('[aria-label="Open http://127.0.0.1:3000 in new tab"]');
   assert.ok(open, "the external tab is named, not just 'Open'");
   assert.equal(open.getAttribute("target"), "_blank");

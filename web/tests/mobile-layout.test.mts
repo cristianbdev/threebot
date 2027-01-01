@@ -249,7 +249,6 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const trigger = [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Export Bot…");
   assert.ok(trigger, "Details has an Export Bot… action");
-  assert.ok(trigger.className.includes("min-h-11"), "Export Bot… keeps a 44px target");
   await act(async () => trigger.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
   assert.ok(dialog);

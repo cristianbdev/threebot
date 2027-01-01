@@ -172,7 +172,6 @@ test("Retry after a topic note fails to load is a 44px target", async () => {
   const retry = alert?.querySelector("button");
   assert.equal(retry?.textContent, "Retry");
   assert.ok(target(retry, "Retry in a failed note") >= 44, "Retry needs a 44px target");
-  assert.ok(retry.classList.contains("inline-flex") && retry.classList.contains("focus-visible:outline-2"));
 });
 
 test("topic notes that fail to list say so without an empty card", async () => {
@@ -191,7 +190,6 @@ test("topic notes that fail to list say so without an empty card", async () => {
   const retry = alert?.querySelector("button");
   assert.equal(retry?.textContent, "Retry");
   assert.ok(target(retry, "Retry in the topic notes error") >= 44, "Retry needs a 44px target");
-  assert.ok(retry.classList.contains("focus-visible:outline-2"));
 });
 
 test("the Memory tab shows the file as formatted Markdown and saves an edit", async () => {

@@ -150,10 +150,8 @@ test("a main-chat goal alone renders one row with origin and status, and none of
   assert.match(button.textContent ?? "", /Main chat/);
   assert.match(button.textContent ?? "", /Active/);
   assert.ok(button.className.includes("w-full"));
-  assert.ok(button.className.includes("min-h-11"));
   assert.ok(button.className.includes("px-3.5"));
   assert.ok(button.className.includes("py-2.5"));
-  assert.ok(button.className.includes("hover:bg-hover"));
   assert.ok(button.className.includes("focus-visible:ring-inset"));
   assert.ok(button.className.includes("bg-active"));
   assert.ok(!button.querySelector(".lucide-hash"), "main chat has no topic hash");

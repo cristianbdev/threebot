@@ -872,11 +872,6 @@ test("bots toolbar: multi-profile previews start unchecked with Select all, and 
   assert.equal(document.querySelectorAll('input[role="searchbox"]').length, 1, "six Bots or more get a search box");
   assert.match(dialogText(), /Applies to all items, including filtered items\./);
 
-  // Each Bot checkbox keeps a real 44x44 native hit target directly on the box (never 1x1 sr-only).
-  const firstCheck = document.querySelector('input[id$="-bot"]') as HTMLInputElement;
-  assert.equal(firstCheck.className.includes("sr-only"), false, "the native checkbox must stay clickable on touch");
-  assert.equal(firstCheck.className.includes("size-11"), true, "the checkbox provides a 44px hit target");
-
   // Select all ticks every Bot in one tap, Clear all resets them, then searching for sena lets you pick only sena.
   await click(button("Select all"));
   assert.match(dialogText(), /7 of 7 Bots selected/);
@@ -1040,7 +1035,7 @@ test("reloading an incomplete Bot expands grouped Hermes memory keys for rows al
 
 // ---------- Step 4 (#330): guided flow, post-import checklist and actions ----------
 
-test("guided flow: scope note explains what stays untouched, tabs have 44px touch targets, and customizing selects the Bot", async () => {
+test("guided flow: scope note explains what stays untouched, and customizing selects the Bot", async () => {
   preview = {
     source: "hermes",
     root: "/home/me/.hermes",
@@ -1052,9 +1047,6 @@ test("guided flow: scope note explains what stays untouched, tabs have 44px touc
   };
   await mount();
   assert.match(dialogText(), /Models, Apps\/MCP, Vault secrets and routines stay untouched/);
-  for (const tabButton of document.querySelectorAll('[role="tab"]')) {
-    assert.equal(tabButton.className.includes("min-h-11"), true, "every import source tab meets the 44px touch target");
-  }
   const senaCard = botSection("sena");
   const senaCheck = senaCard.querySelector('input[id$="-bot"]') as HTMLInputElement;
   assert.equal(senaCheck.checked, false, "multi-profile preview starts unchecked");

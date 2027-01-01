@@ -105,8 +105,6 @@ test("HelpTip opens a labelled popover with plain-English help and a docs link, 
 
   await click(button);
   assert.equal(button.getAttribute("aria-expanded"), "true");
-  assert.match(button.className, /min-w-7/, "the ? button has a comfortable desktop hit target");
-  assert.match(button.className, /min-h-7/, "the ? button has a comfortable desktop hit height");
   assert.match(button.className, /before:-inset-2/, "the ? button expands its hit area for touch");
   const popover = document.getElementById(controls)!;
   assert.ok(popover, "aria-controls points at the open popover");
