@@ -86,6 +86,7 @@ test('At Home plays on demand with its own poster and English captions, without 
   assert.ok(!existsSync(site + 'img/film.mp4'));
   const workflow = readFileSync(repo + '.github/workflows/landing.yml', 'utf8');
   assert.ok(workflow.includes(`source_url="${source}"`) && workflow.includes('sha256sum --check'));
+  assert.ok(workflow.includes('curl -fsSL --max-time 60 --retry 2 "$source_url"'), 'the film has moved before: follow redirects, the checksum still decides');
   assert.ok(workflow.includes('/welcome/img/film.mp4?v=5|g" _site/index.html _site/welcome/index.html'));
   lacks(html, /House Vibes|film\.mp4\?v=4/, 'retired cut');
 });

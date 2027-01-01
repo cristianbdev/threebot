@@ -11,14 +11,14 @@ const bundle = await buildOnce({
   plugins: [{
     name: "object-avatars-test-entry",
     resolveId: (id) => id.endsWith("virtual:object-avatars-test") ? "\0object-avatars-test" : undefined,
-    load: (id) => id === "\0object-avatars-test" ? `export * from ${JSON.stringify(`${src}lib/objectAvatars.ts`)}; export * from ${JSON.stringify(`${src}lib/avatarDrawing.ts`)}; export { sideChatsOf } from ${JSON.stringify(`${src}lib/sideChats.ts`)}; export { shapeDefinition } from ${JSON.stringify(`${src}lib/shapeObjects.ts`)}; export { computePose, renderAvatarSvg } from "open-bot-avatar";` : undefined,
+    load: (id) => id === "\0object-avatars-test" ? `export * from ${JSON.stringify(`${src}lib/objectAvatars.ts`)}; export * from ${JSON.stringify(`${src}lib/avatarDrawing.ts`)}; export { sideChatsOf } from ${JSON.stringify(`${src}lib/sideChats.ts`)}; export { shapeDefinition } from ${JSON.stringify(`${src}lib/shapeObjects.ts`)}; export { ballBody, ballMaterial, ballView } from ${JSON.stringify(`${src}lib/ballMaterial.ts`)}; export { computePose, renderAvatarSvg } from "open-bot-avatar";` : undefined,
   }],
   ssr: { noExternal: true },
   build: { ssr: "virtual:object-avatars-test", write: false, rollupOptions: { output: { codeSplitting: false } } },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
-const { DRAWING_RULES, DROWSY_OBJECT_STATE, SLEEPING_OBJECT_STATE, computePose, drawingDescription, drawingModel, drawingOf, drawingsOf, drawingPending, drawingPrompt, drawingResult, drawingTitle, fastDrawingModel, fixPrompt, importDefinition, isAvatarDrawing, isObjectShape, isolateMaterialSubrect, legacyValidatorRevision, loadLegacyValidator, subscribeLegacyValidator, OBJECT_AVATARS, objectDefinition, objectLook, objectShape, parseDrawing, renderAvatarSvg, safeDefinition, shapeDefinition, sideChatsOf } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const { DRAWING_RULES, DROWSY_OBJECT_STATE, SLEEPING_OBJECT_STATE, ballBody, ballMaterial, ballView, computePose, drawingDescription, drawingModel, drawingOf, drawingsOf, drawingPending, drawingPrompt, drawingResult, drawingTitle, fastDrawingModel, fixPrompt, importDefinition, isAvatarDrawing, isObjectShape, isolateMaterialSubrect, legacyValidatorRevision, loadLegacyValidator, subscribeLegacyValidator, OBJECT_AVATARS, objectDefinition, objectLook, objectShape, parseDrawing, renderAvatarSvg, safeDefinition, shapeDefinition, sideChatsOf } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const fox = { version: 1, id: "fox", name: "Fox", body: { path: "M20 20 H80 V80 H20 Z" }, eyes: { x: 50, y: 46, spacing: 15, scale: 1 } };
 
@@ -58,6 +58,30 @@ test("every basic shape and Threebot's own avatar can be rendered as an object, 
   assert.equal(paths.size, avatarConfig.shapes.length);
   assert.equal(shapeDefinition("t3"), shapeDefinition("ball"), "the night sky is round");
   assert.equal(shapeDefinition("sphere"), shapeDefinition("ball"), "older names keep working");
+});
+
+test("the round avatars are balls in a material, not the renderer's thick coins", () => {
+  const coin = { bounds: { minX: 8, minY: 8, maxX: 92, maxY: 92 }, eyePart: 0, eyeZ: [15, 15], eyeScale: 1.8, eyePlanes: [{ x: 34, y: 47, z: 15, dzdx: 0, dzdy: 0 }, { x: 66, y: 47, z: 15, dzdx: 0, dzdy: 0 }],
+    parts: [{ kind: "inflate", bounds: { minX: 8, minY: 8, maxX: 92, maxY: 92 }, depth: 30, thickness: 84, rxy: 13.5, rz: 12.75, height: () => 15 }] };
+  for (const lathe of [true, false]) {
+    const ball = ballBody(coin, lathe), [part] = ball.parts;
+    assert.equal(part.depth, 84, "as deep as it is wide");
+    assert.equal(part.height(50, 50), 42);
+    assert.equal(part.height(8, 50), 0, "its side meets the outline");
+    for (const { x, y, z } of ball.eyePlanes) assert.ok(Math.abs(Math.hypot(x - 50, y - 50, z) - 42) < 1e-9, "its eyes sit on the surface");
+    assert.equal(ballBody(structuredClone({ ...coin, parts: [{ ...coin.parts[0], height: null }] }), lathe), ball, "one ball is built for every avatar");
+  }
+  const turn = (yaw, pitch = 0) => ballView({ cY: Math.cos(yaw), sY: Math.sin(yaw), cP: Math.cos(pitch), sP: Math.sin(pitch), facing: Math.cos(yaw) * Math.cos(pitch) });
+  const angle = (yaw) => { const view = turn(yaw); return Math.atan2(view.sY, view.cY); };
+  assert.ok(angle(0.3) > 0.1 && angle(0.3) < 0.2, "a small turn is eased");
+  assert.ok(Math.abs(angle(-0.3) + angle(0.3)) < 1e-9);
+  assert.ok(Math.abs(Math.abs(angle(Math.PI)) - Math.PI) < 1e-9, "a spin goes all the way round");
+  const drawn = [], material = ballMaterial({ id: "fluffy", render: (shape) => { drawn.push(shape); return null; } });
+  const dot = { bounds: coin.bounds, radius: 5 };
+  material.render(coin, turn(0), { eyes: [{}, {}] }, 1);
+  material.render(dot, turn(0), { eyes: [] }, 1);
+  assert.equal(drawn[0].parts[0].depth, 84);
+  assert.equal(drawn[1], dot, "a thinking dot keeps its shape");
 });
 
 test("the gallery wins, a Bot's own object resolves, and a bad one doesn't", () => {

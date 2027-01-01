@@ -98,7 +98,8 @@ Every catalog is checked by `validateCatalog(locale, catalog)` in `shared/i18n/v
 
 `/ja/`, `/es/`, `/pt-BR/`, `/fr/`, `/de/`, `/zh-CN/` and `/ko/` on threebot.dev are built on deploy from `web/public/welcome/index.html` and one dictionary per locale in `shared/i18n/landing/`. The pages aren't checked in, and releases don't ship them.
 
-- **Changing the English copy:** edit `index.html`, then the same key in all seven dictionaries. New copy needs a `data-i18n="key"` marker (or `data-i18n-alt="key"` and the like for an attribute, `tr("key", "English")` in a script).
+- **Changing the English copy:** edit `index.html`, then the same key in the dictionaries you can write well. New copy needs all seven and a `data-i18n="key"` marker (or `data-i18n-alt="key"` and the like for an attribute, `tr("key", "English")` in a script).
+- **Keeping translations current:** `shared/i18n/landing/sources.json` holds a hash of the English each translation was made from. After you update (or reread and keep) a translation, run `node scripts/landing-i18n.mts --translated <key>...`, adding locales such as `es ja` if you only did those, and commit the file. Until then CI and the deploy print a warning naming the key and the locales. It never fails them, so you can fix English copy on its own.
 - **Dictionary values are plain text.** They name the page's tags without attributes: `<b>…</b>`, `<a>…</a>`, `<a2>…</a2>` for a second link, `<br/>`. Move them where the sentence needs them, and keep every one. Links and versions always come from the English page.
 - **The release rows stay English** and have no keys, so a release never touches a translation.
 - **Checking:** `node scripts/landing-i18n.mts --check` and `node --test web/tests/landing-i18n.test.mts`. To see the pages, copy `web/public/welcome` to a folder as `index.html` and `welcome/`, then run `node scripts/landing-i18n.mts <folder>`.

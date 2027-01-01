@@ -1518,7 +1518,10 @@ footer span { max-width: 620px; }
   if (location.hostname === "threebot.dev" && /^\/(index\.html)?$/.test(location.pathname) && !document.referrer.startsWith(`${location.origin}/`)) {
     const base = (tag) => String(tag).toLowerCase().split("-")[0];
     const links = [...document.querySelectorAll(".langs [data-lang]")];
-    const wanted = (navigator.languages ?? []).map((tag) => links.find((link) => base(link.dataset.lang) === base(tag))).find(Boolean);
+    // The Chinese page is Simplified. Browsers set to Traditional often list a plain "zh" too, so their first Chinese tag decides.
+    const tags = navigator.languages ?? [], chinese = tags.find((tag) => base(tag) === "zh") ?? "";
+    const traditional = /-(?:hant|tw|hk|mo)\b/i.test(chinese) && !/-hans\b/i.test(chinese);
+    const wanted = tags.filter((tag) => !traditional || base(tag) !== "zh").map((tag) => links.find((link) => base(link.dataset.lang) === base(tag))).find(Boolean);
     if (wanted?.dataset.offer) {
       const offer = document.createElement("aside"), link = document.createElement("a"), close = document.createElement("button");
       offer.className = "offer"; offer.lang = link.hreflang = wanted.lang; offer.setAttribute("aria-label", wanted.textContent);
