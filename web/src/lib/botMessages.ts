@@ -15,7 +15,11 @@ export function resultObject(value: unknown): Record<string, unknown> | null {
   const result = object(value);
   if (!result || result.isError === true || result.error || result._tag === "OrchestratorMcpFailure") return null;
   const structured = object(result.structuredContent);
-  if (structured) return structured;
+  if (structured) return structured._tag === "OrchestratorMcpFailure" ? null : structured;
+  if (typeof result.content === "string") {
+    const decoded = object(result.content);
+    if (decoded) return decoded._tag === "OrchestratorMcpFailure" ? null : decoded;
+  }
   if (Array.isArray(result.content)) {
     for (const block of result.content) {
       const text = object(block)?.text;
