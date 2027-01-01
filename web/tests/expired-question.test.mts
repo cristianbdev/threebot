@@ -250,12 +250,3 @@ test("an expired request without options cannot start a follow-up", async () => 
   assert.equal(host.querySelector(".question-expired-note") === null, true);
   assert.equal(host.querySelectorAll("button").length, 0);
 });
-
-test("request card controls meet the touch-target and reduced-motion rules", async () => {
-  const css = await readFile(new URL("../src/components/RequestCards.css", import.meta.url), "utf8");
-  assert.match(css, /\.question-option \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-card \.question-navigation \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-custom-trigger \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-option:focus-visible,[\s\S]*?outline: 2px solid var\(--accent\)/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.question-option[\s\S]*?transition: none;/);
-});

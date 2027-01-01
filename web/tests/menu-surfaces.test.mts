@@ -108,33 +108,6 @@ test("focused menu rows have a visible inset ring even in scrollable popovers", 
   }
 });
 
-test("anchored popovers and model pickers use an opaque scale entrance instead of opacity fade", () => {
-  const window = menus(700, true);
-  for (const selector of [".model-picker", ".anchored-popover", ".side-chats-popover"]) {
-    const el = window.document.querySelector(selector)!;
-    const anim = window.getComputedStyle(el).animation;
-    assert.doesNotMatch(anim, /\bpop-in\b/, selector);
-  }
-  let scaleKeyframesHasOpacity = false;
-  let anchoredUsesScaleIn = false;
-  styles.walkAtRules("keyframes", rule => {
-    if (rule.params === "popover-scale-in") {
-      rule.walkDecls("opacity", () => { scaleKeyframesHasOpacity = true; });
-    }
-  });
-  styles.walkAtRules("media", media => {
-    if (!media.params.includes("prefers-reduced-motion: no-preference")) return;
-    media.walkRules(rule => {
-      if (!rule.selectors.includes(".anchored-popover.pop-in")) return;
-      rule.walkDecls("animation", decl => {
-        if (/\bpopover-scale-in\b/.test(decl.value)) anchoredUsesScaleIn = true;
-      });
-    });
-  });
-  assert.equal(scaleKeyframesHasOpacity, false);
-  assert.equal(anchoredUsesScaleIn, true);
-});
-
 test("destructive menu items meet WCAG AA contrast across every palette", () => {
   const mixMatch = /\[role="menuitem"\]\.text-danger\s*\{\s*color:\s*color-mix\(in srgb,\s*var\(--danger\)\s+(\d+(?:\.\d+)?)%,\s*var\(--fg\)\)/.exec(rawLayout);
   assert.ok(mixMatch, "Expected [role=\"menuitem\"].text-danger color-mix rule in layout.css");

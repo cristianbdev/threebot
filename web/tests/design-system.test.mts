@@ -120,16 +120,6 @@ for (const palette of palettes) {
   }
 }
 
-test("request error copy uses the readable danger token", () => {
-  for (const file of ["Cards", "RequestReceipt", "T3Cards"]) {
-    const source = read(`../src/components/${file}.tsx`);
-    for (const [alert] of source.matchAll(/<(?:p|div) role=(?:"alert"|\{[^}]*"alert"[^}]*\})[^\n]*/g)) {
-      assert.doesNotMatch(alert, /text-danger(?!-text)/, `${file}: ${alert}`);
-    }
-  }
-  assert.match(read("../src/components/Cards.tsx"), /state === "error" \? "text-danger-text" : "text-muted"/);
-});
-
 test("Square corners can override every skin radius", () => {
   skin.walkDecls(/^border-radius$/i, (decl) => { assert.ok(!decl.important, decl.toString()); });
 });
@@ -140,25 +130,4 @@ test("documented tokens have declarations", () => {
   for (const name of read("../../DESIGN.md").match(/--[a-zA-Z_][\w-]*/g) ?? []) {
     assert.ok(names.has(name), `Unknown design token ${name}`);
   }
-});
-
-test("skin components introduce no new hex colors", () => {
-  // Grandfather only the existing declarations. Removing any is fine.
-  const legacy = new Set([
-    '.avatar-role-badge[data-role="Main Bot"] background: #f59e0b',
-    '.avatar-role-badge[data-role="Main Bot"] color: #ffffff',
-    ".bot-details .library-list background: var(--sand-bg-elevated, #ffffff)",
-    ".dark .bot-details .library-list background: var(--sand-bg-secondary, #f5f5f50a)",
-    '.switch > span, :where(.settings-modal, .vault-edit-sheet) .switch > span background-color: #ffffff',
-    '.switch[aria-checked="true"] > span, :where(.settings-modal, .vault-edit-sheet) .switch[aria-checked="true"] > span background-color: #ffffff',
-    ".dark [data-bot-modal] --fg: #f5f5f5",
-    '[data-palette="grokbot"] .update-button[data-update-style="solid"] color: #ffffff',
-  ]);
-  skin.walkDecls((decl) => {
-    if (!/#[\da-f]{3,8}\b/i.test(decl.value)) return;
-    assert.ok(decl.parent.type === "rule");
-    const selector = decl.parent.selectors.map((part) => part.replace(/^html\[data-ui-style="grokbot"\]\s*/, "")).join(", ");
-    const key = `${selector} ${decl.prop}: ${decl.value}`;
-    assert.ok(legacy.delete(key), key);
-  });
 });

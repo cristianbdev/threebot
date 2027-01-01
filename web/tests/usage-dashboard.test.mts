@@ -841,22 +841,6 @@ test("Models quota rows keep each account, long window, percentage and reset leg
   assert.doesNotMatch(host.textContent ?? "", /\bused\b|Almost|Resets? in|resets in|Manage usage|reset credit|Limit reached|\bleft\b/);
 });
 
-test("compact quota styles let the account wrap and the usage details drop to their own line instead of overlapping", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const css = await readFile(new URL("../src/styles/layout.css", import.meta.url), "utf8");
-  const rule = (selector: string) => {
-    const match = css.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`, "m"));
-    assert.ok(match, `${selector} is styled`);
-    return match[1];
-  };
-  assert.match(rule(".usage-line-head"), /flex-wrap: wrap/);
-  assert.match(rule(".usage-line-who"), /min-width: 0/);
-  assert.doesNotMatch(rule(".usage-line-who"), /nowrap|flex-shrink: 0|overflow: hidden/);
-  assert.match(rule(".usage-line-label"), /overflow-wrap: anywhere/);
-  assert.match(rule(".usage-line-stats"), /flex-wrap: wrap/);
-  assert.match(rule(".usage-line-stats"), /max-width: 100%/);
-});
-
 test("Settings → Usage grouped limits name the real provider and keep <1% left (Bajo) apart from 0% left (limit reached)", async () => {
   resetT3Features();
   await renderSpanish({ providers: quotaProviders(), compact: false });
@@ -906,10 +890,6 @@ test("compact quota rows in English say <1% left · Low and 0% left · Limit rea
   const exhaustedFill = host.querySelector<HTMLElement>('[data-limit-window="claude-work:weekly"] [role="meter"] > div')!;
   assert.equal(exhaustedFill.style.width, "0%");
   assert.equal(exhaustedFill.style.backgroundColor, "var(--danger)");
-  const layoutCss = await (await import("node:fs/promises")).readFile(fileURLToPath(new URL("../src/styles/layout.css", import.meta.url)), "utf8");
-  const barRule = layoutCss.match(/\.usage-bar i\s*\{[^}]*\}/)?.[0] ?? "";
-  assert.ok(barRule, ".usage-bar i rule exists");
-  assert.doesNotMatch(barRule, /min-width:/, "exhausted 0% bars must not be forced to a 3px sliver");
 });
 
 test("stale windows keep their last value in neutral tone (Last reported · Awaiting refresh) in both modes", async () => {

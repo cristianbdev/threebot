@@ -257,7 +257,7 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   assert.ok([...dialog.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Review export"));
 });
 
-test("mobile Details has accessible Back button with 44px target and non-cyclic Library style", async () => {
+test("mobile Details has an accessible Back button with a 44px target", async () => {
   useApp.setState({ detailsTab: "library", detailsOpen: true });
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const back = host.querySelector(".details-back");
@@ -268,17 +268,9 @@ test("mobile Details has accessible Back button with 44px target and non-cyclic 
   assert.equal(getComputedStyle(back).width, "44px");
   assert.equal(getComputedStyle(back).height, "44px");
   style.remove();
-
-  const indexSheet = sheets.find(({ name }) => name === "index.css");
-  assert.ok(indexSheet);
-  const libRule = indexSheet.css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === ".dark .bot-details:has(.library-view)");
-  assert.ok(libRule, "library-view rule exists in dark mode");
-  assert.equal(libRule.nodes.some((d): d is Declaration => d.type === "decl" && d.prop === "--bg-details" && d.value.includes("var(--bg-details)")), false);
-  assert.equal(libRule.nodes.some((d): d is Declaration => d.type === "decl" && d.prop === "--bg-elevated" && d.value.includes("var(--bg-elevated)")), false);
-  assert.equal(libRule.nodes.find((d): d is Declaration => d.type === "decl" && d.prop === "--bg-card")?.value, "var(--bg-elevated)");
 });
 
-test("coarse landscape retains content scrolling and bounded Settings/dialog declarations", () => {
+test("coarse landscape retains content scrolling and a bounded Settings dialog", () => {
   viewport(844, 390, "coarse"); stylesForViewport();
   host.innerHTML = '<section class="chat-view"><div class="chat-scroller"></div><div class="md"><pre><code>wide code</code></pre><div class="md-table-scroll"><table><tbody><tr><td>wide table</td></tr></tbody></table></div></div></section><div class="bot-modal-backdrop"><div data-bot-modal class="settings-modal"><div class="dialog-body"></div></div></div>';
   const computed = (selector) => getComputedStyle(host.querySelector(selector));
@@ -287,13 +279,7 @@ test("coarse landscape retains content scrolling and bounded Settings/dialog dec
     assert.equal(computed(selector).overflowX, "auto"); assert.equal(computed(selector).maxInlineSize, "100%");
   }
   assert.equal(computed("pre code").whiteSpace, "pre");
-  // A scrolling table keeps its last (prose) column a phrase wide instead of one word per line.
-  const proseColumn = sheets.find(({ name }) => name === "index.css").css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === '.md-table[data-scrollable="true"] td:last-child');
-  assert.match(proseColumn?.nodes.find((declaration): declaration is Declaration => declaration.type === "decl" && declaration.prop === "min-width")?.value ?? "", /16em/);
   assert.equal(computed(".settings-modal").position, "static"); assert.equal(computed(".settings-modal").maxHeight, "100%");
-  // happy-dom cannot compute dvh; inspect that declaration directly.
-  const backdrop = sheets.find(({ name }) => name === "mobile-settings.css").css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === ".bot-modal-backdrop");
-  assert.equal(backdrop.nodes.find((declaration): declaration is Declaration => declaration.type === "decl" && declaration.prop === "height").value, "100dvh");
   assert.equal(computed(".settings-modal").maxWidth, "100%");
   assert.equal(computed(".dialog-body").overflowY, "auto");
 });

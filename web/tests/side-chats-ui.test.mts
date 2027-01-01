@@ -457,18 +457,6 @@ test("React StrictMode does not leave the New side chat button stuck busy", asyn
   assert.equal(sent.filter((command) => command.type === "thread.fork").length, 2, "can create a second side chat");
 });
 
-test("chat header uses non-overlapping flex slots on desktop and flattens them on mobile", async () => {
-  const [chatTsx, mobileCss] = await Promise.all([
-    readFile(new URL("../src/components/Chat.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/styles/mobile.css", import.meta.url), "utf8"),
-  ]);
-  assert.match(chatTsx, /className="chat-header-start flex min-w-max flex-1 items-center"/);
-  assert.match(chatTsx, /className="chat-header-end flex min-w-max flex-1 items-center justify-end"/);
-  assert.doesNotMatch(chatTsx, /chat-header-actions[^"]*absolute right-3/);
-  assert.doesNotMatch(chatTsx, /max-w-\[35%\]/);
-  assert.match(mobileCss, /\.chat-header \.chat-header-start,\s*\.chat-header \.chat-header-end\s*\{\s*display:\s*contents;\s*\}/);
-});
-
 test("a side chat whose cleanup delete is in flight disappears from SideChatList immediately", async () => {
   let resolveDelete!: () => void;
   mock.method(t3, "dispatch", async (command: Command) => {

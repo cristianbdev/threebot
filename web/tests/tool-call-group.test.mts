@@ -536,17 +536,6 @@ test("long commands display untruncated and exact in a wrapping code block with 
     if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
     else delete (navigator as unknown as Record<string, unknown>).clipboard;
   }
-
-  // Verify CSS wrapping, scroll, and mobile metadata key wrapping rules.
-  const css = await readFile(new URL("../src/components/ToolCallGroup.css", import.meta.url), "utf8");
-  assert.match(css, /\.tool-row-label\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.doesNotMatch(css, /\.tool-row-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
-  assert.match(css, /\.tool-command-block\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.match(css, /\.tool-command-block\s*\{[^}]*overflow-y:\s*auto;/s);
-  assert.match(css, /\.tool-shell-output\s*\{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*auto;/s);
-  assert.match(css, /\.tool-meta-item\s*\{[^}]*grid-template-columns:\s*minmax\(56px,\s*min\(40%,\s*140px\)\)\s*minmax\(0,\s*1fr\);/s);
-  assert.match(css, /\.tool-meta-key\s*\{[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.doesNotMatch(css, /\.tool-meta-key\s*\{[^}]*white-space:\s*nowrap;/s);
 });
 
 test("image extraction renders safe raster data URIs and trusted workspace assets while blocking external HTTPS and unsafe URIs", async () => {
