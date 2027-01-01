@@ -134,11 +134,13 @@ export interface CollectVaultSecretsOptions {
   ignoreErrors?: boolean;
 }
 
-const SECRET_WORD = /^(?:pass\w*|pwd|pw|\w*secrets?|\w*tokens?|\w*keys?|pins?|codes?|credentials?|auth|seeds?|\w*phrases?|mnemonic|salt)$/;
+const SECRET_WORD = /^(?:pass\w*|\w*(?:passwd|password|pwd)|(?!bypass$|compass$)\w*pass|pw|\w*secrets?|\w*tokens?|\w*keys?|pins?|codes?|credentials?|auth|seeds?|\w*phrases?|mnemonic|salt)$/;
 const isSecretField = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z]+/).some((word) => SECRET_WORD.test(word));
 const PUBLIC_FIELD = /(?:ur[il]|_id|email|host|name|type|algorithm|created|modified|expires?|updated|date|time|_at)$/i;
-/** KEY_FILE, AUTH_PROVIDER, token_type: about a secret, not one. */
-const LABEL_FIELD = /(?:type|algorithm|provider|file|path|country)$/i;
+/** KEY_FILE, AUTH_PROVIDER, token_type, AUTH_USER: about a secret, not one. */
+const LABEL_FIELD = /(?:type|algorithm|provider|file|path|country|user(?:_?name)?|login|realm|domain|account|owner|email)$/i;
+/** claude-sonnet-4-5, ap-southeast-2: words and short numbers people write, unless the field is named like a secret. */
+const READABLE = /^(?:[a-z]+|\d{1,4})(?:[-._](?:[a-z]+\d{0,2}|\d{1,4}))+$/i;
 /** A web address or a time: in many texts, and secret in none. A secret inside an address counts on its own. */
 const PUBLIC_VALUE = /^(?:[a-z][a-z0-9+.-]*:\/\/\S*|\d{4}-\d\d-\d\d[T\d:.,+Z-]*|undefined)$/i;
 const mixed = (text: string) => /[0-9]/.test(text) && /[A-Za-z]/.test(text);
@@ -176,7 +178,7 @@ export function secretParts(value: string): { forms: string[]; certain: string[]
     // access_key_id and key_name are about a secret, but a login may well use them as its username.
     const sure = secret && !PUBLIC_FIELD.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
     for (const spelling of [text, escaped.get(text) ?? ""]) {
-      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || mixed(line)) add(line, secret ? 8 : 12, sure);
+      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || (mixed(line) && !READABLE.test(line))) add(line, secret ? 8 : 12, sure);
     }
   };
   // JSON may spell a value with escapes, and either spelling can be printed.

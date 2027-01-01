@@ -246,6 +246,8 @@ test("the secret part of a key file can't be saved as the username or in the web
   // What a key file says about its account is fine there.
   const google = { client_email: "bot@sample-project-1234.example.com", token_uri: "https://oauth2.example.com/token", private_key: "abcDEF1234567890" };
   assert.equal((await s.save({ botFile: await s.write(JSON.stringify(google)), title: "Google", website: google.token_uri, username: google.client_email })).error, null);
+  assert.equal((await s.save({ botFile: await s.write(JSON.stringify({ auth: { user: "scout-bot", password: "Zk39fjKQ02jfkQ9slP" } })), title: "Registry", username: "scout-bot" })).error, null);
+  assert.equal((await s.save({ botFile: await s.write("AUTH_USER=admin@example.com\nAUTH_PASSWORD=Zk39fjKQ02jfkQ9slP\n"), title: "Mail", username: "admin@example.com" })).error, null);
   assert.equal((await s.save({ botFile: await s.write("aws_access_key_id=AKIA1234567890ABCDEF\naws_secret_access_key=Zk39fjKQ02jfkQ9slP\n"), title: "AWS", username: "AKIA1234567890ABCDEF" })).error, null);
 });
 
@@ -705,9 +707,12 @@ test("masking knows a key file's parts, and a slow earlier refresh can't drop a 
     "machine db.example.com login sam password netrcletters": ["netrcletters"],
     "db.example.com:5432:app:sam:pgpassletters": ["pgpassletters"],
     '"barestringletters"': ["barestringletters"],
+    "PGPASSWORD=Zk39fjKQ02\nSSHPASS=onlyletters\nDBPASSWORD=otherletters\n": ["Zk39fjKQ02", "onlyletters", "otherletters"],
   };
   for (const [content, parts] of Object.entries(shapes)) for (const part of parts) assert.ok(secretForms(content).includes(part), `${part} in ${secretForms(content)}`);
   assert.deepEqual(secretForms("KEY_FILE=/etc/ssl/private\nAUTH_PROVIDER=cloudflare\nDEBUG_TOKEN=undefined\nTOKEN=Zk39fjKQ02jfkQ9slP\n").filter((form) => !form.includes("\n")), ["Zk39fjKQ02jfkQ9slP"]);
+  // What people write in any sentence isn't masked because a saved file mentions it.
+  assert.deepEqual(secretForms("OPENAI_MODEL=claude-sonnet-4-5\nAWS_REGION=ap-southeast-2\nAUTH_USER=admin@example.com\nBYPASS=everything\nDATA=x9y8z7w6-v5u4t3s2\n").filter((form) => !form.includes("\n")), ["x9y8z7w6-v5u4t3s2"]);
   assert.deepEqual(secretForms('{"author":"Threebot","codename":"Something"}').filter((form) => !form.startsWith("{")), []);
   for (const text of ["https://oauth2.googleapis.com/token", "sample-project-1234", "https://db.example.com/x1", "service_account"]) assert.equal(masker.maskText(text), text);
   for (const part of ["correcthorsebattery", "correct-horse-staple", "lettersonly", "482913574620183745", "abandon ability able about above", "Zk39fjKQ02jfkQ9slP", "Tr0ub4dor&3-horse", "Tr0ub4dor\\u00263-horse"]) assert.ok(!masker.maskText(`it is ${part} ok`).includes(part), part);
