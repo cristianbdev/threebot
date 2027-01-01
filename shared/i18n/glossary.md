@@ -102,4 +102,5 @@ Every catalog is checked by `validateCatalog(locale, catalog)` in `shared/i18n/v
 - **Dictionary values are plain text.** They name the page's tags without attributes: `<b>…</b>`, `<a>…</a>`, `<a2>…</a2>` for a second link, `<br/>`. Move them where the sentence needs them, and keep every one. Links and versions always come from the English page.
 - **The release rows stay English** and have no keys, so a release never touches a translation.
 - **Checking:** `node scripts/landing-i18n.mts --check` and `node --test web/tests/landing-i18n.test.mts`. To see the pages, copy `web/public/welcome` to a folder as `index.html` and `welcome/`, then run `node scripts/landing-i18n.mts <folder>`.
+- **On deploy,** a message that doesn't fit the page stays in English with a warning in the workflow's log, so it never holds up the site. CI is where it fails.
 - Headlines must work as headlines: translate what they say, not their words. Claims stay exactly as strong as in English.

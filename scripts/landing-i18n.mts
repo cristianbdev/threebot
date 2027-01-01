@@ -106,6 +106,7 @@ function wordsOf(html: string, { openEnd, closeStart }: Marked): { start: number
   return { start: openEnd + lead, end: openEnd + Math.max(lead, inner.trimEnd().length) };
 }
 
+const PLACEHOLDER = /\{\w+\}/g;
 const TEMPLATE_TAG = /<\/?[a-z]+\d*\/?>/g;
 /** A dictionary value with the English page's tags back in place. */
 const fromTemplate = (text: string, tags: ReadonlyMap<string, string>) => {
@@ -199,6 +200,8 @@ export function landingProblems(locale: NonEnglishLocaleCode, catalog: LandingCa
       if (!tag.startsWith("</")) open.push(tag);
       else if (open.pop() !== tag.replace("/", "")) { say("has tags that cross"); break; }
     }
+    // The page's tr() swaps a plain {name} and nothing else: no spaces inside, none of the app's plurals.
+    if (sorted(english, PLACEHOLDER) !== sorted(text, PLACEHOLDER) || /[{}]/.test(text.replace(PLACEHOLDER, ""))) say("needs its placeholders written exactly as in English");
     if (/[<>]/.test(text.replace(TEMPLATE_TAG, "")) || /&(?:#\d+|[a-z]+);/i.test(text)) say("has raw HTML; write plain text with the English page's tag names");
     const url = /https?:\/\/[\x21-\x7e]+[\w/]/g;
     if (sorted(english, url) !== sorted(text, url)) say("changes a URL");
@@ -258,15 +261,29 @@ export function renderLandingPage(english: string, locale: NonEnglishLocaleCode,
   return replaceOnce(html, '<script>document.documentElement.classList.add("js");</script>', `<script>document.documentElement.classList.add("js"); window.threebotI18n = ${scriptJson({ locale: meta.bcp47, strings })};</script>`);
 }
 
-/** Write every language's page into an assembled site, from its English home page. */
-export function writeLandingPages(siteDir: string): string[] {
+/**
+ * Write every language's page into an assembled site, from its English home page. CI refuses a dictionary that doesn't fit
+ * the page, but two changes that each passed can still clash on main. That must not hold up the installers and the rest of
+ * the site, so here a message that doesn't fit stays in English and comes back in `problems`.
+ */
+export function writeLandingPages(siteDir: string, catalogs: Record<NonEnglishLocaleCode, LandingCatalog> = LANDING_CATALOGS): { files: string[]; problems: string[] } {
   const english = readFileSync(path.join(siteDir, "index.html"), "utf8");
-  return LANDING_LOCALES.map(({ code }) => {
+  const messages = landingMessages(english.replace(/\r\n/g, "\n"));
+  const problems: string[] = [];
+  const files = LANDING_LOCALES.map(({ code }) => {
+    const catalog: Record<string, string> = {};
+    for (const [key, message] of messages) {
+      const text = catalogs[code][key];
+      const wrong = landingProblems(code, text === undefined ? {} : { [key]: text }, new Map([[key, message]]));
+      problems.push(...wrong);
+      catalog[key] = wrong.length ? message.text : text!;
+    }
     const file = path.join(siteDir, code, "index.html");
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, renderLandingPage(english, code));
+    writeFileSync(file, renderLandingPage(english, code, catalog));
     return file;
   });
+  return { files, problems };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -277,5 +294,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const problems = LANDING_LOCALES.flatMap(({ code }) => landingProblems(code, LANDING_CATALOGS[code], messages));
     if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
     console.log(`The landing page's ${messages.size} messages are complete in ${LANDING_LOCALES.length} languages.`);
-  } else for (const file of writeLandingPages(target)) console.log(`Wrote ${file}`);
+  } else {
+    const { files, problems } = writeLandingPages(target);
+    for (const file of files) console.log(`Wrote ${file}`);
+    for (const problem of problems) console.log(`::warning title=Left in English::${problem.replace(/\s+/g, " ")}`);
+  }
 }

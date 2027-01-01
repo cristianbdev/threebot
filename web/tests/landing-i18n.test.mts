@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { landingPath } from '../../server/exposure.mts';
 import { LOCALE_LIST } from '../../shared/i18n/locales.mts';
-import { LANDING_CATALOGS, LANDING_LOCALES, OG_LOCALES, landingMessages, landingProblems, landingSource, landingUrl, renderLandingPage } from '../../scripts/landing-i18n.mts';
+import { LANDING_CATALOGS, LANDING_LOCALES, OG_LOCALES, landingMessages, landingProblems, landingSource, landingUrl, renderLandingPage, writeLandingPages } from '../../scripts/landing-i18n.mts';
 import { readPage } from './landing-page.mts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -38,6 +38,8 @@ test('a dictionary that misses a key, adds one, or drops a placeholder, link or 
     ['empty value', { ...good, 'hero.title': '' }, /hero\.title/],
     ['dropped placeholder', { ...good, 'bot.ask': 'メッセージを送る' }, /bot\.ask/],
     ['renamed placeholder', { ...good, 'bot.ask': '{namae} に送る' }, /bot\.ask/],
+    ['spaced placeholder', { ...good, 'bot.ask': '{ name } に送る' }, /bot\.ask.*placeholders/],
+    ['plural the page cannot read', { ...good, 'stats.averages': '{count, plural, one {# 日} other {# 日}}' }, /stats\.averages.*placeholders/],
     ['dropped link', { ...good, 'footer.privacy': good['footer.privacy'].replace(/<\/?a>/g, '') }, /footer\.privacy.*<a>/],
     ['dropped bold', { ...good, 'pulse.optin': good['pulse.optin'].replace(/<\/?b>/g, '') }, /pulse\.optin.*<b>/],
     ['dropped line break', { ...good, 'how.title': good['how.title'].replace('<br/>', '') }, /how\.title.*<br\/>/],
@@ -49,6 +51,23 @@ test('a dictionary that misses a key, adds one, or drops a placeholder, link or 
     assert.match(landingProblems('ja', catalog, messages).join('\n'), problem, what);
     assert.throws(() => renderLandingPage(english, 'ja', catalog), problem, what);
   }
+});
+
+test('on deploy, a message that does not fit stays in English instead of holding up the site', () => {
+  const { 'hero.title': _missing, ...ja } = LANDING_CATALOGS.ja;
+  const catalogs = { ...LANDING_CATALOGS, ja: { ...ja, 'bot.ask': '{ name } に送る' } };
+  const site = mkdtempSync(path.join(tmpdir(), 'threebot-landing-'));
+  try {
+    writeFileSync(path.join(site, 'index.html'), english);
+    const { files, problems } = writeLandingPages(site, catalogs);
+    assert.equal(files.length, LANDING_LOCALES.length);
+    assert.match(problems.join('\n'), /\[ja\][^\n]*hero\.title/);
+    assert.match(problems.join('\n'), /\[ja\][^\n]*bot\.ask/);
+    assert.ok(problems.every((problem) => problem.startsWith('[ja]')));
+    const fitted = { ...LANDING_CATALOGS.ja, 'hero.title': messages.get('hero.title')!.text, 'bot.ask': messages.get('bot.ask')!.text };
+    assert.equal(readFileSync(path.join(site, 'ja/index.html'), 'utf8'), renderLandingPage(english, 'ja', fitted));
+    for (const { code } of LANDING_LOCALES) if (code !== 'ja') assert.equal(readFileSync(path.join(site, code, 'index.html'), 'utf8'), readPage(`${code}/index.html`), code);
+  } finally { rmSync(site, { recursive: true, force: true }); }
 });
 
 test('new English copy fails until every language has it', () => {
@@ -245,6 +264,7 @@ test('the deploy builds the languages last, from the finished English page, and 
     writeFileSync(path.join(site, 'index.html'), english);
     const run = spawnSync(process.execPath, [`${repo}scripts/landing-i18n.mts`, site], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stdout, /::warning/);
     for (const { code } of LANDING_LOCALES) assert.equal(readFileSync(path.join(site, code, 'index.html'), 'utf8'), readPage(`${code}/index.html`), code);
     assert.equal(readFileSync(path.join(site, 'index.html'), 'utf8'), english, 'the English page is left alone');
   } finally { rmSync(site, { recursive: true, force: true }); }
