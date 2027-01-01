@@ -48,7 +48,7 @@ Already run T3 Desktop or `t3 serve`? Pass `threebot up --no-start-t3`. See [Sel
 
 Message a Bot like a teammate. Each keeps plain Markdown memory and instructions, works in the background, and pings you when done or waiting on an answer.
 
-- Schedule routines in plain English, like a weekday GitHub digest; quiet runs stay silent and shell gates skip runs before spending tokens.
+- Schedule routines in plain English, like a weekday GitHub digest. If nothing changed, you hear nothing. A small script can check first, so an empty run costs no tokens.
 - Watch a Bot's live browser beside chat and take over for sign-ins.
 - Connect apps (GitHub, Linear, Notion, Gmail, Slack) via MCP and the [catalog](https://threebot.dev/catalog/), and fill Vault logins without seeing passwords.
 - Run multi-Bot Rooms, render HTML charts in chat, and import existing projects, OpenClaw workspaces, or Hermes profiles.
@@ -65,7 +65,7 @@ Screens show real runs on sample data.
 
 ## Safety
 
-By default, Bots act on their own: they can send, post, delete, deploy, and merge without waiting for you. Auto-review is on by default, so T3 Code still stops for approval cards when a provider will not allow an action on its own, while your Always Ask list starts empty. There is no sandbox: Bots run as your OS user.
+By default, Bots act on their own: they can send, post, delete, deploy, and merge without waiting for you. Auto-review is on by default, so some actions still stop and ask you first. Which ones depends on the AI provider, so don't count on it. The Always Ask list tells Bots what to check with you first, and it starts empty. There is no sandbox: Bots run as your own user on that computer.
 
 Read [SECURITY.md](SECURITY.md), [Approvals](docs/approvals.md), and [Sandboxing](docs/SANDBOX.md) before connecting important accounts.
 
