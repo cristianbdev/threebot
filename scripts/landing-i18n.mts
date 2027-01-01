@@ -17,6 +17,9 @@
 // Usage:
 //   node scripts/landing-i18n.mts _site     # write _site/<locale>/index.html from _site/index.html
 //   node scripts/landing-i18n.mts --check   # exit non-zero if a dictionary doesn't fit the page
+//   node scripts/landing-i18n.mts --translated <key>... [<locale>...]   # record that these match today's English
+// The first two also warn, without failing, about translations made from an older English wording.
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -209,6 +212,50 @@ export function landingProblems(locale: NonEnglishLocaleCode, catalog: LandingCa
   return problems;
 }
 
+// ---- Which English each translation was made from ---------------------------------------------------------------
+
+/** Key -> a hash of the English its translations were made from: one for every language, or one each while they differ. */
+export type LandingSources = Record<string, string | Partial<Record<NonEnglishLocaleCode, string>>>;
+const SOURCES_FILE = path.join(ROOT, "shared/i18n/landing/sources.json");
+export const landingSources = () => JSON.parse(readFileSync(SOURCES_FILE, "utf8")) as LandingSources;
+const hashOf = (english: string) => createHash("sha256").update(english).digest("hex").slice(0, 12);
+const sourceOf = (sources: LandingSources, key: string, locale: NonEnglishLocaleCode) => {
+  const source = sources[key];
+  return typeof source === "string" ? source : source?.[locale];
+};
+
+/** The translations that aren't recorded as made from today's English: key -> locales. */
+export function staleTranslations(messages: ReadonlyMap<string, Message>, sources: LandingSources): Map<string, NonEnglishLocaleCode[]> {
+  const stale = new Map<string, NonEnglishLocaleCode[]>();
+  for (const [key, { text }] of messages) {
+    const locales = LANDING_LOCALES.map(({ code }) => code).filter((code) => sourceOf(sources, key, code) !== hashOf(text));
+    if (locales.length) stale.set(key, locales);
+  }
+  return stale;
+}
+
+/** The record once `keys` are translated from today's English in `locales`. Keys that left the page drop out. */
+export function recordTranslated(messages: ReadonlyMap<string, Message>, sources: LandingSources, keys: readonly string[], locales: readonly NonEnglishLocaleCode[]): LandingSources {
+  const next: LandingSources = {};
+  for (const [key, { text }] of messages) {
+    const each: Partial<Record<NonEnglishLocaleCode, string>> = {};
+    for (const { code } of LANDING_LOCALES) {
+      const source = keys.includes(key) && locales.includes(code) ? hashOf(text) : sourceOf(sources, key, code);
+      if (source) each[code] = source;
+    }
+    const hashes = Object.values(each);
+    if (hashes.length) next[key] = hashes.length === LANDING_LOCALES.length && new Set(hashes).size === 1 ? hashes[0]! : each;
+  }
+  return next;
+}
+
+/** GitHub shows these on the run. They never fail it: fixing English copy doesn't wait for seven languages. */
+function warnStale(messages: ReadonlyMap<string, Message>): void {
+  for (const [key, locales] of staleTranslations(messages, landingSources())) {
+    console.log(`::warning title=Translation may be out of date::"${key}" in ${locales.join(", ")} was not made from the current English. Update it in shared/i18n/landing/, then run: node scripts/landing-i18n.mts --translated ${key}`);
+  }
+}
+
 // ---- The pages --------------------------------------------------------------------------------------------------
 
 function replaceOnce(html: string, from: string, to: string): string {
@@ -287,16 +334,26 @@ export function writeLandingPages(siteDir: string, catalogs: Record<NonEnglishLo
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [target] = process.argv.slice(2);
-  if (!target) { console.error("Usage: node scripts/landing-i18n.mts <site folder> | --check"); process.exit(2); }
+  const [target, ...names] = process.argv.slice(2);
+  if (!target) { console.error("Usage: node scripts/landing-i18n.mts <site folder> | --check | --translated <key>... [<locale>...]"); process.exit(2); }
   if (target === "--check") {
     const messages = landingMessages(landingSource());
     const problems = LANDING_LOCALES.flatMap(({ code }) => landingProblems(code, LANDING_CATALOGS[code], messages));
     if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
     console.log(`The landing page's ${messages.size} messages are complete in ${LANDING_LOCALES.length} languages.`);
+    warnStale(messages);
+  } else if (target === "--translated") {
+    const messages = landingMessages(landingSource());
+    const codes = LANDING_LOCALES.map(({ code }) => code);
+    const locales = codes.filter((code) => names.includes(code)), keys = names.filter((name) => !(codes as string[]).includes(name));
+    const unknown = keys.filter((key) => !messages.has(key));
+    if (!keys.length || unknown.length) { console.error(unknown.length ? `Not a key or language on the page: ${unknown.join(", ")}` : "Name the keys you translated."); process.exit(2); }
+    writeFileSync(SOURCES_FILE, `${JSON.stringify(recordTranslated(messages, landingSources(), keys, locales.length ? locales : codes), null, 2)}\n`);
+    console.log(`Recorded ${keys.join(", ")} in ${(locales.length ? locales : codes).join(", ")}.`);
   } else {
     const { files, problems } = writeLandingPages(target);
     for (const file of files) console.log(`Wrote ${file}`);
     for (const problem of problems) console.log(`::warning title=Left in English::${problem.replace(/\s+/g, " ")}`);
+    warnStale(landingMessages(readFileSync(path.join(target, "index.html"), "utf8").replace(/\r\n/g, "\n")));
   }
 }

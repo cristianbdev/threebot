@@ -85,7 +85,7 @@ jobs:
           source_url="https://nist.al/films/media/threebot-at-home.mp4"
           film="$RUNNER_TEMP/at-home.mp4"
           sha="14026862339bd4eb13bc030e13971c7323a3bc654037683d2137febd6649b3a1"
-          if curl -fsS --max-time 60 --retry 2 "$source_url" -o "$film" && echo "$sha  $film" | sha256sum --check; then
+          if curl -fsSL --max-time 60 --retry 2 "$source_url" -o "$film" && echo "$sha  $film" | sha256sum --check; then
             cp "$film" _site/welcome/img/film.mp4
             sed -i "s|$source_url|/welcome/img/film.mp4?v=5|g" _site/index.html _site/welcome/index.html
           else

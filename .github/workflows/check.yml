@@ -38,3 +38,7 @@ jobs:
             server/package-lock.json
       - run: npm run setup
       - run: node scripts/check.mts ${{ matrix.part }}
+      # Warns, without failing, about home page translations made from older English. One job is enough.
+      - name: Check the home page translations
+        if: matrix.env.os == 'ubuntu-latest' && matrix.env.node == '24' && matrix.part == 'fixture'
+        run: node scripts/landing-i18n.mts --check
