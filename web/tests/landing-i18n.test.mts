@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { landingPath } from '../../server/exposure.mts';
 import { LOCALE_LIST } from '../../shared/i18n/locales.mts';
-import { LANDING_CATALOGS, LANDING_LOCALES, OG_LOCALES, landingMessages, landingProblems, landingSource, landingUrl, renderLandingPage, writeLandingPages } from '../../scripts/landing-i18n.mts';
+import { LANDING_CATALOGS, LANDING_LOCALES, OG_LOCALES, landingMessages, landingProblems, landingSource, landingSources, landingUrl, recordTranslated, renderLandingPage, staleTranslations, writeLandingPages } from '../../scripts/landing-i18n.mts';
 import { readPage } from './landing-page.mts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -74,6 +74,30 @@ test('new English copy fails until every language has it', () => {
   const reworded = swap(english, '<h3 data-i18n="faq.where.q">', '<p data-i18n="faq.new">Something new</p><h3 data-i18n="faq.where.q">');
   for (const { code } of LANDING_LOCALES) assert.throws(() => renderLandingPage(reworded, code), /faq\.new/, code);
   assert.throws(() => landingMessages(swap(english, '<h3 data-i18n="faq.where.q">', '<h3 data-i18n="faq.what.q">')), /two English texts/);
+});
+
+test('rewording English names the key and every language still made from the old words, until each is recorded', () => {
+  const codes = LANDING_LOCALES.map(({ code }) => code);
+  const fresh = recordTranslated(messages, {}, [...messages.keys()], codes);
+  assert.equal(staleTranslations(messages, fresh).size, 0);
+  assert.ok(Object.values(fresh).every((source) => typeof source === 'string'), 'one hash while the languages agree');
+  const reworded = new Map(messages).set('hero.title', { ...messages.get('hero.title')!, text: 'Other words' });
+  assert.deepEqual([...staleTranslations(reworded, fresh)], [['hero.title', codes]]);
+  const some = recordTranslated(reworded, fresh, ['hero.title'], ['es', 'ja']);
+  assert.deepEqual([...staleTranslations(reworded, some)], [['hero.title', codes.filter((code) => code !== 'es' && code !== 'ja')]]);
+  assert.deepEqual(recordTranslated(reworded, some, ['hero.title'], codes.filter((code) => code !== 'es' && code !== 'ja')), recordTranslated(reworded, fresh, ['hero.title'], codes));
+  assert.deepEqual(staleTranslations(new Map(messages).set('faq.new', messages.get('hero.title')!), fresh).get('faq.new'), codes, 'a new key is named until it is recorded');
+  assert.ok(Object.keys(landingSources()).length > 300, 'the record is in the repository');
+
+  // The deploy's command warns and still succeeds.
+  const site = mkdtempSync(path.join(tmpdir(), 'threebot-landing-'));
+  try {
+    writeFileSync(path.join(site, 'index.html'), swap(english, /(<[^>]* data-i18n="nav\.product"[^>]*>)[^<]+/, '$1Reworded'));
+    const run = spawnSync(process.execPath, [`${repo}scripts/landing-i18n.mts`, site], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, new RegExp(`^::warning [^\\n]*"nav\\.product" in ${codes.join(', ')} `, 'm'));
+  } finally { rmSync(site, { recursive: true, force: true }); }
+  assert.match(readFileSync(`${repo}.github/workflows/check.yml`, 'utf8'), /run: node scripts\/landing-i18n\.mts --check/);
 });
 
 test('a release changes its rows and versions without touching a translation, and the rows stay English', () => {
@@ -200,6 +224,13 @@ test('the language suggestion appears only on threebot.dev/, in the reader’s l
     assert.equal(bar.children[0].href, landingUrl(code));
   }
   assert.equal(offered('https://threebot.dev/', ['pt-PT'])[0].children[0].href, landingUrl('pt-BR'));
+  for (const tag of ['es-MX', 'es-419']) assert.equal(offered('https://threebot.dev/', [tag])[0].children[0].href, landingUrl('es'), tag);
+  for (const tag of ['zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN', 'zh-Hans-HK']) assert.equal(offered('https://threebot.dev/', [tag, 'zh', 'en'])[0]?.children[0].href, landingUrl('zh-CN'), tag);
+  for (const tag of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-TW', 'zh-hant-hk']) {
+    assert.deepEqual(offered('https://threebot.dev/', [tag]), [], `${tag} reads Traditional Chinese`);
+    assert.deepEqual(offered('https://threebot.dev/', [tag, 'zh', 'en-US', 'en']), [], `${tag}, with the plain zh browsers add`);
+    assert.equal(offered('https://threebot.dev/', [tag, 'zh', 'ja'])[0].children[0].href, landingUrl('ja'), `${tag} can still be offered another language`);
+  }
   const bars = offered('https://threebot.dev/', ['de-AT', 'de']);
   bars[0].children[1].click();
   assert.equal(bars.length, 0, 'it can be closed');
@@ -264,7 +295,8 @@ test('the deploy builds the languages last, from the finished English page, and 
     writeFileSync(path.join(site, 'index.html'), english);
     const run = spawnSync(process.execPath, [`${repo}scripts/landing-i18n.mts`, site], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
-    assert.doesNotMatch(run.stdout, /::warning/);
+    // Out-of-date translations only warn, here too: rewording the English page must not fail this test.
+    assert.doesNotMatch(run.stdout, /::warning title=Left in English/);
     for (const { code } of LANDING_LOCALES) assert.equal(readFileSync(path.join(site, code, 'index.html'), 'utf8'), readPage(`${code}/index.html`), code);
     assert.equal(readFileSync(path.join(site, 'index.html'), 'utf8'), english, 'the English page is left alone');
   } finally { rmSync(site, { recursive: true, force: true }); }
