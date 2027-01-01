@@ -4,7 +4,7 @@
 import type { EnvironmentPool } from "./environment-pool.mts";
 import type { T3HandoffOption, T3HandoffState } from "./t3-adapter.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
-import { commitBotState } from "./bot-git.mts";
+import { botSecretsExposed, commitBotState } from "./bot-git.mts";
 import { recordMovePlacement } from "./bot-placement.mts";
 
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -15,6 +15,7 @@ export function createHandoffService({
   saveBot,
   localEnvironmentId,
   commitLocalBot = commitBotState,
+  secretsExposed = botSecretsExposed,
   now = () => new Date().toISOString(),
 }: {
   pool: Pick<EnvironmentPool, "adapter">;
@@ -22,6 +23,7 @@ export function createHandoffService({
   saveBot: (slug: string, patch: BotPatch) => Promise<Bot>;
   localEnvironmentId: () => Promise<string | null | undefined>;
   commitLocalBot?: (dir: string, message?: string) => Promise<boolean>;
+  secretsExposed?: (dir: string) => Promise<boolean>;
   now?: () => string;
 }) {
   async function options(input: { environmentId?: string | null; threadId: string }): Promise<{ supported: boolean; options: T3HandoffOption[] }> {
@@ -54,8 +56,12 @@ export function createHandoffService({
     const isSourceLocal = sourceEnv === "local" || (Boolean(localId) && sourceEnv === localId);
 
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
-    if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
-      await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
+    if (bot && isSourceLocal && bot.workspaceRoot) {
+      // An adopted project's history is the owner's. Elsewhere a failed commit (a nested repo, signing) leaves it to T3.
+      if (!bot.adopted) await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
+      if (await secretsExposed(bot.workspaceRoot)) {
+        throw failure("Git includes files in this Bot's .bot/secrets/ folder, so moving it would copy them. Ignore that folder and stop tracking it, then try again.", 409);
+      }
     }
 
     const handoff = await pool.adapter(sourceEnv).threadHandoffStart({

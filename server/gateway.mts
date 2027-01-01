@@ -384,14 +384,18 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     // sync batch (including `main-bot.json` and `bot.json`) has settled, so mid-sync `reconcile()` never races.
     const isSharedSkill = rel.startsWith(".botapp/skills/");
     const skillSlug = rel.includes("/.bot/skills/") ? rel.split("/")[0] : null;
+    if (rel === "vault.enc") {
+      const { applied, restored } = await vault.applySynced(write);
+      if (applied || restored) void secretMasker?.refresh().catch(() => {});
+      if (restored) nodeSync.scheduleSync();
+      return applied;
+    }
     const applied = isSharedSkill
       ? await withFileLock(sharedSkillsLock(appDir), write)
       : skillSlug
         ? await withFileLock(skillsLock(path.join(cfg.botsRoot, skillSlug)), write)
         : await write();
-    if (!applied) return false;
-    if (rel === "vault.enc") { await vault.reload().catch(() => {}); void secretMasker?.refresh().catch(() => {}); }
-    return true;
+    return applied;
   },
   // Runs after node-sync has released its file lock and (for syncWithPeer) after the full pull batch has landed.
   // Uses `rosterBots()` (read-only load without mutating `reconcile()`) so individual `PUT /api/cluster/file`
@@ -437,12 +441,15 @@ if (!remoteOnly) void nodeSync.selfEnvironmentId().catch(() => {});
 
 const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
 const wrapVaultWrite = <Args extends unknown[], Result>(fn: (...args: Args) => Promise<Result>) =>
-  syncAfter(async (...args: Args) => { const result = await fn(...args); void secretMasker?.refresh().catch(() => {}); return result; });
+  syncAfter(async (...args: Args) => {
+    try { return await fn(...args); }
+    finally { await secretMasker?.refresh().catch(() => {}); } // Before the answer, even a failed one: whoever saved it may print it next.
+  });
 const vault = {
   ...vaultStore,
   create: wrapVaultWrite(vaultStore.create), update: wrapVaultWrite(vaultStore.update),
   remove: wrapVaultWrite(vaultStore.remove), importItems: wrapVaultWrite(vaultStore.importItems), saveLogin: wrapVaultWrite(vaultStore.saveLogin),
-  generateLogin: wrapVaultWrite(vaultStore.generateLogin), commitPull: wrapVaultWrite(vaultStore.commitPull),
+  generateLogin: wrapVaultWrite(vaultStore.generateLogin), saveGenerated: wrapVaultWrite(vaultStore.saveGenerated), commitPull: wrapVaultWrite(vaultStore.commitPull),
   setApple: syncAfter(vaultStore.setApple), clearApple: syncAfter(vaultStore.clearApple),
 };
 

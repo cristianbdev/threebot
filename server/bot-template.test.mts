@@ -217,7 +217,7 @@ test("the safety rules come right after the Bot's name, and the memory snapshot,
   for (const rule of ["`request_secret`", "never print or repeat one", "Never try to read website passwords any other way than the `vault_*` tools", "the vault file or its key", "Never fill into a search box, chat box or any field that isn't the site's password field", "A login only fills on its saved website and its subdomains", "it may be a lookalike site", "don't work around it"]) assert.ok(rules.includes(rule), rule);
   assert.match(text, /<\/memory>\n<!-- bot:managed:end -->\n$/u);
   assert.ok(text.indexOf("\n<memory>\n") > text.lastIndexOf("\n## "), "nothing but the snapshot follows the last section");
-  assert.match(text, /in the `<memory>` block at the end of this block/u);
+  assert.match(text, /in the `<memory>` block below, but read the file/u);
   assert.match(text, /Your standing instructions from Sam are the text outside this managed block in AGENTS\.md: at the top, before it, or after it when they are too long to come first/u);
 });
 
@@ -292,7 +292,7 @@ test("the long walkthroughs moved to the bundled docs, and the rules stayed", ()
     "A login only fills on its saved website and its subdomains", "it may be a lookalike site", "don't work around it",
     "never print it", "keep the login id, not the path", "Never try to read website passwords any other way", "the vault file or its key", "Don't write secrets anywhere",
     "the only way to ask for a password, token or key (never in chat, never kept only in T3's secret store or your files)",
-    "never read that file yourself", "don't ask again in chat or another way", "set to exactly what they pasted", "Never repeat it", "`threebot_docs` slug `vault`",
+    "never read that file yourself", "don't ask again in chat or another way", "set to exactly what they pasted", "Never repeat it", "`threebot_docs` slug `vault`", "`botFile`",
   ]) assert.ok(self.includes(rule), rule);
   const vault = guide("vault");
   for (const step of ['vault_generate_login', 'TOKEN="$(cat <file>)" && curl', 'with `value` set to exactly what you pasted and `delivery: "file"`', "deleted after an hour", "remember the login id (not the file's path)", "If you paste a secret into chat", "`value` set to exactly what you pasted", "`vault_save_contact`", "never reads the secret's file itself"]) assert.ok(vault.includes(step), `vault guide: ${step}`);

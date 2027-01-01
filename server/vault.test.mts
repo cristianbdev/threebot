@@ -396,6 +396,17 @@ test("vault_save_login moves a request_secret file into the Vault", async () => 
   }
 });
 
+test("a saved token or key may be longer than a note", async () => {
+  const t = await tempVault();
+  try {
+    const long = "k".repeat(12000);
+    const created = await t.vault.create({ type: "login", website: "key.example.com", password: long });
+    assert.equal((await t.vault.get(created.id, { reveal: true }))!.password, long);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("vault_secret_file hands out API tokens only", async () => {
   const t = await tempVault();
   try {

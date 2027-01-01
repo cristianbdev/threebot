@@ -134,6 +134,92 @@ export interface CollectVaultSecretsOptions {
   ignoreErrors?: boolean;
 }
 
+const SECRET_WORD = /^(?:pass\w*|\w*(?:passwd|password|pwd)|(?!bypass$|compass$)\w*pass|pw|\w*secrets?|\w*tokens?|\w*keys?|pins?|codes?|credentials?|auth|seeds?|\w*phrases?|mnemonic|salt)$/;
+const isSecretField = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z]+/).some((word) => SECRET_WORD.test(word));
+const PUBLIC_FIELD = /(?:ur[il]|_id|email|host|name|type|algorithm|created|modified|expires?|updated|date|time|_at)$/i;
+/** KEY_FILE, AUTH_PROVIDER, token_type, AUTH_USER: about a secret, not one. */
+const LABEL_FIELD = /(?:type|algorithm|provider|file|path|country|user(?:_?name)?|login|realm|domain|account|owner|email)$/i;
+/** claude-sonnet-4-5, ap-southeast-2: words and short numbers people write, unless the field is named like a secret. */
+const READABLE = /^(?:[a-z]+|\d{1,4})(?:[-._](?:[a-z]+\d{0,2}|\d{1,4}))+$/i;
+/** A web address or a time: in many texts, and secret in none. A secret inside an address counts on its own. */
+const PUBLIC_VALUE = /^(?:[a-z][a-z0-9+.-]*:\/\/\S*|\d{4}-\d\d-\d\d[T\d:.,+Z-]*|undefined)$/i;
+const mixed = (text: string) => /[0-9]/.test(text) && /[A-Za-z]/.test(text);
+
+/**
+ * A saved value and the parts of it that give it away alone. A key file (JSON, PEM, env) is rarely shown whole:
+ * a command prints one field or some of its lines. A field named like a secret counts from 8 characters, other
+ * lines from 12 or when they mix letters and digits, other fields only when they do both.
+ */
+export function secretForms(value: string): string[] {
+  return secretParts(value).forms;
+}
+
+/** `certain`: the forms a field or address says are the secret itself. Others may be a user, an id or a site the file names. */
+export function secretParts(value: string): { forms: string[]; certain: string[] } {
+  const forms = new Set<string>(), certain = new Set<string>();
+  const add = (part: string, min: number, sure = false) => {
+    if (part.length < min || PUBLIC_VALUE.test(part)) return;
+    forms.add(part);
+    if (sure) certain.add(part);
+  };
+  /** A password in an address (postgres://user:pass@host) and a long random part of its path (a webhook). */
+  const address = (text: string) => {
+    for (const [, rest] of text.matchAll(/:\/\/([^\s"'<>]+)/g)) {
+      const at = rest.split("/")[0].lastIndexOf("@");
+      const login = at < 0 ? "" : rest.slice(0, at);
+      if (login.includes(":")) add(login.slice(login.indexOf(":") + 1), 8, true);
+      for (const part of rest.slice(at + 1).split(/[/?#&=]/).slice(1)) if (mixed(part)) add(part, 16, true);
+    }
+  };
+  const field = (name: string, text: string) => {
+    address(text);
+    const about = isSecretField(name), secret = about && !LABEL_FIELD.test(name);
+    if (!about && PUBLIC_FIELD.test(name)) return;
+    // access_key_id and key_name are about a secret, but a login may well use them as its username.
+    const sure = secret && !PUBLIC_FIELD.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
+    for (const spelling of [text, escaped.get(text) ?? ""]) {
+      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || (mixed(line) && !READABLE.test(line))) add(line, secret ? 8 : 12, sure);
+    }
+  };
+  // JSON may spell a value with escapes, and either spelling can be printed.
+  const escaped = new Map<string, string>();
+  /** What sits in a field named like a secret is one, however deep: {"password":{"value":…}}, {"codes":[…]}. */
+  const walk = (name: string, node: unknown): void => {
+    if (typeof node === "string" || typeof node === "number") field(name, String(node));
+    else if (Array.isArray(node)) for (const item of node) walk(name, item);
+    else if (node && typeof node === "object") for (const [key, child] of Object.entries(node)) walk(isSecretField(name) ? `${name}_${key}` : key, child);
+  };
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+    if (json && typeof json === "object") {
+      for (const text of value.match(/"(?:[^"\\]|\\.)*"/g) ?? []) if (text.includes("\\")) escaped.set(JSON.parse(text), text.slice(1, -1));
+      walk("", json);
+    } else if (typeof json === "string") field("password", json);
+  } catch { /* not JSON */ }
+  if (!(json && typeof json === "object") && /[\r\n=:]|\s/.test(value)) {
+    for (const raw of value.split(/[\r\n]+/)) {
+      const line = raw.trim().replace(/^-\s+/, "");
+      // Comments, PEM headers and the name above a list aren't secret.
+      if (!line || /^(?:#|-----)/.test(line) || /^[\w. -]+:$/.test(line)) continue;
+      address(line);
+      // .netrc: machine example.com login sam password …
+      for (const [, word] of line.matchAll(/\b(?:password|passwd|token|secret)\s+(\S+)/gi)) add(word, 8, true);
+      const named = /^(?:export\s+)?["']?([\w.-]+)["']?\s*(=|:)(\s*)(.+)$/.exec(line);
+      // Base64 padding isn't a field, and neither is an address.
+      if (!named || /^=*$/.test(named[4]) || named[4].startsWith("//")) { add(line, mixed(line) ? 8 : 12); continue; }
+      const bare = (text: string) => text.replace(/^(["'])(.*)\1[,;]?$/, "$2").replace(/[,;]$/, "");
+      // "sam:password" and .pgpass's host:port:db:user:password are sign-ins, whatever the first part is called.
+      const signIn = named[2] === ":" && !named[3];
+      const name = signIn && !PUBLIC_FIELD.test(named[1]) ? "password" : named[1];
+      for (const text of [bare(named[4]), bare(named[4].replace(/\s+#.*$/, "")), ...(signIn ? [named[4].slice(named[4].lastIndexOf(":") + 1)] : [])]) field(name, text);
+    }
+  }
+  // A long file is known by its lines: whole, dozens of them would make each search slow.
+  if (!forms.size || value.length <= 1024) forms.add(value).add(value.trim());
+  return { forms: [...forms], certain: [...certain] };
+}
+
 /**
  * Collect saved login passwords and API tokens from the encrypted Vault.
  * Only values meeting the minimum length guard are returned.
@@ -152,7 +238,7 @@ export async function collectVaultSecrets(
       if (item.type !== "login" || item.hasPassword === false) continue;
       const revealed = await vault.get(item.id, { reveal: true });
       if (typeof revealed?.password === "string" && revealed.password.length >= minLength) {
-        values.push(revealed.password);
+        values.push(...secretForms(revealed.password));
       }
     }
     return normalizeKnownSecrets(values, { minLength, includeUrlEncoded: false });
@@ -277,7 +363,15 @@ export function createGatewaySecretMasker(options: GatewaySecretMaskerOptions = 
     maxStreamBuffer: options.maxStreamBuffer,
   });
 
-  async function refresh(): Promise<number> {
+  // One at a time: a slower refresh that read the Vault earlier would otherwise finish last and drop a newer secret.
+  let refreshing: Promise<unknown> = Promise.resolve();
+  function refresh(): Promise<number> {
+    const run = refreshing.then(collect);
+    refreshing = run.catch(() => {});
+    return run;
+  }
+
+  async function collect(): Promise<number> {
     const [vaultSecrets, fileSecrets] = await Promise.all([
       collectVaultSecrets(options.vault, { minLength }),
       collectTokenFileSecrets(tokenFileList, { minLength }),

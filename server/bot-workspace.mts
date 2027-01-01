@@ -46,7 +46,7 @@ import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { avatarImagePatch, decodeAvatarImage, storeAvatarImage, storeAvatarMedia } from "./avatar-images.mts";
 import { avatarAnimationPatch, decodeAvatarAnimation } from "./avatar-animation.mts";
 import { avatarPetdexPatch, decodePetdexSheet } from "./avatar-petdex.mts";
-import { ensureBotGitRepo } from "./bot-git.mts";
+import { botSecretsIgnored, ensureBotGitIgnore, ensureBotGitRepo } from "./bot-git.mts";
 import { BROWSER_MCP_PATH, clearBotMcpViaT3, probeT3McpSupport, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import {
   applyBotPolicy,
@@ -767,6 +767,7 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
     const adoption = bot.adopted ? (await readAdopted(botsRoot)).find((entry) => entry.slug === bot.slug) : undefined;
     if (bot.adopted && !adoption) return;
     const dir = bot.workspaceRoot;
+    const ignoreReady = Boolean(adoption) || await ensureBotGitIgnore(dir).then(() => true, () => false);
     // A repo whose exclude file can't be written keeps its Bot working, as before this line existed.
     if (adoption?.git) await hideTempFiles(adoption.git.exclude, bot.slug).catch(() => {});
     const executorReady = await writeMcpConfig(dir, bot.slug, adoption, bot.executorApproval, {
@@ -784,7 +785,8 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
       : null;
     const memory = snapshot ?? await readSnapshot({ botDir: bot.dataDir, sharedFile: path.join(botsRoot, ".botapp", "shared-memory.md") });
     const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
-    const block = renderAgentsMd({ bot, settings, botsRoot, executor, memory, instructions });
+    const botFile = ignoreReady && await botSecretsIgnored(dir);
+    const block = renderAgentsMd({ bot, settings, botsRoot, executor, memory, instructions, botFile });
     if (adoption) return writeAdoptedInstructions(adoption, bot, block, options?.activeWorktree);
     const file = path.join(dir, "AGENTS.md");
     if (!existsSync(file)) {
@@ -1111,7 +1113,7 @@ export function createBotWorkspace(deps: BotWorkspaceDeps) {
       readAdoptedInstructions(bot.dataDir),
       readAdopted(botsRoot).then((entries) => entries.find((entry) => entry.slug === bot.slug)),
     ]);
-    const block = renderAgentsMd({ bot, settings, botsRoot, executor, memory, instructions });
+    const block = renderAgentsMd({ bot, settings, botsRoot, executor, memory, instructions, botFile: await botSecretsIgnored(bot.workspaceRoot) });
     const files: Array<{ file: string; content: string }> = [];
     for (const name of [CLAUDE_FILE, CODEX_FILE]) {
       const entry = adoption?.files.find((file) => file.path === name);

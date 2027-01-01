@@ -58,6 +58,30 @@ When nothing saved fits, the Bot saves a new login. This is the only way it asks
 
 The Bot doesn't ask again. It calls `request_secret` with `value` set to exactly what you pasted and `delivery: "file"` (no card is shown), saves the file it returns with `vault_save_login` as in step 3, and suggests you change the secret if it was sensitive. It never repeats it in a reply.
 
+### Secrets a Bot generated itself
+
+Sometimes the Bot makes the secret: a new admin password for a service it set up, an API token it created, or a backup encryption key. It saves that without the value ever appearing in the conversation:
+
+1. The Bot writes the value straight into a new file in `.bot/secrets/` in its own folder, readable only by its owner, without printing it:
+
+   ```sh
+   (umask 077 && mkdir -p .bot/secrets && openssl rand -base64 24 > .bot/secrets/pbs-admin)
+   ```
+
+2. It calls `vault_save_login` with `botFile` set to that file (instead of `secretFile`), a website, a title such as "Backup encryption key", and `apiToken: true` only if Bots need to read the secret again.
+3. Threebot reads the file, saves it, reads it back from the Vault on disk, and only then deletes the file. If anything fails, the file stays where it is and the Bot is told.
+
+What to know:
+
+- **How many:** a Bot can have up to 100 secrets saved this way.
+- **Which files:** plain text up to 8 KB, at least 8 characters, directly in that folder: passwords, tokens, JSON or PEM keys. A one-line secret is saved without the line break at its end, and the Bot is told; a longer file is kept byte for byte. Links, files with a second name (hard links), files other users can read or own, and anything elsewhere are refused. Windows has no such file modes, so there the folder's own permissions protect the file.
+- **Binary keys** are refused, so none gets damaged. The Bot saves a base64 copy instead and says so in the hints; decode it with `base64 -d` when you need the key.
+- **Pending files stay out of Git.** Threebot adds `.bot/secrets/` to the ignore rules for new and existing Bot folders. If Git already tracks a file there, Threebot stops the handoff. Ignoring a file cannot erase earlier commits.
+- **Replacing a secret.** A Bot can replace only an entry it saved this way itself, by naming it, and only while nobody else has changed it. A secret card or import adds a second entry. If two machines save different new values, the Vault keeps both and marks one “(other version)”.
+- **Changes while offline.** If a Bot rotates a key while you edit the login elsewhere, sync keeps the new key and your settings, including any access you turned off. If you deleted the login before seeing the new key, the login stays deleted. You can find the new value under “(recovered key)” in **Settings › Vault**. Bots cannot read it or fill it into a website. A machine with an older Threebot doesn't record deletions, so a generated secret you delete there comes back: delete it on an updated one.
+- **Reading it yourself:** open the entry in **Settings › Vault** and show or copy it, line breaks included. **Export logins (CSV)** contains it too. Without `apiToken`, Bots can type a one-line secret into its website but can't read it, and a key file is only for you.
+- **Masking:** Threebot hides the value from then on in the places where it hides your other Vault secrets, such as notifications. For a key file, that includes its lines and the fields named like a secret. Keep your own copy of an encryption key somewhere outside this computer.
+
 ## Contact info
 
 Names, emails, phone numbers and addresses in the Vault are there for Bots to type into forms. When a Bot needs details that aren't saved, it asks in chat, then saves them with `vault_save_contact`.

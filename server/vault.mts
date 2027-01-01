@@ -8,7 +8,7 @@
 //
 // Never log or return passwords from here except through get(id, {reveal:true}), exportCsv() and exportApple().
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 
 const FORMAT = "bot-vault";
@@ -20,7 +20,11 @@ export const LOGIN_FIELDS = ["title", "website", "websites", "username", "passwo
 export const CONTACT_FIELDS = ["title", "label", "name", "email", "emails", "phone", "phones", "street", "apt", "city", "state", "zip", "country", "kind", "hints"];
 const CONTACT_KINDS = ["home", "work", "other"];
 const MAX_FIELD = 4000;
+/** Room for a token or key file: as much as vault_save_login reads. */
+const MAX_PASSWORD = 16 * 1024;
 const MAX_ITEMS = 10000;
+/** Secrets one Bot may save itself: masking looks for each of them, and a sync carries the whole file. */
+const MAX_GENERATED = 100;
 
 export type VaultItemType = "login" | "contact";
 /** A saved item as stored (decrypted). Records written by older versions may lack newer fields. */
@@ -41,6 +45,16 @@ export interface VaultItem {
   password?: string;
   hints?: string;
   botCanRead?: boolean;
+  /** A Bot generated this value, so this may be the only copy: only the Bot, or a new password typed in the app, replaces it. The value's own id. */
+  generated?: string;
+  /** Ids of the generated values this entry had before, so a sync can tell an old one from one it hasn't seen. */
+  replaced?: string[];
+  /** That Bot. Gone once anyone else changes the entry: then the Bot can't replace it either. */
+  savedBy?: string;
+  /** When the owner last turned Bot access on or off, so a later edit of something else elsewhere can't undo it. */
+  accessAt?: string;
+  /** A second copy a sync made of a value it couldn't keep in the login itself. */
+  spare?: boolean;
   // contact
   label?: string;
   name?: string;
@@ -72,7 +86,7 @@ export interface SourceSummary { id: "1password"; vaultId: string; vaultName: st
 interface AppleQueue { on: boolean; ids: string[] }
 export interface AppleWaiting { id: string; title: string; username: string; updatedAt: string; problem?: string }
 export type AppleTarget = string | { id: string; updatedAt?: string };
-interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown }
+interface VaultPayload { items?: unknown; updatedAt?: string; sources?: unknown; apple?: unknown; /** Ids of generated values deleted on purpose, so a sync doesn't bring them back. */ gone?: unknown }
 type RepeatedField = "website" | "email" | "phone";
 /** An item as the app list and Bots see it; logins also carry where they fill and whether a password is saved. */
 export interface RedactedItem extends VaultItem { domain?: string; hasPassword?: boolean }
@@ -138,6 +152,19 @@ export async function writeAtomic(file: string, text: string) {
     await fh.close();
   }
   await fs.rename(tmp, file);
+}
+
+/** Makes a finished write (a folder: the names in it) survive a power cut, where the system can do that. Throws when the disk fails. */
+async function flush(target: string) {
+  // Windows flushes only a file opened for writing, and no folder.
+  const handle = await fs.open(target, process.platform === "win32" ? "r+" : "r").catch(() => null);
+  try {
+    await handle?.sync();
+  } catch (error) {
+    if (["EIO", "ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 // ---------- sites ----------
@@ -254,9 +281,10 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   if (type !== "login" && type !== "contact") throw httpError(400, "type must be login or contact");
   const fields = type === "login" ? LOGIN_FIELDS : CONTACT_FIELDS;
   const out: VaultItem = existing ? { ...existing } : { id: randomUUID(), type, createdAt: new Date().toISOString() };
+  delete out.savedBy; // Only saveGenerated() sets it again.
   for (const f of fields) {
     if (!(f in input) || f in REPEATED || (Object.values(REPEATED) as readonly string[]).includes(f)) continue;
-    if (f === "password") out.password = clean(input.password);
+    if (f === "password") out.password = clean(input.password, MAX_PASSWORD);
     else if (f === "botCanRead") out.botCanRead = input.botCanRead === true;
     else if (f === "kind") out.kind = CONTACT_KINDS.includes(input.kind) ? input.kind : "other";
     else out[f] = clean(input[f]).trim();
@@ -275,11 +303,16 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
     out.kind ??= "home";
     if (!out.title) out.title = out.label || out.name || out.email || "Contact info";
   }
+  if (existing?.generated && out.password !== existing.password) {
+    out.replaced = [...(existing.replaced ?? []), existing.generated].slice(-100);
+    delete out.generated;
+  }
   const nowIso = new Date().toISOString();
   const prevMs = existing?.updatedAt ? Date.parse(existing.updatedAt) : Number.NaN;
   out.updatedAt = Number.isFinite(prevMs) && nowIso <= existing!.updatedAt!
     ? new Date(prevMs + 1).toISOString()
     : nowIso;
+  if ((existing?.generated || existing?.replaced?.length) && Boolean(out.botCanRead) !== Boolean(existing.botCanRead)) out.accessAt = out.updatedAt;
   return out;
 }
 
@@ -307,7 +340,7 @@ function generatePassword(length: unknown = 20, symbols: unknown = "!@#$%*-_?"):
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, source: _source, ...rest } = item;
+  const { password, source: _source, savedBy: _savedBy, generated: _generated, replaced: _replaced, accessAt: _accessAt, spare: _spare, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -372,7 +405,7 @@ function readSources(raw: unknown): VaultSourceState {
  * What a mutation hands back: the next item list, the sources to store beside it, and the caller's
  * result. Sources are only published once the write lands, so memory never runs ahead of the file.
  */
-type Mutation<T> = { next: VaultItem[]; nextSources?: VaultSourceState; nextApple?: AppleQueue; /** A login that didn't exist before, to queue for Apple Passwords. */ created?: VaultItem; result: T };
+type Mutation<T> = { next: VaultItem[]; nextSources?: VaultSourceState; nextApple?: AppleQueue; nextGone?: string[]; /** A login that didn't exist before, to queue for Apple Passwords. */ created?: VaultItem; result: T };
 
 function readApple(raw: unknown): AppleQueue {
   const apple = raw as Partial<AppleQueue> | null | undefined;
@@ -407,7 +440,7 @@ function appleProblem(item: VaultItem): string | undefined {
 /**
  * Which saved login an imported one updates: the upstream item it came from first, then site and
  * username. A blank username on a shared host is how two API credentials look, so only a matching
- * title joins those.
+ * title joins those. A secret a Bot generated may exist nowhere else, so nothing imported replaces it.
  */
 function matchLogin(all: VaultItem[], item: VaultItem): number {
   if (item.source) {
@@ -415,7 +448,7 @@ function matchLogin(all: VaultItem[], item: VaultItem): number {
     if (bySource !== -1) return bySource;
   }
   const domain = siteDomain(item.website);
-  const sameSite = (x: VaultItem) => x.type === "login" && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
+  const sameSite = (x: VaultItem) => x.type === "login" && (!x.generated || x.password === item.password) && (domain ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain) : !siteDomain(x.website));
   const username = item.username ?? "";
   if (!username) return all.findIndex((x) => sameSite(x) && (x.username ?? "") === "" && x.title === item.title);
   return all.findIndex((x) => sameSite(x) && (x.username ?? "") === username);
@@ -464,6 +497,122 @@ function importInto(all: VaultItem[], list: unknown[], replacePasswords: boolean
   return { added, updated, skipped };
 }
 
+type Synced = { items: VaultItem[]; gone: string[] };
+
+// Only the key changes in an offline rotation. A Bot cannot undo the owner's edits, even
+// if its machine has a later clock. In particular, never put back savedBy or botCanRead.
+function withRotatedKey(owner: VaultItem, rotation: VaultItem): VaultItem {
+  return { ...owner, password: rotation.password, generated: rotation.generated, replaced: rotation.replaced };
+}
+
+/** Of two machines' versions of an entry, the one with the owner's latest settings: never what a Bot saved last, then the later edit. */
+function ownerLatest(kept: VaultItem, other: VaultItem): VaultItem {
+  if (Boolean(kept.savedBy) !== Boolean(other.savedBy)) return kept.savedBy ? other : kept;
+  return !kept.savedBy && (other.updatedAt ?? "") > (kept.updatedAt ?? "") ? other : kept;
+}
+
+/**
+ * Another machine's vault wins a sync, but a generated value it neither replaced nor deleted is put back: the
+ * file it came from is gone. Dates can't tell (a hint edited there is newer than a key rotated here), so values
+ * have ids. When both machines changed the same entry, both values stay.
+ */
+function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean } {
+  const gone = [...new Set([...theirs.gone, ...ours.gone])];
+  const deleted = new Set(gone);
+  // Removing a spare copy removes that value's other copies, whose ids differ, but not the login that uses it.
+  const isDeleted = (x: VaultItem) => x.generated
+    ? deleted.has(x.generated) && (x.spare === true || deleted.has(`login:${x.id}`))
+    : deleted.has(`login:${x.id}`);
+  // An owner deleted the login without seeing a key generated offline. Preserve its only
+  // copy separately, with no site to fill, no Bot access and no permission to rotate it.
+  function privateCopy(item: VaultItem, label: string): VaultItem {
+    return {
+      id: randomUUID(), type: "login", title: `${item.title} (${label})`,
+      generated: item.generated, password: item.password, botCanRead: false, spare: true,
+    };
+  }
+  function recover(item: VaultItem): VaultItem {
+    if (!item.generated || !deleted.has(`login:${item.id}`)) return item;
+    return privateCopy(item, "recovered key");
+  }
+  const items = theirs.items.filter((x) => !isDeleted(x)).map(recover);
+  let changed = gone.length !== theirs.gone.length || items.length !== theirs.items.length || items.some((x, i) => x !== theirs.items[i]);
+  // Resolve the original login before comparing the extra copies. A private copy has a
+  // different id and must never displace a login or hide an edit to its permissions.
+  const conflicts: VaultItem[] = [];
+  for (const local of ours.items) {
+    if (isDeleted(local) || !(local.generated || local.replaced?.length)) continue;
+    const item = recover(local);
+    const value = item.generated;
+    const i = items.findIndex((x) => x.id === item.id);
+    const there = items[i];
+    /** Keeps this version's value, with the owner's latest settings: an older copy must not turn Bot access back on. */
+    const settle = (kept: VaultItem) => {
+      const other = kept === item ? there : item;
+      const owner = ownerLatest(kept, other);
+      let next = owner === kept ? kept : withRotatedKey(owner, kept);
+      const access = (other.accessAt ?? "") > (kept.accessAt ?? "") ? other : kept;
+      if (access.accessAt && next.accessAt !== access.accessAt) next = { ...next, botCanRead: access.botCanRead, accessAt: access.accessAt };
+      if (next === there) return;
+      items[i] = next;
+      changed = true;
+    };
+    if (!value) {
+      // Typing a password ends Bot ownership. The owner may have done that while a
+      // different machine was rotating the original key, in either sync direction.
+      if (!there) {
+        items.push(item);
+        changed = true;
+      } else {
+        if (there.generated && !item.replaced?.includes(there.generated)) conflicts.push(there);
+        settle(there.generated ? item : ownerLatest(there, item));
+      }
+      continue;
+    }
+    if (!there) {
+      if (items.some((x) => x.replaced?.includes(value) || (x.generated === value && x.password === item.password))) continue;
+      items.push(item);
+      changed = true;
+      continue;
+    }
+    if (there.replaced?.includes(value) || (there.generated === value && there.password === item.password)) {
+      settle(there);
+      continue;
+    }
+    if (there.generated && item.replaced?.includes(there.generated)) {
+      settle(item);
+    } else if (there.generated !== value) {
+      // Sibling rotations, or an owner-typed password against a rotation. Keep the
+      // owner's login in place. A second key must not restore revoked Bot access.
+      // Pick the same login on both machines when both rotations came from Bots.
+      if (there.savedBy && there.generated && (!item.savedBy || value > there.generated)) {
+        settle(item);
+        conflicts.push(there);
+      } else {
+        settle(there);
+        conflicts.push(item);
+      }
+    } else {
+      // A machine with an older Threebot changes the value but not its id. Only the owner could type it there.
+      const { generated: _old, savedBy: _by, ...older } = there;
+      settle(older);
+      conflicts.push(item);
+    }
+    const duplicate = items.findIndex((x) => x.id !== item.id && x.generated && x.generated === items[i].generated && x.password === items[i].password);
+    if (duplicate !== -1) {
+      items.splice(duplicate, 1);
+      changed = true;
+    }
+  }
+  for (const extra of conflicts) {
+    if (deleted.has(extra.generated!) || items.some((x) => x.generated === extra.generated && x.password === extra.password)) continue;
+    items.push(privateCopy(extra, "other version"));
+    changed = true;
+  }
+  return { items, gone, changed };
+}
+const readGone = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
+
 export type Vault = ReturnType<typeof createVault>;
 export function createVault({ file, keyFile }: { file: string; keyFile: string }) {
   let key: Buffer | null = null;
@@ -473,7 +622,16 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   let apple: AppleQueue = readApple(null);
   // Bumped whenever the saved source changes, so a pull in flight knows a disconnect beat it home.
   let sourceRevision = 0;
+  let gone: string[] = [];
   let queue: Promise<unknown> = Promise.resolve();
+  // One read of the file at a time, and none that began before a reload counts: a slow one would bring back an old list.
+  let loading: Promise<void> | null = null;
+  let epoch = 0;
+  // Our vault file from just before a sync replaces it, until its generated entries are in the new one. Survives a crash.
+  const beforeSync = `${file}.before-sync`;
+  let restored = false;
+  /** beforeSync is there but can't be read (another key, a disk hiccup): never deleted or overwritten. */
+  let stuck = false;
 
   function summaryOf(state: VaultSourceState): SourceSummary | null {
     const source = state.onepassword;
@@ -482,7 +640,20 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   const summary = () => summaryOf(sources);
 
   async function load(): Promise<VaultItem[]> {
-    if (items) return items;
+    while (!items) {
+      const mine = (loading ??= read(epoch));
+      try { await mine; } finally { if (loading === mine) loading = null; }
+    }
+    return items;
+  }
+
+  function forget() {
+    items = null; sources = {}; apple = readApple(null); gone = []; key = null; restored = false; stuck = false;
+    loading = null;
+    epoch++;
+  }
+
+  async function read(at: number): Promise<void> {
     let raw: string | null = null;
     try {
       raw = await fs.readFile(file, "utf8");
@@ -490,12 +661,15 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     // A new key is only made for a new vault; an existing vault without its key stays locked.
-    key ??= await loadOrCreateKey(keyFile, { create: raw === null });
+    const opened = key ?? await loadOrCreateKey(keyFile, { create: raw === null });
     if (raw === null) {
+      if (epoch !== at) return;
+      key = opened;
       items = [];
       sources = {};
       apple = readApple(null);
-      return items;
+      gone = [];
+      return;
     }
     let envelope;
     try {
@@ -503,32 +677,45 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     } catch {
       throw httpError(500, "The vault file is damaged.");
     }
-    const payload = decrypt(key, envelope);
-    items = Array.isArray(payload.items) ? payload.items : [];
+    const payload = decrypt(opened, envelope);
+    const saved: VaultItem[] = Array.isArray(payload.items) ? payload.items : [];
+    let ours: VaultPayload | null = null, unreadable = false;
+    try { ours = decrypt(opened, JSON.parse(await fs.readFile(beforeSync, "utf8"))); }
+    catch (error) { unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+    const theirs = { items: saved, gone: readGone(payload.gone) };
+    const kept = Array.isArray(ours?.items) ? mergeSynced(theirs, { items: ours.items, gone: readGone(ours.gone) }) : { ...theirs, changed: false };
+    if (epoch !== at) return;
+    key = opened;
+    items = kept.items;
+    restored = kept.changed;
+    stuck = unreadable;
     sources = readSources(payload.sources);
     apple = readApple(payload.apple);
-    return items;
+    gone = kept.gone;
   }
 
-  async function save(next: VaultItem[], nextSources: VaultSourceState, nextApple: AppleQueue) {
+  async function save(next: VaultItem[], nextSources: VaultSourceState, nextApple: AppleQueue, nextGone = gone) {
     // load() always runs first (in mutate), so the key is set.
-    const envelope = encrypt(key!, { items: next, ...(nextSources.onepassword ? { sources: nextSources } : {}), ...(nextApple.on || nextApple.ids.length ? { apple: nextApple } : {}), updatedAt: new Date().toISOString() });
+    const envelope = encrypt(key!, { items: next, ...(nextSources.onepassword ? { sources: nextSources } : {}), ...(nextApple.on || nextApple.ids.length ? { apple: nextApple } : {}), ...(nextGone.length ? { gone: nextGone } : {}), updatedAt: new Date().toISOString() });
     await writeAtomic(file, JSON.stringify(envelope) + "\n");
     // Published only after the file is written: a failed write leaves both as they were.
     items = next;
     if (nextSources !== sources) sourceRevision++;
     sources = nextSources;
     apple = nextApple;
+    gone = nextGone;
+    if (restored) await fs.rm(beforeSync, { force: true }).catch(() => {});
+    restored = false;
   }
 
   /** Runs fn(items) → next items under a lock and persists the result. */
-  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T>): Promise<T> {
+  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T> | Promise<Mutation<T>>): Promise<T> {
     const run = queue.then(async () => {
       const current = await load();
-      const { next, nextSources, nextApple = apple, created, result } = await fn(current.slice());
+      const { next, nextSources, nextApple = apple, nextGone, created, result } = await fn(current.slice());
       if (next.length > MAX_ITEMS) throw httpError(400, `The vault holds at most ${MAX_ITEMS} items.`);
       const queued = created?.type === "login" && nextApple.on ? { ...nextApple, ids: [...nextApple.ids, created.id] } : nextApple;
-      await save(next, nextSources ?? sources, queued);
+      await save(next, nextSources ?? sources, queued, nextGone);
       return result;
     });
     queue = run.catch(() => {});
@@ -597,18 +784,21 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         const next = all.filter((x) => x.id !== id);
         if (next.length === all.length) throw httpError(404, "Not found");
         const nextApple = apple.ids.includes(id) ? { ...apple, ids: apple.ids.filter((queued) => queued !== id) } : apple;
-        return { next, nextApple, result: { ok: true } };
+        const removed = all.find((x) => x.id === id);
+        const nextGone = [...new Set([...gone, ...(removed?.replaced ?? []), ...(removed?.generated ? [removed.generated] : []),
+          ...(removed?.generated || removed?.replaced?.length ? [`login:${id}`] : [])])];
+        return { next, nextApple, nextGone, result: { ok: true } };
       });
     },
     /**
      * Saves a login a Bot collected with T3's secure card. A login with the same domain and username
-     * is updated instead of duplicated.
+     * is updated instead of duplicated, except a secret a Bot generated (see saveGenerated).
      */
     saveLogin(input?: VaultInput | null) {
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
-        const i = all.findIndex((x) => x.type === "login" && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
+        const i = all.findIndex((x) => x.type === "login" && !x.generated && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
         if (i === -1) return { next: [...all, item], created: item, result: { item: redact(item), updated: false } };
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
@@ -616,6 +806,54 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
         all[i] = normalize(patch, all[i]);
         return { next: all, result: { item: redact(all[i]), updated: true } };
       });
+    },
+    /**
+     * Saves a secret a Bot generated itself. The owner saw no card, so this never replaces an entry the
+     * owner made or another Bot saved: `savedBy` can only replace its own, and only by naming it, because
+     * the old value may be the one copy of a key. Resolves once the vault file on disk gives the value back.
+     */
+    async saveGenerated(input: VaultInput, { savedBy, replaceId }: { savedBy: string; replaceId?: string }) {
+      const result = await mutate(async (all) => {
+        // Before anything changes: a vault whose key is only left in memory can't be opened again.
+        if (!(await loadOrCreateKey(keyFile, { create: false })).equals(key!)) throw httpError(500, "The vault key on disk isn't the one in use.");
+        const item = normalize({ ...input, type: "login" });
+        if (!item.password || item.password !== input.password) throw httpError(400, "That secret is empty or too long to save.");
+        const domain = siteDomain(item.website);
+        const user = (item.username ?? "").toLowerCase();
+        const sameAccount = (x: VaultItem) => x.type === "login" && (x.username ?? "").toLowerCase() === user && repeatedValues(x, "website").some((site) => siteDomain(site) === domain);
+        const own = (x: VaultItem) => x.savedBy === savedBy;
+        let i: number;
+        if (replaceId) {
+          i = all.findIndex((x) => x.id === replaceId && own(x));
+          if (i === -1) throw httpError(403, "You can only replace an entry you saved with botFile that nobody changed since. Ask the user to change or remove this one in Settings › Vault.");
+          if (!sameAccount(all[i])) throw httpError(409, "That entry is for another site or username. Pass its own, or save a new entry.");
+        } else {
+          const sameTitle = (x: VaultItem) => (x.title ?? "").toLowerCase() === (item.title ?? "").toLowerCase();
+          // The same save again, after a lost answer or a file that couldn't be deleted.
+          i = all.findIndex((x) => own(x) && sameAccount(x) && sameTitle(x) && x.password === item.password);
+          if (i === -1) {
+            const taken = all.find((x) => sameAccount(x) && (sameTitle(x) || (user && !own(x))));
+            if (taken && own(taken)) throw httpError(409, `You already saved an entry with this site, username and title. To replace its value for good, pass replaceLoginId "${taken.id}". For a different secret, use another title.`);
+            if (taken?.generated) throw httpError(409, "The Vault already has a secret a Bot generated for this site and username, which this conversation can't replace, and it may be the only copy. Save yours as a new entry: leave the username out and use another title. Then tell the user there are two.");
+            if (taken) throw httpError(409, "The Vault already has an entry for this site and username that isn't yours to replace. Ask the user to remove it in Settings › Vault, then save again. For a different secret (a key, say), leave the username out and use another title.");
+          }
+        }
+        const updated = i !== -1;
+        // A replacement changes the value, and the hints and apiToken it gives; the rest stays.
+        const saved = updated ? normalize({ password: item.password, ...("hints" in input ? { hints: input.hints } : {}), ...("botCanRead" in input ? { botCanRead: input.botCanRead } : {}) }, all[i]) : item;
+        saved.savedBy = savedBy;
+        delete saved.accessAt; // Only the owner's own switch counts.
+        saved.generated ??= randomUUID();
+        if (updated) all[i] = saved;
+        else if (all.filter(own).length >= MAX_GENERATED) throw httpError(409, `You already have ${MAX_GENERATED} secrets saved this way. Replace one you no longer need, or ask the user to remove some in Settings › Vault.`);
+        else all.push(saved);
+        return { next: all, ...(updated ? {} : { created: saved }), result: { item: redact(saved), updated } };
+      });
+      // The Bot's copy is deleted next, so trust only the files: with the key as it is on disk, not the one in memory.
+      const stored = decrypt(await loadOrCreateKey(keyFile, { create: false }), JSON.parse(await fs.readFile(file, "utf8")));
+      if (!Array.isArray(stored.items) || (stored.items as VaultItem[]).find((x) => x.id === result.item.id)?.password !== input.password) throw httpError(500, "The vault file doesn't hold the secret.");
+      for (const saved of [keyFile, path.dirname(keyFile), path.dirname(file)]) await flush(saved);
+      return result;
     },
     /**
      * Adds imported items. A login with the same domain and username as a saved one updates it
@@ -739,7 +977,47 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     },
     /** Drop cached vault items, sources & key so a synced vault.enc / .vault-key takes effect without restart. */
     reload() {
-      const run = queue.then(async () => { items = null; sources = {}; apple = readApple(null); sourceRevision++; key = null; });
+      const run = queue.then(async () => { forget(); sourceRevision++; });
+      queue = run.catch(() => {});
+      return run;
+    },
+    /**
+     * Lets a sync replace vault.enc with another machine's. The whole file wins, so an entry that machine
+     * hasn't seen would go; a generated secret is put back, since its file is already deleted. `restored`: sync again.
+     */
+    applySynced(write: () => Promise<boolean>): Promise<{ applied: boolean; restored: boolean }> {
+      const run = queue.then(async () => {
+        const ours = await load().catch(() => null);
+        // Dated just after the file it completes, however the clocks run: "now" would also beat what the other
+        // machine saved while that file was on its way, a login of the owner's perhaps.
+        const complete = async (all: VaultItem[]) => {
+          const arrived = (await fs.stat(file)).mtimeMs;
+          await save(all, sources, apple);
+          await fs.utimes(file, new Date(), (Math.floor(arrived) + 1.5) / 1000);
+        };
+        // An interrupted sync left entries only in memory and in beforeSync, which is about to be written again.
+        let kept = Boolean(ours && restored);
+        if (ours && restored) await complete(ours);
+        const guarded = Boolean(ours && (gone.length || ours.some((x) => x.generated || x.replaced?.length)));
+        if (stuck) {
+          await fs.rename(beforeSync, `${beforeSync}.${randomBytes(4).toString("hex")}`);
+          stuck = false; // Set aside for good: what is there from now on is ours.
+        }
+        if (guarded) await fs.copyFile(file, beforeSync);
+        // Our vault can't be opened right now: keep it as it is, unless an earlier one is waiting there.
+        else if (!ours) await fs.copyFile(file, beforeSync, constants.COPYFILE_EXCL).catch((error) => { if (!["EEXIST", "ENOENT"].includes(error.code)) throw error; });
+        if (guarded || !ours) for (const target of [beforeSync, path.dirname(file)]) await flush(target);
+        let applied = false, failure: unknown;
+        try { applied = await write(); } catch (error) { failure = error ?? new Error("The sync failed."); }
+        if (applied || failure) { forget(); sourceRevision++; }
+        const now = await load().catch(() => null);
+        if (now && restored) {
+          await complete(now);
+          kept = true;
+        } else if (now && !stuck && (guarded || !ours)) await fs.rm(beforeSync, { force: true });
+        if (failure) throw failure;
+        return { applied, restored: kept };
+      });
       queue = run.catch(() => {});
       return run;
     },

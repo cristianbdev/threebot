@@ -11,6 +11,32 @@ const sampleBot: Bot = {
   adopted: false, environmentId: "local", dataDir: "/tmp/bots/scout",
 };
 
+test("a Bot moves only when its Git holds no secret files, whether or not it could be committed", async () => {
+  const start = async (bot: Partial<Bot>, { exposed = false, commitFails = false, from = "env-nas" } = {}) => {
+    const calls: string[] = [];
+    await createHandoffService({
+      pool: { adapter: () => ({ threadHandoffStart: async () => { calls.push("start"); return { state: "moving" }; } }) as any },
+      getBot: async () => ({ ...sampleBot, ...bot }),
+      saveBot: async () => assert.fail("placement must not change"),
+      localEnvironmentId: async () => "env-nas",
+      commitLocalBot: async () => { calls.push("commit"); if (commitFails) throw new Error("sensitive path"); return true; },
+      secretsExposed: async (dir) => { assert.equal(dir, sampleBot.workspaceRoot); return exposed; },
+    }).start({ sourceEnvironmentId: from, threadId: "side-thread", targetEnvironmentId: "env-m5", botSlug: "scout" })
+      .catch((error: Error & { status?: number }) => { assert.equal(error.status, 409); assert.match(error.message, /\.bot\/secrets/); assert.ok(!error.message.includes("sensitive")); calls.push("refused"); });
+    return calls;
+  };
+  assert.deepEqual(await start({}), ["commit", "start"]);
+  assert.deepEqual(await start({}, { exposed: true }), ["commit", "refused"]);
+  assert.deepEqual(await start({}, { exposed: true, commitFails: true }), ["commit", "refused"]);
+  // A nested repo with edits or a signing key that isn't there: T3 decides, as before.
+  assert.deepEqual(await start({}, { commitFails: true }), ["commit", "start"]);
+  // An adopted project's history is the owner's: checked, never committed.
+  assert.deepEqual(await start({ adopted: true }), ["start"]);
+  assert.deepEqual(await start({ adopted: true }, { exposed: true }), ["refused"]);
+  // Its files are on that other machine, not here.
+  assert.deepEqual(await start({ adopted: true }, { exposed: true, from: "env-elsewhere" }), ["start"]);
+});
+
 test("handoff commits local Bot workspace, invokes T3 threadHandoff.start, and records new placement", async () => {
   const calls: Array<{ env: string | null | undefined; op: string; arg: unknown }> = [];
   let committed = false;
