@@ -251,7 +251,9 @@ export function recordTranslated(messages: ReadonlyMap<string, Message>, sources
 
 /** GitHub shows these on the run. They never fail it: fixing English copy doesn't wait for seven languages. */
 function warnStale(messages: ReadonlyMap<string, Message>): void {
-  for (const [key, locales] of staleTranslations(messages, landingSources())) {
+  let sources: LandingSources;
+  try { sources = landingSources(); } catch (error) { console.log(`::warning title=Translation record unreadable::${String(error).replace(/\s+/g, " ")}`); return; }
+  for (const [key, locales] of staleTranslations(messages, sources)) {
     console.log(`::warning title=Translation may be out of date::"${key}" in ${locales.join(", ")} was not made from the current English. Update it in shared/i18n/landing/, then run: node scripts/landing-i18n.mts --translated ${key}`);
   }
 }
