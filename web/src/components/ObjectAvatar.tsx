@@ -8,7 +8,9 @@ import { sleepInkPair } from "../../../shared/avatar-color.mts";
 import { applyLegacySleepyEyes, isLegacyDefinition, isolateMaterialSubrect, legacyObjectMood, objectColors, objectLook, resolvedObjectColor } from "../lib/objectAvatars";
 import { useApp } from "../store";
 import { avatarMaterial, type AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import { ballMaterial } from "../lib/ballMaterial";
 import { nightMaterial } from "../lib/nightMaterial";
+import { shapeDefinition } from "../lib/shapeObjects";
 import { useReducedMotion } from "./PetdexAvatar";
 import "./object-avatar.css";
 
@@ -40,8 +42,9 @@ function cachedMaterial(key: string, load: () => Promise<CanvasMaterial>): Promi
 const baseMaterial = (name: Finish) => cachedMaterial(name, () => (name === "fluffy"
   ? import("open-bot-avatar/materials/fluffy").then(({ fluffy }) => fluffy)
   : import("open-bot-avatar/materials/glass").then(({ glass }) => glass)).then(isolateMaterialSubrect));
-/** The finish, or for Threebot's own avatar the finish with its night sky in `night`'s colour. */
-const loadMaterial = (name: Finish, night?: string) => night ? cachedMaterial(`${name}:${night}`, () => baseMaterial(name).then((base) => nightMaterial(base, night))) : baseMaterial(name);
+/** The finish, as a ball for the round avatars, and with its night sky in `night`'s colour for Threebot's own. */
+const loadMaterial = (name: Finish, round: boolean, night?: string) => night ? cachedMaterial(`${name}:${night}`, () => baseMaterial(name).then((base) => nightMaterial(base, night)))
+  : round ? cachedMaterial(`${name}-ball`, () => baseMaterial(name).then(ballMaterial)) : baseMaterial(name);
 
 // Drawing an avatar is slow on a phone, so list-size ones take turns once the list is on screen.
 let turns = Promise.resolve();
@@ -52,18 +55,18 @@ export function ObjectAvatar({ definition, color, size, state, material, night =
   const avatar = useRef<{ refresh: () => void; destroy: () => void } | null>(null);
   const legacy = isLegacyDefinition(definition);
   const requested = legacy ? "flat" : avatarMaterial(material);
-  const fill = botColor(color), sky = night ? nightFill(fill) : undefined;
+  const fill = botColor(color), sky = night ? nightFill(fill) : undefined, round = definition === shapeDefinition("ball");
   const hasStandIn = !!standIn;
-  const [loaded, setLoaded] = useState<{ name: Finish; renderer: CanvasMaterial } | null>(null);
+  const [loaded, setLoaded] = useState<{ name: Finish; round: boolean; renderer: CanvasMaterial } | null>(null);
   useEffect(() => {
     if (requested === "flat" || (hasStandIn && !drawsMaterials())) return;
     let current = true;
-    void loadMaterial(requested, sky).then((renderer) => {
-      if (current) setLoaded({ name: requested, renderer });
+    void loadMaterial(requested, round, sky).then((renderer) => {
+      if (current) setLoaded({ name: requested, round, renderer });
     }).catch(() => { /* Keep the flat avatar if the optional chunk could not load. */ });
     return () => { current = false; };
-  }, [requested, sky, hasStandIn]);
-  const finish = loaded?.name === requested ? loaded.renderer : "flat";
+  }, [requested, round, sky, hasStandIn]);
+  const finish = loaded?.name === requested && loaded.round === round ? loaded.renderer : "flat";
   const reduced = useReducedMotion();
   const animate = !still && !reduced;
   const live = !still && size >= LIVE_FROM;
