@@ -137,7 +137,7 @@ test('each page says its language to browsers, search engines and link previews,
 
 test('each page is the English page with other words: same elements, links, commands and structured data', () => {
   // Tags without the attributes that hold words, and without the ones that name the page's own language.
-  const shape = (html: string) => [...html.slice(html.indexOf('<body')).replace(/<script\b[\s\S]*?<\/script>/g, '').matchAll(/<\/?[a-zA-Z][^\s>]*(?:[^<>"']|"[^"]*"|'[^']*')*>/g)]
+  const shape = (html: string) => [...html.slice(html.indexOf('<body')).split(/<script\b[\s\S]*?<\/script[^>]*>/i).join('').matchAll(/<\/?[a-zA-Z][^\s>]*(?:[^<>"']|"[^"]*"|'[^']*')*>/g)]
     .map(([tag]) => tag.replace(/ (?:alt|aria-label|title|placeholder)="[^"]*"/g, '').replace(' aria-current="page"', '')).sort();
   const graph = (html: string) => JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1])['@graph'];
   const page = readPage('index.html');
@@ -225,7 +225,7 @@ test('all the copy on the page can be translated: anything left unmarked is a na
   const written = /^(?:EN|Threebot [\d.]+|(?:Claude )?(?:Opus|Sonnet|Haiku|Fable) [\d.]+(?: · Medium)?)$/;
   const left = new Set<string>();
   const open: boolean[] = [];
-  const body = english.slice(english.indexOf('<body')).replace(/<script\b[\s\S]*?<\/script>|<svg\b[\s\S]*?<\/svg>|<!--[\s\S]*?-->/g, '');
+  const body = english.slice(english.indexOf('<body')).split(/<script\b[\s\S]*?<\/script[^>]*>|<svg\b[\s\S]*?<\/svg>|<!--[\s\S]*?-->/i).join('');
   for (const [, text, slash, tag, attributes = '', selfClosed] of body.matchAll(/([^<]*)<(\/?)([a-zA-Z][\w-]*)((?:[^<>"'/]|"[^"]*"|'[^']*'|\/(?!>))*)(\/?)>/g)) {
     const words = text.replace(/&[a-z]+;/g, ' ').trim();
     if (/[a-z]{2}/i.test(words) && !open.some(Boolean)) left.add(words);

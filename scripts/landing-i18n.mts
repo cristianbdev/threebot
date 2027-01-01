@@ -201,8 +201,8 @@ export function landingProblems(locale: NonEnglishLocaleCode, catalog: LandingCa
       else if (open.pop() !== tag.replace("/", "")) { say("has tags that cross"); break; }
     }
     // The page's tr() swaps a plain {name} and nothing else: no spaces inside, none of the app's plurals.
-    if (sorted(english, PLACEHOLDER) !== sorted(text, PLACEHOLDER) || /[{}]/.test(text.replace(PLACEHOLDER, ""))) say("needs its placeholders written exactly as in English");
-    if (/[<>]/.test(text.replace(TEMPLATE_TAG, "")) || /&(?:#\d+|[a-z]+);/i.test(text)) say("has raw HTML; write plain text with the English page's tag names");
+    if (sorted(english, PLACEHOLDER) !== sorted(text, PLACEHOLDER) || text.split(PLACEHOLDER).some((words) => /[{}]/.test(words))) say("needs its placeholders written exactly as in English");
+    if (text.split(TEMPLATE_TAG).some((words) => /[<>]/.test(words)) || /&(?:#\d+|[a-z]+);/i.test(text)) say("has raw HTML; write plain text with the English page's tag names");
     const url = /https?:\/\/[\x21-\x7e]+[\w/]/g;
     if (sorted(english, url) !== sorted(text, url)) say("changes a URL");
   }
