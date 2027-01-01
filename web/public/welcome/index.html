@@ -31,6 +31,8 @@
     try { window.threebotSwitched = JSON.parse(window.name.slice(MARK.length)); } catch { /* not ours */ }
     window.name = "";
   }
+  // Going Back to this page is asking for this page.
+  if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
   if (arrived || location.pathname !== "/" || document.referrer.startsWith(`${location.origin}/`)) return;
   if (/bot|crawl|spider|slurp|inspectiontool|mediapartners|facebookexternal|lighthouse/i.test(navigator.userAgent)) return;
   const pages = [...document.querySelectorAll('link[rel="alternate"][hreflang]:not([hreflang="x-default"])')];
@@ -44,12 +46,18 @@
   const wanted = choice ?? tags.filter((tag) => !traditional || base(tag) !== "zh").map((tag) => pages.find((page) => base(page.hreflang) === base(tag))).find(Boolean);
   if (!wanted || wanted.hreflang === "en") return;
   let from = "";
-  try { from = new URL(document.referrer).origin; } catch { /* a direct visit */ }
+  try { const site = new URL(document.referrer); from = `${site.protocol}//${site.host}`; } catch { /* a direct visit */ }
   window.name = MARK + JSON.stringify({ from, auto: !choice });
-  // The next page counts this visit. This one stays blank meanwhile, and comes back if the next never loads.
+  // The next page counts this visit, and this one stays blank. If the next is stopped or too slow, this one takes over again.
   window.threebotCount = () => {};
   document.documentElement.style.visibility = "hidden";
-  setTimeout(() => { document.documentElement.style.visibility = ""; }, 3000);
+  setTimeout(() => {
+    stop();
+    window.name = "";
+    delete window.threebotCount;
+    document.documentElement.style.visibility = "";
+    document.head.append(Object.assign(document.createElement("script"), { src: "/welcome/img/count.js" }));
+  }, 4000);
   location.replace(wanted.href + location.search + location.hash);
 })();
 </script>
@@ -250,6 +258,7 @@ button { font: inherit; color: inherit; }
 .switched a:hover { opacity: .88; }
 .switched button { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .switched button:hover { background: #ffffff14; color: var(--fg); }
+@media (max-width: 480px) { .switched { gap: 8px; padding-left: 16px; font-size: 13.5px; } .switched a { padding: 9px 12px; } }
 
 /* Buttons */
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding-inline: 20px; border: 0; border-radius: 999px; background: var(--fg); color: #0b0a12; font-size: 15px; font-weight: 500; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: transform .25s var(--spring), background .2s, box-shadow .2s; }
@@ -1548,11 +1557,15 @@ footer span { max-width: 620px; }
   langMenu.addEventListener("focusout", (e) => { if (e.relatedTarget && !langMenu.contains(e.relatedTarget)) langMenu.open = false; });
   if (location.hostname === "threebot.dev") {
     // Picking a language, here or in the bar below, is remembered in this browser only (PRIVACY.md). The script in <head> reads it.
-    document.addEventListener("click", (e) => {
-      const choice = e.target.closest?.("a[data-lang]")?.dataset.lang;
-      // With storage blocked, the next page is at least told not to switch.
-      if (choice) try { localStorage.setItem("threebot.lang", choice); } catch { window.name = "threebot.switch:{}"; }
-    });
+    const pick = (e) => {
+      const choice = e.button !== 2 && e.target.closest?.("a[data-lang]")?.dataset.lang;
+      if (!choice) return;
+      try { localStorage.setItem("threebot.lang", choice); }
+      // With storage blocked, the page that opens in this tab is at least told not to switch.
+      catch { if (!e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) window.name = "threebot.switch:{}"; }
+    };
+    document.addEventListener("click", pick);
+    document.addEventListener("auxclick", pick); // the middle button
     // Only after an automatic switch: say so, and offer the way back.
     if (window.threebotSwitched?.auto) {
       const bar = document.createElement("aside"), text = document.createElement("span"), back = document.createElement("a"), close = document.createElement("button");

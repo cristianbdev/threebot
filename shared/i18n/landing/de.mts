@@ -228,7 +228,7 @@ export const catalog: Readonly<Record<string, string>> = {
   "pulse.tabs.style": "Diagrammtyp",
   "pulse.chart": "Täglicher Anteil pro KI-Lab, Betriebssystem oder CPU-Architektur. Mit den Pfeiltasten links und rechts liest du die einzelnen Tage ab.",
   "lang.label": "Sprache",
-  "lang.switched": "In deiner Browsersprache geöffnet.",
+  "lang.switched": "Automatisch auf Deutsch geöffnet.",
   "lang.back": "Zurück zu English",
   "lang.close": "Schließen",
   "install.note.win": "Ein Klick: Der Installer bringt sein eigenes Node mit und öffnet Threebot. Oder füge die Zeile oben in PowerShell ein.",

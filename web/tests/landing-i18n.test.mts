@@ -203,19 +203,20 @@ test('the header and the footer link every language by its own name, as plain li
  * One browser tab, with what the switch touches: the script in the page's <head>, count.js, and the page's language menu
  * and bar, run in that order on each load. `open` follows a switch to the page it ends on.
  */
-function browserTab(languages: string[], { storageBlocked = false, userAgent = 'Mozilla/5.0 Chrome/150', stored = {} as Record<string, string> } = {}) {
+function browserTab(languages: string[], { storageBlocked = false, userAgent = 'Mozilla/5.0 Chrome/150', stored = {} as Record<string, string>, framed = false } = {}) {
   const counter = readPage('img/count.js');
   const window: Record<string, any> = { name: '' };
   const views: Array<Record<string, string>> = [];
   const storage = { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value; } };
-  const load = (href: string, referrer: string) => {
+  const load = (href: string, referrer: string, type = 'navigate') => {
     const url = new URL(href), file = LANDING_LOCALES.find(({ code }) => url.pathname === `/${code}/`)?.code;
     const page = readPage(file ? `${file}/index.html` : 'index.html');
     const head = /<script>(\n\/\/ threebot\.dev\/ opens in[\s\S]*?)<\/script>/.exec(page)![1];
     const body = /  const langMenu = document\.querySelector\("\[data-lang-menu\]"\);[\s\S]*?(?=\n  \/\* -+ The film)/.exec(page)![0];
     const strings = /window\.threebotI18n = (\{.*\});<\/script>/.exec(page)?.[1];
     const I18N = strings ? JSON.parse(strings) : undefined;
-    const bars: any[] = [], clicks: Array<(e: unknown) => void> = [];
+    const bars: any[] = [], clicks: Record<string, Array<(e: unknown) => void>> = {}, timers: Array<() => void> = [], added: any[] = [];
+    const performance = { getEntriesByType: () => [{ type }] };
     let next = '';
     for (const key of Object.keys(window)) if (key !== 'name') delete window[key];
     const location = { href, origin: url.origin, protocol: url.protocol, hostname: url.hostname, pathname: url.pathname, search: url.search, hash: url.hash, replace: (to: string) => { next = to; } };
@@ -223,19 +224,26 @@ function browserTab(languages: string[], { storageBlocked = false, userAgent = '
     const element = (tag: string) => { const el: Record<string, any> = { tag, children: [], dataset: {}, setAttribute(name: string, value: string) { el[name] = value; }, addEventListener(type: string, fn: () => void) { el[type] = fn; }, append(...kids: unknown[]) { el.children.push(...kids); }, remove() { bars.splice(bars.indexOf(el), 1); } }; return el; };
     const anything: any = { before(el: unknown) { bars.push(el); }, addEventListener() {}, querySelector: () => anything, contains: () => false };
     const alternates = [...page.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)" \/>/g)].map(([, hreflang, to]) => ({ hreflang, href: to })).filter(({ hreflang }) => hreflang !== 'x-default');
-    const document = { referrer, documentElement: { style: {} }, createElement: element, querySelector: () => anything, querySelectorAll: () => alternates, addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === 'click') clicks.push(fn); } };
+    const style: Record<string, string> = {};
+    const document = { referrer, documentElement: { style }, head: { append: (el: unknown) => added.push(el) }, createElement: element, querySelector: () => anything, querySelectorAll: () => alternates, addEventListener: (type: string, fn: (e: unknown) => void) => { (clicks[type] ??= []).push(fn); } };
     Object.assign(window, { location, navigator, fetch: (_url: string, init: { body: string }) => { views.push(JSON.parse(init.body)); return Promise.resolve(); } });
-    window.self = window.top = window;
-    const context: Record<string, any> = { window, self: window, top: window, document, location, navigator, nav: anything, URL, URLSearchParams, Element: class {}, setTimeout() {},
+    window.self = window;
+    window.top = framed ? {} : window;
+    const context: Record<string, any> = { window, self: window, top: window.top, document, performance, stop: () => { next = ''; }, location, navigator, nav: anything, URL, URLSearchParams, Element: class {}, setTimeout: (fn: () => void) => { timers.push(fn); },
       tr: (key: string, text: string) => I18N?.strings[key] ?? text };
     Object.defineProperty(context, 'localStorage', { get() { if (storageBlocked) throw new Error('SecurityError'); return storage; } });
     vm.runInNewContext(head, context);
     vm.runInNewContext(counter, context);
     vm.runInNewContext(`(() => { ${body} })()`, context);
-    return { url: href, next, bar: bars[0], bars, pick: (lang: string) => { for (const fn of clicks) fn({ target: { closest: () => ({ dataset: { lang } }) } }); } };
+    return { url: href, next, bar: bars[0], bars, style, timers, added, count: () => vm.runInNewContext(counter, context),
+      /** A click on a language link, which matches only the selectors a real one would. */
+      pick: (lang: string, event: Record<string, unknown> = {}) => {
+        const button = event.button ?? 0;
+        for (const fn of clicks[button ? 'auxclick' : 'click'] ?? []) fn({ button, ...event, target: { closest: (selector: string) => (selector === 'a[data-lang]' ? { dataset: { lang } } : null) } });
+      } };
   };
   return {
-    window, views, stored,
+    window, views, stored, load,
     open(href: string, referrer = '') {
       let page = load(href, referrer), hops = 0;
       while (page.next) { assert.ok(++hops < 2, 'one switch, never a loop'); page = load(page.next, `${new URL(page.url).origin}/`); }
@@ -279,7 +287,9 @@ test('only threebot.dev/ itself switches: no other page, host, internal visit or
   for (const { code } of LANDING_LOCALES) { stays(landingUrl(code)); stays(HOME, landingUrl(code)); }
   for (const from of [HOME, `${HOME}docs/`]) stays(HOME, from);
   for (const href of [`${HOME}welcome/`, `${HOME}docs/`, 'http://127.0.0.1:3780/welcome/', 'http://127.0.0.1:3780/', 'https://bot.example.com/', 'https://bot.example.com/welcome/']) stays(href);
-  for (const userAgent of ['Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 (compatible; bingbot/2.0)', 'Mozilla/5.0 (compatible; Baiduspider/2.0)', 'Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)']) stays(HOME, '', { userAgent });
+  stays('http://threebot.dev/');
+  assert.equal(browserTab(['de'], { framed: true }).open(HOME).url, HOME, 'not inside a frame');
+  for (const userAgent of ['facebookexternalhit/1.1', 'Mediapartners-Google', 'Mozilla/5.0 Chrome-Lighthouse', 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 (compatible; bingbot/2.0)', 'Mozilla/5.0 (compatible; Baiduspider/2.0)', 'Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)']) stays(HOME, '', { userAgent });
 });
 
 test('a picked language sticks, and only a pick is stored', () => {
@@ -298,6 +308,30 @@ test('a picked language sticks, and only a pick is stored', () => {
   assert.equal(browserTab(['en'], { stored: { 'threebot.lang': 'fr' } }).open(HOME).url, landingUrl('fr'));
 });
 
+test('Back reaches the English page, and the middle button picks a language too', () => {
+  const tab = browserTab(['en']);
+  tab.open(HOME, 'https://example.org/').pick('de');
+  assert.equal(tab.load(HOME, 'https://example.org/', 'back_forward').next, '');
+  assert.equal(tab.open(HOME).url, landingUrl('de'), 'a new visit still follows the pick');
+  tab.open(HOME, HOME).pick('en', { button: 1 });
+  assert.equal(tab.stored['threebot.lang'], 'en');
+  tab.open(HOME).pick('ja', { button: 2 });
+  assert.equal(tab.stored['threebot.lang'], 'en', 'a right click picks nothing');
+});
+
+test('a switch that is stopped or too slow is called off: English shows, counts once, and nothing is left behind', () => {
+  const tab = browserTab(['de']), page = tab.load(HOME, 'https://www.google.com/search?q=secret');
+  assert.equal(page.next, landingUrl('de'));
+  assert.equal(page.style.visibility, 'hidden', 'English does not flash');
+  assert.equal(tab.window.name, 'threebot.switch:{"from":"https://www.google.com","auto":true}', 'the site, never the address');
+  assert.deepEqual(tab.views, []);
+  page.timers.forEach((fn) => fn());
+  assert.deepEqual([page.style.visibility, tab.window.name], ['', '']);
+  assert.deepEqual(page.added.map(({ src }) => src), ['/welcome/img/count.js']);
+  page.count();
+  assert.deepEqual(tab.views, [{ event: 'view', page: 'home', source: 'google' }]);
+});
+
 test('with storage blocked it still switches once, and English still wins when picked', () => {
   for (const referrerKept of [true, false]) {
     const tab = browserTab(['de'], { storageBlocked: true }), page = tab.open(HOME);
@@ -305,11 +339,13 @@ test('with storage blocked it still switches once, and English still wins when p
     page.pick('en');
     assert.equal(tab.open(HOME, referrerKept ? page.url : '').url, HOME);
     assert.equal(tab.window.name, '', 'nothing is left behind');
+    tab.open(HOME).pick('en', { metaKey: true });
+    assert.equal(tab.window.name, '', 'a pick opened in another tab leaves no note in this one');
   }
 });
 
 test('a switch keeps the query and hash, and counts as one home view from the original source', () => {
-  const cases: Array<[string, string, string]> = [[HOME, '', 'direct'], [HOME, 'https://www.google.com/', 'google'], [HOME, 'https://example.org/a?b=c', 'other'], [`${HOME}?utm_source=x#install`, '', 'x']];
+  const cases: Array<[string, string, string]> = [[HOME, '', 'direct'], [HOME, 'https://www.google.com/', 'google'], [HOME, 'https://example.org/a?b=c', 'other'], [`${HOME}?utm_source=x#install`, '', 'x'], [HOME, 'android-app://com.reddit.frontpage/', 'other']];
   for (const stored of [{}, { 'threebot.lang': 'de' }]) {
     for (const [href, referrer, source] of cases) {
       const tab = browserTab(['de'], { stored: { ...stored } }), page = tab.open(href, referrer);
@@ -321,6 +357,8 @@ test('a switch keeps the query and hash, and counts as one home view from the or
       assert.deepEqual(tab.views[1], { event: 'view', page: 'home', source: 'internal' });
     }
   }
+  const junk = browserTab(['de']);
+  for (const name of ['null', '[', '"x"', '{"from":{}}']) { junk.window.name = `threebot.switch:${name}`; assert.equal(junk.open(landingUrl('de')).bar, undefined, name); }
   const head = english.slice(0, english.indexOf('</head>'));
   assert.ok(head.indexOf('location.replace(') > 0 && head.indexOf('location.replace(') < head.indexOf('<style'), 'before anything is drawn, without a Back trap');
   const privacy = readFileSync(`${repo}PRIVACY.md`, 'utf8');
