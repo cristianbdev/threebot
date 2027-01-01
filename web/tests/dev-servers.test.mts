@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, holdTimers } from "./support.mts";
 
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
@@ -97,7 +97,8 @@ test("stopped servers never count as running, never get a pill, a row, or an Ope
   assert.ok(!document.querySelector('[aria-label^="Open "]'), "a stopped server keeps no live link");
 });
 
-test("a copied address confirmation clears itself", async () => {
+test("a copied address confirmation clears itself", async (t) => {
+  const timers = holdTimers(t);
   Object.defineProperty(globalThis.window, "isSecureContext", { configurable: true, value: true });
   Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
   await render(h(DevServersSheet, { state: { status: "available", servers: [server] }, onClose() {} }));
@@ -106,7 +107,7 @@ test("a copied address confirmation clears itself", async () => {
   assert.equal(copied, "http://127.0.0.1:3000");
   const status = document.querySelector('[role="status"]');
   assert.equal(status?.textContent, "Address copied.");
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2100)); });
+  await act(async () => timers.fire());
   assert.equal(document.querySelector('[role="status"]')?.textContent, "", "the note does not linger");
 });
 

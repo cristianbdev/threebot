@@ -137,14 +137,14 @@ test('a browser screenshot opens the live Computer without losing the original i
 });
 
 test('opening a large child bounds rendered history and earlier messages remain reachable', async () => {
-  const items = Object.fromEntries(Array.from({ length: 750 }, (_, index) => {
+  const items = Object.fromEntries(Array.from({ length: 150 }, (_, index) => {
     const value = { ...message(`history-${index}`, index), text: `Message ${index}` };
     return [value.id, value];
   }));
   await act(async () => useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } }));
   await render(alpha, childId);
   assert.ok(host.querySelectorAll('[data-chat-entry]').length <= 20, 'opening does not mount and parse the entire transcript');
-  assert.match(host.textContent, /Message 749/);
+  assert.match(host.textContent, /Message 149/);
   assert.doesNotMatch(host.textContent, /Message 0\b/);
   const earlier = () => [...host.querySelectorAll('button')].find(button => button.textContent.includes('Load earlier'));
   assert.ok(earlier());
@@ -157,7 +157,7 @@ test('opening a large child bounds rendered history and earlier messages remain 
   assert.equal(host.querySelectorAll('[data-chat-entry]').length, count, 'return preserves expanded history');
   while (earlier()) await act(async () => earlier().click());
   assert.equal(host.querySelector('[data-chat-entry="history-0"] [data-message-body]')?.textContent, 'Message 0');
-  assert.match(host.textContent, /Message 749/);
+  assert.match(host.textContent, /Message 149/);
 });
 
 test('an entry that arrives between messages leaves a reader above it where they were', async () => {

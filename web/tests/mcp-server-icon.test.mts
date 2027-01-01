@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, mock, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, holdTimers } from "./support.mts";
 
 // The real icon and sign-in card in React DOM. The gateway's /api/mcp/icons answer is the external boundary.
 // React's scheduler keeps a MessageChannel open; closing it lets the test process end.
@@ -208,7 +208,8 @@ test("a stale T3 session explains how to recover and a late success after cancel
   assert.doesNotMatch(localStorage.getItem("threebot.mcpSignedIn") ?? "", /files/);
 });
 
-test("after a slow answer the icons are read once more, for the ones the gateway found meanwhile, and no more", async () => {
+test("after a slow answer the icons are read once more, for the ones the gateway found meanwhile, and no more", async (t) => {
+  const timers = holdTimers(t);
   let calls = 0, skew = 0;
   const realNow = Date.now;
   mock.method(Date, "now", () => realNow() + skew);
@@ -220,9 +221,9 @@ test("after a slow answer the icons are read once more, for the ones the gateway
   notifyMcpChange();
   await render(h(McpSignInCard, { notice: { threadId: "t", providerThreadId: "p", server: "calendar", at: "2026-01-03T00:00:00Z", itemId: "s" } }));
   assert.equal(icon().dataset.mcpIcon, "url", "nothing found yet");
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5300)); });
+  await act(async () => { timers.fire(); await new Promise((resolve) => setTimeout(resolve, 20)); });
   assert.equal(calls, 2, "read once more");
   assert.equal(icon().querySelector("img")!.getAttribute("src"), PNG);
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5300)); });
+  await act(async () => { timers.fire(); await new Promise((resolve) => setTimeout(resolve, 20)); });
   assert.equal(calls, 2, "a second slow answer doesn't start polling");
 });

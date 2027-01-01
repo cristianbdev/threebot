@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { TestContext } from "node:test";
 import type { Window as HappyWindow } from "happy-dom";
 import { build, type InlineConfig, type Plugin } from "vite";
 
@@ -63,6 +64,32 @@ export const domWindow = (window: HappyWindow): TestWindow => window as unknown 
  */
 export function isModule(id: string, expected: string): boolean {
   return id === expected || id.replaceAll("\\", "/") === expected.replaceAll("\\", "/");
+}
+
+/**
+ * Holds the app's long timers (polls, retries, notes that clear themselves) until the test fires them, so no
+ * test sleeps through one. Short timers run as usual. Restored when the test ends.
+ */
+export function holdTimers(t: TestContext, atLeast = 1000) {
+  const held = new Map<number, () => void>();
+  let next = -1;
+  for (const target of new Set<object>([globalThis, globalThis.window ?? globalThis])) {
+    const host = target as Pick<typeof globalThis, "setTimeout" | "clearTimeout">;
+    const { setTimeout: start, clearTimeout: stop } = host;
+    host.setTimeout = ((run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+      if (ms < atLeast) return start.call(target, run, ms, ...args);
+      held.set(next, () => run(...args));
+      return next--;
+    }) as typeof setTimeout;
+    host.clearTimeout = ((id?: number) => { if (typeof id !== "number" || !held.delete(id)) stop.call(target, id); }) as typeof clearTimeout;
+    t.after(() => { host.setTimeout = start; host.clearTimeout = stop; });
+  }
+  return {
+    /** How many long timers are waiting. */
+    get waiting() { return held.size; },
+    /** Runs every long timer that is waiting now. */
+    fire() { const due = [...held.values()]; held.clear(); for (const run of due) run(); },
+  };
 }
 
 /** The entry chunk of an SSR test bundle: the module the test imports. */

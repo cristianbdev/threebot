@@ -160,6 +160,7 @@ test('global file search reads the backend index and opens the exact signed resu
 });
 
 test('global message navigation preserves the hit id and reveals its older entry',async()=>{
+ useApp.setState({threadData:{main:{loaded:true,items:{},runs:{},requests:{}}}});
  t3.call=async tag=>tag==='orchestration.getThreadFamily'?{threads:[]}:{turnItems:[{id:'first',messageId:'other'},{id:'exact-entry',messageId:'hit-message'}]};
  const messages=document.createElement('div');messages.className='chat-messages';host.append(messages);
  const earlier=document.createElement('button');earlier.textContent='Load earlier messages';messages.append(earlier);

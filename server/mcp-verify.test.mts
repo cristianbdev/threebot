@@ -98,12 +98,12 @@ test('a timeout is bounded and the child is killed, not left behind', { timeout:
   const pidFile = path.join(dir, 'pid');
   const started = Date.now();
   // Give a cold child time to write its pid under parallel load, keeping the same total bound.
-  const timeoutMs = 1000;
+  const timeoutMs = 2000;
   await assert.rejects(verifyMcpServer({ command: process.execPath, args: [fixture], env: { FIXTURE_MODE: 'hang', PID_FILE: pidFile } }, { timeoutMs }),
     (error: unknown) => {
       assert.ok(error instanceof McpVerifyError);
       assert.equal(error.code, 'timeout');
-      assert.match(error.message, /in 1s\./);
+      assert.match(error.message, /in 2s\./);
       return true;
     });
   assert.ok(Date.now() - started < 4000, 'the handshake is bounded');

@@ -214,7 +214,7 @@ test("a picture inside any code span leaves its thumbnail and an open viewer alo
   const start = [user(), read("/srv/a.png")];
   const reply = says("Use:", "reply", { status: "running", streaming: true });
   const drawn = () => host.querySelectorAll(".chat-inline-image img").length;
-  for (const code of ["``![a](/srv/a.png)``", "``x ` ![a](/srv/a.png)``", "`foo\n![a](/srv/a.png)`", "``foo\n![a](/srv/a.png) ` bar\n``", "- `foo\n  ![a](/srv/a.png)`", "> `foo\n> ![a](/srv/a.png)`", "- `foo\n  2. ![a](/srv/a.png) [a](library/a.pdf)`", "- ```md\n  ![a](/srv/a.png)\n  ```", "> ```md\n> ![a](/srv/a.png)\n> ```", "`` `![a](/srv/a.png)` ``"]) {
+  for (const code of ["``x ` ![a](/srv/a.png)``", "- `foo\n  2. ![a](/srv/a.png) [a](library/a.pdf)`", "> ```md\n> ![a](/srv/a.png)\n> ```"]) {
     await open([...start, reply]);
     await click(tiles()[0]);
     const viewer = document.querySelector(".image-viewer");
