@@ -564,6 +564,14 @@ export function PageCard({ entry, threadId, onAsk }: { entry: PageEntry; threadI
   return <PagePreview entry={entry} threadId={threadId} onAsk={onAsk} />;
 }
 
+async function readPage(attachmentId: string, signal: AbortSignal): Promise<{ html: string; url: string }> {
+  const url = await assetUrl({ _tag: "attachment", attachmentId, disposition: "inline" });
+  signal.throwIfAborted();
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("Page unavailable");
+  return { html: await response.text(), url };
+}
+
 function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: string; onAsk?: (text: string) => Promise<void> }) {
   const t = useT();
   const [load, setLoad] = useState<PageLoad>({ kind: "loading" });
@@ -581,9 +589,18 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
   const opener = useRef<HTMLButtonElement>(null);
   const title = entry.title.trim() || t("chat.page.untitled");
   const dock = useContext(ArtifactContext);
+  const pageId = entry.artifactPath ? hostPathKey(entry.artifactPath) : entry.id;
   useEffect(() => {
-    if (load.kind === "ready") dock?.update({ id: entry.id, html: load.html, url: load.url });
-  }, [dock, load, entry.id]);
+    if (load.kind === "ready" && !entry.newer) dock?.update({ id: pageId, html: load.html, url: load.url });
+  }, [dock, load, pageId, entry.newer]);
+
+  // An open viewer follows the file: a later turn's version waits for Reload, like one from this turn.
+  useEffect(() => {
+    if (!full || !entry.newer) return;
+    const controller = new AbortController();
+    void readPage(entry.newer, controller.signal).then((next) => { if (!controller.signal.aborted) setPending(next); }).catch(() => {});
+    return () => controller.abort();
+  }, [full, entry.newer]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -592,13 +609,8 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
     if (!current.current) setLoad({ kind: "loading" });
     const read = async () => {
       try {
-        const url = await assetUrl({ _tag: "attachment", attachmentId: entry.attachmentId, disposition: "inline" });
-        if (controller.signal.aborted) return;
-        const response = await fetch(url, { signal: controller.signal });
-        if (!response.ok) throw new Error("Page unavailable");
-        const html = await response.text();
+        const next = await readPage(entry.attachmentId, controller.signal);
         if (!controller.signal.aborted) {
-          const next = { html, url };
           const hadPage = !!current.current;
           current.current = next;
           setLoad({ kind: "ready", ...next });
@@ -662,7 +674,7 @@ function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: 
       )}
       {load.kind === "ready" && <ArtifactAction className="page-card-expand page-card-dock" artifact={{
         title, resource: { _tag: "attachment", attachmentId: entry.attachmentId }, scopeThreadId: threadId, fileKind: "html",
-        page: { id: entry.id, html: load.html, url: load.url },
+        page: { id: pageId, html: load.html, url: load.url },
       }} />}
       <span role="status" className="page-card-update">{updated ? t("chat.page.updated") : null}</span>
       {updateError && (
