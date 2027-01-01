@@ -40,7 +40,7 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
   const { message, fromBot } = entry;
   return <div className="automated-card fade-up">
     <div className="automated-head">
-      {fromBot ? <Avatar shape={fromBot.shape} color={fromBot.color} picture={fromBot.avatarImage} petdex={fromBot.avatarPetdex} animation={fromBot.avatarAnimation} size={20} /> : <Clock size={15} aria-hidden="true" />}
+      {fromBot ? <Avatar shape={fromBot.shape} color={fromBot.color} material={fromBot.material} picture={fromBot.avatarImage} petdex={fromBot.avatarPetdex} animation={fromBot.avatarAnimation} size={20} /> : <Clock size={15} aria-hidden="true" />}
       <span className="automated-title">{message.summary}</span>
       <span className="automated-from">{t("cards.automated.from", { from: message.from })}</span>
     </div>

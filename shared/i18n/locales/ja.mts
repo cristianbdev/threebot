@@ -2856,7 +2856,6 @@ export const catalog: MessageCatalog = {
   "setup.wizard.botNameHint": "短くて親しみやすい名前にすると @メンション しやすくなります。",
   "setup.wizard.shapeThreebotAria": "形: Threebot",
   "setup.wizard.shapeAria": "形: {shape}",
-  "setup.wizard.roomTint": "· ルームの色調",
   "setup.wizard.colorAria": "色: {color}",
   "setup.wizard.shape.ball": "ボール",
   "setup.wizard.shape.squircle": "スクワークル",

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DOMParser } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
+import { NAMED_COLORS } from "../shared/avatar-color.mts";
 import { ensureBotFavicon, renderBotAvatar, syncBotProject } from "./bot-avatar.mts";
 
 test("the blob fills its icon instead of keeping the study playground's margins", () => {
@@ -43,7 +44,7 @@ test("existing bot shape names keep working and invalid metadata falls back", ()
   }
 });
 
-test("T3 exports its fixed illustrated palette and white eyes as a self-contained favicon", () => {
+test("T3 exports its illustrated night sky and white eyes as a self-contained favicon", () => {
   const svg = renderBotAvatar({ shape: "t3", color: "purple" });
   const document = new DOMParser().parseFromString(svg, "image/svg+xml");
   const scene = document.querySelector('[data-avatar-skin="t3"]');
@@ -62,7 +63,16 @@ test("T3 exports its fixed illustrated palette and white eyes as a self-containe
       if (id) assert.ok(document.getElementById(id), `missing SVG definition ${id}`);
     }
   }
-  for (const color of Object.keys(config.colors)) assert.equal(renderBotAvatar({ shape: "t3", color }), svg);
+  // The original artwork is violet. Every other color dyes the whole scene and leaves the eyes white.
+  const artwork = (icon: string) => icon.replace(/threebot-\d+/g, "").replace(/--sleep-z:[^"]*/, "");
+  for (const color of ["violet", ""]) assert.equal(artwork(renderBotAvatar({ shape: "t3", color })), artwork(svg));
+  const dyed = Object.keys(NAMED_COLORS).filter((color) => color !== "purple" && color !== "violet").concat("#3fa7d6").map((color) => renderBotAvatar({ shape: "t3", color }));
+  assert.equal(new Set([svg, ...dyed].map(artwork)).size, dyed.length + 1, "each color is its own night");
+  for (const other of dyed) {
+    assert.doesNotMatch(other, /NaN|Infinity|undefined/);
+    assert.equal(other.match(/fill="#ffffff"/g)?.length, svg.match(/fill="#ffffff"/g)?.length);
+    assert.ok(!other.includes("#07152f") && !other.includes("#07152F"), "no violet night is left behind");
+  }
   assert.notEqual(renderBotAvatar({ shape: "blob", color: "purple" }), svg);
 });
 

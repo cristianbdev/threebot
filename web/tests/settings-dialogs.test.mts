@@ -1227,6 +1227,20 @@ test("profile avatar Done publishes the confirmed choice and keeps failures retr
 const look = (id, name, path) => ({ version: 1, id, name, body: { path }, eyes: { x: 50, y: 50, spacing: 15, scale: 1 } });
 const savedLook = look("own-saved", "Saved", "M32 12 C56 6 86 16 88 42 C90 68 72 90 48 90 C24 90 10 72 12 50 C14 30 18 16 32 12 Z");
 const drawnLooks = [look("drawn-1", "Tall", "M50 10 C72 10 88 22 88 38 L82 42 C84 68 70 90 50 90 C30 90 16 68 18 42 L12 38 C12 22 28 10 50 10 Z"), look("drawn-2", "Round", "M50 14 C74 14 90 30 90 54 C90 76 74 88 50 88 C26 88 10 76 10 54 C10 30 26 14 50 14 Z")];
+test("a material can be picked for any shape, and the saved look keeps it", async () => {
+  const saved = [];
+  await render(h(AvatarEditorDialog, { key: "material", initial: { shape: "t3", color: "violet", avatarImage: null }, onSave: async (look) => { saved.push(look); }, onClose() {} }));
+  const pill = (name) => [...document.querySelectorAll("button")].find((el) => el.textContent === name);
+  assert.equal(pill("Flat").getAttribute("aria-pressed"), "true");
+  await click(pill("Fluffy"));
+  await click(document.querySelector('[data-shape="star"]'));
+  assert.equal(pill("Fluffy").getAttribute("aria-pressed"), "true", "another shape keeps the material");
+  await click(pill("Done"));
+  assert.deepEqual(saved.map(({ shape, material }) => [shape, material]), [["star", "fluffy"]]);
+  await render(h(AvatarEditorDialog, { key: "picture", initial: { shape: "star", color: "violet", avatarImage: `/api/bots/a/avatar/${"a".repeat(64)}.png` }, onSave: async () => {}, onClose() {} }));
+  assert.equal(pill("Fluffy"), undefined, "a picture has no material");
+});
+
 test("the editor previews the selected drawing on the left, with one selection and open eyes", async () => {
   const style = document.createElement("style"); style.textContent = await readFile(new URL("../src/components/avatar-editor.css", import.meta.url), "utf8"); document.head.append(style);
   try {

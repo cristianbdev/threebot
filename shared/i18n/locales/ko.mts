@@ -2856,7 +2856,6 @@ export const catalog: MessageCatalog = {
   "setup.wizard.botNameHint": "짧고 부르기 쉽게 지어 주세요. @멘션할 때 사용돼요.",
   "setup.wizard.shapeThreebotAria": "모양: Threebot",
   "setup.wizard.shapeAria": "모양: {shape}",
-  "setup.wizard.roomTint": "· 룸 색조",
   "setup.wizard.colorAria": "색상: {color}",
   "setup.wizard.shape.ball": "공",
   "setup.wizard.shape.squircle": "스쿼클",

@@ -684,10 +684,7 @@ export function FirstRunWizard({
               </div>
 
               <div>
-                <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-                  <span>{t("bots.avatar.color")}</span>
-                  {shape === "t3" && <span className="font-normal text-muted/75">{t("setup.wizard.roomTint")}</span>}
-                </p>
+                <p className="text-[12px] font-medium text-muted">{t("bots.avatar.color")}</p>
                 <div className="mt-1.5 flex flex-wrap gap-2" role="radiogroup" aria-label={t("bots.avatar.color")}>
                   {WIZARD_COLORS.map((swatch) => {
                     const selected = color === swatch;

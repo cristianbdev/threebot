@@ -12,7 +12,7 @@ import { domWindow, entryChunk } from "./support.mts";
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
 const window = domWindow(new Window({ url: "http://avatar-animation.test" }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "localStorage", "matchMedia", "requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"]) Object.defineProperty(globalThis, key, { configurable: true, value: typeof window[key] === "function" ? window[key].bind(window) : window[key] });
+for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "localStorage", "matchMedia", "requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle", "IntersectionObserver", "MutationObserver"]) Object.defineProperty(globalThis, key, { configurable: true, value: typeof window[key] === "function" ? window[key].bind(window) : window[key] });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await (await import("./support.mts")).buildOnce({
@@ -84,4 +84,43 @@ test("an upload too large to keep moving says so, measured on the decoded bytes"
   assert.equal(animationSizeError(dataUrl(2 * ten)), "Choose an animation smaller than 10 MB");
   // The data URL's own prefix is not payload.
   assert.equal(animationSizeError("data:image/webp;base64," + Buffer.alloc(ten).toString("base64")), null);
+});
+
+test("a material covers the basic shapes and Threebot's own avatar, over their flat drawing until it has painted", async () => {
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const show = (props) => act(async () => { root.render(h(Avatar, { color: "orange", size: 48, ...props })); });
+  const covered = () => !!host.querySelector("[data-object-state]");
+  for (const shape of ["ball", "star", "t3"]) for (const material of ["fluffy", "glass"]) {
+    await show({ shape, material });
+    assert.ok(covered(), `${shape} in ${material}`);
+    // No WebGL here, as in an old browser: the flat avatar stays, in its own color.
+    assert.equal(!!host.querySelector('[data-avatar-skin="t3"]'), shape === "t3");
+    assert.ok(host.querySelector("svg path"), "the flat drawing stands in");
+    await show({ shape, material, size: 16 });
+    assert.ok(!covered(), "too small for fur or glass");
+  }
+  await show({ shape: "star", material: "flat" });
+  assert.ok(!covered());
+  await show({ shape: "star", material: "fluffy", picture: still });
+  assert.ok(!covered(), "a picture has no material");
+  await act(async () => { root.unmount(); });
+  host.remove();
+});
+
+test("Threebot's own avatar is redrawn in a new color", async () => {
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const sky = async (color) => {
+    await act(async () => { root.render(h(Avatar, { shape: "t3", color, size: 48 })); });
+    assert.equal(host.querySelectorAll('[data-avatar-skin="t3"]').length, 1, "one sky, not one over the other");
+    return [...host.querySelectorAll("[data-cloud-mass]")].map((cloud) => cloud.getAttribute("fill")).join();
+  };
+  const violet = await sky("violet"), blue = await sky("blue");
+  assert.ok(violet);
+  assert.notEqual(blue, violet);
+  assert.notEqual(await sky("black"), blue);
+  assert.equal(await sky("purple"), violet, "violet and purple are the original artwork");
+  await act(async () => { root.unmount(); });
+  host.remove();
 });

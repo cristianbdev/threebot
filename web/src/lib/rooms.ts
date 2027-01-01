@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import type { ModelSelection } from "./types";
+import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
 export type MemberView = {
@@ -8,6 +9,8 @@ export type MemberView = {
   label: string;
   color: string;
   shape: string;
+  /** Missing from a gateway older than this page. */
+  material?: AvatarMaterialName;
   avatarImage: string | null;
   avatarPetdex?: string | null;
   avatarAnimation?: string | null;

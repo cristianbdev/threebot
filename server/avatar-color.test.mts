@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { DOMParser } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
 import { avatarColorPatch, avatarInk, colorHex, contrast, eyeInk, hexToHsv, hsvToHex, isAvatarColor, isCustomColor, NAMED_COLORS, normalizeHex, READABLE, SURFACES, textInk } from "../shared/avatar-color.mts";
+import { NIGHT_COLOR, nightTint } from "../shared/avatar-night.mts";
 import { renderBotAvatar } from "./bot-avatar.mts";
 import { renderAgentsMd } from "./bot-template.mts";
 import { objectEyeColor } from "./object-avatars.mts";
@@ -33,6 +34,18 @@ test("unknown colours fall back to teal, as older versions do for a hex", () => 
 test("the picker's HSV round-trips every hex", () => {
   for (const hex of [...GRID, ...EDGES]) assert.equal(hsvToHex(hexToHsv(hex)), hex);
   assert.deepEqual(hexToHsv("#ff0000"), { h: 0, s: 1, v: 1 });
+});
+
+test("Threebot's night sky keeps its artwork in violet, and on any fill a sky its white eyes read on", () => {
+  for (const original of [NIGHT_COLOR, NAMED_COLORS.purple, NAMED_COLORS.violet, NAMED_COLORS.violet.toLowerCase()]) assert.equal(nightTint(original)("#32155B"), "#32155B");
+  for (const fill of [...GRID, ...EDGES]) {
+    const dye = nightTint(fill), [deep, sky, cloud, crest] = ["#07152F", "#32155B", "#6048BF", "#927AE5"].map(dye);
+    for (const color of [deep, sky, cloud, crest]) assert.match(color, /^#[0-9a-f]{6}$/, fill);
+    if ([NIGHT_COLOR, NAMED_COLORS.violet].some(original => original.toLowerCase() === fill)) continue;
+    assert.ok(contrast(sky, "#ffffff") >= 4, `${fill}: white eyes on ${sky}`);
+    assert.ok(contrast(cloud, "#ffffff") < contrast(sky, "#ffffff") && contrast(sky, "#ffffff") <= contrast(deep, "#ffffff"), `${fill}: clouds stand off the sky`);
+    assert.ok(contrast(crest, "#000000") > contrast(cloud, "#000000"), `${fill}: crests are lit`);
+  }
 });
 
 test("on any fill, the face stays readable on both themes", () => {

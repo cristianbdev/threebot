@@ -14,12 +14,14 @@ import {
 import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import { t3CauseHas } from "./t3-transient.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
+import type { AvatarMaterialName } from "../shared/avatar-material.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
   label?: string;
   color?: string;
   shape?: string;
+  material?: AvatarMaterialName;
   avatarImage?: string | null;
   avatarPetdex?: string | null;
   avatarAnimation?: string | null;
@@ -77,6 +79,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       label: bot?.label ?? "",
       color: bot?.color ?? "gray",
       shape: bot?.shape ?? "sphere",
+      material: bot?.material ?? "flat",
       avatarImage: bot?.avatarImage ?? null,
       avatarPetdex: bot?.avatarPetdex ?? null,
       avatarAnimation: bot?.avatarAnimation ?? null,
@@ -126,7 +129,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       section: room.section,
       pinned: room.pinned,
       mode: room.settings.mode,
-      members: full.members.map(({ slug, name, label, color, shape, avatarImage, avatarPetdex, avatarAnimation }) => ({ slug, name, label, color, shape, avatarImage, avatarPetdex, avatarAnimation })),
+      members: full.members.map(({ slug, name, label, color, shape, material, avatarImage, avatarPetdex, avatarAnimation }) => ({ slug, name, label, color, shape, material, avatarImage, avatarPetdex, avatarAnimation })),
       lastTurnAt: room.turns.at(-1)?.at ?? null,
       lastActivityAt: activity,
       lastText: room.turns.length > 0 ? maskedLastText.slice(0, 80) : maskedLastText,

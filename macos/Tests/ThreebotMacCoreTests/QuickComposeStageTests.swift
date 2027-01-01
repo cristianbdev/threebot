@@ -54,11 +54,35 @@ final class QuickComposeStageTests: XCTestCase {
         XCTAssertEqual(QuickComposeLook().fill(dark: true, seed: "oss"), QuickComposeColor.placeholder(seed: "oss"))
     }
 
+    /// The same colors as shared/avatar-night.mts gives, so the avatar is one in the popover and the app.
+    func testTheNightSkyTakesTheBotsColor() throws {
+        let art: [UInt32] = [0x07152F, 0x32155B, 0x6048BF, 0x927AE5, 0xF4F6FF]
+        let dyed: [(String, [UInt32])] = [
+            ("blue", [0x2E2490, 0x313BAA, 0x2374ED, 0x4A9AFE, 0xF2F7FE]),
+            ("orange", [0x950921, 0xAF2322, 0xEF5912, 0xFE8D5B, 0xFDF4F1]),
+            ("gray", [0x2D2D33, 0x3D3D44, 0x6A6A73, 0x888891, 0xF6F6F7]),
+            ("violet", art),
+            ("purple", art),
+        ]
+        for (name, wanted) in dyed {
+            let dye = QuickComposeNightDye(fill: try XCTUnwrap(QuickComposeColor.named[name]))
+            for (hex, expected) in zip(art, wanted) {
+                let color = dye(hex), target = QuickComposeColor(hex: expected)
+                for (channel, other) in [(color.red, target.red), (color.green, target.green), (color.blue, target.blue)] {
+                    XCTAssertEqual(channel, other, accuracy: 1.01 / 255, "\(name) \(String(hex, radix: 16))")
+                }
+            }
+        }
+    }
+
     func testThreebotPicturesAndObjectsHaveTheirOwnForms() {
         let threebot = QuickComposeLook(shape: "t3", color: "violet")
         XCTAssertEqual(threebot.form, .nightSky)
         XCTAssertFalse(threebot.usesImage, "drawn here, no fetch")
         XCTAssertEqual(threebot.eyes(on: QuickComposeColor(hex: 0), dark: true), QuickComposeColor(hex: 0xFFFFFF))
+        XCTAssertEqual(QuickComposeLook(shape: "t3").fill(dark: true, seed: "a"), QuickComposeColor.named["purple"])
+        XCTAssertEqual(QuickComposeLook(shape: "t3", color: "orange").fill(dark: true, seed: "a"), QuickComposeColor.named["orange"])
+        for dark in [true, false] { XCTAssertEqual(QuickComposeLook(shape: "t3", color: "black").fill(dark: dark, seed: "a"), QuickComposeColor(hex: 0)) }
         let picture = QuickComposeLook(shape: "star", color: "green", picture: "/api/bots/a/avatar/x.png")
         XCTAssertEqual(picture.form, .picture)
         XCTAssertTrue(picture.usesImage)

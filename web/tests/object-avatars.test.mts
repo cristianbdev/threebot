@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import avatarConfig from "../../shared/avatar-config.json" with { type: "json" };
 import { buildOnce, entryChunk } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
@@ -10,14 +11,14 @@ const bundle = await buildOnce({
   plugins: [{
     name: "object-avatars-test-entry",
     resolveId: (id) => id.endsWith("virtual:object-avatars-test") ? "\0object-avatars-test" : undefined,
-    load: (id) => id === "\0object-avatars-test" ? `export * from ${JSON.stringify(`${src}lib/objectAvatars.ts`)}; export * from ${JSON.stringify(`${src}lib/avatarDrawing.ts`)}; export { sideChatsOf } from ${JSON.stringify(`${src}lib/sideChats.ts`)}; export { computePose, renderAvatarSvg } from "open-bot-avatar";` : undefined,
+    load: (id) => id === "\0object-avatars-test" ? `export * from ${JSON.stringify(`${src}lib/objectAvatars.ts`)}; export * from ${JSON.stringify(`${src}lib/avatarDrawing.ts`)}; export { sideChatsOf } from ${JSON.stringify(`${src}lib/sideChats.ts`)}; export { shapeDefinition } from ${JSON.stringify(`${src}lib/shapeObjects.ts`)}; export { computePose, renderAvatarSvg } from "open-bot-avatar";` : undefined,
   }],
   ssr: { noExternal: true },
   build: { ssr: "virtual:object-avatars-test", write: false, rollupOptions: { output: { codeSplitting: false } } },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
-const { DRAWING_RULES, DROWSY_OBJECT_STATE, SLEEPING_OBJECT_STATE, computePose, drawingDescription, drawingModel, drawingOf, drawingsOf, drawingPending, drawingPrompt, drawingResult, drawingTitle, fastDrawingModel, fixPrompt, importDefinition, isAvatarDrawing, isObjectShape, isolateMaterialSubrect, legacyValidatorRevision, loadLegacyValidator, subscribeLegacyValidator, OBJECT_AVATARS, objectDefinition, objectLook, objectShape, parseDrawing, renderAvatarSvg, safeDefinition, sideChatsOf } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const { DRAWING_RULES, DROWSY_OBJECT_STATE, SLEEPING_OBJECT_STATE, computePose, drawingDescription, drawingModel, drawingOf, drawingsOf, drawingPending, drawingPrompt, drawingResult, drawingTitle, fastDrawingModel, fixPrompt, importDefinition, isAvatarDrawing, isObjectShape, isolateMaterialSubrect, legacyValidatorRevision, loadLegacyValidator, subscribeLegacyValidator, OBJECT_AVATARS, objectDefinition, objectLook, objectShape, parseDrawing, renderAvatarSvg, safeDefinition, shapeDefinition, sideChatsOf } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const fox = { version: 1, id: "fox", name: "Fox", body: { path: "M20 20 H80 V80 H20 Z" }, eyes: { x: 50, y: 46, spacing: 15, scale: 1 } };
 
@@ -44,6 +45,19 @@ test("shapes name objects without touching engine shapes", () => {
   assert.equal(isObjectShape("object:ghost"), true);
   assert.equal(isObjectShape("ball"), false);
   assert.equal(OBJECT_AVATARS.length, 22);
+});
+
+test("every basic shape and Threebot's own avatar can be rendered as an object, so materials work on them", () => {
+  const paths = new Set();
+  for (const shape of avatarConfig.shapes) {
+    const definition = shapeDefinition(shape);
+    assert.ok(safeDefinition(definition), `${shape} is a shape the renderer accepts`);
+    assert.equal(shapeDefinition(shape), definition, "it is made once");
+    paths.add(definition.body.path);
+  }
+  assert.equal(paths.size, avatarConfig.shapes.length);
+  assert.equal(shapeDefinition("t3"), shapeDefinition("ball"), "the night sky is round");
+  assert.equal(shapeDefinition("sphere"), shapeDefinition("ball"), "older names keep working");
 });
 
 test("the gallery wins, a Bot's own object resolves, and a bad one doesn't", () => {

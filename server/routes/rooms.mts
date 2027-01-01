@@ -8,6 +8,7 @@ import { createRoomEngine } from "../room-turn.mts";
 import { createRoomRoutes } from "../rooms-routes.mts";
 import type { LaunchDefaults } from "../rooms-threads.mts";
 import type { RoomsStore } from "../rooms.mts";
+import { avatarMaterial } from "../../shared/avatar-material.mts";
 import type { SendFn } from "./router.mts";
 
 /** A missing flag is legacy only on a recognizable descriptor for this machine. */
@@ -94,6 +95,7 @@ export function createGatewayRooms({
       label: bot.label,
       color: bot.color,
       shape: bot.shape,
+      material: avatarMaterial(bot.material),
       avatarImage: (bot.avatarImage as string | null | undefined) ?? null,
       avatarPetdex: (bot.avatarPetdex as string | null | undefined) ?? null,
       avatarAnimation: (bot.avatarAnimation as string | null | undefined) ?? null,

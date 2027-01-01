@@ -125,7 +125,7 @@ export function BotsPane() {
       <Group title={t("settings.bots.yourBots")}>
         {list.length === 0 ? <Row title="No Bots yet" /> : list.map((bot) => (
           <div key={bot.slug} className="settings-bot-row flex items-center gap-3 px-5 py-3">
-            <span className="grid size-8 shrink-0 place-items-center overflow-hidden"><Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} /></span>
+            <span className="grid size-8 shrink-0 place-items-center overflow-hidden"><Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} /></span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-[14.5px]"><span className="truncate">{bot.name}</span>{bot.adopted && <span className="shrink-0 rounded-full bg-active px-2 py-0.5 text-[11.5px] text-muted">{t("settings.bots.fromProjectBadge")}</span>}</div>
               <div className="mt-0.5 truncate font-mono text-[12px] text-muted" title={bot.workspaceRoot}>{bot.workspaceRoot}</div>
