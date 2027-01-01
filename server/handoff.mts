@@ -4,7 +4,7 @@
 import type { EnvironmentPool } from "./environment-pool.mts";
 import type { T3HandoffOption, T3HandoffState } from "./t3-adapter.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
-import { commitBotState } from "./bot-git.mts";
+import { botSecretsExposed, commitBotState } from "./bot-git.mts";
 import { recordMovePlacement } from "./bot-placement.mts";
 
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -15,6 +15,7 @@ export function createHandoffService({
   saveBot,
   localEnvironmentId,
   commitLocalBot = commitBotState,
+  secretsExposed = botSecretsExposed,
   now = () => new Date().toISOString(),
 }: {
   pool: Pick<EnvironmentPool, "adapter">;
@@ -22,6 +23,7 @@ export function createHandoffService({
   saveBot: (slug: string, patch: BotPatch) => Promise<Bot>;
   localEnvironmentId: () => Promise<string | null | undefined>;
   commitLocalBot?: (dir: string, message?: string) => Promise<boolean>;
+  secretsExposed?: (dir: string) => Promise<boolean>;
   now?: () => string;
 }) {
   async function options(input: { environmentId?: string | null; threadId: string }): Promise<{ supported: boolean; options: T3HandoffOption[] }> {
@@ -60,6 +62,10 @@ export function createHandoffService({
       } catch {
         throw failure("Couldn't safely snapshot this Bot. Check Git and make sure .bot/secrets/ is ignored and untracked before moving it.", 409);
       }
+    }
+    // An adopted project keeps its own Git history, so it isn't committed for the owner, only checked.
+    if (bot?.adopted && isSourceLocal && bot.workspaceRoot && await secretsExposed(bot.workspaceRoot)) {
+      throw failure("This project's Git includes files in .bot/secrets/. Ignore that folder and stop tracking it before moving this Bot.", 409);
     }
 
     const handoff = await pool.adapter(sourceEnv).threadHandoffStart({

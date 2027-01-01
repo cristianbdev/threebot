@@ -22,6 +22,23 @@ test("a failed local snapshot stops handoff before T3 can copy pending secrets",
   await assert.rejects(service.start({ threadId: "thread-nas", targetEnvironmentId: "env-m5", botSlug: "scout" }), /snapshot/i);
 });
 
+test("an adopted project moves only when its Git holds no secret files, and is never committed", async () => {
+  const start = (exposed: boolean, sourceEnvironmentId: string, started: string[]) => createHandoffService({
+    pool: { adapter: () => ({ threadHandoffStart: async () => { started.push(sourceEnvironmentId); return { state: "moving" }; } }) as any },
+    getBot: async () => ({ ...sampleBot, adopted: true }),
+    saveBot: async () => assert.fail("placement must not change"),
+    localEnvironmentId: async () => "env-nas",
+    commitLocalBot: async () => assert.fail("the project's own history is the owner's"),
+    secretsExposed: async (dir) => { assert.equal(dir, sampleBot.workspaceRoot); return exposed; },
+  }).start({ sourceEnvironmentId, threadId: "side-thread", targetEnvironmentId: "env-m5", botSlug: "scout" });
+  const started: string[] = [];
+  await assert.rejects(start(true, "env-nas", started), (error: Error & { status?: number }) => error.status === 409 && /\.bot\/secrets/.test(error.message));
+  assert.deepEqual(started, []);
+  await start(false, "env-nas", started);
+  await start(true, "env-elsewhere", started); // Its files are on that machine, not here.
+  assert.deepEqual(started, ["env-nas", "env-elsewhere"]);
+});
+
 test("handoff commits local Bot workspace, invokes T3 threadHandoff.start, and records new placement", async () => {
   const calls: Array<{ env: string | null | undefined; op: string; arg: unknown }> = [];
   let committed = false;

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botSecretsIgnored, commitBotState, ensureBotGitRepo, hasCommits, isGitRepo } from "./bot-git.mts";
+import { botSecretsExposed, botSecretsIgnored, commitBotState, ensureBotGitRepo, hasCommits, isGitRepo } from "./bot-git.mts";
 
 test("a sandbox that cannot inspect parent repos disables secret files without interrupting setup", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "bot-git-"));
@@ -87,4 +87,21 @@ test("ensureBotGitRepo initializes a Bot folder with a commit so T3 ThreadHandof
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("an adopted project's Git is checked for secret files without touching the project", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "bot-git-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  assert.equal(await botSecretsExposed(dir), false, "no Git, nothing to copy");
+  git("init", "-q");
+  assert.equal(await botSecretsExposed(dir), false, "no rule, but no file either");
+  await mkdir(path.join(dir, ".bot/secrets"), { recursive: true });
+  await writeFile(path.join(dir, ".bot/secrets/key"), "pending test value");
+  assert.equal(await botSecretsExposed(dir), true, "Git would add it");
+  await writeFile(path.join(dir, ".git/info/exclude"), ".bot/\n");
+  assert.equal(await botSecretsExposed(dir), false, "ignored");
+  git("add", "-f", ".bot/secrets/key");
+  assert.equal(await botSecretsExposed(dir), true, "tracked, whatever the rules say");
+  assert.equal(git("status", "--porcelain"), "A  .bot/secrets/key");
 });

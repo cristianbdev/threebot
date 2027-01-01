@@ -222,6 +222,30 @@ test("a Bot replaces only an entry it generated itself, by naming it", async (t)
   assert.equal(await s.value(mine.out.loginId), "owner-changed-it");
 });
 
+test("the secret part of a key file can't be saved as the username or in the website, which every Bot sees", async (t) => {
+  const s = await setup(t);
+  const part = "hunter2-Zx81qq/+";
+  const files: Record<string, string> = {
+    env: `DB_USER=sam\nDB_PASSWORD=${part}\n`, json: JSON.stringify({ user: "sam", db: { password: { value: part } } }),
+    url: `postgres://sam:${part.replace("/", "_")}@db.example.com/app`, netrc: `machine db.example.com login sam password ${part}`,
+  };
+  for (const [name, content] of Object.entries(files)) {
+    const secret = name === "url" ? part.replace("/", "_") : part;
+    for (const where of [{ username: secret }, { website: `https://db.example.com/${encodeURIComponent(secret)}` }, { website: `https://db.example.com/?k=${secret}` }]) {
+      const file = await s.write(content, name);
+      const { error } = await s.save({ botFile: file, title: name, ...where });
+      assert.match(error ?? "saved", /contain the secret/, `${name} ${JSON.stringify(where)}`);
+      assert.ok(!error!.includes(secret));
+      assert.equal(await exists(file), true);
+    }
+  }
+  assert.deepEqual(await s.vault.list(), []);
+  // What a key file says about its account is fine there.
+  const google = { client_email: "bot@sample-project-1234.example.com", token_uri: "https://oauth2.example.com/token", private_key: "abcDEF1234567890" };
+  assert.equal((await s.save({ botFile: await s.write(JSON.stringify(google)), title: "Google", website: google.token_uri, username: google.client_email })).error, null);
+  assert.equal((await s.save({ botFile: await s.write("aws_access_key_id=AKIA1234567890ABCDEF\naws_secret_access_key=Zk39fjKQ02jfkQ9slP\n"), title: "AWS", username: "AKIA1234567890ABCDEF" })).error, null);
+});
+
 test("neither a card nor an import replaces a generated key, and two keys for one site both stay", async (t) => {
   const s = await setup(t);
   const key = await s.save({ botFile: await s.write(PEM), title: "Backup key" });
@@ -457,6 +481,39 @@ test("offline rotations cannot replace an owner's password or restore Bot access
       assert.equal(entry!.savedBy, undefined);
       if (entry!.id !== typed && entry!.id !== revoked) assert.equal(entry!.website, undefined);
     }
+  }
+});
+
+test("a later unrelated sync can't turn Bot access back on, whoever edited or rotated before", async (t) => {
+  for (const scenario of ["same value", "rotated before the edit", "new password typed"] as const) {
+    const s = await setup(t);
+    const id = (await s.save({ botFile: await s.write(), apiToken: true })).out.loginId;
+    const file = path.join(s.dir, "peer.enc");
+    await copyFile(s.paths.file, file);
+    const peer = createVault({ file, keyFile: s.paths.keyFile });
+    const send = (from: string, to: typeof peer) => to.applySynced(async () => { await copyFile(from, to.file); return true; });
+    if (scenario === "rotated before the edit") await s.save({ botFile: await s.write("rotated-key-1"), replaceLoginId: id, apiToken: true });
+    // Edited once by the owner on both machines, so neither copy is the Bot's any more.
+    await peer.update(id, { hints: "older note", botCanRead: true });
+    await s.vault.update(id, { hints: "note", ...(scenario === "new password typed" ? { password: "typed-password" } : {}) });
+    const stale = path.join(s.dir, "stale.enc");
+    await copyFile(s.paths.file, stale);
+    await s.vault.update(id, { botCanRead: false });
+    const password = await s.value(id);
+    // The peer never saw the revocation; its file, or an old copy of ours, arrives because of some other change.
+    await peer.create({ type: "contact", name: "Sam" });
+    for (const from of [file, stale]) {
+      await send(from, s.vault);
+      assert.equal((await s.vault.get(id))!.botCanRead, false, `${scenario}: still off here`);
+      assert.equal(await s.value(id), password, `${scenario}: the value stays`);
+    }
+    await send(s.paths.file, peer);
+    assert.equal((await peer.get(id))!.botCanRead, false, `${scenario}: off on the other machine too`);
+    assert.equal((await send(file, s.vault)).restored, false, `${scenario}: both agree, so the sync ends`);
+    // The owner can still turn it on again, and that travels like any other edit.
+    await peer.update(id, { botCanRead: true });
+    await send(file, s.vault);
+    assert.equal((await s.vault.get(id))!.botCanRead, true, `${scenario}: on again`);
   }
 });
 

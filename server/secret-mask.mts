@@ -149,14 +149,23 @@ const mixed = (text: string) => /[0-9]/.test(text) && /[A-Za-z]/.test(text);
  * lines from 12 or when they mix letters and digits, other fields only when they do both.
  */
 export function secretForms(value: string): string[] {
-  const forms = new Set<string>();
-  const add = (part: string, min: number) => { if (part.length >= min && !PUBLIC_VALUE.test(part)) forms.add(part); };
+  return secretParts(value).forms;
+}
+
+/** `certain`: the forms a field or address says are the secret itself. Others may be a user, an id or a site the file names. */
+export function secretParts(value: string): { forms: string[]; certain: string[] } {
+  const forms = new Set<string>(), certain = new Set<string>();
+  const add = (part: string, min: number, sure = false) => {
+    if (part.length < min || PUBLIC_VALUE.test(part)) return;
+    forms.add(part);
+    if (sure) certain.add(part);
+  };
   /** A password in an address (postgres://user:pass@host) and a long random part of its path (a webhook). */
   const address = (text: string) => {
     for (const [, rest] of text.matchAll(/:\/\/([^\s"'<>]+)/g)) {
       const at = rest.split("/")[0].lastIndexOf("@");
       const login = at < 0 ? "" : rest.slice(0, at);
-      if (login.includes(":")) add(login.slice(login.indexOf(":") + 1), 8);
+      if (login.includes(":")) add(login.slice(login.indexOf(":") + 1), 8, true);
       for (const part of rest.slice(at + 1).split(/[/?#&=]/).slice(1)) if (mixed(part)) add(part, 16);
     }
   };
@@ -164,8 +173,10 @@ export function secretForms(value: string): string[] {
     address(text);
     const about = isSecretField(name), secret = about && !LABEL_FIELD.test(name);
     if (!about && PUBLIC_FIELD.test(name)) return;
+    // access_key_id and key_name are about a secret, but a login may well use them as its username.
+    const sure = secret && !PUBLIC_FIELD.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
     for (const spelling of [text, escaped.get(text) ?? ""]) {
-      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || mixed(line)) add(line, secret ? 8 : 12);
+      for (const line of spelling.split(/[\r\n]+/).map((part) => part.trim())) if (secret || mixed(line)) add(line, secret ? 8 : 12, sure);
     }
   };
   // JSON may spell a value with escapes, and either spelling can be printed.
@@ -191,7 +202,7 @@ export function secretForms(value: string): string[] {
       if (!line || /^(?:#|-----)/.test(line) || /^[\w. -]+:$/.test(line)) continue;
       address(line);
       // .netrc: machine example.com login sam password …
-      for (const [, word] of line.matchAll(/\b(?:password|passwd|token|secret)\s+(\S+)/gi)) add(word, 8);
+      for (const [, word] of line.matchAll(/\b(?:password|passwd|token|secret)\s+(\S+)/gi)) add(word, 8, true);
       const named = /^(?:export\s+)?["']?([\w.-]+)["']?\s*(=|:)(\s*)(.+)$/.exec(line);
       // Base64 padding isn't a field, and neither is an address.
       if (!named || /^=*$/.test(named[4]) || named[4].startsWith("//")) { add(line, mixed(line) ? 8 : 12); continue; }
@@ -204,7 +215,7 @@ export function secretForms(value: string): string[] {
   }
   // A long file is known by its lines: whole, dozens of them would make each search slow.
   if (!forms.size || value.length <= 1024) forms.add(value).add(value.trim());
-  return [...forms];
+  return { forms: [...forms], certain: [...certain] };
 }
 
 /**

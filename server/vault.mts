@@ -500,6 +500,12 @@ function withRotatedKey(owner: VaultItem, rotation: VaultItem): VaultItem {
   return { ...owner, password: rotation.password, generated: rotation.generated, replaced: rotation.replaced };
 }
 
+/** Of two machines' versions of an entry, the one with the owner's latest settings: never what a Bot saved last, then the later edit. */
+function ownerLatest(kept: VaultItem, other: VaultItem): VaultItem {
+  if (Boolean(kept.savedBy) !== Boolean(other.savedBy)) return kept.savedBy ? other : kept;
+  return !kept.savedBy && (other.updatedAt ?? "") > (kept.updatedAt ?? "") ? other : kept;
+}
+
 /**
  * Another machine's vault wins a sync, but a generated value it neither replaced nor deleted is put back: the
  * file it came from is gone. Dates can't tell (a hint edited there is newer than a key rotated here), so values
@@ -531,16 +537,23 @@ function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean 
     if (value ? deleted.has(value) : !item.replaced?.length || deleted.has(`login:${item.id}`)) continue;
     const i = items.findIndex((x) => x.id === item.id);
     const there = items[i];
+    /** Keeps this version's value, with the owner's latest settings: an older copy must not turn Bot access back on. */
+    const settle = (kept: VaultItem) => {
+      const owner = ownerLatest(kept, kept === item ? there : item);
+      const next = owner === kept ? kept : withRotatedKey(owner, kept);
+      if (next === there) return;
+      items[i] = next;
+      changed = true;
+    };
     if (!value) {
       // Typing a password ends Bot ownership. The owner may have done that while a
       // different machine was rotating the original key, in either sync direction.
       if (!there) {
         items.push(item);
         changed = true;
-      } else if (there.generated) {
-        if (!item.replaced?.includes(there.generated)) conflicts.push(there);
-        items[i] = item;
-        changed = true;
+      } else {
+        if (there.generated && !item.replaced?.includes(there.generated)) conflicts.push(there);
+        settle(there.generated ? item : ownerLatest(there, item));
       }
       continue;
     }
@@ -551,32 +564,27 @@ function mergeSynced(theirs: Synced, ours: Synced): Synced & { changed: boolean 
       continue;
     }
     if (there.replaced?.includes(value) || (there.generated === value && there.password === item.password)) {
-      if (!item.savedBy && there.savedBy) {
-        items[i] = withRotatedKey(item, there);
-        changed = true;
-      }
+      settle(there);
       continue;
     }
     if (there.generated && item.replaced?.includes(there.generated)) {
-      items[i] = !there.savedBy ? withRotatedKey(there, item) : item;
-      changed = true;
+      settle(item);
     } else if (there.generated !== value) {
       // Sibling rotations, or an owner-typed password against a rotation. Keep the
       // owner's login in place. A second key must not restore revoked Bot access.
       // Pick the same login on both machines when both rotations came from Bots.
       if (there.savedBy && there.generated && (!item.savedBy || value > there.generated)) {
-        items[i] = item;
+        settle(item);
         conflicts.push(there);
-        changed = true;
       } else {
+        settle(there);
         conflicts.push(item);
       }
     } else {
       // A machine with an older Threebot changes the value but not its id.
-      items[i] = { ...there };
-      delete items[i].generated;
+      const { generated: _old, ...older } = there;
+      settle(older);
       conflicts.push(item);
-      changed = true;
     }
     const duplicate = items.findIndex((x) => x.id !== item.id && x.generated && x.generated === items[i].generated && x.password === items[i].password);
     if (duplicate !== -1) {

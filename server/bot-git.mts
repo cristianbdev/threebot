@@ -89,6 +89,16 @@ export async function botSecretsIgnored(dir: string): Promise<boolean> {
   }
 }
 
+/** Whether Git has, or would add, a file in .bot/secrets/. An adopted project isn't snapshotted here, but T3 still copies it. */
+export async function botSecretsExposed(dir: string): Promise<boolean> {
+  try {
+    if (!await hasGitMarker(dir)) return false;
+    return Boolean(await git(dir, ["ls-files", "--cached", "--others", "--exclude-standard", "--", BOT_SECRETS_DIR]));
+  } catch {
+    return true;
+  }
+}
+
 async function stageBotState(dir: string) {
   if (!await botSecretsIgnored(dir)) throw new Error("Git could include .bot/secrets in this snapshot.");
   await git(dir, ["add", "-A", "--", ".", `:(exclude,glob)**/${BOT_SECRETS_DIR}/**`]);

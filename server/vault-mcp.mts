@@ -13,7 +13,7 @@ import { isIP, SocketAddress } from "node:net";
 import { fromProxy } from "./auth-limiter.mts";
 import { readBotSecretFile } from "./bot-secret-file.mts";
 import { botSecretsIgnored } from "./bot-git.mts";
-import { secretForms } from "./secret-mask.mts";
+import { secretParts } from "./secret-mask.mts";
 import { CONTACT_FIELDS, fillScope, repeatedValues, matchesSite, siteDomain, type Vault, type VaultInput } from "./vault.mts";
 
 /** Tool arguments as an MCP client sent them; each tool checks the fields it uses. */
@@ -416,8 +416,11 @@ export function createBotTools({ vault, findBotByThread, mainThreadOf, listTabs,
     const input: VaultInput = { website, title, username: String(args.username ?? "").trim(), password: secret.value };
     if (args.hints) input.hints = String(args.hints);
     // Every Bot sees these in vault_list.
-    const parts = secretForms(secret.value); // Its own parts only count in free text: a key file may name its user or site.
-    if ([website, title, input.username].some((text) => text.includes(secret.value.trim())) || parts.some((part) => `${title}\n${input.hints ?? ""}`.includes(part))) return toolError("The website, username, title or hints contain the secret, or part of it. Leave it out; your file is still there.");
+    const { forms, certain } = secretParts(secret.value); // A key file may name its user or site, so there only what is surely secret counts.
+    let plainSite = website;
+    try { plainSite = decodeURIComponent(website); } catch { /* not encoded */ }
+    const account = `${website}\n${plainSite}\n${input.username}`;
+    if ([secret.value.trim(), ...certain].some((part) => account.includes(part)) || [secret.value.trim(), ...forms].some((part) => `${title}\n${input.hints ?? ""}`.includes(part))) return toolError("The website, username, title or hints contain the secret, or part of it. Leave it out; your file is still there.");
     if (typeof args.apiToken === "boolean") input.botCanRead = args.apiToken;
     let result;
     try {
