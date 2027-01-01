@@ -42,6 +42,7 @@ function syntheticCheckout(name: string): string {
   write(path.join(repo, "server", "routes", "docs.mts"), "");
   write(path.join(repo, "shared", "catalog.mts"), "");
   write(path.join(repo, "shared", "i18n", "glossary.md"), "");
+  write(path.join(repo, "shared", "i18n", "landing", "ja.mts"), "");
   // Never shipped: tests, local secrets, an npm config, installed dependencies.
   for (const file of ["server/gateway.test.mts", "server/routes/docs.test.mts", "server/helper.test.mjs", "shared/catalog.test.mts", "server/.env", "server/.env.local", "server/.t3-token", "server/.npmrc", "server/node_modules/stale/index.js"]) write(path.join(repo, file), "secret");
   write(path.join(repo, "docs", "self-hosting.md"), "# Self-hosting\n");
@@ -64,10 +65,10 @@ function listFiles(dir: string, prefix = ""): string[] {
 }
 
 test("isReleaseExcluded keeps tests, secrets and installed dependencies out", () => {
-  for (const excluded of ["server/node_modules", "server\\node_modules\\ws\\index.js", "server/x.test.mts", "server/routes/x.test.mjs", "shared/x.test.ts", "server/.env", "server/prod.env", "server/.env.local", "server/.t3-token", "server/.npmrc"]) {
+  for (const excluded of ["server/node_modules", "server\\node_modules\\ws\\index.js", "server/x.test.mts", "server/routes/x.test.mjs", "shared/x.test.ts", "server/.env", "server/prod.env", "server/.env.local", "server/.t3-token", "server/.npmrc", "shared/i18n/landing", "shared/i18n/landing/ja.mts", "shared\\i18n\\landing\\ja.mts"]) {
     assert.equal(isReleaseExcluded(excluded), true, excluded);
   }
-  for (const kept of ["server", "server/gateway.mts", "server/.env.example", "server/package-lock.json", "server/environment-pool.mts", "server/bot-token.mts", "shared/i18n/glossary.md", "server/t3-artwork/background.svg"]) {
+  for (const kept of ["server", "server/gateway.mts", "server/.env.example", "server/package-lock.json", "server/environment-pool.mts", "server/bot-token.mts", "shared/i18n/glossary.md", "shared/i18n/locales/ja.mts", "server/t3-artwork/background.svg"]) {
     assert.equal(isReleaseExcluded(kept), false, kept);
   }
 });
@@ -127,7 +128,7 @@ test("pack-release ships the canonical guides and no tests or secrets", () => {
   const entries = list.stdout.split(/\r?\n/).filter((line) => line && !line.endsWith("/")).map((line) => line.replace(/^threebot-1\.2\.3-nightly\.4\//, ""));
   assert.deepEqual(entries.filter((entry) => entry.startsWith("docs/")).sort(), ["docs/SANDBOX.md", "docs/self-hosting.md"]);
   for (const kept of ["server/gateway.mts", "server/routes/docs.mts", "server/shipped-issues.json", "shared/i18n/glossary.md", "web/dist/index.html", "install.ps1", ".env.example"]) assert.ok(entries.includes(kept), kept);
-  const leaked = entries.filter((entry) => /node_modules|\.test\.|\.t3-token|\.npmrc|(^|\/)\.env(\.local)?$/.test(entry));
+  const leaked = entries.filter((entry) => /node_modules|\.test\.|\.t3-token|\.npmrc|i18n\/landing|(^|\/)\.env(\.local)?$/.test(entry));
   assert.deepEqual(leaked, []);
   assert.equal(readFileSync(path.join(out, "SHA256SUMS"), "utf8").split("  ")[0], sha(path.join(out, "threebot-1.2.3-nightly.4.tar.gz")));
 });

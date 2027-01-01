@@ -4,7 +4,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ["web/public/welcome/**", "web/src/landing/**", "install.sh", "install.ps1", ".github/workflows/landing.yml"]
+    paths: ["web/public/welcome/**", "web/src/landing/**", "install.sh", "install.ps1", "shared/i18n/landing/**", "shared/i18n/locales.mts", "scripts/landing-i18n.mts", ".github/workflows/landing.yml"]
   workflow_dispatch:
   # swk-tools/threebot-catalog sends catalog_updated when entries merge, and the scheduled run catches anything missed,
   # so new connectors and templates go live on threebot.dev/catalog/ without a change here.
@@ -171,6 +171,10 @@ jobs:
           else
             echo "No star count found; keeping the fallback in the page."
           fi
+      # /ja/, /es/, /pt-BR/, /fr/, /de/, /zh-CN/ and /ko/, from the finished English page, so they carry the same release,
+      # star count, installer and film. Keep this after every step that writes to _site/index.html.
+      - name: Write the home page in the other languages
+        run: node scripts/landing-i18n.mts _site
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

@@ -93,3 +93,14 @@ Every catalog is checked by `validateCatalog(locale, catalog)` in `shared/i18n/v
 5. **Verification:**
    - Catalog files live at `shared/i18n/locales/<locale>.mts` and export `export const catalog: MessageCatalog = { ... }; export default catalog;`.
    - Run `npm run typecheck --prefix server`, `npm run build --prefix web`, `node --test server/i18n.test.mts`, and `node --test web/tests/i18n-engine.test.mts` to verify 100% parity.
+
+## 5. The threebot.dev Home Page
+
+`/ja/`, `/es/`, `/pt-BR/`, `/fr/`, `/de/`, `/zh-CN/` and `/ko/` on threebot.dev are built on deploy from `web/public/welcome/index.html` and one dictionary per locale in `shared/i18n/landing/`. The pages aren't checked in, and releases don't ship them.
+
+- **Changing the English copy:** edit `index.html`, then the same key in all seven dictionaries. New copy needs a `data-i18n="key"` marker (or `data-i18n-alt="key"` and the like for an attribute, `tr("key", "English")` in a script).
+- **Dictionary values are plain text.** They name the page's tags without attributes: `<b>…</b>`, `<a>…</a>`, `<a2>…</a2>` for a second link, `<br/>`. Move them where the sentence needs them, and keep every one. Links and versions always come from the English page.
+- **The release rows stay English** and have no keys, so a release never touches a translation.
+- **Checking:** `node scripts/landing-i18n.mts --check` and `node --test web/tests/landing-i18n.test.mts`. To see the pages, copy `web/public/welcome` to a folder as `index.html` and `welcome/`, then run `node scripts/landing-i18n.mts <folder>`.
+- **On deploy,** a message that doesn't fit the page stays in English with a warning in the workflow's log, so it never holds up the site. CI is where it fails.
+- Headlines must work as headlines: translate what they say, not their words. Claims stay exactly as strong as in English.

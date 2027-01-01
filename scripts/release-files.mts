@@ -11,6 +11,8 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 export function isReleaseExcluded(relativePath: string): boolean {
   const segments = relativePath.split(/[\\/]+/).filter(Boolean);
   if (segments.includes("node_modules")) return true;
+  // The translations of threebot.dev's home page: only the site's deploy reads them (scripts/landing-i18n.mts).
+  if (segments.slice(0, 3).join("/") === "shared/i18n/landing") return true;
   const base = segments.at(-1) ?? "";
   if (/\.test\.m?[jt]s$/.test(base)) return true;
   if (base === ".t3-token" || base === ".npmrc") return true;

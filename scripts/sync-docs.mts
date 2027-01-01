@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDocsRegistry, type DocDocument } from "../server/docs-registry.mts";
 import { currentVersion } from "../server/release.mts";
+import { LOCALE_LIST } from "../shared/i18n/locales.mts";
 import { readHighlights } from "./release-notes.mts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -1431,6 +1432,8 @@ ${INSTALL_BOX_SCRIPT_TAG}
 export function renderSitemapXml(docs: readonly DocDocument[]): string {
   const staticUrls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: `${SITE_ORIGIN}/`, changefreq: "weekly", priority: "1.0" },
+    // The home page in each other language, built on deploy by scripts/landing-i18n.mts.
+    ...LOCALE_LIST.filter(({ code }) => code !== "en").map(({ code }) => ({ loc: `${SITE_ORIGIN}/${code}/`, changefreq: "weekly", priority: "0.9" })),
     { loc: `${SITE_ORIGIN}/catalog/`, changefreq: "daily", priority: "0.9" },
     { loc: `${SITE_ORIGIN}/roadmap/`, changefreq: "weekly", priority: "0.9" },
     { loc: `${SITE_ORIGIN}/stats/`, changefreq: "daily", priority: "0.7" },

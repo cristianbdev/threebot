@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { readPage } from './landing-page.mts';
 
 const site = fileURLToPath(new URL('../public/welcome/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
-const read = (file: string) => readFileSync(site + file, 'utf8');
+const read = readPage;
 const source = read('img/stats-charts.js');
 
 type Series = { key: string; label: string; color: string };
