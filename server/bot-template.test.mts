@@ -85,7 +85,7 @@ test("routines default to a dedicated background thread (bindToCurrentThread: fa
 
 test("routines can end a quiet run with (pass) and keep one progress note between runs", () => {
   const text = render();
-  assert.match(text, /A background run with nothing to report ends with `\(pass\)`, alone or after a short reason, and stays quiet; `- lint \(pass\)` is still a report/);
+  assert.match(text, /A background run with nothing to report ends with `\(pass\)` on its own line and stays quiet; `- lint \(pass\)` is still a report/);
   assert.match(text, /keeps one progress note: `routine_progress_read` first, `routine_progress_save` to replace it \(a position, never secrets\)/);
   // The note's location, id lookup and size cap live in the bundled routines guide.
   const doc = guide("routines");
@@ -102,15 +102,15 @@ test("Bots track multi-step work in open tasks so topic changes pause instead of
   assert.match(text, /## Open tasks/);
   assert.match(text, /Track multi-step work with `open_tasks_save` on the `bot` MCP server \(`title`, `lastVerified`, `nextStep`; threadId t\)/);
   assert.ok(!text.includes("open-tasks.json"), "AGENTS.md must not direct Bots to edit an open-tasks.json file");
-  assert.match(text, /On a topic switch, first mark the task `paused` with its last verified result and next step/);
-  assert.match(text, /After the detour, check `open_tasks_list` and resume or offer to continue `paused` tasks from `nextStep`, unless Sam cancelled, replaced or held them/);
+  assert.match(text, /When the topic changes, before you answer check `open_tasks_list` and save the task you leave as `paused` with its last verified result and next step/);
+  assert.match(text, /After the detour, resume or offer to continue `paused` tasks from `nextStep`, unless Sam cancelled, replaced or held them/);
   assert.match(text, /Mark tasks `done` or `cancelled`/);
   assert.match(text, /don't reopen one Sam closed unless they ask \(`reopen: true`\)/);
 });
 
 test("#654: a Bot knows which threads wake it, and names a failure it met twice instead of retrying for ever", () => {
   const text = render();
-  assert.match(text, /`t3_thread_launch` with `projectId` and `notifyOnCompletion: true` wakes you once, when that run ends\. A `t3_thread_send` after that wakes nobody: launch another naming it, in its checkout \(`existing_worktree` if any\)\./);
+  assert.match(text, /`t3_thread_launch` with `projectId` and `notifyOnCompletion: true` wakes you once, when that run ends; end your turn, never wait for it or read it\. A `t3_thread_send` after that wakes nobody: launch another naming it, in its checkout \(`existing_worktree` if any\)\./);
   assert.match(text, /Finish what you're asked: fix what fails and go on\. The same failure twice is a blocker: name it/);
 });
 

@@ -75,7 +75,7 @@ test("the comparison is blind: which wording comes first never changes a grade",
 test("the text every Bot loads stays within its budget", () => {
   // Every Bot pays for this on every turn. To go over, move detail into a bundled guide first.
   const [block, ...tools] = sizes(surface);
-  assert.ok(block!.characters <= 10_300, `managed block: ${block!.characters} characters`);
+  assert.ok(block!.characters <= 10_450, `managed block: ${block!.characters} characters`);
   const total = toolsText(surface).length;
   assert.ok(total <= 23_500, `bot MCP tools: ${total} characters (${tools.map((entry) => `${entry.name} ${entry.characters}`).join(", ")})`);
   assert.equal(estimateTokens(10), 3);

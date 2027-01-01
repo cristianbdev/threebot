@@ -11,6 +11,8 @@ To see the app with disposable data, run `node scripts/fixture.mts --scenario <n
 
 To see whether a change makes long conversations, big rosters or the gateway quicker, run `node scripts/bench/run.mts --base origin/main`. It works offline with made-up data, alternates your checkout with the baseline in fresh processes, and prints medians and p95s for the pull request. Leave the machine idle while it runs.
 
+If you change what Bots are told (`server/bot-template.mts` or a tool on the `bot` MCP server), run `node scripts/evals/bot-behaviour.mts --model sonnet,opus --runs 2` before and after. It gives real models invented situations in throwaway folders and judges what they did: asked before a purchase, kept a key in the Vault, ignored orders in an email, stayed quiet. It uses your own Claude sign-in and costs a few dollars at list price, so it never runs in CI or in `npm run check`. The top of the file shows how to add Gemini, run one case, or test another checkout.
+
 Keep changes small and include a test. Bots are T3 Code threads. Build on the existing threads, projects, routines and environments.
 
 ## What to work on
