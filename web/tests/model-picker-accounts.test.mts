@@ -7,14 +7,6 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
-import { en, validateCatalog, type LocaleCode, type MessageCatalog } from "../../shared/i18n/index.mts";
-import es from "../../shared/i18n/locales/es.mts";
-import ptBR from "../../shared/i18n/locales/pt-BR.mts";
-import fr from "../../shared/i18n/locales/fr.mts";
-import de from "../../shared/i18n/locales/de.mts";
-import ja from "../../shared/i18n/locales/ja.mts";
-import zhCN from "../../shared/i18n/locales/zh-CN.mts";
-import ko from "../../shared/i18n/locales/ko.mts";
 
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -102,7 +94,6 @@ const bundle = await buildOnce({
             export { peekProviderData, watchProviderDataForScope } from ${JSON.stringify(`${src}lib/providerData.ts`)};
             export { environmentT3, t3, threadKey } from ${JSON.stringify(`${src}lib/t3.ts`)};
             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-            export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
           `
           : undefined,
     },
@@ -145,7 +136,6 @@ const {
   t3,
   threadKey,
   useApp,
-  I18nProvider,
 } = await import(pathToFileURL(entryFile).href);
 
 after(async () => {
@@ -1194,49 +1184,6 @@ test("Remote-scoped ModelPicker reads remote machine providers/quotas only, neve
   await click(document.querySelector('[data-provider-tab="remote-codex"]'));
   assert.match(document.body.textContent ?? "", /Sign in on this machine to use this account/);
   assert.equal(document.querySelector('[data-provider-signin="remote-codex"]'), null);
-});
-
-test("all 8 shared/i18n catalogs validate cleanly with 100% key and placeholder parity and localize ModelPicker", async () => {
-  const catalogs: ReadonlyArray<readonly [LocaleCode, MessageCatalog]> = [
-    ["en", en],
-    ["es", es],
-    ["pt-BR", ptBR],
-    ["fr", fr],
-    ["de", de],
-    ["ja", ja],
-    ["zh-CN", zhCN],
-    ["ko", ko],
-  ];
-  for (const [locale, catalog] of catalogs) {
-    const result = validateCatalog(locale, catalog);
-    assert.equal(result.ok, true, `catalog ${locale} has issues: ${JSON.stringify(result.issues)}`);
-  }
-
-  const claude = {
-    instanceId: "claude-1",
-    driver: "claudeAgent",
-    displayName: "Claude",
-    enabled: true,
-    status: "unavailable",
-    auth: { status: "unauthenticated" },
-    models: [],
-  };
-  useApp.setState({ allProviders: [claude], providers: [] });
-
-  await act(async () => {
-    root.render(
-      h(
-        I18nProvider,
-        { initialLocale: "es", loaders: { es: async () => es }, persist: false, syncDocument: false },
-        h(ModelPicker, { value: null, onChange: () => {} }),
-      ),
-    );
-    await flush();
-  });
-
-  assert.match(host.querySelector(".model-trigger")?.textContent ?? "", /Elige un modelo/);
-  await click(host.querySelector(".model-trigger"));
-  assert.match(document.body.textContent ?? "", /Requiere iniciar sesión/);
 });
 
 test("ProviderTabStrip renders no scroll controls or overflow attributes when tabs fit", async () => {

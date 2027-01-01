@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import postcss, { type Declaration, type Rule } from "postcss";
+import postcss from "postcss";
 import { buildOnce, domWindow, isModule, readBundledCss } from "./support.mts";
 import { fileURLToPath } from "node:url";
 

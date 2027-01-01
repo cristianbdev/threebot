@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import postcss, { type Declaration, type Rule, type AtRule } from "postcss";
+import postcss from "postcss";
 import { buildOnce, domWindow, entryChunk, readBundledCss } from "./support.mts";
 import {
   MAX_SHARE_FILE_BYTES, SHARE_CACHE, safeShareLink, shareBase, shareFileIssue, shareIdFromSearch, shareKey, shareMessage, withoutShareParam,

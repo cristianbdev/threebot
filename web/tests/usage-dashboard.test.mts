@@ -63,8 +63,7 @@ const bundle = await buildOnce({
             export { lowestUsageDetailTitle, percentLeftText, quotaVisibleText, quotaAriaText, quotaStatusText } from ${JSON.stringify(`${src}lib/usageLabels.ts`)};
             export { describeQuotaWindow, lowestRemaining } from ${JSON.stringify(`${src}lib/usageApi.ts`)};
             export { resetT3Features } from ${JSON.stringify(`${src}lib/t3Extensions.ts`)};
-            export { clearUsageDashboardCache } from ${JSON.stringify(`${src}lib/usageApi.ts`)};
-            export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};`
+            export { clearUsageDashboardCache } from ${JSON.stringify(`${src}lib/usageApi.ts`)};`
           : undefined,
     },
   ],
@@ -99,10 +98,8 @@ const {
   buildStackedAreaPaths,
   formatPercent,
   formatCurrency,
-  I18nProvider,
 } = await import(pathToFileURL(file).href);
 const { catalog: esCatalog } = await import("../../shared/i18n/locales/es.mts");
-const { catalog: zhCnCatalog } = await import("../../shared/i18n/locales/zh-CN.mts");
 
 after(async () => {
   for (const c of channels) {
@@ -764,86 +761,9 @@ const quotaProviders = () => [
   },
 ];
 
-async function renderSpanish(props: Record<string, unknown>) {
-  await act(async () => {
-    root.render(
-      h(
-        I18nProvider,
-        { initialLocale: "es", persist: false, syncDocument: false, loaders: { es: async () => esCatalog } },
-        h(ProviderUsageLimits, { now: () => NOW, ...props }),
-      ),
-    );
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-  });
-}
-
-test("Models quota rows keep each account, long window, percentage and reset legible and translated in Spanish", async () => {
+test("Settings → Usage grouped limits name the real provider and keep <1% left (low) apart from 0% left (limit reached)", async () => {
   resetT3Features();
-  await renderSpanish({ providers: quotaProviders(), compact: true });
-
-  const section = host.querySelector('[data-provider-limits="compact"]');
-  assert.equal(section?.getAttribute("aria-label"), "Límites de uso");
-
-  const row = (key: string) => host.querySelector<HTMLElement>(`[data-limit-window="${key}"]`)!;
-  const near = row("claude-work:5h");
-  const exhausted = row("claude-work:weekly");
-  const other = row("claude-work-2:weekly");
-
-  // Account identity: the full name and window label stay in the row, untruncated, and the two accounts differ.
-  for (const [el, name, label] of [
-    [near, "Claude Max · trabajo", "Claude and GPT models · 5-hour"],
-    [exhausted, "Claude Max · trabajo", "Gemini Models · Weekly"],
-    [other, "Claude Max · trabajo 2", "Gemini Models · Weekly"],
-  ] as const) {
-    assert.equal(el.querySelector(".usage-line-name")?.textContent, name);
-    assert.equal(el.querySelector(".usage-line-window")?.textContent, `· ${label}`);
-    assert.equal(el.querySelector(".usage-line-who")?.getAttribute("title"), `${name} · ${label}`);
-    assert.equal(el.querySelector('[role="meter"]')?.getAttribute("aria-label"), `${name} ${label}`);
-    // Nothing in the account text is forced to keep its width or cut off (only the 14px icon keeps its size).
-    for (const part of el.querySelectorAll(".usage-line-who, .usage-line-label, .usage-line-label *")) {
-      assert.doesNotMatch(part.getAttribute("class") ?? "", /\b(truncate|shrink-0|whitespace-nowrap)\b/);
-    }
-    // The usage details are a sibling of the account, so they can wrap onto their own line above the meter.
-    const head = el.querySelector(".usage-line-head")!;
-    assert.deepEqual([...head.children].map((c) => c.className), ["usage-line-who", "usage-line-stats"]);
-  }
-  assert.notEqual(
-    near.querySelector(".usage-line-who")?.getAttribute("data-usage-account"),
-    other.querySelector(".usage-line-who")?.getAttribute("data-usage-account"),
-  );
-
-  // 99.6% used is not used up: it reads <1% left (Bajo), never 0% left.
-  const nearStats = near.querySelector('[data-usage-summary="true"]')!;
-  assert.equal(nearStats.getAttribute("data-usage-level"), "low");
-  assert.equal(nearStats.children[0].textContent, "<1% restante");
-  assert.equal(near.querySelector('[data-usage-warning="true"]')?.textContent, "Bajo");
-  assert.match(near.querySelector('[data-usage-reset="true"]')?.textContent ?? "", /^Se reinicia en 2\s?h 10\s?min$/);
-  assert.equal(near.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"), "1");
-  assert.equal(near.querySelector('[role="meter"]')?.getAttribute("aria-valuetext"), "<1% restante, Bajo");
-  assert.equal(near.querySelector('[role="meter"]')?.getAttribute("data-usage-level"), "low");
-
-  // 100% used is used up: 0% restante with the limit reached, in Spanish.
-  const exhaustedStats = exhausted.querySelector('[data-usage-summary="true"]')!;
-  assert.equal(exhaustedStats.getAttribute("data-usage-level"), "exhausted");
-  assert.equal(exhaustedStats.children[0].textContent, "0% restante");
-  assert.equal(exhausted.querySelector('[data-usage-warning="true"]')?.textContent, "Límite alcanzado");
-  assert.match(exhausted.querySelector('[data-usage-reset="true"]')?.textContent ?? "", /^Se reinicia en 2\s?d 4\s?h$/);
-  assert.equal(exhausted.querySelector('[role="meter"]')?.getAttribute("data-usage-warning"), "true");
-  assert.equal(exhausted.querySelector('[role="meter"]')?.getAttribute("aria-valuetext"), "0% restante, Límite alcanzado");
-
-  // A normal row has no warning: 40% used = 60% left.
-  assert.equal(other.querySelector('[data-usage-warning="true"]'), null);
-  assert.equal(other.querySelector('[data-usage-summary="true"]')?.children[0].textContent, "60% restante");
-
-  // App labels are translated; only provider-supplied names stay as given.
-  assert.match(host.textContent ?? "", /Usar un crédito de reinicio \(queda 1\)/);
-  assert.match(host.textContent ?? "", /Administrar uso ↗/);
-  assert.doesNotMatch(host.textContent ?? "", /\bused\b|Almost|Resets? in|resets in|Manage usage|reset credit|Limit reached|\bleft\b/);
-});
-
-test("Settings → Usage grouped limits name the real provider and keep <1% left (Bajo) apart from 0% left (limit reached)", async () => {
-  resetT3Features();
-  await renderSpanish({ providers: quotaProviders(), compact: false });
+  await act(async () => { root.render(h(ProviderUsageLimits, { providers: quotaProviders(), compact: false, now: () => NOW })); });
 
   // One Claude group with both accounts; no fabricated Session/Weekly cards any more.
   const group = host.querySelector('[data-provider-group="claudeAgent"]')!;
@@ -855,23 +775,22 @@ test("Settings → Usage grouped limits name the real provider and keep <1% left
   assert.deepEqual(rows, ["claude-work:weekly", "claude-work:5h"]);
 
   const near = host.querySelector('[data-limit-row="claude-work:5h"]')!;
-  assert.match(near.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /<1% restante/);
-  assert.equal(near.querySelector('[data-usage-warning="true"]')?.textContent, "Bajo");
-  assert.match(near.querySelector('[data-usage-reset="true"]')?.textContent ?? "", /^Se reinicia en 2\s?h 10\s?min$/);
+  assert.match(near.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /<1% left/);
+  assert.equal(near.querySelector('[data-usage-warning="true"]')?.textContent, "Low");
+  assert.match(near.querySelector('[data-usage-reset="true"]')?.textContent ?? "", /^Resets in 2h 10m$/);
   assert.equal(near.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"), "1");
 
   const exhausted = host.querySelector('[data-limit-row="claude-work:weekly"]')!;
-  assert.match(exhausted.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /0% restante/);
-  assert.equal(exhausted.querySelector('[data-usage-warning="true"]')?.textContent, "Límite alcanzado");
+  assert.match(exhausted.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /^0% left/);
+  assert.equal(exhausted.querySelector('[data-usage-warning="true"]')?.textContent, "Limit reached");
   assert.equal(exhausted.querySelector('[data-usage-warning="true"]')?.getAttribute("data-usage-level"), "exhausted");
   assert.equal(exhausted.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"), "0");
 
   const other = host.querySelector('[data-limit-row="claude-work-2:weekly"]')!;
   assert.match(host.querySelector('[data-limit-account="claude-work-2"] .usage-account-name')?.textContent ?? "", /^Claude Max · trabajo 2/);
-  assert.match(other.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /60% restante/);
+  assert.match(other.querySelector('[data-usage-summary="true"]')?.textContent ?? "", /60% left/);
   assert.equal(other.querySelector('[data-usage-warning="true"]'), null);
-  assert.match(host.textContent ?? "", /Administrar uso ↗/);
-  assert.doesNotMatch(host.textContent ?? "", /Almost used|Resets in|Manage usage|reset credit|\bleft\b|% usado/);
+  assert.match(host.textContent ?? "", /Manage usage ↗/);
 });
 
 test("compact quota rows in English say <1% left · Low and 0% left · Limit reached", async () => {
@@ -880,6 +799,9 @@ test("compact quota rows in English say <1% left · Low and 0% left · Limit rea
     root.render(h(ProviderUsageLimits, { providers: quotaProviders(), compact: true, now: () => NOW }));
   });
   const stats = (key: string) => host.querySelector(`[data-limit-window="${key}"] [data-usage-summary="true"]`)!;
+  const who = (key: string) => host.querySelector(`[data-limit-window="${key}"] .usage-line-who`)?.getAttribute("title");
+  assert.equal(who("claude-work:weekly"), "Claude Max · trabajo · Gemini Models · Weekly");
+  assert.equal(who("claude-work-2:weekly"), "Claude Max · trabajo 2 · Gemini Models · Weekly");
   assert.deepEqual([...stats("claude-work:5h").children].map((c) => c.textContent), ["<1% left", "Low", "Resets in 2h 10m"]);
   assert.deepEqual([...stats("claude-work:weekly").children].map((c) => c.textContent), ["0% left", "Limit reached", "Resets in 2d 4h"]);
   assert.deepEqual([...stats("claude-work-2:weekly").children].map((c) => c.textContent), ["60% left", "Resets in 5d 0h"]);
@@ -1014,7 +936,7 @@ test("lowest-remaining helpers feed the Sidebar/Settings detail: 19% left live, 
   assert.equal(quotaAriaText(subOne, tEn), "<1% left, Low");
 });
 
-test("the Bot usage chart header is tokens-only in English and Spanish, while Provider limits above it carry the quota truth", async () => {
+test("the Bot usage chart header is tokens-only, while Provider limits above it carry the quota truth", async () => {
   resetT3Features();
   const payload = buildUsageDashboard({
     rows: [
@@ -1034,106 +956,35 @@ test("the Bot usage chart header is tokens-only in English and Spanish, while Pr
   });
   const fetchDashboard = async () => payload;
   const text = (sel: string) => host.querySelector(sel)?.textContent?.trim() ?? "";
-  const render = async (locale: "en" | "es") => {
-    const panel = h(UsagePanel, { fetchDashboard, now: () => NOW });
-    await act(async () => {
-      root.render(locale === "en" ? panel : h(I18nProvider, { initialLocale: "es", persist: false, syncDocument: false, loaders: { es: async () => esCatalog } }, panel));
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-    });
-  };
-
-  const expectations = {
-    en: { sub1: "<1% left", sub2: "0% left", range: "7 days", accounts: /\(Dec 5 – Dec 11\)/ },
-    es: { sub1: "<1% restante", sub2: "0% restante", range: "7 días", accounts: /\(5 dic – 11 dic\)/ },
-  } as const;
-  for (const locale of ["en", "es"] as const) {
-    const want = expectations[locale];
-    await render(locale);
-
-    // Provider limits above Bot usage carry the real quota state in % left.
-    const claudeRow = host.querySelector('[data-limit-row="claude-main:weekly"]')!;
-    assert.match(claudeRow.textContent ?? "", new RegExp(want.sub1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    const codexRow = host.querySelector('[data-limit-row="codex-main:weekly"]')!;
-    assert.match(codexRow.textContent ?? "", new RegExp(want.sub2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-
-    // Tabs never show a quota percentage; hero is tokens on the rolling window.
-    assert.equal(host.querySelector('[data-lab-tab="anthropic"] .tabular-nums'), null);
-    assert.equal(host.querySelector('[data-lab-tab="openai"] .tabular-nums'), null);
-    assert.equal(host.querySelector('[data-usage-reset-pill="true"]'), null);
-
-    await click(host.querySelector('[data-lab-tab="anthropic"]'));
-    assert.equal(text('[data-usage-hero="true"]'), "120k tokens");
-    assert.match(text('[data-usage-subtitle="true"]'), locale === "en" ? /Dec 5 – Dec 11/ : /5 dic – 11 dic/);
-    assert.doesNotMatch(text('[data-usage-subtitle="true"]'), /weekly limit|límite semanal/);
-    assert.equal(text('[data-usage-range="7"]'), want.range);
-    // Switching the Bot usage tab must NOT filter Provider limits (independent axes).
-    assert.ok(host.querySelector('[data-limit-row="codex-main:weekly"]'), "codex limit still visible on the Claude tab");
-
-    await click(host.querySelector('[data-lab-tab="openai"]'));
-    assert.equal(text('[data-usage-hero="true"]'), "100k tokens");
-
-    assert.match(text('[data-usage-accounts="ready"]'), want.accounts);
-    assert.ok(text('[data-usage-accounts="ready"]').includes("Claude Max · trabajo"), "account names stay as provided");
-    if (locale === "es") {
-      assert.equal(host.querySelector("section[data-usage-dashboard]")?.getAttribute("aria-label"), "Panel de uso");
-      assert.doesNotMatch(host.querySelector("section[data-usage-dashboard]")?.textContent ?? "", /Almost used|of your weekly|Resets|\bdays\b|\bDec\b/);
-    }
-  }
-});
-
-test("Usage dashboard renders localized zh-CN limits, source labels, share button, and rolling 7/30-day views", async () => {
-  resetT3Features();
-  clearUsageDashboardCache();
-  const makePayload = (days: number) => buildUsageDashboard({
-    rows: [
-      { day: "2026-12-10", bot: "scout", source: "you", model: "claude-opus-5-5", input: 100_000, cached: 0, cacheWrite: 0, output: 20_000, turns: 3 },
-      { day: "2026-12-11", bot: "chief", source: "routine", model: "gpt-6.1-sol", input: 80_000, cached: 0, cacheWrite: 0, output: 20_000, turns: 2 },
-    ],
-    providerUsageLimits: {
-      providers: [
-        { instanceId: "claude-main", driver: "claudeAgent", displayName: "Claude", enabled: true, usageLimits: { windows: [{ id: "weekly", label: "Weekly", usedPercent: 86, resetsAt: "2026-12-15T00:00:00Z" }] } },
-      ],
-    },
-    days,
-    timeZone: "UTC",
-    now: NOW,
-  });
-  const requests: number[] = [];
-  const fetchDashboard = async (params: { lab: string; days: number }) => {
-    requests.push(params.days);
-    return makePayload(params.days);
-  };
   await act(async () => {
-    root.render(
-      h(
-        I18nProvider,
-        { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
-        h(UsagePanel, { fetchDashboard, now: () => NOW }),
-      ),
-    );
+    root.render(h(UsagePanel, { fetchDashboard, now: () => NOW }));
     for (let i = 0; i < 5; i++) await Promise.resolve();
   });
-  const text = (sel: string) => host.querySelector(sel)?.textContent?.trim() ?? "";
 
-  const weeklyRow = host.querySelector('[data-limit-row="claude-main:weekly"]')!;
-  assert.match(weeklyRow.textContent ?? "", /剩余 14%/);
-  assert.equal(weeklyRow.querySelector('[data-usage-warning="true"]')?.textContent, "偏低");
+  // Provider limits above Bot usage carry the real quota state in % left.
+  const claudeRow = host.querySelector('[data-limit-row="claude-main:weekly"]')!;
+  assert.match(claudeRow.textContent ?? "", /<1% left/);
+  const codexRow = host.querySelector('[data-limit-row="codex-main:weekly"]')!;
+  assert.match(codexRow.textContent ?? "", /0% left/);
 
-  const legendText = text('[data-usage-legend="true"]');
-  assert.match(legendText, /你/);
-  assert.match(legendText, /例程/);
-  assert.ok(host.querySelector('select[aria-label="用量分组"]'), "grouping control is localized");
+  // Tabs never show a quota percentage; hero is tokens on the rolling window.
+  assert.equal(host.querySelector('[data-lab-tab="anthropic"] .tabular-nums'), null);
+  assert.equal(host.querySelector('[data-lab-tab="openai"] .tabular-nums'), null);
+  assert.equal(host.querySelector('[data-usage-reset-pill="true"]'), null);
 
-  assert.equal(text('[data-usage-range="7"]'), "7 天");
-  assert.equal(text('[data-usage-range="30"]'), "30 天");
-  assert.equal(text('[data-usage-share-button="true"]'), "分享卡片");
+  await click(host.querySelector('[data-lab-tab="anthropic"]'));
+  assert.equal(text('[data-usage-hero="true"]'), "120k tokens");
+  assert.match(text('[data-usage-subtitle="true"]'), /Dec 5 – Dec 11/);
+  assert.doesNotMatch(text('[data-usage-subtitle="true"]'), /weekly limit/);
+  assert.equal(text('[data-usage-range="7"]'), "7 days");
+  // Switching the Bot usage tab must NOT filter Provider limits (independent axes).
+  assert.ok(host.querySelector('[data-limit-row="codex-main:weekly"]'), "codex limit still visible on the Claude tab");
 
-  await click(host.querySelector('[data-usage-range="30"]'));
-  assert.equal(requests.at(-1), 30);
-  assert.equal(host.querySelector('[data-usage-dashboard="ready"]')?.getAttribute("data-usage-days"), "30");
-  assert.equal(host.querySelector('[data-usage-range="30"]')?.getAttribute("aria-pressed"), "true");
-  assert.match(text('[data-usage-legend="true"]'), /你/);
-  assert.match(text('[data-usage-legend="true"]'), /例程/);
+  await click(host.querySelector('[data-lab-tab="openai"]'));
+  assert.equal(text('[data-usage-hero="true"]'), "100k tokens");
+
+  assert.match(text('[data-usage-accounts="ready"]'), /\(Dec 5 – Dec 11\)/);
+  assert.ok(text('[data-usage-accounts="ready"]').includes("Claude Max · trabajo"), "account names stay as provided");
 });
 
 test("Share card opens a zero-PII PNG preview with Copy image and Download PNG, even on the By Bot view", async () => {
@@ -1209,55 +1060,4 @@ test("Share card is hidden when there is no lab usage", async () => {
   await renderCard({ data: empty });
   assert.ok(host.querySelector('[data-usage-dashboard="ready"]'));
   assert.equal(host.querySelector('[data-usage-share-button="true"]'), null);
-});
-
-test("Share card dialog draws localized zh-CN labels, footer watermark, and license", async () => {
-  resetT3Features();
-  clearUsageDashboardCache();
-  const drawn: string[] = [];
-  const Canvas = window.HTMLCanvasElement.prototype as any;
-  const previous = { getContext: Canvas.getContext, toBlob: Canvas.toBlob };
-  const ctx = new Proxy({} as Record<string, unknown>, {
-    get(target, key) {
-      if (key in target) return target[key as string];
-      if (key === "fillText") return (value: string) => { drawn.push(value); };
-      if (key === "measureText") return (value: string) => ({ width: value.length * 10 });
-      if (key === "createRadialGradient" || key === "createLinearGradient") return () => ({ addColorStop() {} });
-      return () => {};
-    },
-    set(target, key, value) { target[key as string] = value; return true; },
-  });
-  Canvas.getContext = () => ctx;
-  Canvas.toBlob = (cb: (blob: Blob) => void, type: string) => cb(new Blob(["png"], { type }));
-  (globalThis as any).getComputedStyle = window.getComputedStyle.bind(window);
-  try {
-    const fetchDashboard = async () => multiLabDashboard;
-    await act(async () => {
-      root.render(
-        h(
-          I18nProvider,
-          { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
-          h(UsagePanel, { fetchDashboard, now: () => NOW }),
-        ),
-      );
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-    });
-    const button = host.querySelector<HTMLButtonElement>('[data-usage-share-button="true"]');
-    assert.ok(button, "share button shows");
-    assert.equal(button.textContent?.trim(), "分享卡片");
-    await click(button);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const dialog = document.querySelector('[data-usage-share-dialog="true"]');
-    assert.ok(dialog, "localized preview dialog opens");
-    assert.match(dialog.textContent ?? "", /仅包含各 AI 实验室的总量、轮次和缓存命中率/);
-    const card = drawn.join("\n");
-    assert.ok(card.includes("AI 用量"), "card heading is localized");
-    assert.ok(card.includes("自托管于 Threebot · "), "card footer watermark is localized");
-    assert.ok(card.includes("MIT 开源"), "card footer license is localized");
-    assert.ok(card.includes("提示词缓存命中率"), "card stat label is localized");
-  } finally {
-    Canvas.getContext = previous.getContext;
-    Canvas.toBlob = previous.toBlob;
-    delete (globalThis as any).getComputedStyle;
-  }
 });

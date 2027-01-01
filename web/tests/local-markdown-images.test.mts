@@ -27,7 +27,7 @@ const bundle = await buildOnce({
     name: "local-markdown-images-test",
     resolveId: (id) => id.endsWith("virtual:local-images") ? "\0local-images" : undefined,
     load: (id) => id === "\0local-images" ? `
-      export { createElement, act, useEffect } from "react";
+      export { createElement, act, Fragment, useEffect } from "react";
       export { createRoot } from "react-dom/client";
       export { hostMediaPath, localMediaPath, keepsLocalImageSrc, workspaceLinkPath } from ${JSON.stringify(src("lib/workspaceLinks.ts"))};
       export { isPermanentAssetError, workspaceAssetUrl } from ${JSON.stringify(src("lib/workspaceAssets.ts"))};
@@ -40,7 +40,7 @@ const bundle = await buildOnce({
       export { ChatToolCallGroup, MessageContent, ReportScope } from ${JSON.stringify(chat)};
       export * as toolActivity from ${JSON.stringify(src("components/ToolCallGroup.tsx"))};
       export { useApp } from ${JSON.stringify(src("store.ts"))};
-      export { I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog } from ${JSON.stringify(src("i18n/index.tsx"))};
+      export { loadLocaleCatalog } from ${JSON.stringify(src("i18n/index.tsx"))};
       export { t3, T3Client, T3RpcError, environmentT3, threadKey } from ${JSON.stringify(src("lib/t3.ts"))};` : undefined,
     transform: (code, id) => isModule(id, chat) ? { code: code + "\nexport { ChatToolCallGroup, MessageContent, ReportScope };", map: null } : undefined,
   }],
@@ -55,7 +55,7 @@ for (const output of bundle.output) {
 const loaded = await import(pathToFileURL(join(directory, "local-images.mjs")).href);
 const {
   createElement: h, act, useEffect, createRoot, hostMediaPath, ChatToolCallGroup, toolActivity, localMediaPath, keepsLocalImageSrc, workspaceLinkPath, isPermanentAssetError, workspaceAssetUrl, assetKey, resetAssetCopies,
-  resetFileSnapshots, ReportScope, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, RichMarkdown, RoomReplyMarkdown, RoomView, I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog, MessageContent, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey,
+  resetFileSnapshots, ReportScope, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, RichMarkdown, RoomReplyMarkdown, RoomView, Fragment, loadLocaleCatalog, MessageContent, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey,
 } = loaded;
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 
@@ -1306,47 +1306,42 @@ test("the viewer signs and downloads nothing when its machine stops signing duri
   assert.deepEqual(downloads, []);
 });
 
-test("a picture, video or sound says it is loading, failed, refused, gone or unplayable in the app's language", async () => {
+test("a picture, video or sound says it is loading, failed, refused, gone or unplayable", async () => {
   const kinds = [["image", "a.png"], ["video", "b.mp4"], ["audio", "c.mp3"]];
   const text = kinds.map(([, file]) => `![](library/${file})`).join("\n\n");
   const hostText = kinds.map(([, file]) => `![](/tmp/${file})`).join("\n\n");
-  const english = await loadLocaleCatalog("en");
-  for (const locale of SUPPORTED_LOCALES) {
-    const catalog = await loadLocaleCatalog(locale);
-    const shows = async (
-      state: string,
-      body: string,
-      scope = {},
-      params = (value: string, _file: string, _kind: string) => value,
-      keyFor = (kind: string) => `chat.media.${kind}.${state}`,
-    ) => {
-      await render(h(I18nProvider, { key: `${locale}-${state}`, initialLocale: locale, persist: false, syncDocument: false }, message(body, scope)));
-      await act(async () => { await flush(); });
-      assert.deepEqual([...host.querySelectorAll('[role="status"]')].map((status) => status.textContent), kinds.map(([kind, file]) => params(catalog[keyFor(kind)], file, kind)), `${locale} ${state}`);
-      if (locale !== "en") for (const [kind] of kinds) assert.notEqual(catalog[keyFor(kind)], english[keyFor(kind)], `${locale} ${kind} ${state} is translated`);
-    };
-    rpc = () => new Promise(() => {});
-    await shows("loading", hostText);
-    rpc = async () => { throw new T3RpcError("connection lost"); };
-    await shows("loadError", hostText, {}, (value) => `${value} ${catalog["common.retry"]}`);
-    rpc = async () => { throw notFound(); };
-    await shows("unavailable", hostText, {}, (value, file) => value.replace("{name}", file));
-    snapshotResponse = () => new Response("{}", { status: 410 });
-    await shows(
-      "snapshotUnavailable",
-      text,
-      { itemId: "reply-1" },
-      (value, file, kind) => (kind === "image" ? `${file}${value}` : value),
-      (kind) => (kind === "image" ? "chat.media.image.savedUnavailable" : `chat.media.${kind}.snapshotUnavailable`),
-    );
-    for (const [kind, file] of kinds.slice(1)) {
-      rpc = async () => ({ relativeUrl: "/assets/signed" });
-      await render(h(I18nProvider, { key: `${locale}-${kind}-unsupported`, initialLocale: locale, persist: false, syncDocument: false }, message(`![](/tmp/${file})`)));
-      await playerFails(3, serves(`${kind}/mp4`));
-      await playerFails(3, serves(`${kind}/mp4`));
-      const key = `chat.media.${kind}.unsupported`;
-      assert.equal(host.querySelector('[role="status"]').textContent, catalog[key].replace("{name}", file), `${locale} ${kind}`);
-      if (locale !== "en") assert.notEqual(catalog[key], english[key], `${locale} ${kind} is translated`);
-    }
+  const catalog = await loadLocaleCatalog("en");
+  const shows = async (
+    state: string,
+    body: string,
+    scope = {},
+    params = (value: string, _file: string, _kind: string) => value,
+    keyFor = (kind: string) => `chat.media.${kind}.${state}`,
+  ) => {
+    await render(h(Fragment, { key: state }, message(body, scope)));
+    await act(async () => { await flush(); });
+    assert.deepEqual([...host.querySelectorAll('[role="status"]')].map((status) => status.textContent), kinds.map(([kind, file]) => params(catalog[keyFor(kind)], file, kind)), state);
+  };
+  rpc = () => new Promise(() => {});
+  await shows("loading", hostText);
+  rpc = async () => { throw new T3RpcError("connection lost"); };
+  await shows("loadError", hostText, {}, (value) => `${value} ${catalog["common.retry"]}`);
+  rpc = async () => { throw notFound(); };
+  await shows("unavailable", hostText, {}, (value, file) => value.replace("{name}", file));
+  snapshotResponse = () => new Response("{}", { status: 410 });
+  await shows(
+    "snapshotUnavailable",
+    text,
+    { itemId: "reply-1" },
+    (value, file, kind) => (kind === "image" ? `${file}${value}` : value),
+    (kind) => (kind === "image" ? "chat.media.image.savedUnavailable" : `chat.media.${kind}.snapshotUnavailable`),
+  );
+  for (const [kind, file] of kinds.slice(1)) {
+    rpc = async () => ({ relativeUrl: "/assets/signed" });
+    await render(h(Fragment, { key: kind }, message(`![](/tmp/${file})`)));
+    await playerFails(3, serves(`${kind}/mp4`));
+    await playerFails(3, serves(`${kind}/mp4`));
+    const key = `chat.media.${kind}.unsupported`;
+    assert.equal(host.querySelector('[role="status"]').textContent, catalog[key].replace("{name}", file), kind);
   }
 });

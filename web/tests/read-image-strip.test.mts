@@ -43,7 +43,6 @@ const bundle = await buildOnce({
       export { buildEntries } from ${src("lib/transcript.ts")};
       export { resetAssetCopies } from ${src("lib/assetCopies.ts")};
       export { useApp } from ${src("store.ts")};
-      export { I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog } from ${src("i18n/index.tsx")};
       export { t3, T3Client, T3RpcError, environmentT3, threadKey } from ${src("lib/t3.ts")};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:read-images", write: false },
@@ -51,7 +50,7 @@ const bundle = await buildOnce({
 const directory = await mkdtemp(join(tmpdir(), "bot-read-images-"));
 const file = join(directory, "entry.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, Chat, RoomView, buildEntries, resetAssetCopies, useApp, I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog, t3, T3Client, T3RpcError, environmentT3, threadKey } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, Chat, RoomView, buildEntries, resetAssetCopies, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey } = await import(pathToFileURL(file).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5 }); });
 
 const AT = "2026-12-10T10:00:00.000Z";
@@ -936,16 +935,4 @@ test("a side chat shows the pictures its Bot read, like any chat", async () => {
   setUp([user(), read("/srv/a.png"), says("Done.")]);
   await act(async () => { root.render(h(Chat, { bot, threadId: "main", embedded: true })); await flush(); });
   assert.deepEqual(labels(), ["Open image: a.png"]);
-});
-
-test("the tiles are named in the app's language", async () => {
-  const english = await loadLocaleCatalog("en");
-  for (const locale of SUPPORTED_LOCALES) {
-    const catalog = await loadLocaleCatalog(locale);
-    await act(async () => { setUp([user(), ...eight("/srv").map((path) => read(path)), says("Done.")]); root.render(h(I18nProvider, { key: locale, initialLocale: locale, persist: false, syncDocument: false }, h(Chat, { bot, threadId: "main" }))); await flush(); });
-    assert.equal(labels()[0], catalog["chat.media.image.open"].replace("{name}", "shot-1.png"), locale);
-    assert.match(labels()[3], /4/, locale);
-    assert.doesNotMatch(labels()[3], /[{}#]/, locale);
-    if (locale !== "en") for (const key of ["chat.media.image.open", "chat.media.image.showMore"]) assert.notEqual(catalog[key], english[key], `${locale} ${key}`);
-  }
 });

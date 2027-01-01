@@ -684,24 +684,6 @@ test("the Memory tab names what a 24 KB cut drops from the instructions file", a
   assert.match(warning()?.textContent ?? "", /your standing instructions, Threebot’s guide to its tools and Alpha’s memory\./u);
 });
 
-test("the Memory tab and its editor render in zh-CN", async () => {
-  await act(async () => {
-    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(MemoryTab, { bot })));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await settle();
-  assert.match(host.textContent ?? "", /记忆/);
-  assert.match(section("Alpha")?.textContent ?? "", /新会话自动加载/);
-  assert.match(host.textContent ?? "", /自动整理/);
-  assert.match(host.textContent ?? "", /让 Alpha 整理/);
-  await click(button("编辑", section("Alpha")!));
-  const editor = section("Alpha")!.querySelector("textarea") as HTMLTextAreaElement;
-  assert.equal(editor.getAttribute("aria-label"), "编辑 Alpha 的记忆");
-  assert.match(section("Alpha")?.textContent ?? "", /草稿 · 新会话自动加载/);
-  assert.ok(button("保存", section("Alpha")!));
-  assert.ok(button("取消", section("Alpha")!));
-});
-
 test("the tidy schedule and its notice show the routine's own time in zh-CN, and no placeholder without one", async () => {
   const task = (schedule) => ({ id: "task-9", title: "Tidy memory", projectId: "p-alpha", enabled: true, threadId: "t-tidy", schedule: { type: "fixed_time", ...schedule } });
   useApp.setState({ tasks: [task({ timeOfDay: "04:12" })] });

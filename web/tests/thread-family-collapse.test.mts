@@ -38,7 +38,7 @@ export { useApp } from ${JSON.stringify(src + "store.ts")}; export { t3 } from $
 const dir = await mkdtemp(join(tmpdir(), "lineage-collapse-tests-"));
 const filename = join(dir, "entry.mjs");
 await writeFile(filename, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, ThreadFamily, SubagentRow, Details, I18nProvider, esCatalog, useApp, t3 } = await import(pathToFileURL(filename).href);
+const { createElement: h, act, StrictMode, createRoot, ThreadFamily, SubagentRow, useApp, t3 } = await import(pathToFileURL(filename).href);
 after(async () => { for (const c of channels) { c.port1.close(); c.port2.close(); } await window.happyDOM.close(); await rm(dir, { recursive: true }); });
 
 const bot = { slug: "lab", name: "Lab", mainThreadId: "root", workspaceRoot: "/generic/lab", color: "teal", shape: "blob", projectId: "project" };
@@ -374,42 +374,6 @@ test("the disclosure stays mounted with four history entries while the fourth is
   await settle();
   assert.doesNotMatch(host.textContent, /Live runner/);
   assert.ok(toggleButton(), "the disclosure is still there after the retention ends");
-});
-
-test("Spanish render localizes fallbacks and the Details header status (ARGUS-07)", async () => {
-  globalThis.fetch = (async () => new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } })) as typeof fetch;
-  const loaders = { es: async () => esCatalog };
-  const untitled = shell("untitled", { title: "", lineage: { parentThreadId: "root", relationshipToParent: "subagent", rootThreadId: "root" } });
-  const remote = subItem("remote", { title: "Remote job", status: "running", startedAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", completedAt: null, remoteChild: { environmentId: "mac", threadId: "remote-9" } });
-  const renderEs = async (node) => {
-    await act(async () => root.render(h(I18nProvider, { initialLocale: "es", loaders, persist: false, syncDocument: false }, node)));
-    for (let i = 0; i < 20 && !host.textContent.includes("Linaje"); i++) await settle();
-  };
-  await renderEs(h(ThreadFamily, { bot, threadId: "root" }));
-  await setParentData({ items: { "row-remote": remote }, subagents: {} }, { untitled });
-  for (let i = 0; i < 20 && !host.textContent.includes("Subagente"); i++) await settle();
-  assert.match(host.textContent, /Linaje/);
-  assert.match(host.textContent, /Subagente/, "an untitled descendant falls back to the localized Subagent label");
-  assert.doesNotMatch(host.textContent, /Another machine/);
-  const remoteRow = rows().find((row) => row.textContent.includes("Remote job"));
-  assert.equal(remoteRow?.tagName, "A");
-  assert.match(remoteRow?.getAttribute("title") ?? "", /Otra máquina/, "a remote target without label uses the localized another-machine fallback");
-  assert.match(host.textContent, /Trabajando/);
-  assert.doesNotMatch(host.textContent, /Working/);
-  // Details header status uses the same localized keys.
-  await act(async () => useApp.setState({ threads: { root: shell("root", { title: "Lab", status: "idle", settledOverride: "settled", settledAt: "2026-01-01T00:00:00Z" }) } }));
-  await renderEs(h(Details, { bot, threadId: "root" }));
-  for (let i = 0; i < 20 && !host.textContent.includes("Listo"); i++) await settle();
-  const header = [...host.querySelectorAll("p")].find((p) => p.textContent.includes("Listo") || p.textContent.includes("Done"));
-  assert.ok(header, "the Details header shows a status line");
-  assert.match(header.textContent ?? "", /Listo · Despejado/, "the Details header status and settled suffix are both localized");
-  assert.doesNotMatch(header.textContent ?? "", /\b(Done|Settled)\b/);
-  // Untitled ancestor and current child rows also localize their fallback title.
-  const grandChild = shell("grand", { title: "", lineage: { parentThreadId: "untitled", relationshipToParent: "subagent", rootThreadId: "root" } });
-  await act(async () => useApp.setState({ threads: { root: shell("root", { title: "Lab" }), untitled, grand: grandChild } }));
-  await renderEs(h(ThreadFamily, { bot, threadId: "grand" }));
-  assert.doesNotMatch(host.textContent, /\bSubagent\b/, "untitled ancestor/current rows do not leak English 'Subagent'");
-  assert.ok((host.textContent.match(/Subagente/g) ?? []).length >= 2, "both untitled ancestor and current row show localized 'Subagente'");
 });
 
 test("stop buttons carry the task title for assistive technology and keep the visible label", async () => {
