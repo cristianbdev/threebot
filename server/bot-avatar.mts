@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseHTML } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
 import { avatarInk, colorHex, NAMED_COLORS } from "../shared/avatar-color.mts";
+import { NIGHT_COLOR } from "../shared/avatar-night.mts";
 import { cutoutEyes } from "./avatar-eyes.mts";
 import { decorateT3Avatar } from "./avatar-t3.mts";
 import { avatarImageFile } from "./avatar-images.mts";
@@ -45,15 +46,15 @@ export function renderBotAvatar(bot: AvatarBot): string {
   }
   const special = config.specialShapes.find(avatar => avatar.id === bot.shape);
   const shape = special ? special.id : config.shapes.includes(bot.shape) || config.pickerShapes.includes(bot.shape) ? bot.shape : Object.hasOwn(config.shapeAliases, bot.shape) ? (config.shapeAliases as Record<string, string>)[bot.shape] : "blob";
-  const fill = special ? NAMED_COLORS[special.color] : colorHex(bot.color);
-  const key = special ? shape : `${shape}:${fill}`;
+  const fill = special && !bot.color ? NAMED_COLORS[special.color] : colorHex(bot.color);
+  const key = `${shape}:${fill}`;
   if (icons.has(key)) return icons.get(key)!;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   // Without this a browser won't draw the file as an image, and T3 falls back to initials.
   svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const character = new Character(svg, { shape: special ? "ball" : shape, state: "idle", inkFlat: fill, eyeColor: "#ffffff", sizePx: 64, paused: "hold-pose", random: () => 0.5 });
+  const character = new Character(svg, { shape: special ? "ball" : shape, state: "idle", inkFlat: special ? NIGHT_COLOR : fill, eyeColor: "#ffffff", sizePx: 64, paused: "hold-pose", random: () => 0.5 });
   const ink = special ? null : iconInk(fill);
-  if (special) decorateT3Avatar(svg, character.parts()).holdFrame();
+  if (special) decorateT3Avatar(svg, character.parts(), fill).holdFrame();
   else if (!ink?.eye) cutoutEyes(svg, character.parts());
   character.destroy();
   // Regular silhouettes export literal body colors with transparent eye cutouts, or painted eyes

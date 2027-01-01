@@ -1,6 +1,6 @@
 # Bot avatars: shapes, colours and drawn avatars
 
-How a Bot changes its own look in `.bot/bot.json`: a named colour or hex colour, a built-in object avatar with a material, its own drawing as an `avatarDefinition`, or a picture that keeps moving.
+How a Bot changes its own look in `.bot/bot.json`: a named colour or hex colour, a basic shape or built-in object avatar, a flat, fluffy or glass material, its own drawing as an `avatarDefinition`, or a picture that keeps moving.
 
 A Bot's `AGENTS.md` names these fields and points here (`threebot_docs` slug `bot-avatars`) for the colour names, object avatar ids and drawing format this Threebot version knows, and for the profile a Bot writes when it creates a helper Bot. Ask a Bot to "look like a fox" or "be a teal rocket" and it edits its own profile; the app picks the change up within a few seconds.
 
@@ -9,10 +9,20 @@ A Bot's `AGENTS.md` names these fields and points here (`threebot_docs` slug `bo
 All in the Bot's profile, `.bot/bot.json`:
 
 - **`color`**: a named colour (`black`, `white`, `brown`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, `pink`, `gray`, `yellow`, `cyan`, `violet`, `magenta`), or any hex colour as `"#rrggbb"` (like `"#3fa7d6"`).
-- **`shape`**: a basic shape (`sphere`, `blob`, `squircle`, `sparkle`, `clover`, `flower`, `pebble`, `egg`, `wedge`, `hexagon`, `cloud`, `star`, `heart`, `drop`), or `object:<id>` for an object avatar.
-- **`material`**, for an object avatar: `"flat"` (the default), `"fluffy"` or `"glass"`.
+- **`shape`**: a basic shape (`sphere`, `blob`, `squircle`, `sparkle`, `clover`, `flower`, `pebble`, `egg`, `wedge`, `hexagon`, `cloud`, `star`, `heart`, `drop`), `t3` for Threebot's own night sky, or `object:<id>` for an object avatar.
+- **`material`**, for any shape or object avatar: `"flat"` (the default), `"fluffy"` or `"glass"`.
 - **`avatarDefinition`**: a drawn avatar, only together with `shape` set to `object:<its id>` (see below).
 - **`avatarAnimation`**: the Bot's picture as one animated WebP, kept next to the still in `avatarImage` (see below). Optional, and written by the app, not by hand: its value is the `/api/bots/<slug>/avatar/<sha256>.webp` path the gateway mints when a user uploads a GIF or animated WebP with **Keep it moving** on.
+
+## Materials
+
+`"fluffy"` covers the avatar in fur and `"glass"` makes it a clear, shiny body. Both work on every basic shape, on `t3`, on the built-in object avatars and on drawn ones, and show wherever the app draws the Bot at 20px or larger. A picture or a Petdex pet has no material.
+
+The avatar stays flat under 20px, in push icons, in the T3 project favicon, in the Mac app's quick compose window, and in a browser without WebGL 2.
+
+## Threebot's night sky
+
+`"shape": "t3"` is Threebot's own avatar: a round night sky with clouds, stars and white eyes. It takes the Bot's `color` like any other shape: the clouds wear the colour and the sky behind them goes darker. `violet` and `purple` are the original artwork.
 
 ## Animated avatars
 
@@ -31,7 +41,7 @@ An upload is checked before it is kept, and a refusal names the limit it broke: 
 
 ## Object avatars
 
-Set `shape` to `object:<id>` with one of the built-in ids, for example `object:rocket`, `object:cat` or `object:witch-hat`, and optionally a `material` (`"flat"`, the default, `"fluffy"` or `"glass"`). The built-in ids in this version:
+Set `shape` to `object:<id>` with one of the built-in ids, for example `object:rocket`, `object:cat` or `object:witch-hat`, and optionally a `material` (see above). The built-in ids in this version:
 
 `barbell`, `book`, `brain`, `bull`, `bunny`, `camera`, `cat`, `chat`, `cloud`, `controller`, `ghost`, `lightbulb`, `magnifier`, `mug`, `paint-brush`, `palette`, `rocket`, `shield`, `sprout`, `star`, `watering-can`, `witch-hat`.
 

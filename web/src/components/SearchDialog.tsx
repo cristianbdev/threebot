@@ -461,5 +461,5 @@ function ResultIcon({ result: r }: { result: Result }) {
   if (r.kind === "file") return <span className={tile}><FileText size={16} /></span>;
   if (r.kind === "app") return <span className={tile}><LayoutGrid size={16} /></span>;
   if (r.kind === "routine") return <span className={tile}><Clock size={16} /></span>;
-  return <Avatar shape={r.bot.shape} color={r.bot.color} picture={r.bot.avatarImage} petdex={r.bot.avatarPetdex} animation={r.bot.avatarAnimation} size={30} />;
+  return <Avatar shape={r.bot.shape} color={r.bot.color} material={r.bot.material} picture={r.bot.avatarImage} petdex={r.bot.avatarPetdex} animation={r.bot.avatarAnimation} size={30} />;
 }

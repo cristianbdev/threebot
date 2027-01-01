@@ -164,7 +164,7 @@ function WorkItem({ row, now, place }: { row: WorkRow; now: number; place?: Reac
         selectThread(bot, draft ? bot.mainThreadId! : id);
       }
     }}>
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} />
+      <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[14px] leading-5">{draft ? t("work.draftTo", { to: title }) : title}</span>
         <RowDetail name={bot.name} place={place} timing={draft ? t(DRAFT_KEY[draft.state]) : runTiming(row, now, t, format)} />
@@ -197,7 +197,7 @@ function IdleItem({ entry, now }: { entry: IdleBot; now: number }) {
       if (bot.mainThreadId) selectThread(bot, bot.mainThreadId);
       else select(bot.slug);
     }}>
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} />
+      <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={32} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[14px] leading-5">{bot.name}</span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] leading-[18px] text-muted">

@@ -32,7 +32,7 @@ export const SubagentRow = memo(function SubagentRow({ bot, parentThreadId, item
   const parent = threadIdentity(bot, parentThreadId, threads, topicKeys);
   const identity = target?.kind === "local" && threads[target.threadId]
     ? threadIdentity(bot, target.threadId, threads, topicKeys)
-    : { shape: variantShape(parent.shape, target ? target.kind === "remote" ? `${target.environmentId}:${target.threadId}` : target.threadId : item.subagentId || item.id), color: parent.color };
+    : { shape: variantShape(parent.shape, target ? target.kind === "remote" ? `${target.environmentId}:${target.threadId}` : target.threadId : item.subagentId || item.id), color: parent.color, material: parent.material };
   const subagentId = typeof item.subagentId === "string" ? item.subagentId : update?.id;
   const stopTarget = typeof agent.runId === "string" && subagentId ? { runId: agent.runId, subagentId } : null;
   const cancellable = !archived && ["pending", "running", "waiting"].includes(status) && stopTarget !== null;
@@ -41,15 +41,15 @@ export const SubagentRow = memo(function SubagentRow({ bot, parentThreadId, item
   const displayTitle = agent.title || childTitle || t("threadFamily.subagent");
   // Only a thread's own identity carries the Bot's look; a variant row just gets its shape and colour.
   const look = "avatarImage" in identity ? { avatarImage: identity.avatarImage, avatarPetdex: identity.avatarPetdex, avatarAnimation: identity.avatarAnimation } : {};
-  return <div><ThreadRow bot={bot} target={target} shape={identity.shape} color={identity.color} {...look} title={displayTitle} status={status} parked={agent.parked === true} description={description} />
+  return <div><ThreadRow bot={bot} target={target} shape={identity.shape} color={identity.color} material={identity.material} {...look} title={displayTitle} status={status} parked={agent.parked === true} description={description} />
     {cancellable && stopTarget && <div className="px-3 pb-1.5 text-[12px] text-muted"><button type="button" aria-label={t("threadFamily.stopTaskAria", { title: displayTitle })} disabled={action.disabled} onClick={() => void action.send({ type: "subagent.stop", threadId: parentThreadId, ...stopTarget })} className="-mx-2 min-h-9 rounded-md px-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11">{t("threadFamily.stopTask")}</button></div>}
     {!target && result && <details className="px-3 pb-1.5 text-[12px] text-muted"><summary className="-mx-1 flex min-h-11 cursor-pointer items-center rounded-md px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{t("threadFamily.taskResult")}</summary><p className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{result}</p></details>}
     <div className="px-3 pb-1"><WorkFeedback action={action} /></div>
   </div>;
 }, (previous, next) => previous.item === next.item && previous.parentThreadId === next.parentThreadId && sameTaskBot(previous.bot, next.bot));
 
-export function ThreadRow({ bot, target, shape, color, avatarImage, avatarPetdex, avatarAnimation, title, status, parked = false, current = false, description }: {
-  bot: Bot; target: ThreadTarget | null; shape: string; color: string; avatarImage?: string | null; avatarPetdex?: string | null; avatarAnimation?: string | null; title: string; status: string; parked?: boolean; current?: boolean; description?: string;
+export function ThreadRow({ bot, target, shape, color, material, avatarImage, avatarPetdex, avatarAnimation, title, status, parked = false, current = false, description }: {
+  bot: Bot; target: ThreadTarget | null; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarPetdex?: string | null; avatarAnimation?: string | null; title: string; status: string; parked?: boolean; current?: boolean; description?: string;
 }) {
   const t = useT();
   const displayStatus = subagentDisplayStatus(status, parked);
@@ -58,7 +58,7 @@ export function ThreadRow({ bot, target, shape, color, avatarImage, avatarPetdex
   // The library default label stays untranslated in its contract; localize it at render.
   const machineLabel = target?.kind === "remote" ? (target.label === "Another machine" ? t("threadFamily.anotherMachine") : target.label) : "";
   const content = <>
-    <ActivityAvatar threadId={target?.kind === "local" ? target.threadId : null} status={status} shape={shape} color={color} picture={avatarImage} petdex={avatarPetdex} animation={avatarAnimation} size={24} />
+    <ActivityAvatar threadId={target?.kind === "local" ? target.threadId : null} status={status} shape={shape} color={color} material={material} picture={avatarImage} petdex={avatarPetdex} animation={avatarAnimation} size={24} />
     <span className="min-w-0 flex-1">
       <span className="block truncate text-[14px] leading-5" title={title}>{title}</span>
       {description && <span className="block truncate text-[12px] leading-4 text-muted" title={description}>{description}</span>}

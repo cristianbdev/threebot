@@ -62,8 +62,8 @@ function roomFingerprint(room: RoomView): string {
     room.section ?? "",
     String(room.pinned),
     JSON.stringify(room.settings),
-    room.members.map((member) => `${member.slug}:${member.threadId}:${member.status}:${member.lastTurnAt}:${member.avatarImage ?? ""}:${member.avatarPetdex ?? ""}`).join(","),
-    (room.formerMembers ?? []).map((member) => `${member.slug}:${member.threadId}:${member.avatarImage ?? ""}:${member.avatarPetdex ?? ""}`).join(","),
+    room.members.map((member) => `${member.slug}:${member.threadId}:${member.status}:${member.lastTurnAt}:${member.shape}:${member.color}:${member.material ?? ""}:${member.avatarImage ?? ""}:${member.avatarPetdex ?? ""}`).join(","),
+    (room.formerMembers ?? []).map((member) => `${member.slug}:${member.threadId}:${member.shape}:${member.color}:${member.material ?? ""}:${member.avatarImage ?? ""}:${member.avatarPetdex ?? ""}`).join(","),
     room.turns.map((turn) => `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}`).join(","),
   ].join("|");
 }

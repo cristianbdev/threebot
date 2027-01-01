@@ -55,6 +55,18 @@ const SILHOUETTES: Record<string, Silhouette> = {
 };
 const silhouette = (name: string) => SILHOUETTES[name] ?? SILHOUETTES.ball;
 
+/** A shape's resting outline as a smooth closed path inside a `box`-wide square, for renderers that need it as geometry. */
+export function silhouettePath(name: string, { box = 100, radius = 42, points = 64 } = {}) {
+  const shape = silhouette(name);
+  const raw = Array.from({ length: points }, (_, i) => { const a = (i / points) * TAU, r = shape(a); return [Math.cos(a) * r, Math.sin(a) * r]; });
+  const xs = raw.map(([x]) => x), ys = raw.map(([, y]) => y), top = Math.min(...ys), bottom = Math.max(...ys);
+  // A shape that reaches past the ball (the drop, the heart) is centred and, if it must, shrunk to the same square.
+  const scale = radius / Math.max(1, (bottom - top) / 2, (Math.max(...xs) - Math.min(...xs)) / 2), shift = top < -1.001 || bottom > 1.001 ? -(top + bottom) / 2 : 0;
+  const at = raw.map(([x, y]) => [box / 2 + x * scale, box / 2 + (y + shift) * scale]);
+  const middle = (i: number) => { const [x, y] = at[i % points], [nx, ny] = at[(i + 1) % points]; return `${fixed((x + nx) / 2)} ${fixed((y + ny) / 2)}`; };
+  return { d: `M${middle(0)}${at.map((_, i) => { const [x, y] = at[(i + 1) % points]; return `Q${fixed(x)} ${fixed(y)} ${middle(i + 1)}`; }).join("")}Z`, scale, shift };
+}
+
 // A face is two soft bars. gap and y place them, length and width size them, tilt leans
 // them (mirrored by lean), bend curves them, round takes them from bar to circle.
 const FACE = { gap: 30, y: -8, length: 60, width: 22, tilt: 0, lean: 0, bend: 0, round: 3.4, left: 1, right: 1, sweep: 0 };

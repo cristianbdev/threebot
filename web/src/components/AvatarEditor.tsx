@@ -8,7 +8,7 @@ import { avatarShape, botColor, DEFAULT_AVATAR, isCustomColor, PICKER_COLORS, PI
 import { colorHex } from "../../../shared/avatar-color.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { ColorPicker } from "./ColorPicker";
-import { importDefinition, isLegacyDefinition, isObjectShape, loadLegacyValidator, OBJECT_AVATARS, objectShape, safeDefinition } from "../lib/objectAvatars";
+import { importDefinition, isLegacyDefinition, loadLegacyValidator, OBJECT_AVATARS, objectShape, safeDefinition } from "../lib/objectAvatars";
 import type { Drawing, DrawingOption } from "../lib/avatarDrawing";
 import { petdexGet, petdexManifest, petdexPet, petdexRows, petdexSearch, petdexSlug, type PetdexPet } from "../lib/petdex";
 import { PETDEX_COLUMNS, PETDEX_FRAME, PETDEX_SHEET_HEIGHT, PETDEX_SHEET_ROWS, PETDEX_SHEET_WIDTH } from "../../../shared/petdex-sheet.mts";
@@ -369,7 +369,7 @@ export function AvatarEditor({ value, onChange, disabled = false, onPendingChang
   const previewMaterial = drawn && drawingMaterial && drawingMaterial.startedAt === startedAt ? drawingMaterial.material : value.material;
   useLegacyValidatorRevision();
   const previewDefinition = safeDefinition(drawn ?? value.avatarDefinition);
-  const materialAvailable = (drawn || (!value.avatarImage && !value.avatarPetdex && isObjectShape(value.shape))) && !(previewDefinition && isLegacyDefinition(previewDefinition));
+  const materialAvailable = (drawn || (!value.avatarImage && !value.avatarPetdex)) && !(previewDefinition && isLegacyDefinition(previewDefinition));
   const drawWithMaterial = draw && { ...draw, use: (definition: AvatarDefinition) => draw.use(definition, previewMaterial) };
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);

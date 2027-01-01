@@ -81,7 +81,7 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
   };
   return <section data-popover className="bot-exchange absolute inset-0 z-30 flex flex-col bg-chat" aria-label={`Bot exchange between ${bot.name} and ${other.name}`}>
     <header className="flex min-h-[60px] shrink-0 items-center justify-center px-12">
-      <div className="flex min-w-0 items-center gap-2 rounded-full bg-elevated px-3 py-2 text-[13.5px]"><Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={22} /><span className="truncate">{bot.name}</span><ArrowLeftRight size={14} className="shrink-0 text-muted" /><Avatar shape={other.shape} color={other.color} picture={other.avatarImage} petdex={other.avatarPetdex} animation={other.avatarAnimation} size={22} /><span className="truncate">{other.name}</span></div>
+      <div className="flex min-w-0 items-center gap-2 rounded-full bg-elevated px-3 py-2 text-[13.5px]"><Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} petdex={bot.avatarPetdex} animation={bot.avatarAnimation} size={22} /><span className="truncate">{bot.name}</span><ArrowLeftRight size={14} className="shrink-0 text-muted" /><Avatar shape={other.shape} color={other.color} material={other.material} picture={other.avatarImage} petdex={other.avatarPetdex} animation={other.avatarAnimation} size={22} /><span className="truncate">{other.name}</span></div>
       <IconButton className="absolute right-3" onClick={() => openExchange(null)} aria-label="Close exchange"><X size={17} /></IconButton>
     </header>
     <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto" aria-label="Bot exchange transcript">
@@ -107,7 +107,7 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
           return <Fragment key={entry.id}>
             {startsDay(entry.at, entries[index - 1]?.at) && <DateSep at={entry.at} />}
             <article className="mb-2 flex items-end gap-2">
-              <Avatar shape={sender.shape} color={sender.color} picture={sender.avatarImage} petdex={sender.avatarPetdex} animation={sender.avatarAnimation} size={23} />
+              <Avatar shape={sender.shape} color={sender.color} material={sender.material} picture={sender.avatarImage} petdex={sender.avatarPetdex} animation={sender.avatarAnimation} size={23} />
               <div className="min-w-0">
                 <div className="mb-1.5 ml-3 flex flex-wrap items-baseline gap-x-2 text-[12px]" style={{ color: botTextColor(sender.color) }}>
                   <span>{sender.name}</span>

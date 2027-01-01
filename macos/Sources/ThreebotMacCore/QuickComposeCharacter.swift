@@ -143,7 +143,7 @@ extension QuickComposeColor {
 public struct QuickComposeLook: Hashable, Sendable {
     public enum Form: Hashable, Sendable {
         case drawn(QuickComposeShape)
-        /// `t3`, Threebot's default: a round night sky with white eyes.
+        /// `t3`, Threebot's default: a round night sky in the Bot's color, with white eyes.
         case nightSky
         /// An uploaded picture, shown in a circle.
         case picture
@@ -176,9 +176,10 @@ public struct QuickComposeLook: Hashable, Sendable {
             form = .drawn(standIn)
         }
         imageVersion = picture.map(Self.version) ?? (object ? Self.version("\(shape ?? "") \(color ?? "")") : nil)
-        adaptiveBlack = color == "black"
-        if form == .nightSky {
-            self.color = QuickComposeColor.named["purple"]
+        // A black night stays black in both appearances.
+        adaptiveBlack = color == "black" && form != .nightSky
+        if form == .nightSky, color == nil || color == "black" {
+            self.color = color == nil ? QuickComposeColor.named["purple"] : QuickComposeColor(hex: 0x000000)
         } else if let color, !adaptiveBlack {
             // Threebot shows a color it does not know as teal.
             self.color = QuickComposeColor.named[color] ?? QuickComposeColor.parse(color) ?? QuickComposeColor.named["teal"]

@@ -7,7 +7,8 @@ import { optionalView } from "./optionalView";
 import { isObjectShape, legacyValidatorRevision, objectDefinition, safeDefinition, subscribeLegacyValidator } from "../lib/objectAvatars";
 import { useApp } from "../store";
 import { botColor, type AvatarState } from "../lib/character";
-import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import { avatarMaterial, type AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import { shapeDefinition } from "../lib/shapeObjects";
 import { PetdexAvatar, useReducedMotion } from "./PetdexAvatar";
 import { playsAnimation } from "../../../shared/avatar-animation.mts";
 import "./petdex-avatar.css";
@@ -17,6 +18,9 @@ export type { AppAvatarState, AvatarState } from "../lib/character";
 
 // The canvas/material object renderer loads on first object avatar; the body silhouette fills in until then.
 const ObjectAvatar = optionalView(() => import("./ObjectAvatar").then((module) => module.ObjectAvatar));
+
+/** Below this, fur and glass are finer than the pixels that would show them, so every look stays flat. */
+const MATERIAL_FROM = 20;
 
 /** The still underneath, the animation over it. A refused, missing or offline animation leaves the still showing. */
 function MovingPicture({ picture, animation, size }: { picture: string; animation: string; size: number }) {
@@ -68,11 +72,16 @@ export function Avatar({
   definition?: unknown;
   still?: boolean;
 }) {
-  const object = useObjectDefinition({ shape, picture, petdex, definition });
+  const own = useObjectDefinition({ shape, picture, petdex, definition });
   const svg = useRef<SVGSVGElement>(null);
   const player = useRef<AvatarPlayer | null>(null);
   // An object nobody can resolve, such as one a Bot wrote badly, falls back to the ball.
   const engineShape = isObjectShape(shape) ? "ball" : shape;
+  // The basic shapes and Threebot's own avatar are drawn by the character engine, or as an object when they have a material.
+  const finish = size < MATERIAL_FROM ? "flat" : avatarMaterial(material);
+  const shaped = !own && !picture && !petdex && finish !== "flat";
+  const object = shaped ? shapeDefinition(engineShape) : own;
+  const flat = shaped ? <Avatar shape={engineShape} color={color} size={size} state={state} still={still} /> : null;
   const props = { shape: engineShape, fill: botColor(color), size, state, still };
   const latest = useRef(props);
   latest.current = props;
@@ -99,7 +108,7 @@ export function Avatar({
 
   return (
     <span className={clsx("relative inline-block shrink-0", className)} style={{ width: size, height: size }} data-avatar-state={state}>
-      {petdex ? <PetdexAvatar sheet={petdex} picture={picture} state={state} size={size} still={still} /> : picture && animation && !still ? <MovingPicture picture={picture} animation={animation} size={size} /> : picture ? <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" /> : object ? <ObjectAvatar key={object.id} definition={object} color={color} size={size} state={state} material={material} still={still} loading={silhouette} failed={silhouette} /> : <svg ref={svg} width={size} height={size} className="overflow-visible" aria-hidden="true" />}
+      {petdex ? <PetdexAvatar sheet={petdex} picture={picture} state={state} size={size} still={still} /> : picture && animation && !still ? <MovingPicture picture={picture} animation={animation} size={size} /> : picture ? <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" /> : object ? <ObjectAvatar key={shaped ? engineShape : object.id} definition={object} color={color} size={size} state={state} material={finish} night={shaped && engineShape === "t3"} standIn={flat} still={still} loading={flat ?? silhouette} failed={flat ?? silhouette} /> : <svg ref={svg} width={size} height={size} className="overflow-visible" aria-hidden="true" />}
       {role && (
         <span
           role="img"
@@ -116,7 +125,7 @@ export function Avatar({
   );
 }
 
-export function GroupAvatar({ members, size = 32 }: { members: { slug?: string; shape: string; color: string; avatarImage?: string | null; avatarPetdex?: string | null; avatarAnimation?: string | null }[]; size?: number }) {
+export function GroupAvatar({ members, size = 32 }: { members: { slug?: string; shape: string; color: string; avatarImage?: string | null; avatarPetdex?: string | null; avatarAnimation?: string | null; material?: AvatarMaterialName }[]; size?: number }) {
   const visible = members.slice(0, 3);
   const count = members.length - visible.length;
   // Two members read best side by side; three form a triangle; a bigger room keeps the triangle
@@ -131,11 +140,11 @@ export function GroupAvatar({ members, size = 32 }: { members: { slug?: string; 
     <span className="relative inline-block shrink-0" style={{ width: size, height: size }} aria-hidden="true">
       {one ? (
         <span className="absolute" style={{ left: size * 0.1, top: size * 0.1 }}>
-          <Avatar shape={visible[0].shape} color={visible[0].color} picture={visible[0].avatarImage} petdex={visible[0].avatarPetdex} animation={visible[0].avatarAnimation} size={size * 0.8} />
+          <Avatar shape={visible[0].shape} color={visible[0].color} material={visible[0].material} picture={visible[0].avatarImage} petdex={visible[0].avatarPetdex} animation={visible[0].avatarAnimation} size={size * 0.8} />
         </span>
       ) : visible.map((member, index) => (
         <span key={member.slug ?? index} className="absolute" style={spots[index]}>
-          <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} petdex={member.avatarPetdex} animation={member.avatarAnimation} size={spot} />
+          <Avatar shape={member.shape} color={member.color} material={member.material} picture={member.avatarImage} petdex={member.avatarPetdex} animation={member.avatarAnimation} size={spot} />
         </span>
       ))}
       {count > 0 && (

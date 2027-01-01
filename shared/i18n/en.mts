@@ -2856,7 +2856,6 @@ export const en = {
   "setup.wizard.botNameHint": "Short and friendly. It's how you'll @mention it.",
   "setup.wizard.shapeThreebotAria": "Shape: Threebot",
   "setup.wizard.shapeAria": "Shape: {shape}",
-  "setup.wizard.roomTint": "· room tint",
   "setup.wizard.colorAria": "Color: {color}",
   "setup.wizard.shape.ball": "ball",
   "setup.wizard.shape.squircle": "squircle",
