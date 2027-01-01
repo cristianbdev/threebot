@@ -46,7 +46,7 @@
       "@type": "Dataset",
       "@id": "https://threebot.dev/stats/#data",
       "name": "Threebot public usage stats",
-      "description": "Daily aggregates from self-hosted Threebot installs that opted in to anonymous usage stats: tokens, output tokens and turns summed per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, xAI and other), and the share of installs per operating system and CPU architecture. No install IDs, install counts, model names or versions, and no day that fewer than 3 installs reported.",
+      "description": "Daily aggregates from self-hosted Threebot installs that opted in to anonymous usage stats: tokens and output tokens summed per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, xAI and other), turns per lab to the nearest 10, and the share of installs per operating system and CPU architecture over the last 28 days that at least 3 installs reported, to the nearest 10%. No install IDs, install counts, model names or versions, and no lab sums for a day that fewer than 3 installs reported.",
       "url": "https://threebot.dev/stats/",
       "isAccessibleForFree": true,
       "creator": { "@type": "Organization", "name": "Threebot", "url": "https://threebot.dev/" },
@@ -61,7 +61,7 @@
           "name": "What do these stats measure?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Daily sums per AI lab of tokens (input, cached input included, plus output), output tokens and model turns, and each day’s share of opted-in installs per operating system and CPU architecture. Model names are grouped into six labs before anything is published, and only complete UTC days appear."
+            "text": "Daily sums per AI lab of tokens (input, cached input included, plus output), output tokens and model turns (to the nearest 10), and the share of opted-in installs per operating system and CPU architecture over the last 28 days that at least 3 installs reported, to the nearest 10%. Model names are grouped into six labs before anything is published, and only complete UTC days appear."
           }
         },
         {
@@ -69,7 +69,7 @@
           "name": "How do the public stats protect privacy?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Usage stats are off by default. When you turn them on, the gateway sends one ping a day, and this page publishes only per-lab sums and platform percentages: never install IDs, install counts, model names or versions. A day appears only once it has ended and at least 3 installs reported it, so no single install can be picked out."
+            "text": "Usage stats are off by default. When you turn them on, the gateway sends one ping a day, and this page publishes only per-lab sums and platform shares: never install IDs, install counts, model names or versions. The shares cover 28 days and are rounded to the nearest 10%, so they don’t give away how many installs there are. A day’s sums appear only once it has ended and at least 3 installs reported usage. On a quiet day a lab’s sum can still come from a single install, but it never says which one."
           }
         },
         {
@@ -291,7 +291,7 @@ footer span { max-width: 620px; }
       <a class="btn sm ghost share-link" href="https://threebot.dev/stats/" data-copy-link aria-live="polite">Copy link</a>
     </div>
     <h1>Real usage, in the open. <span class="dim">Every lab welcome.</span></h1>
-    <p class="lede">Which AI labs and platforms self-hosted Threebot installs run on, from installs that opted in to anonymous usage stats. Refreshed every 4 hours at <a href="/stats/data.json"><code>threebot.dev/stats/data.json</code></a>: daily totals per AI lab and platform percentages only, never install IDs, model names, prompts or IP addresses, and no day that fewer than 3 installs reported.</p>
+    <p class="lede">Which AI labs and platforms self-hosted Threebot installs run on, from installs that opted in to anonymous usage stats. Refreshed every 4 hours at <a href="/stats/data.json"><code>threebot.dev/stats/data.json</code></a>: daily totals per AI lab and rounded platform shares only, never install IDs, install counts, model names, prompts or IP addresses, and no totals for a day that fewer than 3 installs reported.</p>
     <!-- sync:install-box:start -->
     <aside class="ib" id="install-box" data-install-box aria-labelledby="ib-title">
       <div class="ib-head">
@@ -353,8 +353,8 @@ footer span { max-width: 620px; }
 
   <section class="stat-section" id="platforms" aria-labelledby="platforms-title" data-stats-platforms>
     <div class="stat-head">
-      <h2 id="platforms-title">Self-hosted platforms <span class="sub">Where Threebot runs · share of installs each day</span></h2>
-      <span class="updated">Percentages only</span>
+      <h2 id="platforms-title">Self-hosted platforms <span class="sub">Where Threebot runs · share of installs over 28 days</span></h2>
+      <span class="updated">To the nearest 10%</span>
     </div>
     <div class="slop-toolbar">
       <div class="slop-switch" data-tabs="dim" role="group" aria-label="Platform">
@@ -372,15 +372,15 @@ footer span { max-width: 620px; }
         <button type="button" data-style="bar">Bars</button>
       </div>
     </div>
-    <div class="slop-context"><span data-context-left>Daily share of opted-in installs by operating system</span><span class="mono" data-context-right></span></div>
+    <div class="slop-context"><span data-context-left>Share of opted-in installs by operating system, last 28 reported days</span><span class="mono" data-context-right></span></div>
     <div class="slop-body">
       <div class="slop-chart-wrap">
-        <svg class="slop-svg" data-chart style="height:290px" tabindex="0" role="img" aria-label="Daily share of installs per operating system or CPU architecture. Use the left and right arrow keys to read each day."></svg>
+        <svg class="slop-svg" data-chart style="height:290px" tabindex="0" role="img" aria-label="Share of installs per operating system or CPU architecture over the last 28 reported days. Use the left and right arrow keys to read each day."></svg>
         <div class="slop-tt" data-tooltip hidden></div>
       </div>
       <div class="slop-rank-panel" data-ranks></div>
     </div>
-    <p class="footnote">Complete UTC days only: a day appears once it has ended. Volumes are summed tokens or turns per lab; shares are each day&rsquo;s split. Other operating systems and architectures are left out of the platform shares. <noscript>The charts need JavaScript; the numbers are in <a href="/stats/data.json">data.json</a>.</noscript></p>
+    <p class="footnote">Complete UTC days only: a day appears once it has ended. Volumes are summed tokens or turns per lab, turns to the nearest 10; lab shares are each day&rsquo;s split. Platform shares cover the last 28 days that at least 3 installs reported, to the nearest 10%, so they move slowly. Other operating systems and architectures are left out of them. <noscript>The charts need JavaScript; the numbers are in <a href="/stats/data.json">data.json</a>.</noscript></p>
   </section>
 
   <section class="stat-section" id="payload" aria-labelledby="payload-title">
@@ -435,8 +435,8 @@ footer span { max-width: 620px; }
       <h2 id="faq-title">Questions <span class="sub">About these numbers</span></h2>
     </div>
     <div class="faq-list">
-      <div><h3>What do these stats measure?</h3><p>Daily sums per AI lab of tokens (input, cached input included, plus output), output tokens and model turns, and each day&rsquo;s share of opted-in installs per operating system and CPU architecture. Model names are grouped into six labs before anything is published, and only complete UTC days appear.</p></div>
-      <div><h3>How do the public stats protect privacy?</h3><p>Usage stats are off by default. When you turn them on, the gateway sends one ping a day, and this page publishes only per-lab sums and platform percentages: never install IDs, install counts, model names or versions. A day appears only once it has ended and at least 3 installs reported it, so no single install can be picked out.</p></div>
+      <div><h3>What do these stats measure?</h3><p>Daily sums per AI lab of tokens (input, cached input included, plus output), output tokens and model turns (to the nearest 10), and the share of opted-in installs per operating system and CPU architecture over the last 28 days that at least 3 installs reported, to the nearest 10%. Model names are grouped into six labs before anything is published, and only complete UTC days appear.</p></div>
+      <div><h3>How do the public stats protect privacy?</h3><p>Usage stats are off by default. When you turn them on, the gateway sends one ping a day, and this page publishes only per-lab sums and platform shares: never install IDs, install counts, model names or versions. The shares cover 28 days and are rounded to the nearest 10%, so they don&rsquo;t give away how many installs there are. A day&rsquo;s sums appear only once it has ended and at least 3 installs reported usage. On a quiet day a lab&rsquo;s sum can still come from a single install, but it never says which one.</p></div>
       <div><h3>Why are token totals so much higher than output?</h3><p>An agent resends the conversation so far on every model call, and providers serve the repeated start of a prompt from their prompt cache. The totals count that cached input, so they run far above output. Short memory files and routines that run in their own conversation keep the repeated part small and stable: see <a href="/docs/multi-provider-fallback/">Route Bots across Claude, Codex, Gemini and local models</a>.</p></div>
       <div><h3>How do I opt in, or check the raw numbers?</h3><p>Turn on <b>Settings &rarr; General &rarr; Privacy &rarr; Share anonymous usage stats</b> in Threebot; <code>DO_NOT_TRACK=1</code> or <code>THREEBOT_TELEMETRY=0</code> on the host forces it off. Every number on this page is in <a href="/stats/data.json">data.json</a>, and the exact ping is checked against <a href="https://github.com/swk-tools/threebot/blob/main/telemetry/src/schema.ts" rel="noopener">schema.ts</a>.</p></div>
     </div>
@@ -508,7 +508,7 @@ footer span { max-width: 620px; }
   const drawPlat = () => plat.update({
     rows: S.inRange(data.platformDays, pl.range, data.latestDay).map((d) => ({ day: d.day, values: d[pl.dim] })),
     series: pl.dim === "os" ? S.OS_SERIES : S.ARCH_SERIES, style: pl.style, metric: null, partialDay: data.partialDay,
-    context: `Daily share of opted-in installs by ${pl.dim === "os" ? "operating system" : "CPU architecture"}${partial()}`,
+    context: `Share of opted-in installs by ${pl.dim === "os" ? "operating system" : "CPU architecture"}, last 28 reported days${partial()}`,
   });
   for (const [root, state, draw] of [[labsRoot, lab, drawLabs], [platRoot, pl, drawPlat]]) {
     for (const tabs of root.querySelectorAll("[data-tabs]")) {

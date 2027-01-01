@@ -2,8 +2,8 @@
 // POST /v1/ping  stores one validated ping per install ID per UTC day (later ones get 429). No IPs,
 //                headers or user agents are read or stored.
 // GET  /v1/stats dashboard numbers, only with `Authorization: Bearer <STATS_TOKEN>`.
-// GET  /v1/public the public aggregate behind threebot.dev/stats/: daily token share per AI lab and
-//                platform percentages. No install IDs, install counts, model names or versions.
+// GET  /v1/public the public aggregate behind threebot.dev/stats/: daily sums per AI lab and coarse
+//                platform shares. No install IDs, install counts, model names or versions.
 import { MAX_BODY_BYTES, validatePing, type Ping } from "./schema.ts";
 
 // The few D1 calls used here (see @cloudflare/workers-types for the full API).
@@ -75,9 +75,11 @@ export async function stats(db: D1Database, days: number, today: string) {
 
 // ---------------------------------------------------------------------------------------------------
 // The public aggregate (GET /v1/public). threebot.dev copies it into /stats/data.json when the site
-// deploys, so browsers never call this Worker. It publishes sums per AI lab and percentages per
-// platform, never install IDs, install counts, model names or versions, and no day that fewer than
-// PUBLIC_MIN_INSTALLS installs reported.
+// deploys, so browsers never call this Worker. It publishes sums per AI lab and shares per platform,
+// never install IDs, install counts, model names or versions, and no sums for a day that fewer than
+// PUBLIC_MIN_INSTALLS installs reported. An exact share would give the count away (12.5% means 8
+// installs, or a multiple), and so would a rounded one that moves whenever one install is missing. So
+// platform shares cover PLATFORM_DAYS days and are rounded to 10%, and turns are rounded to 10.
 // ---------------------------------------------------------------------------------------------------
 
 export const LABS = ["Anthropic", "OpenAI", "Google", "Z.ai (GLM)", "DeepSeek", "xAI / Other"] as const;
@@ -86,10 +88,12 @@ export const OS_LABELS = { darwin: "macOS", linux: "Linux", win32: "Windows" } a
 export const ARCH_LABELS = { x64: "x64", arm64: "arm64" } as const;
 type OsLabel = (typeof OS_LABELS)[keyof typeof OS_LABELS];
 type ArchLabel = (typeof ARCH_LABELS)[keyof typeof ARCH_LABELS];
-/** A day is published only when at least this many installs reported it (token sums and platform shares separately). */
+/** Only days that at least this many installs reported are used (for token sums and platform shares separately). */
 export const PUBLIC_MIN_INSTALLS = 3;
 export const PUBLIC_DAYS = 90;
-const PUBLIC_NOTE = "Aggregate opt-in telemetry only: daily token, output and turn sums per AI lab and OS and CPU percentages, for complete UTC days that at least 3 installs reported. No install IDs, install counts, model names, versions, prompts or IPs.";
+/** Each platform share covers this many days that enough installs reported; fewer, and there is no share yet. */
+export const PLATFORM_DAYS = 28;
+const PUBLIC_NOTE = "Aggregate opt-in telemetry only, for complete UTC days. Per AI lab: daily token and output sums, and turns to the nearest 10, for days that at least 3 installs reported. OS and CPU: shares over the last 28 such days, to the nearest 10%. No install IDs, install counts, model names, versions, prompts or IPs.";
 
 /** The AI lab behind a model id, as T3 Code reports it (for example `claude-opus-5-5`, `openai/gpt-5.5`, `o3`). */
 export function labOf(model: string): Lab {
@@ -102,25 +106,26 @@ export function labOf(model: string): Lab {
   return "xAI / Other";
 }
 
-/** Whole-number counts as percentages with two decimals that add up to exactly 100 (largest remainder). */
+/** Whole-number counts as percentages in steps of 10 that add up to exactly 100 (largest remainder). */
 export function percentages<K extends string>(counts: Record<K, number>, keys: readonly K[]): Record<K, number> {
   const total = keys.reduce((sum, key) => sum + counts[key], 0);
   const out = Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
   if (!total) return out;
-  const parts = keys.map((key) => { const exact = (counts[key] * 10_000) / total; return { key, units: Math.floor(exact), rest: exact - Math.floor(exact) }; });
-  let left = 10_000 - parts.reduce((sum, p) => sum + p.units, 0);
+  const parts = keys.map((key) => { const exact = (counts[key] * 10) / total; return { key, units: Math.floor(exact), rest: exact - Math.floor(exact) }; });
+  let left = 10 - parts.reduce((sum, p) => sum + p.units, 0);
   for (const p of [...parts].sort((a, b) => b.rest - a.rest)) { if (left <= 0) break; if (p.rest > 0) { p.units++; left--; } }
-  for (const p of parts) out[p.key] = p.units / 100;
+  for (const p of parts) out[p.key] = p.units * 10;
   return out;
 }
 
 type LabDay = { day: string; tokens: Record<Lab, number>; output: Record<Lab, number>; turns: Record<Lab, number> };
 type PlatformDay = { day: string; os: Record<OsLabel, number>; arch: Record<ArchLabel, number> };
+const addDays = (day: string, n: number) => utcDay(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000);
 const zeroLabs = () => Object.fromEntries(LABS.map((lab) => [lab, 0])) as Record<Lab, number>;
 
 /** Complete UTC days only: the day in progress is left out, so successive snapshots can't be subtracted to isolate one ping. */
 export async function publicStats(db: D1Database, today: string, now = Date.now()) {
-  const from = utcDay(Date.parse(`${today}T00:00:00Z`) - PUBLIC_DAYS * 86_400_000);
+  const from = addDays(today, -PUBLIC_DAYS);
   const [tokenRows, platformRows] = await Promise.all([
     // Summed per day and model in SQL, only for days that at least PUBLIC_MIN_INSTALLS installs reported actual usage
     // for (rows with no turns or tokens don't count toward it), so install IDs never leave D1.
@@ -131,7 +136,8 @@ export async function publicStats(db: D1Database, today: string, now = Date.now(
        FROM used WHERE day IN (SELECT day FROM shown) GROUP BY day, model`,
     ).bind(from, today, PUBLIC_MIN_INSTALLS)
       .all<{ day: string; model: string; turns: number; input_tokens: number; output_tokens: number }>(),
-    db.prepare("SELECT day, os, arch, COUNT(*) AS n FROM pings WHERE day >= ? AND day < ? GROUP BY day, os, arch").bind(from, today)
+    // Starts early enough for the first row to have its PLATFORM_DAYS days even after some quiet ones.
+    db.prepare("SELECT day, os, arch, COUNT(*) AS n FROM pings WHERE day >= ? AND day < ? GROUP BY day, os, arch").bind(addDays(from, -2 * PLATFORM_DAYS), today)
       .all<{ day: string; os: string; arch: string; n: number }>(),
   ]);
 
@@ -145,6 +151,8 @@ export async function publicStats(db: D1Database, today: string, now = Date.now(
     entry.turns[lab] += Number(row.turns);
   }
   const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+  // An exact turn sum caps the installs behind it: 3 turns on a published day would be exactly 3 installs.
+  for (const entry of days) for (const lab of LABS) entry.turns[lab] = Math.round(entry.turns[lab] / 10) * 10;
 
   const osKeys = Object.values(OS_LABELS), archKeys = Object.values(ARCH_LABELS);
   const platforms = new Map<string, { os: Record<OsLabel, number>; arch: Record<ArchLabel, number> }>();
@@ -155,11 +163,17 @@ export async function publicStats(db: D1Database, today: string, now = Date.now(
     if (os) counts.os[os] += Number(row.n);
     if (arch) counts.arch[arch] += Number(row.n);
   }
+  const sumOf = <K extends string>(rows: Record<K, number>[], keys: readonly K[]) =>
+    Object.fromEntries(keys.map((key) => [key, rows.reduce((sum, row) => sum + row[key], 0)])) as Record<K, number>;
+  const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const reported = [...platforms].sort(([a], [b]) => a.localeCompare(b))
+    .filter(([, c]) => total(c.os) >= PUBLIC_MIN_INSTALLS && total(c.arch) >= PUBLIC_MIN_INSTALLS);
+  // Once there are enough days, every day gets a row, so a quiet day doesn't show as a gap.
   const platformDays: PlatformDay[] = [];
-  for (const [day, counts] of [...platforms].sort(([a], [b]) => a.localeCompare(b))) {
-    const osTotal = osKeys.reduce((sum, key) => sum + counts.os[key], 0), archTotal = archKeys.reduce((sum, key) => sum + counts.arch[key], 0);
-    if (osTotal < PUBLIC_MIN_INSTALLS || archTotal < PUBLIC_MIN_INSTALLS) continue;
-    platformDays.push({ day, os: percentages(counts.os, osKeys), arch: percentages(counts.arch, archKeys) });
+  for (let day = from; day < today; day = addDays(day, 1)) {
+    const last = reported.filter(([d]) => d <= day).slice(-PLATFORM_DAYS).map(([, counts]) => counts);
+    if (last.length < PLATFORM_DAYS) continue;
+    platformDays.push({ day, os: percentages(sumOf(last.map((c) => c.os), osKeys), osKeys), arch: percentages(sumOf(last.map((c) => c.arch), archKeys), archKeys) });
   }
 
   const allDays = [...days.map((d) => d.day), ...platformDays.map((d) => d.day)].sort();

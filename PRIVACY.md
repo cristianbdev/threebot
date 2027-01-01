@@ -57,7 +57,12 @@ To `https://stats.swk.tools`, a small collector in this repository ([`telemetry/
 
 ### What is published
 
-[threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`): per UTC day, tokens, output tokens and turns summed per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and the share of installs on each operating system and CPU architecture, as percentages. It never shows install IDs, install counts, model ids or versions. Only complete UTC days are published, and a day that fewer than 3 installs reported usage for is left out. Within a published day, a lab's sum can come from a single install, but it never says which one, and no model id or version is shown.
+[threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`):
+
+- **AI labs:** per UTC day, tokens and output tokens summed per lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and turns per lab to the nearest 10.
+- **Platforms:** the share of installs on each operating system and CPU architecture over the last 28 days that at least 3 installs reported, to the nearest 10%.
+
+It never shows install IDs, install counts, model ids or versions. The platform shares are this coarse so they don't give away how many installs there are. Only complete UTC days are published, and a day that fewer than 3 installs reported usage for has no lab sums, so a missing day tells you that much. Within a published day, a lab's sum can come from a single install, but it never says which one, and no model id or version is shown.
 
 ## My Browser (Labs, opt-in)
 

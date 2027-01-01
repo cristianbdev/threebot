@@ -1935,8 +1935,8 @@ footer span { max-width: 620px; }
       rows, style: view.style, metric: labs ? "tokens" : null, partialDay: data.partialDay,
       series: labs ? S.LAB_SERIES : view.kind === "os" ? S.OS_SERIES : S.ARCH_SERIES,
       context: (labs ? tr("pulse.context.labs", "Daily share of total tokens (input + output)")
-        : view.kind === "os" ? tr("pulse.context.os", "Daily share of opted-in installs by operating system")
-        : tr("pulse.context.arch", "Daily share of opted-in installs by CPU architecture")) + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
+        : view.kind === "os" ? tr("pulse.context.os", "28-day share of opted-in installs by operating system")
+        : tr("pulse.context.arch", "28-day share of opted-in installs by CPU architecture")) + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
     });
   };
   for (const tabs of root.querySelectorAll("[data-tabs]")) {

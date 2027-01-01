@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generatedAt": "2026-12-14T00:00:00Z",
-  "note": "Aggregate opt-in telemetry only: daily token, output and turn sums per AI lab and OS and CPU percentages, for complete UTC days that at least 3 installs reported. No install IDs, install counts, model names, versions, prompts or IPs.",
+  "note": "Aggregate opt-in telemetry only, for complete UTC days. Per AI lab: daily token and output sums, and turns to the nearest 10, for days that at least 3 installs reported. OS and CPU: shares over the last 28 such days, to the nearest 10%. No install IDs, install counts, model names, versions, prompts or IPs.",
   "firstDay": null,
   "latestDay": null,
   "labs": [
