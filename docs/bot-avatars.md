@@ -16,7 +16,7 @@ All in the Bot's profile, `.bot/bot.json`:
 
 ## Materials
 
-`"fluffy"` covers the avatar in fur and `"glass"` makes it a clear, shiny body. Both work on every basic shape, on `t3`, on the built-in object avatars and on drawn ones, and show wherever the app draws the Bot at 20px or larger. A picture or a Petdex pet has no material.
+`"fluffy"` covers the avatar in fur and `"glass"` makes it a clear, shiny body. Either one turns `sphere` and `t3` into a real ball. Both work on every basic shape, on `t3`, on the built-in object avatars and on drawn ones, and show wherever the app draws the Bot at 20px or larger. A picture or a Petdex pet has no material.
 
 The avatar stays flat under 20px, in push icons, in the T3 project favicon, in the Mac app's quick compose window, and in a browser without WebGL 2.
 
