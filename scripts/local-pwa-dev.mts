@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { createFixture } from './fixture.mts';
 import { validateScenario } from './fixture-scenarios.mts';
+import { asGatewayPage } from '../web/plugins/asGatewayPage.ts';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const web = path.join(repo, 'web');
@@ -94,8 +95,8 @@ export async function startLocalPwaDev({ pwaPort = 43780, hmrPort = 5180, scenar
         host: '127.0.0.1', port: hmrPort, strictPort: true, open: false,
         // Replace, rather than merge, existing BOT_GATEWAY/BOT_SESSION proxy configuration.
         proxy: {
-          '/api': { target: fixture.url, changeOrigin: true },
-          '/t3': { target: fixture.url, changeOrigin: true, ws: true },
+          '/api': { target: fixture.url, changeOrigin: true, configure: asGatewayPage(fixture.url) },
+          '/t3': { target: fixture.url, changeOrigin: true, ws: true, configure: asGatewayPage(fixture.url) },
         },
       },
     });

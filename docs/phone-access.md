@@ -49,7 +49,7 @@ Not sure whether you need remote access, machine linking or node sync? [Remote c
 
 - **The computer does the work.** Bots run only while that computer is awake and T3 Code and Threebot are running. Your phone is a remote control, not a second copy.
 - **Don't open the app to the internet unprotected.** By default Threebot listens on `127.0.0.1` with no sign-in. Use Tailscale, Cloudflare Access or a password, never a plain open port ([Self-hosting](self-hosting.md#keep-the-app-off-the-public-internet)).
-- **Passwords lock out guessing.** Five wrong passwords lock that client out for 15 minutes.
+- **Passwords slow down guessing.** After a few wrong passwords, that client waits longer before each new try, up to 15 seconds.
 - **Quick-tunnel links change on restart.** After a restart, scan the new QR code; on iPhone you may need to add it to the Home Screen and allow notifications again. Tailscale or your own domain avoid this.
 
 Something not working? [Troubleshooting](troubleshooting.md) covers push, sign-in and connection problems.

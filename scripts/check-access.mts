@@ -259,6 +259,7 @@ export async function auditAccess(options: AuditAccessOptions = {}): Promise<Acc
     { id: "vault-key", label: "Vault key", file: vaultKeyFile },
     { id: "bot-mcp-token", label: "Bot MCP token", file: path.join(path.dirname(vaultKeyFile), ".bot-mcp-token") },
     { id: "session-secret", label: "Session secret", file: path.join(appDir, "session-secret") },
+    { id: "last-env-password", label: "Last BOT_PASSWORD hash", file: path.join(appDir, "last-env-password.json") },
     { id: "access-state", label: "Access state (access.json)", file: accessJsonPath },
     { id: "t3-token", label: "T3 token", file: env.T3_TOKEN_FILE?.trim() || path.join(dataRoot, "t3-token") },
   ];
