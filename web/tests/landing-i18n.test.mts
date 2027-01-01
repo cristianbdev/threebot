@@ -210,7 +210,7 @@ function browserTab(languages: string[], { storageBlocked = false, userAgent = '
   const storage = { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value; } };
   const load = (href: string, referrer: string, type = 'navigate') => {
     const url = new URL(href), file = LANDING_LOCALES.find(({ code }) => url.pathname === `/${code}/`)?.code;
-    const page = readPage(file ? `${file}/index.html` : 'index.html');
+    const page = readPage(file ? `${file}/index.html` : 'index.html').replace(/\r\n/g, '\n');
     const head = /<script>(\n\/\/ threebot\.dev\/ opens in[\s\S]*?)<\/script>/.exec(page)![1];
     const body = /  const langMenu = document\.querySelector\("\[data-lang-menu\]"\);[\s\S]*?(?=\n  \/\* -+ The film)/.exec(page)![0];
     const strings = /window\.threebotI18n = (\{.*\});<\/script>/.exec(page)?.[1];
