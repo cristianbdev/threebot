@@ -1250,7 +1250,7 @@ footer span { max-width: 620px; }
           <div>
             <span class="eyebrow" data-i18n="pulse.eyebrow">06 · Open Telemetry</span>
             <h2 data-i18n="pulse.title">Real usage, in the open. <span class="dim">Every lab welcome.</span></h2>
-            <p data-i18n="pulse.text">Each day&rsquo;s split across AI labs and platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
+            <p data-i18n="pulse.text">Each day&rsquo;s split across AI labs and each month&rsquo;s across platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
           </div>
           <a class="btn ghost sm" href="https://threebot.dev/stats/" data-i18n="pulse.explore">Explore full stats &rarr;</a>
         </div>
@@ -1274,11 +1274,12 @@ footer span { max-width: 620px; }
         <div class="slop-context"><span data-context-left data-i18n="pulse.context.labs">Daily share of total tokens (input + output)</span><span class="mono" data-context-right></span></div>
         <div class="slop-body">
           <div class="slop-chart-wrap">
-            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab, operating system or CPU architecture. Use the left and right arrow keys to read each day." data-i18n-aria-label="pulse.chart"></svg>
+            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab. Use the left and right arrow keys to read each day." data-i18n-aria-label="pulse.chart"></svg>
             <div class="slop-tt" data-tooltip hidden></div>
           </div>
           <div class="slop-rank-panel" data-ranks></div>
         </div>
+        <ul class="slop-months" data-month hidden></ul>
         <div class="pulse-optin">
           <span data-i18n="pulse.optin"><b>Off by default.</b> No prompts, no IP addresses, no accounts. Turn it on in <b>Settings &rarr; General &rarr; Privacy</b> to add your lab mix.</span>
           <a class="btn ghost sm" href="https://threebot.dev/stats/#payload" data-i18n="pulse.payload">Inspect the exact payload &rarr;</a>
@@ -1929,14 +1930,21 @@ footer span { max-width: 620px; }
   const view = { kind: "labs", range: 14, style: "area" };
   let data = S.clean(null);
   const draw = () => {
-    const labs = view.kind === "labs";
-    const rows = S.inRange(labs ? data.days : data.platformDays, view.range, data.latestDay).map((d) => ({ day: d.day, values: labs ? d.tokens : d[view.kind] }));
+    const labs = view.kind === "labs", month = root.querySelector("[data-month]");
+    // Platforms are one share per month, so they have no date range or chart style.
+    for (const el of root.querySelectorAll('.slop-body, .slop-sep, [data-tabs="range"], [data-tabs="style"]')) el.hidden = !labs;
+    month.hidden = labs;
+    if (!labs) {
+      const latest = data.platformMonths.at(-1);
+      root.querySelector("[data-context-left]").textContent = view.kind === "os" ? tr("pulse.context.os", "Share of opted-in installs by operating system, to the nearest 10%")
+        : tr("pulse.context.arch", "Share of opted-in installs by CPU architecture, to the nearest 10%");
+      root.querySelector("[data-context-right]").textContent = latest ? `${S.fmtMonth(latest.month)} · UTC` : "";
+      return S.drawMonth(month, data.platformMonths, view.kind);
+    }
     panel.update({
-      rows, style: view.style, metric: labs ? "tokens" : null, partialDay: data.partialDay,
-      series: labs ? S.LAB_SERIES : view.kind === "os" ? S.OS_SERIES : S.ARCH_SERIES,
-      context: (labs ? tr("pulse.context.labs", "Daily share of total tokens (input + output)")
-        : view.kind === "os" ? tr("pulse.context.os", "28-day share of opted-in installs by operating system")
-        : tr("pulse.context.arch", "28-day share of opted-in installs by CPU architecture")) + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
+      rows: S.inRange(data.days, view.range, data.latestDay).map((d) => ({ day: d.day, values: d.tokens })),
+      style: view.style, metric: "tokens", partialDay: data.partialDay, series: S.LAB_SERIES,
+      context: tr("pulse.context.labs", "Daily share of total tokens (input + output)") + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
     });
   };
   for (const tabs of root.querySelectorAll("[data-tabs]")) {

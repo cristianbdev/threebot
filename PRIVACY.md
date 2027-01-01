@@ -59,10 +59,10 @@ To `https://stats.swk.tools`, a small collector in this repository ([`telemetry/
 
 [threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`):
 
-- **AI labs:** per UTC day, tokens and output tokens summed per lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and turns per lab to the nearest 10.
-- **Platforms:** the share of installs on each operating system and CPU architecture over the last 28 days that at least 3 installs reported, to the nearest 10%.
+- **AI labs:** for each UTC day of the last 90 on which at least 3 installs reported usage, tokens and output tokens summed per lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and turns per lab rounded up to the next 10.
+- **Platforms:** for each of the last 3 calendar months (UTC), the share of installs on macOS, Linux and Windows and on x64 and arm64, to the nearest 10%. Other systems are left out. A month is built from the days on which at least 3 installs on those systems reported, and appears only once it has ended and has at least 14 such days.
 
-It never shows install IDs, install counts, model ids or versions. The platform shares are this coarse so they don't give away how many installs there are. Only complete UTC days are published, and a day that fewer than 3 installs reported usage for has no lab sums, so a missing day tells you that much. Within a published day, a lab's sum can come from a single install, but it never says which one, and no model id or version is shown.
+It never shows install IDs, install counts, model ids or versions, and a day appears only once it has ended. The platform shares are rounded so that the number of installs can't be worked out from them. The daily totals are exact, so they still give a rough idea of how many people take part, and a missing day means that fewer than 3 installs reported usage. Within a published day, a lab's total can come from a single install, but it never says which one.
 
 ## My Browser (Labs, opt-in)
 

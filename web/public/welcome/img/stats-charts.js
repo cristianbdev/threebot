@@ -1,7 +1,8 @@
 // threebot.dev public stats charts, shared by /stats/ and the landing page's #pulse section.
-// Draws a 100% stacked area (or bar) chart of daily shares with a ranked sidebar and a hover tooltip,
-// from the aggregate at /stats/data.json (written by .github/workflows/landing.yml). The data file is
-// treated as untrusted: only known series keys, YYYY-MM-DD days and finite numbers are read from it.
+// Draws a 100% stacked area (or bar) chart of daily lab shares with a ranked sidebar and a hover tooltip, and the
+// latest month's platform shares as plain bars, from the aggregate at /stats/data.json (written by
+// .github/workflows/landing.yml). The data file is treated as untrusted: only known series keys, YYYY-MM-DD days,
+// YYYY-MM months and finite numbers are read from it.
 (() => {
   "use strict";
 
@@ -65,19 +66,22 @@
   const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
   const pick = (obj, series) => Object.fromEntries(series.map((s) => [s.key, num(obj && obj[s.key])]));
 
-  /** Keeps only what the charts read: known keys, real days and non-negative numbers. */
+  const monthFormat = new Intl.DateTimeFormat(I18N ? I18N.locale : "en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const fmtMonth = (month) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+
+  /** Keeps only what the charts read: known keys, real days and months, and non-negative numbers. */
   function clean(raw) {
     const d = raw && typeof raw === "object" ? raw : {};
     const days = (Array.isArray(d.days) ? d.days : []).filter((r) => r && isDay(r.day))
       .map((r) => ({ day: r.day, ...Object.fromEntries(METRICS.map((m) => [m, pick(r[m], LAB_SERIES)])) }))
       .sort((a, b) => a.day.localeCompare(b.day));
-    const platformDays = (Array.isArray(d.platformDays) ? d.platformDays : []).filter((r) => r && isDay(r.day))
-      .map((r) => ({ day: r.day, os: pick(r.os, OS_SERIES), arch: pick(r.arch, ARCH_SERIES) }))
-      .sort((a, b) => a.day.localeCompare(b.day));
-    const last = [days.at(-1)?.day, platformDays.at(-1)?.day].filter(Boolean).sort().at(-1) ?? null;
+    const platformMonths = (Array.isArray(d.platformMonths) ? d.platformMonths : []).filter((r) => r && typeof r.month === "string" && isDay(`${r.month}-01`))
+      .map((r) => ({ month: r.month, os: pick(r.os, OS_SERIES), arch: pick(r.arch, ARCH_SERIES) }))
+      .sort((a, b) => a.month.localeCompare(b.month));
+    const last = days.at(-1)?.day ?? null;
     const generated = typeof d.generatedAt === "string" && isDay(d.generatedAt.slice(0, 10)) ? d.generatedAt.slice(0, 10) : null;
     // The newest day is still being counted when the file was made that same UTC day.
-    return { days, platformDays, latestDay: last, partialDay: last && last === generated ? last : null };
+    return { days, platformMonths, latestDay: last, partialDay: last && last === generated ? last : null };
   }
 
   /** The rows of the last `range` calendar days up to the newest day (0 or Infinity: every row). */
@@ -146,11 +150,11 @@
 
   /**
    * One chart and its sidebar. cfg: { svg, tooltip, ranks, contextLeft, contextRight, height }.
-   * update({ rows: [{ day, values }], series, style: "area"|"bar", metric: "tokens"|"output"|"turns"|null, partialDay, context })
+   * update({ rows: [{ day, values }], series, style: "area"|"bar", metric: "tokens"|"output"|"turns", partialDay, context })
    */
   function createPanel(cfg) {
     const { svg, tooltip, ranks, contextLeft, contextRight, height } = cfg;
-    const state = { parsed: [], series: [], style: "area", metric: null, partialDay: null, hoverDay: null, hoverKey: null, pinnedKey: null, geom: null, upper: [], layer: null };
+    const state = { parsed: [], series: [], style: "area", metric: "tokens", partialDay: null, hoverDay: null, hoverKey: null, pinnedKey: null, geom: null, upper: [], layer: null };
     const focus = () => state.hoverKey ?? state.pinnedKey;
 
     function applyFocus() {
@@ -170,18 +174,15 @@
     function renderRanks() {
       const { parsed, series, metric, partialDay } = state;
       if (!parsed.length) { ranks.replaceChildren(); return; }
-      const volume = Boolean(metric);
-      const head = volume
-        ? `<div class="slop-rank-head"><span>${esc(tr("stats.averages", "{count}-day averages", { count: parsed.length }))}</span><span>${esc(metric === "turns" ? tr("stats.turns", "Turns") : tr("stats.volume", "Volume"))}</span><span>${esc(tr("stats.share", "Share"))}</span></div>`
-        : `<div class="slop-rank-head two-col"><span>${esc(tr("stats.averages", "{count}-day averages", { count: parsed.length }))}</span><span>${esc(tr("stats.share", "Share"))}</span></div>`;
+      const head = `<div class="slop-rank-head"><span>${esc(tr("stats.averages", "{count}-day averages", { count: parsed.length }))}</span><span>${esc(metric === "turns" ? tr("stats.turns", "Turns") : tr("stats.volume", "Volume"))}</span><span>${esc(tr("stats.share", "Share"))}</span></div>`;
       const rows = ranking(parsed, series, partialDay).map((item, i) => {
         const shift = item.shift !== null && Math.abs(item.shift) >= 0.1
           ? `<small class="${item.shift > 0 ? "up" : "dn"}">${item.shift > 0 ? "+" : "−"}${esc(tr("stats.points", "{points}pp", { points: fixed(Math.abs(item.shift)) }))}</small>` : "";
-        return `<button type="button" class="slop-rank${volume ? "" : " two-col"}" data-key="${esc(item.key)}" aria-pressed="false">`
+        return `<button type="button" class="slop-rank" data-key="${esc(item.key)}" aria-pressed="false">`
           + `<span class="slop-rank-num">${i + 1}</span>`
           + `<span class="slop-rank-name" style="color:${item.color}"><span class="slop-logo">${LOGOS[item.key] || ""}</span><span>${esc(item.label)}</span>`
           + `<i class="slop-rank-bar" style="width:${Math.max(0, Math.min(100, item.share)).toFixed(1)}%;background:${item.color}"></i></span>`
-          + (volume ? `<span class="slop-rank-metric">${fmtVal(item.total, metric)}</span>` : "")
+          + `<span class="slop-rank-metric">${fmtVal(item.total, metric)}</span>`
           + `<span class="slop-rank-share"><span>${fmtPct(item.share)}</span>${shift}</span></button>`;
       }).join("");
       ranks.innerHTML = `${head}<div class="slop-ranks">${rows}</div><div class="slop-hint"></div>`;
@@ -212,8 +213,8 @@
       if (!tooltip) return;
       const lines = series.map((s, i) => ({ s, p: r.pcts[i], v: r.vals[i] })).filter((l) => l.p > 0.05).sort((a, b) => b.p - a.p)
         .map((l) => `<div class="slop-tt-r"><span class="slop-tt-l" style="color:${l.s.color}"><span class="slop-logo">${LOGOS[l.s.key] || ""}</span>${esc(l.s.label)}</span>`
-          + `<span class="slop-tt-v"><b>${fmtPct(l.p)}</b>${metric ? ` · ${fmtVal(l.v, metric)}` : ""}</span></div>`).join("");
-      tooltip.innerHTML = `<div class="slop-tt-h"><span>${fmtDay(r.day)}${r.day === partialDay ? "*" : ""}</span><span>${metric ? fmtVal(r.total, metric) : fmtPct(100, 0)}</span></div>${lines}`;
+          + `<span class="slop-tt-v"><b>${fmtPct(l.p)}</b> · ${fmtVal(l.v, metric)}</span></div>`).join("");
+      tooltip.innerHTML = `<div class="slop-tt-h"><span>${fmtDay(r.day)}${r.day === partialDay ? "*" : ""}</span><span>${fmtVal(r.total, metric)}</span></div>${lines}`;
       tooltip.hidden = false;
       // Beside the cursor, flipping to its left past the middle, and following it up and down.
       const box = svg.getBoundingClientRect();
@@ -316,7 +317,7 @@
       update(next) {
         state.series = next.series;
         state.style = next.style;
-        state.metric = next.metric || null;
+        state.metric = next.metric;
         state.partialDay = next.partialDay || null;
         state.parsed = parse(next.rows, next.series);
         state.hoverDay = null;
@@ -328,6 +329,16 @@
         renderRanks();
       },
     };
+  }
+
+  /** The latest month's shares for "os" or "arch" as plain bars. They come to the nearest 10%, so they show no decimals,
+   * and no change since the month before: one step of rounding would read as a 10-point move. */
+  function drawMonth(list, months, dim) {
+    const row = months.at(-1);
+    const shares = row ? (dim === "os" ? OS_SERIES : ARCH_SERIES).map((s) => ({ ...s, share: Math.min(100, Math.round(row[dim][s.key])) })).sort((a, b) => b.share - a.share) : [];
+    list.innerHTML = shares.map((s) => `<li><span class="slop-month-name" style="color:${s.color}"><span class="slop-logo">${LOGOS[s.key]}</span>${esc(s.label)}</span>`
+      + `<span class="slop-month-bar"><i style="width:${s.share}%;background:${s.color}"></i></span><b>${fmtPct(s.share, 0)}</b></li>`).join("")
+      || `<li class="slop-month-empty">${esc(tr("stats.empty", "No public numbers for this range yet"))}</li>`;
   }
 
   /** Underline tabs: marks the clicked button active and passes its data-* values on. */
@@ -354,7 +365,7 @@
   }
 
   const lede = (metric) => metric === "tokens" ? "total tokens (input + output)" : metric === "output" ? "output tokens" : "model turns";
-  const api = { tr, LOGOS, LAB_SERIES, OS_SERIES, ARCH_SERIES, clean, inRange, parse, ranking, findings, fmtDay, fmtVal, lede, createPanel, bindTabs, load };
+  const api = { tr, LOGOS, LAB_SERIES, OS_SERIES, ARCH_SERIES, clean, inRange, parse, ranking, findings, fmtDay, fmtMonth, fmtVal, lede, createPanel, drawMonth, bindTabs, load };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "object") window.ThreebotStats = api;
 })();

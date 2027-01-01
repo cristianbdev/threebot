@@ -16,12 +16,13 @@ const source = read('img/stats-charts.js');
 type Series = { key: string; label: string; color: string };
 type Row = { day: string; values: Record<string, number> };
 type Parsed = { day: string; total: number; vals: number[]; pcts: number[] };
-type Clean = { days: Array<{ day: string } & Record<string, Record<string, number>>>; platformDays: Array<{ day: string; os: Record<string, number>; arch: Record<string, number> }>; latestDay: string | null; partialDay: string | null };
+type Clean = { days: Array<{ day: string } & Record<string, Record<string, number>>>; platformMonths: Array<{ month: string; os: Record<string, number>; arch: Record<string, number> }>; latestDay: string | null; partialDay: string | null };
 type Api = {
   LOGOS: Record<string, string>; LAB_SERIES: Series[]; OS_SERIES: Series[]; ARCH_SERIES: Series[];
   clean: (raw: unknown) => Clean;
   inRange: <T extends { day: string }>(rows: T[], range: number, latestDay: string | null) => T[];
   parse: (rows: Row[], series: Series[]) => Parsed[];
+  drawMonth: (list: { innerHTML: string }, months: Clean['platformMonths'], dim: 'os' | 'arch') => void;
   ranking: (parsed: Parsed[], series: Series[], partialDay: string | null) => Array<Series & { total: number; share: number; shift: number | null }>;
   findings: (data: unknown) => {
     totalTokens: number | null; days: number; firstDay: string | null; latestDay: string | null; weekFrom: string | null;
@@ -63,23 +64,34 @@ test('the chart module reads only known keys, real days and non-negative numbers
       { day: '<img src=x onerror=alert(1)>', tokens: { Anthropic: 1 } },
       { day: '2026-12-13', tokens: { DeepSeek: 3 } },
     ],
-    platformDays: [{ day: '2026-12-13', os: { macOS: 50, Linux: 50, BeOS: 10 }, arch: { x64: 100 } }],
+    platformDays: [{ day: '2026-12-20', os: { macOS: 62.5, Linux: 37.5 }, arch: { x64: 100 } }], // the old daily format, ignored
+    platformMonths: [{ month: '2027-01', os: { macOS: 50, Linux: 50, BeOS: 10 }, arch: { x64: 100 } }, { month: '2026-12', os: {}, arch: {} }, { month: '2026-13' }, { month: ['2026-11'] }],
   });
   assert.deepEqual(plain(data.days.map((d) => d.day)), ['2026-12-13', '2026-12-14']);
   assert.deepEqual(plain(data.days[1].tokens), { 'Anthropic': 10, 'OpenAI': 5, 'Google': 0, 'Z.ai (GLM)': 0, 'DeepSeek': 0, 'xAI / Other': 0 });
   assert.equal(data.days[1].output.Anthropic, 0);
   assert.equal(data.days[1].turns.Google, 0);
   assert.ok(!('installs' in data.days[1]) && !('Mystery' in data.days[1].tokens));
-  assert.deepEqual(plain(data.platformDays[0].os), { macOS: 50, Linux: 50, Windows: 0 });
-  assert.equal(data.latestDay, '2026-12-14');
+  assert.deepEqual(plain(data.platformMonths.map((m) => m.month)), ['2026-12', '2027-01']);
+  assert.deepEqual(plain(data.platformMonths[1].os), { macOS: 50, Linux: 50, Windows: 0 });
+  assert.equal(data.latestDay, '2026-12-14', 'platform rows never move the newest day');
   assert.equal(data.partialDay, '2026-12-14', 'made the same UTC day: the newest day is still being counted');
   assert.equal(charts.clean({ ...data, generatedAt: '2026-12-15T00:10:00Z', days: [{ day: '2026-12-14', tokens: { Anthropic: 1 } }] }).partialDay, null);
   // Only real calendar days as strings: 2026-99-99 or an array that stringifies to a day is dropped, not thrown on.
-  const odd = charts.clean({ days: [{ day: '2026-99-99', tokens: { Anthropic: 1 } }, { day: ['2026-12-01'], tokens: { Anthropic: 1 } }, { day: '2026-02-30', tokens: { Anthropic: 1 } }], platformDays: [{ day: 20261201 }] });
-  assert.deepEqual(plain(odd), { days: [], platformDays: [], latestDay: null, partialDay: null });
+  const odd = charts.clean({ days: [{ day: '2026-99-99', tokens: { Anthropic: 1 } }, { day: ['2026-12-01'], tokens: { Anthropic: 1 } }, { day: '2026-02-30', tokens: { Anthropic: 1 } }] });
+  assert.deepEqual(plain(odd), { days: [], platformMonths: [], latestDay: null, partialDay: null });
   assert.deepEqual(plain(charts.parse([{ day: '2026-12-01', values: { Anthropic: 1e308, OpenAI: 1e308 } }], charts.LAB_SERIES)), [], 'an overflowing total is left out');
-  assert.deepEqual(plain(charts.clean(null)), { days: [], platformDays: [], latestDay: null, partialDay: null });
-  assert.deepEqual(plain(charts.clean('nope')), { days: [], platformDays: [], latestDay: null, partialDay: null });
+  assert.deepEqual(plain(charts.clean(null)), { days: [], platformMonths: [], latestDay: null, partialDay: null });
+  assert.deepEqual(plain(charts.clean('nope')), { days: [], platformMonths: [], latestDay: null, partialDay: null });
+});
+
+test('the platform bars show the latest month in whole percent, or a note when there is none', () => {
+  const list = { innerHTML: '' };
+  const month = (name: string, macOS: number, Linux: number) => ({ month: name, os: { macOS, Linux, Windows: 0 }, arch: { x64: 70, arm64: 30 } });
+  charts.drawMonth(list, [month('2026-11', 90, 10), month('2026-12', 40, 60)], 'os');
+  assert.deepEqual([...list.innerHTML.matchAll(/<\/span>([^<]+)<\/span>.*?<b>([^<]+)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`), ['Linux 60%', 'macOS 40%', 'Windows 0%']);
+  charts.drawMonth(list, [], 'os');
+  assert.match(list.innerHTML, /No public numbers/);
 });
 
 test('ranges are calendar days, shares are per day, and the sidebar shift leaves out the partial day', () => {
@@ -171,9 +183,9 @@ test('/stats/ is the approved page: nav, header, three sections, 14 days and Are
   assert.match(html, /data-metric="tokens">Tokens<\/button>[\s\S]*?data-metric="output">Output<\/button>[\s\S]*?data-metric="turns">Turns<\/button>/);
   assert.match(html, /data-dim="os">Operating system<\/button>[\s\S]*?data-dim="arch">CPU architecture<\/button>/);
   const ranges = [...html.matchAll(/<button type="button"( class="active")? data-range="(\d+)">([^<]+)<\/button>/g)];
-  assert.deepEqual(ranges.map((m) => `${m[3]}${m[1] ? '*' : ''}`), ['All time', '14 days*', '7 days', 'All time', '14 days*', '7 days']);
-  assert.equal([...html.matchAll(/class="active" data-style="area">Area<\/button>/g)].length, 2);
-  assert.match(html, /range: 14, style: "area"[\s\S]*range: 14, style: "area"/, 'the scripts start on 14 days too');
+  assert.deepEqual(ranges.map((m) => `${m[3]}${m[1] ? '*' : ''}`), ['All time', '14 days*', '7 days'], 'on the lab chart only: platforms are monthly');
+  assert.match(html, /class="active" data-style="area">Area<\/button>/);
+  assert.match(html, /range: 14, style: "area"/, 'the script starts on 14 days too');
   assert.doesNotMatch(html, /Lab Share Shift|kpi/i, 'no KPI boxes or share-shift table');
   // Join the chart: the exact ping, the schema, what is never collected and the in-app switch (off by default).
   assert.match(html, /<span class="kj">"cacheCreationTokens"<\/span>/);
@@ -211,7 +223,7 @@ test('the bundled data.json is a valid, empty schema-1 aggregate, and the deploy
   const data = JSON.parse(read('stats/data.json'));
   assert.equal(data.schema, 1);
   assert.deepEqual(data.labs, ['Anthropic', 'OpenAI', 'Google', 'Z.ai (GLM)', 'DeepSeek', 'xAI / Other']);
-  assert.ok(Array.isArray(data.days) && Array.isArray(data.platformDays));
+  assert.ok(Array.isArray(data.days) && Array.isArray(data.platformMonths) && Array.isArray(data.platformDays));
   assert.doesNotMatch(read('stats/data.json'), /install_?id|"installs"/i);
   const workflow = readFileSync(repo + '.github/workflows/landing.yml', 'utf8');
   assert.match(workflow, /schedule:\s*\n\s*- cron: "17 \*\/4 \* \* \*"/);

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generatedAt": "2026-12-14T00:00:00Z",
-  "note": "Aggregate opt-in telemetry only, for complete UTC days. Per AI lab: daily token and output sums, and turns to the nearest 10, for days that at least 3 installs reported. OS and CPU: shares over the last 28 such days, to the nearest 10%. No install IDs, install counts, model names, versions, prompts or IPs.",
+  "note": "Aggregate opt-in telemetry only. days: token and output sums and turns (rounded up to the next 10) per AI lab, for complete UTC days on which at least 3 installs reported usage. platformMonths: OS and CPU shares to the nearest 10%, for complete UTC months with at least 14 days on which at least 3 installs on the listed systems reported. No install IDs, install counts, model names, versions, prompts or IPs.",
   "firstDay": null,
   "latestDay": null,
   "labs": [
@@ -13,5 +13,6 @@
     "xAI / Other"
   ],
   "days": [],
+  "platformMonths": [],
   "platformDays": []
 }
