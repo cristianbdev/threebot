@@ -43,7 +43,7 @@ To let Bots use the browser without showing Threebot in the panel, choose **Manu
 
 ## Chat in the side panel
 
-Once connected, **Open Threebot chat** shows Threebot inside the panel, next to the page you are on. It has your Bots and their chats. The Vault, settings changes and routines stay in a normal Threebot tab.
+Once connected, **Open Threebot chat** shows Threebot inside the panel, next to the page you are on. It has your Bots and their chats. The Vault, a Bot's files and memory, settings changes and routines stay in a normal Threebot tab.
 
 When the open Bot already has a group in this browser, **Let _Bot_ control this tab** above the message box shares the tab in view along with your next message. The chip in the message box names the site. Remove it before you send and nothing is shared.
 
