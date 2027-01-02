@@ -262,6 +262,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       return {
         leaseId: lease.leaseId,
         bot: leases.bot(lease.leaseId)?.name ?? "",
+        botSlug: leases.bot(lease.leaseId)?.slug ?? "",
         control: lease.control,
         tabs: inGroup.filter((tab) => tab.id !== undefined && listed.has(tab.id))
           .map((tab) => ({ tabId: tab.id!, title: tab.title ?? "", host: URL.parse(tab.url ?? "")?.host ?? "" })),
@@ -361,6 +362,25 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     state: panelState,
     handle,
     pair: (address, code) => link.pair(address, code),
+    redeemEmbedToken: (token) => embedAuth.redeemManualToken(token),
+    shareTab: async (request) => {
+      try {
+        const tab = await chrome.tabs.get(request.tabId);
+        const policy = link.policy();
+        const currentOrigin = URL.parse(tab.url ?? "")?.origin ?? "";
+        const navigating = tab.status === "loading" || Boolean(tab.pendingUrl);
+        if (navigating || currentOrigin !== request.expectedOrigin) {
+          return { ok: false, error: "origin_changed" };
+        }
+        if (!policy || !checkUrl(tab.url, policy).ok) {
+          return { ok: false, error: "url_blocked" };
+        }
+        await leases.addTab(request.leaseId, request.tabId);
+        return { ok: true, leaseId: request.leaseId, origin: currentOrigin };
+      } catch {
+        return { ok: false, error: "bridge_offline" };
+      }
+    },
     question: () => questions.current(),
     dismiss: (id) => questions.answer(id, false),
   });

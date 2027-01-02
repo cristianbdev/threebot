@@ -107,6 +107,7 @@ declare namespace chrome {
       condition: {
         urlFilter: string;
         resourceTypes: string[];
+        initiatorDomains?: string[];
       };
     };
     function updateSessionRules(options: { removeRuleIds?: number[]; addRules?: SessionRule[] }): Promise<void>;

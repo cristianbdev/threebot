@@ -84,11 +84,14 @@ export function parseThreebotMessage(data: unknown): ThreebotMessage | null {
       if (bot === null) {
         parsedBot = null;
       } else if (isPlainRecord(bot) && typeof bot.slug === "string" && typeof bot.name === "string") {
+        const safeColor = typeof bot.color === "string" && bot.color.length <= 48 && SAFE_CSS_COLOR_RE.test(bot.color.trim())
+          ? bot.color.trim()
+          : null;
         parsedBot = BOT_SLUG_RE.test(bot.slug)
           ? {
               slug: bot.slug,
               name: bot.name,
-              color: typeof bot.color === "string" ? bot.color : null,
+              color: safeColor,
               ...(typeof bot.avatarUrl === "string" ? { avatarUrl: bot.avatarUrl } : {}),
             }
           : null;
@@ -143,7 +146,7 @@ export function postToThreebot(
   threebotOrigin: string,
   message: Record<string, unknown>,
 ): boolean {
-  if (!target || !threebotOrigin) return false;
+  if (!target || !threebotOrigin || threebotOrigin === "*") return false;
   if (embedMessageBytes(message) > EMBED_MAX_MESSAGE_BYTES) return false;
   target.postMessage(message, threebotOrigin);
   return true;

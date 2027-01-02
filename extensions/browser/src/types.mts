@@ -72,7 +72,7 @@ export type PanelState = {
   embed?: EmbedPublicState | null;
   question: AskedQuestion | null;
   groups: Array<{
-    leaseId: string; bot: string; control: LeaseControl;
+    leaseId: string; bot: string; botSlug?: string; control: LeaseControl;
     tabs: Array<{ tabId: number; title: string; host: string }>;
     /** Tabs in the group past MAX_LEASE_TABS: the Bot can't use them. */
     extraTabs: number;
@@ -89,8 +89,13 @@ export type PanelRequest =
   | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
   | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
   | { type: "addTab"; leaseId: string; tabId: number; expectedOrigin?: string }
+  | { type: "shareTab"; id: string; leaseId: string; tabId: number; expectedOrigin: string }
   | { type: "forgetBot"; slug: string; instance: string }
   | { type: "answer"; id: string; yes: boolean };
 
 export type PairError = "address" | "code" | "unreachable" | "outdated";
-export type PanelMessage = { type: "state"; state: PanelState } | { type: "pairResult"; result: { ok: true } | { ok: false; error: PairError } };
+export type PanelMessage =
+  | { type: "state"; state: PanelState }
+  | { type: "pairResult"; result: { ok: true } | { ok: false; error: PairError } }
+  | { type: "embedTokenResult"; result: { ok: boolean; error?: string } }
+  | { type: "shareResult"; id: string; ok: boolean; leaseId?: string; origin?: string; error?: string };

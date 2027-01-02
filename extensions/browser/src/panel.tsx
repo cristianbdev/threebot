@@ -94,11 +94,14 @@ function themeCssVars(theme: EmbedTheme | undefined): CSSProperties | undefined 
 }
 
 /** The service worker may be stopped and started again under us: connect again and keep the last state meanwhile. */
-function useWorker() {
+function useWorker(onShareResult?: (msg: Extract<PanelMessage, { type: "shareResult" }>) => void) {
   const [state, setState] = useState<PanelState | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [pairing, setPairing] = useState<{ busy: boolean; error: PairError | null }>({ busy: false, error: null });
+  const [embedNotice, setEmbedNotice] = useState<string | null>(null);
   const port = useRef<chrome.runtime.Port | null>(null);
+  const shareCb = useRef(onShareResult);
+  shareCb.current = onShareResult;
   useEffect(() => {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +110,12 @@ function useWorker() {
       next.onMessage.addListener((raw) => {
         const message = raw as PanelMessage;
         if (message.type === "state") { setReconnecting(false); setState(message.state); }
-        else setPairing({ busy: false, error: message.result.ok ? null : message.result.error });
+        else if (message.type === "pairResult") setPairing({ busy: false, error: message.result.ok ? null : message.result.error });
+        else if (message.type === "embedTokenResult") {
+          setEmbedNotice(message.result.ok ? null : "That pairing token is invalid or expired. Start again from Connect with Threebot.");
+        } else if (message.type === "shareResult") {
+          shareCb.current?.(message);
+        }
       });
       next.onDisconnect.addListener(() => {
         port.current = null;
@@ -127,9 +135,13 @@ function useWorker() {
   const send: Send = (request) => {
     if (!port.current) return;
     if (request.type === "pair") setPairing({ busy: true, error: null });
+    if (request.type === "redeemEmbedToken" || request.type === "startEmbedPair") setEmbedNotice(null);
     port.current.postMessage(request);
   };
-  return { state, reconnecting, pairing, send, clearError: () => setPairing((current) => ({ ...current, error: null })) };
+  return {
+    state, reconnecting, pairing, embedNotice, setEmbedNotice, send,
+    clearError: () => { setPairing((current) => ({ ...current, error: null })); setEmbedNotice(null); },
+  };
 }
 
 export function Question({ question, send, disabled = false, popup = false }: { question: AskedQuestion; send: Send; disabled?: boolean; popup?: boolean }) {
@@ -213,17 +225,20 @@ export function Question({ question, send, disabled = false, popup = false }: { 
 }
 
 /** Request optional host permission for remote HTTPS Threebot origins before installing session DNR rules. */
-async function requestOriginPermission(rawAddress: string): Promise<void> {
+async function requestOriginPermission(rawAddress: string): Promise<boolean> {
   const url = URL.parse(rawAddress.trim());
-  if (!url || url.protocol !== "https:") return;
+  if (!url) return false;
+  if (url.protocol !== "https:") return true;
   const perms = (globalThis as { chrome?: typeof chrome }).chrome?.permissions;
-  if (!perms?.request) return;
-  await perms.request({ origins: [`${url.origin}/*`] }).catch(() => false);
+  if (!perms?.request) return true;
+  return perms.request({ origins: [`${url.origin}/*`] }).catch(() => false);
 }
 
-function Pairing({ pairing, embedPendingCode, defaultAddress, send, clearError, disabled = false, hasQuestion = false }: {
+function Pairing({ pairing, embedPendingCode, embedNotice, onPermissionDenied, defaultAddress, send, clearError, disabled = false, hasQuestion = false }: {
   pairing: { busy: boolean; error: PairError | null };
   embedPendingCode: string | null;
+  embedNotice: string | null;
+  onPermissionDenied: () => void;
   defaultAddress: string;
   send: Send;
   clearError: () => void;
@@ -233,7 +248,7 @@ function Pairing({ pairing, embedPendingCode, defaultAddress, send, clearError, 
   const [address, setAddress] = useState(defaultAddress);
   const [code, setCode] = useState("");
   const [manualToken, setManualToken] = useState("");
-  const addressId = useId(), codeId = useId(), errorId = useId();
+  const addressId = useId(), codeId = useId(), errorId = useId(), manualTokenId = useId();
 
   const submitManual = (event: FormEvent) => {
     event.preventDefault();
@@ -242,7 +257,11 @@ function Pairing({ pairing, embedPendingCode, defaultAddress, send, clearError, 
 
   const startOneClick = async () => {
     if (disabled || !address.trim()) return;
-    await requestOriginPermission(address);
+    const granted = await requestOriginPermission(address);
+    if (!granted) {
+      onPermissionDenied();
+      return;
+    }
     send({ type: "startEmbedPair", address: address.trim() });
   };
 
@@ -277,22 +296,35 @@ function Pairing({ pairing, embedPendingCode, defaultAddress, send, clearError, 
       </button>
 
       {embedPendingCode && (
-        <div className="pending-code" role="status">
-          <span>Approve this browser in Threebot — check code:</span>
-          <span className="code-pill">{embedPendingCode}</span>
-          <input
-            className="input input-code"
-            value={manualToken}
-            onChange={(e) => setManualToken(e.target.value)}
-            placeholder="Custom domain? Paste tbpair1.… token"
-            spellCheck={false}
-            autoComplete="off"
-          />
+        <div className="pending-code">
+          <div role="status">
+            <span>Approve this browser in Threebot — check code: </span>
+            <span className="code-pill">{embedPendingCode}</span>
+          </div>
+          <label className="field" htmlFor={manualTokenId}>
+            <span className="field-label">Manual pairing token (custom domain)</span>
+            <input
+              id={manualTokenId}
+              className="input input-code"
+              value={manualToken}
+              onChange={(e) => setManualToken(e.target.value)}
+              placeholder="tbpair1.…"
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
           {manualToken.trim().startsWith("tbpair1.") && (
-            <button type="button" className="compact primary" disabled={disabled} onClick={() => { send({ type: "redeemEmbedToken", token: manualToken }); setManualToken(""); }}>
+            <button type="button" className="compact primary" disabled={disabled} onClick={() => send({ type: "redeemEmbedToken", token: manualToken })}>
               Apply token
             </button>
           )}
+        </div>
+      )}
+
+      {embedNotice && (
+        <div className="alert-box" role="alert">
+          <IconAlert />
+          <span>{embedNotice}</span>
         </div>
       )}
 
@@ -412,14 +444,32 @@ function Group({ group, tab, send, disabled = false }: { group: PanelState["grou
 }
 
 export function Panel({ popup = false }: { popup?: boolean }) {
-  const { state, reconnecting, pairing, send, clearError } = useWorker();
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const embedOriginRef = useRef("");
+  const { state, reconnecting, pairing, embedNotice, setEmbedNotice, send, clearError } = useWorker((res) => {
+    if (!embedOriginRef.current || !iframeRef.current?.contentWindow) return;
+    postToThreebot(iframeRef.current.contentWindow, embedOriginRef.current, {
+      v: 1,
+      type: "ext:share-result",
+      id: res.id,
+      ok: res.ok,
+      ...(res.leaseId ? { taskId: res.leaseId } : {}),
+      ...(res.origin ? { origin: res.origin } : {}),
+      ...(res.error ? { error: res.error } : {}),
+    });
+  });
   const tab = useActiveTab(state);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [embedCtx, setEmbedCtx] = useState<ThreebotContext | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [iframeReady, setIframeReady] = useState(false);
   const botsId = useId(), groupsId = useId();
 
   const embedOrigin = state?.embed?.paired ? state.embed.origin : "";
+  embedOriginRef.current = embedOrigin;
+
+  useEffect(() => {
+    setIframeReady(false);
+  }, [embedOrigin]);
 
   // Wire closed exact-origin postMessage bridge with the embedded Threebot iframe.
   useEffect(() => {
@@ -429,17 +479,20 @@ export function Panel({ popup = false }: { popup?: boolean }) {
       const msg = parseThreebotMessage(event.data);
       if (!msg) return;
       if (msg.type === "threebot:ready") {
+        setIframeReady(true);
         postToThreebot(iframeRef.current?.contentWindow, embedOrigin, { v: 1, type: "ext:hello", protocol: 1 });
       } else if (msg.type === "threebot:context") {
         setEmbedCtx({ bot: msg.bot, threadId: msg.threadId, mcp: msg.mcp, locale: msg.locale, theme: msg.theme });
       } else if (msg.type === "threebot:share-request") {
-        const match = state?.groups.find((g) => g.bot.toLowerCase() === msg.bot.toLowerCase());
+        const match = state?.groups.find((g) => (g.botSlug && g.botSlug === msg.bot) || g.bot.toLowerCase() === msg.bot.toLowerCase());
         if (match) {
-          send({ type: "addTab", leaseId: match.leaseId, tabId: msg.tabId, expectedOrigin: msg.expectedOrigin });
-          postToThreebot(iframeRef.current?.contentWindow, embedOrigin, { v: 1, type: "ext:share-result", id: msg.id, ok: true, taskId: match.leaseId, origin: msg.expectedOrigin });
+          send({ type: "shareTab", id: msg.id, leaseId: match.leaseId, tabId: msg.tabId, expectedOrigin: msg.expectedOrigin });
         } else {
           postToThreebot(iframeRef.current?.contentWindow, embedOrigin, { v: 1, type: "ext:share-result", id: msg.id, ok: false, error: "bot_not_enabled" });
         }
+      } else if (msg.type === "threebot:share-cancel") {
+        const match = state?.groups.find((g) => g.leaseId === msg.taskId);
+        if (match) send({ type: "stop", leaseId: match.leaseId });
       }
     };
     window.addEventListener("message", onMessage);
@@ -448,7 +501,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
 
   // Publish active tab & active leases to the embedded Threebot iframe (drives BrowserShareBar).
   useEffect(() => {
-    if (!embedOrigin || !iframeRef.current?.contentWindow) return;
+    if (!embedOrigin || !iframeReady || !iframeRef.current?.contentWindow) return;
     const url = URL.parse(tab?.url ?? "");
     const shareable = tab?.id !== undefined && (url?.protocol === "https:" || url?.protocol === "http:") && tab.status !== "loading" && !tab.pendingUrl;
     if (tab?.id !== undefined) {
@@ -467,13 +520,13 @@ export function Panel({ popup = false }: { popup?: boolean }) {
       type: "ext:tasks",
       tasks: (state?.groups ?? []).map((g) => ({
         taskId: g.leaseId,
-        bot: g.bot,
+        bot: g.botSlug || g.bot,
         kind: "group",
         host: g.tabs[0]?.host ?? "",
         state: g.control === "human" ? "human" : "running",
       })),
     });
-  }, [embedOrigin, tab, state?.groups]);
+  }, [embedOrigin, iframeReady, tab, state?.groups]);
 
   if (!state) {
     return (
@@ -531,7 +584,14 @@ export function Panel({ popup = false }: { popup?: boolean }) {
                 type="button"
                 className="primary compact"
                 disabled={reconnecting}
-                onClick={async () => { await requestOriginPermission(state.address!); send({ type: "startEmbedPair", address: state.address! }); }}
+                onClick={async () => {
+                  const granted = await requestOriginPermission(state.address!);
+                  if (!granted) {
+                    setEmbedNotice("Site access permission is required to open Threebot in the side panel.");
+                    return;
+                  }
+                  send({ type: "startEmbedPair", address: state.address! });
+                }}
               >
                 Open Threebot chat
               </button>
@@ -540,10 +600,15 @@ export function Panel({ popup = false }: { popup?: boolean }) {
           </div>
         </div>
       )}
+      {paired && embedNotice && (
+        <div className="alert-box" role="alert"><IconAlert /><span>{embedNotice}</span></div>
+      )}
       {(!paired || state.connection === "outdated") && (
         <Pairing
           pairing={pairing}
           embedPendingCode={state.embed?.pendingCode ?? null}
+          embedNotice={embedNotice}
+          onPermissionDenied={() => setEmbedNotice("Site access permission is required to open Threebot in the side panel.")}
           defaultAddress={state.address ?? state.embed?.address ?? ""}
           send={send}
           clearError={clearError}
