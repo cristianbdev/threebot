@@ -47,7 +47,7 @@ export type ThreadProjection = {
 };
 type ProjectionRow = (Partial<TurnItem> & { item?: TurnItem | null }) | null | undefined;
 type ProjectionMessage = { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; text?: unknown; idleCompaction?: unknown; creationSource?: unknown };
-type ProjectionRun = { id?: unknown; userMessageId?: unknown; requestedAt?: unknown };
+type ProjectionRun = { id?: unknown; userMessageId?: unknown; requestedAt?: unknown; status?: unknown; startedAt?: unknown; completedAt?: unknown };
 export type Preview = {
   kind: "text" | "attachment" | "question" | "sent";
   role: "user" | "assistant";
@@ -62,6 +62,8 @@ export type Preview = {
   pass?: true;
   /** The newest run, when it only compacted the idle conversation: there is nothing new to read. */
   compactedRunId?: string;
+  /** Then also when the run before it ended, a moment after its last message: T3 tells read from unread by it. */
+  resultAt?: string;
   /** A T3 move or feedback card (or a newer request) still waiting on the user; T3's shell doesn't flag these. */
   pendingCard?: { id: string; type: string };
   /** Pending user-facing runtime request IDs present in this projection. */
@@ -186,11 +188,14 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     .sort((a, b) => String(a.requestedAt ?? "").localeCompare(String(b.requestedAt ?? "")));
   // Compacting an idle conversation adds nothing to it: the run before it is still the one that spoke.
   const compacts = (run: ProjectionRun | undefined) => !!run && (projection?.messages ?? []).some((message) => message?.id === run.userMessageId && isIdleCompaction(message));
-  const newest = runs.at(-1);
+  // A message still waiting behind it, or taken back before it ran, changes nothing yet.
+  const ran = runs.filter((run) => run.status !== "queued" && (run.status !== "cancelled" || run.startedAt));
+  const newest = ran.at(-1);
   const compactedRunId = typeof newest?.id === "string" && compacts(newest) ? newest.id : undefined;
-  let spoke = runs.length - 1;
-  while (compacts(runs[spoke])) spoke--;
-  const routine = routineForRun(projection, runs[spoke]);
+  let spoke = ran.length - 1;
+  while (compacts(ran[spoke])) spoke--;
+  const resultAt = compactedRunId && typeof ran[spoke]?.completedAt === "string" ? ran[spoke]!.completedAt as string : undefined;
+  const routine = routineForRun(projection, ran[spoke]);
   const routineOrigin = routineForRun(projection, runs[0]);
   // Every conversation's delegations to other machines, not only a routine's: Work watches a conversation
   // only while this says it holds one, instead of streaming every Bot to find out.
@@ -214,6 +219,7 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     ...(routine ? { routine } : {}),
     ...(routineOrigin ? { routineOrigin } : {}),
     ...(compactedRunId ? { compactedRunId } : {}),
+    ...(resultAt ? { resultAt } : {}),
     ...(remoteWork ? { remoteWork } : {}),
     ...(card ? { pendingCard: card } : {}),
     ...(pendingRequestIds !== undefined ? { pendingRequestIds } : {}),
@@ -258,7 +264,7 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
 }
 
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
-export function createThreadPreviews({ projection, nameFor, localEnvironmentId = async () => null, concurrency = 4 }: { projection: (threadId: string) => Promise<ThreadProjection | null | undefined>; nameFor: () => Promise<NameFor>; localEnvironmentId?: () => Promise<string | null>; concurrency?: number }): (stamps: unknown) => Promise<Record<string, Preview>> {
+export function createThreadPreviews({ projection, nameFor, localEnvironmentId = async () => null, compactedRun = async () => null, concurrency = 4 }: { projection: (threadId: string) => Promise<ThreadProjection | null | undefined>; nameFor: () => Promise<NameFor>; localEnvironmentId?: () => Promise<string | null>; /** The newest run of a conversation this gateway just compacted, known without reading the conversation. */ compactedRun?: (threadId: string) => Promise<string | null>; concurrency?: number }): (stamps: unknown) => Promise<Record<string, Preview>> {
   // Requests order different stamps. For the same stamp, a queued read may start much later.
   type Entry = { stamp: string; preview: Preview | null; request: number; readOrder: number; retry?: true };
   const cache = new Map<string, Entry>();
@@ -312,8 +318,12 @@ export function createThreadPreviews({ projection, nameFor, localEnvironmentId =
     await Promise.all(Array.from({ length: Math.min(concurrency, stale.length) }, async () => {
       while (next < stale.length) {
         const [id, stamp] = stale[next++];
-        // A failed thread keeps its earlier preview and is retried with the next request.
-        await load(id, stamp, request, names, named).then((entry) => found.set(id, entry), () => {});
+        // A failed thread keeps its earlier preview and is retried with the next request. A very long one is the
+        // likeliest to time out, right after it was compacted: then the earlier preview still holds, and says so.
+        await load(id, stamp, request, names, named).then((entry) => found.set(id, entry), async () => {
+          const compactedRunId = await compactedRun(id).catch(() => null);
+          if (compactedRunId) found.set(id, { stamp, request, readOrder: 0, preview: { ...(cache.get(id)?.preview ?? { kind: "text", role: "assistant", text: "", at: null }), compactedRunId } });
+        });
       }
     }));
     // A Bot renamed while the others were read: the sends that carry its old name are recomputed next time,

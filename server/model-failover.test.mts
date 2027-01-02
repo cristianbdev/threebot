@@ -109,7 +109,7 @@ test("a run with a command, file change or tool call has side effects; messages 
 type Run = { id: string; status: string; ordinal: number; userMessageId: string; modelSelection: unknown; manualContinuationOfRunId?: string };
 type Projection = { thread: { modelSelection: unknown; archivedAt: null }; runs: Run[]; turnItems: Record<string, unknown>[]; messages: Record<string, unknown>[]; runtimeRequests: unknown[] };
 
-function scripted({ backup = CLAUDE as unknown, limits = [] as unknown[] } = {}) {
+function scripted({ backup = CLAUDE as unknown, limits = [] as unknown[], settings = {} as Record<string, unknown> } = {}) {
   let shellListener: ((event: unknown) => void) | null = null;
   let taskListener: ((event: unknown) => void) | null = null;
   const projections = new Map<string, Projection>();
@@ -125,7 +125,7 @@ function scripted({ backup = CLAUDE as unknown, limits = [] as unknown[] } = {})
   const client = {
     async call(tag: string, payload: Record<string, any>) {
       if (tag === "orchestration.getThreadProjection") return structuredClone(projections.get(payload.threadId) ?? null);
-      if (tag === "server.getConfig") return { settings: { fallbackModelSelection: backup }, providers: limits };
+      if (tag === "server.getConfig") return { settings: { fallbackModelSelection: backup, ...settings }, providers: limits };
       if (tag === "orchestration.dispatchCommand") {
         // Like T3: a refusal is an answer (an Exit cause), and an id it refused once is refused again.
         if (rejected.has(payload.commandId)) throw Object.assign(new Error("previously rejected"), { cause: { _tag: "Fail", error: { _tag: "OrchestratorCommandPreviouslyRejectedError" } } });
@@ -219,6 +219,26 @@ test("compacting an idle conversation never moves the Bot to another model", asy
     await h.fail("main", failed("web"));
     assert.equal(h.t3.dispatched.length, 1, "one a person asked for still continues");
   } finally { await h.cleanup(); }
+});
+
+test("a compaction that hits the usage limit leaves T3 nothing to resume or snooze, and a person's message does", async () => {
+  const resetAt = "2026-12-14T12:00:00.000Z";
+  for (const [settings, text, creationSource, expected] of [
+    [{ autoResumeLimitedThreads: true }, "/compact", "server", 1], [{ snoozeLimitedThreads: true }, "/compact", "server", 1], [{}, "/compact", "server", 0],
+    [{ autoResumeLimitedThreads: true }, "/compact", "web", 0], [{ autoResumeLimitedThreads: true }, "Is the table booked?", "web", 0],
+  ] as const) {
+    const h = await harness({ backup: null, settings });
+    try {
+      h.t3.projections.set("main", { thread: { modelSelection: CODEX, archivedAt: null }, runs: [failedRun("r2", 2, "m2")], turnItems: [errorItem("r2", { class: "usage_limit", message: "limit", resetAt })], messages: [{ id: "m2", text, creationSource }], runtimeRequests: [] });
+      // T3 lists its marked one only once it has failed: the chat never shows as working.
+      h.t3.shell({ kind: "thread.updated", thread: thread("main", "completed", { activityRunStatus: null, latestRunId: "r1" }) });
+      await h.failover.idle("main");
+      h.t3.shell({ kind: "thread.updated", thread: thread("main", "failed", { activityRunStatus: null, latestRunId: "r2", lastErrorClass: "usage_limit" }) });
+      await h.failover.idle("main");
+      const sent = h.t3.dispatched.map(({ type, threadId, limitRecovery }) => ({ type, threadId, limitRecovery }));
+      assert.deepEqual(sent, expected ? [{ type: "thread.metadata.update", threadId: "main", limitRecovery: { runId: "r2", resetAt, autoResume: false, snooze: false } }] : [], `${text} from ${creationSource} with ${JSON.stringify(settings)}`);
+    } finally { await h.cleanup(); }
+  }
 });
 
 test("a message waiting behind a failed idle compaction still gets its answer", async () => {

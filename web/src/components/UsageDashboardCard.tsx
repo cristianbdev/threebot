@@ -48,6 +48,7 @@ function sliceLabel(
     if (slice.id === "you") return t("common.you");
     if (slice.id === "routine") return t("nav.routines");
     if (slice.id === "bot") return t("settings.usage.otherBots");
+    if (slice.id === "upkeep") return t("settings.usage.chatSummaries");
   }
   if (slice.id === "other") {
     if (groupBy === "bot") return t("settings.usage.otherBots");

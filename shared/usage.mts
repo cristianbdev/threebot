@@ -2,7 +2,8 @@
 // used by both the Threebot server (`server/usage-dashboard.mts`, `server/routes/usage-dashboard.mts`)
 // and web client (`web/src/lib/usageApi.ts`, `UsageDashboardCard.tsx`, `ProviderUsageLimits.tsx`, `UsagePanel.tsx`).
 
-export type UsageSource = "you" | "routine" | "bot";
+/** What started a turn; "upkeep" is a Bot's long chat being summed up while idle. */
+export type UsageSource = "you" | "routine" | "bot" | "upkeep";
 
 export type UsageRow = {
   day: string;
@@ -370,6 +371,7 @@ export const SOURCE_META: Readonly<Record<UsageSource, { label: string; color: s
   you: { label: "You", color: "#0a84ff" },
   routine: { label: "Routines", color: "#ff9f0a" },
   bot: { label: "Other Bots", color: "#30d158" },
+  upkeep: { label: "Chat summaries", color: "#bf5af2" },
 };
 
 export type UsageBotMeta = {

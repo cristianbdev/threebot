@@ -306,7 +306,8 @@ export function createGatewayMonitors({
     if (watchdogScanning || remoteOnly || !hasLocalToken()) return;
     watchdogScanning = true;
     try {
-      const threads = await shellThreads(false);
+      // The live list: T3 keeps every thread that works or waits in it.
+      const threads = await shellThreads(true);
       const active = threads.filter((thread) =>
         !thread.archivedAt && (thread.pendingRuntimeRequest || ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status)),
       );
@@ -369,7 +370,8 @@ export function createGatewayMonitors({
   const idleCompaction = createIdleCompaction({
     mainThreadIds: async () => ((await botsByEnvironment()).get("local") ?? []).map((bot) => bot.mainThreadId),
     mode: async () => (await settingsStore.settingsOrDefaults()).compactIdleChats,
-    threads: (fresh) => shellThreads(false, "local", { fresh }),
+    // The live list, which costs nothing: it leaves out only idle subagents, never a Bot's main conversation.
+    threads: (fresh) => shellThreads(true, "local", { fresh }),
     projection: (threadId) => environmentPool.observeThreadProjection<IdleProjection>("local", threadId),
     config: () => environmentPool.call("local", "server.getConfig", {}),
     dispatch: (command) => environmentPool.dispatch("local", command),
@@ -394,5 +396,8 @@ export function createGatewayMonitors({
     timers = [];
   }
 
-  return { botMap, usagePass, watchdogNotices, scanWatchdog, telemetry, startTimers, stopTimers };
+  /** The newest run of a Bot's conversation, when Threebot compacted it there; known without reading the conversation. */
+  const compactedRun = async (threadId: string) => idleCompaction.compactedRun((await shellThreads(true, "local", { timeoutMs: 2_000 })).find(({ id }) => id === threadId));
+
+  return { botMap, usagePass, watchdogNotices, scanWatchdog, telemetry, compactedRun, startTimers, stopTimers };
 }

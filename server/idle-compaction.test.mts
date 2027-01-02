@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isIdleCompaction, type IdleCompactionMode } from "../shared/idle-compaction.mts";
 import { COMPACT_AFTER_IDLE_MS, COMPACT_FROM_TOKENS, createIdleCompaction, idleCompactionAllowed, idleCompactionDue, type IdleProjection } from "./idle-compaction.mts";
 import { createSettingsStore } from "./routes/settings.mts";
+import { createThreadPreviews } from "./thread-meta.mts";
 
 const MINUTE = 60_000;
 const ENDED = Date.parse("2027-01-02T10:00:00.000Z");
@@ -96,7 +97,7 @@ function watcher(projections: Record<string, IdleProjection>, settings: Record<s
     dispatch: async (command) => { world.sent.push(command); },
     now: () => world.now,
   });
-  return { world, async run(from: number, to: number) { for (let minute = from; minute <= to; minute++) { world.now = at(minute); await idle.scan(); } } };
+  return { world, idle, async run(from: number, to: number) { for (let minute = from; minute <= to; minute++) { world.now = at(minute); await idle.scan(); } } };
 }
 
 test("each Bot's main conversation is compacted once per idle spell, and read only twice for it", async () => {
@@ -116,6 +117,27 @@ test("each Bot's main conversation is compacted once per idle spell, and read on
   }
   // T3 rechecks a marked one, and would drop it for any provider but Claude.
   assert.deepEqual([ada!.idleCompaction, bert!.idleCompaction], [undefined, "beforeCacheExpires"]);
+});
+
+test("a conversation too long to read right after its compaction still isn't announced", async () => {
+  const { world, idle, run } = watcher({ ada: chat() });
+  const shell = (runId: string, minute: number) => ({ id: "ada", status: "completed", latestRunId: runId, latestRunRequestedAt: iso(minute) });
+  let newest = shell("run-1", -5), unreadable = false;
+  const previews = createThreadPreviews({
+    projection: async () => { if (unreadable) throw new Error("T3 timed out"); return { turnItems: [{ ordinal: 1, type: "assistant_message", text: "Booked for 8." }] }; },
+    nameFor: async () => () => null,
+    compactedRun: async () => idle.compactedRun(newest),
+  });
+  await previews({ ada: "before" });
+  unreadable = true;
+  await run(1, 25);
+  assert.equal(world.sent.length, 1);
+  newest = shell("run-2", 25);
+  // Push and the app both keep quiet about the run named here.
+  const { text, compactedRunId } = (await previews({ ada: "after" })).ada!;
+  assert.deepEqual([text, compactedRunId], ["Booked for 8.", "run-2"]);
+  newest = shell("run-3", 40);
+  assert.equal((await previews({ ada: "later" })).ada, undefined, "the next turn is a turn like any other");
 });
 
 test("it stays quiet when switched off, started too late, or unable to read", async () => {

@@ -309,6 +309,37 @@ test("botWorkOn and gateway monitors coalesce concurrent background projections 
   pool.closeAll();
 });
 
+test("looking for idle chats to compact every minute reads the live thread list, not every idle subagent", async (t: TestContext) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "threebot-idle-scan-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const local = makeClient("local");
+  const pool = createEnvironmentPool({ localConnect: async () => local.client, localDescriptor: async () => ({ environmentId: "env-local" }), localId: async () => "env-local", resolveEnvironment: async () => ({ baseUrl: "http://127.0.0.1:3773", token: "tok-local" }), createClient: () => local.client });
+  const localStreams = createSharedT3Streams({ connect: async () => local.client });
+  const bots = [{ slug: "alpha", name: "Alpha", projectId: "proj-local", mainThreadId: "main", environmentId: "local" } as any];
+  const rooms = { list: async () => [] } as any;
+  const envs = createBotEnvironments({ pool, localStreams, listBots: async () => bots, rooms, localEnvironmentId: async () => "env-local", remoteOnly: false, settleEnabled: async () => false });
+  const keepShell = localStreams.subscribeShell(() => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  const ended = new Date(Date.now() - 30 * 60_000).toISOString();
+  local.streams[0]!.emit({ kind: "snapshot", snapshot: { threads: [{ id: "main", projectId: "proj-local", status: "completed", latestRunId: "r1", latestRunCompletedAt: ended }] } });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const monitors = createGatewayMonitors({
+    appDir: dir, version: "0.1.49", remoteOnly: false, hasLocalToken: () => true, t3rpc: async () => local.client, environmentPool: pool,
+    botWorkspace: { listBots: async () => bots, rosterBots: async () => bots } as any, rooms,
+    settingsStore: { settingsOrDefaults: async () => ({ timezone: "UTC", beta: { projects: false }, compactIdleChats: "claude" }) } as any,
+    botsByEnvironment: envs.botsByEnvironment, shellThreads: envs.shellThreads, usageRoutines: envs.usageRoutines, autoUpdateStatus: async () => ({ auto: false }),
+  });
+  monitors.startTimers();
+  t.mock.timers.tick(60_000);
+  // It got as far as reading the idle chat, and never asked T3 for the whole list.
+  await t.waitFor(() => assert.ok(local.calls.some(({ tag }) => tag === "orchestration.getThreadProjection")));
+  assert.deepEqual(local.streams.filter(({ payload }) => (payload as { omitIdleSubagents?: boolean }).omitIdleSubagents === false), []);
+  monitors.stopTimers();
+  keepShell.cancel();
+  localStreams.close();
+  pool.closeAll();
+});
+
 type EnvironmentOptions = Parameters<typeof createBotEnvironments>[0];
 /** Previews over a real Bot registry, with one Bot on env-a and one on env-b. `hold` stalls the next roster read after it took its list. */
 async function previewsOverRegistry(t: TestContext) {

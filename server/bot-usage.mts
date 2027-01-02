@@ -5,10 +5,11 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { isIdleCompaction } from "../shared/idle-compaction.mts";
+import type { UsageSource } from "../shared/usage.mts";
 import { singleFlight } from "./single-flight.mts";
 import { scheduledTaskIdFromMessageId } from "./thread-meta.mts";
 
-export type UsageSource = "you" | "routine" | "bot";
 export type UsageEntry = { key: string; day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number };
 export type UsageRow = { day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number; turns: number };
 export type UsageLedgerFile = { version: 1; since: string; entries: UsageEntry[] };
@@ -19,14 +20,14 @@ export type UsageProjection = {
   thread?: { id?: unknown } | null;
   threadId?: unknown;
   providerTurns?: { id?: unknown; runAttemptId?: unknown; completedAt?: unknown; turnTokenUsage?: unknown }[] | null;
-  messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[] | null;
+  messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown; text?: unknown; idleCompaction?: unknown }[] | null;
   attempts?: { id?: unknown; runId?: unknown }[] | null;
   runs?: { id?: unknown; userMessageId?: unknown; modelSelection?: { model?: unknown } | null }[] | null;
 };
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const SOURCES = new Set<string>(["you", "routine", "bot"]);
+const SOURCES = new Set<string>(["you", "routine", "bot", "upkeep"]);
 const LEGACY_ID_MAX = 200;
 const MAX_KEY_LENGTH = 500;
 const HASHED_KEY = /^sha256\.([0-9a-f]{64})\.[0-9a-f]{64}$/;
@@ -64,8 +65,8 @@ export function usageDays(days: number, timeZone: string | undefined, now = Date
 
 /**
  * The finished provider turns of one projection as ledger entries. `bot` is the Bot's slug; a turn whose
- * run started from a routine message is "routine", one started by an agent or the server is another "bot",
- * and everything else is "you".
+ * run started from a routine message is "routine", one that only summed up its idle chat is "upkeep", one
+ * started by an agent or the server is another "bot", and everything else is "you".
  */
 export function turnsFromProjection(projection: UsageProjection | null | undefined, { bot, timeZone }: { bot: string; timeZone?: string }): UsageEntry[] {
   if (!projection || !Array.isArray(projection.providerTurns)) return [];
@@ -92,7 +93,9 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
     const usage = turn.turnTokenUsage;
     if (!usage || typeof usage !== "object") continue;
     const u = usage as { usageStatus?: unknown; localCommand?: unknown; inputTokens?: unknown; outputTokens?: unknown; cachedInputTokens?: unknown; cacheCreationTokens?: unknown; models?: unknown; otherUsage?: { inputTokens?: unknown; outputTokens?: unknown } | null };
-    if (u.usageStatus === "unavailable" || u.localCommand === true) continue;
+    // Claude Code runs a `/compact` itself: the turn's own counts say nothing, and only `otherUsage` may hold what the summary used.
+    if (u.usageStatus === "unavailable" || (u.localCommand === true && !u.otherUsage)) continue;
+    const own: typeof u = u.localCommand === true ? {} : u;
     const completedAt = typeof turn.completedAt === "string" && Number.isFinite(Date.parse(turn.completedAt)) ? turn.completedAt : null;
     if (!completedAt) continue;
     const attemptId = nonEmptyString(turn.runAttemptId);
@@ -105,7 +108,7 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
     let source: UsageSource;
     let sourceFallback = false;
     if (message) {
-      source = nonEmptyString(message.scheduledTaskId) ? "routine"
+      source = isIdleCompaction(message) ? "upkeep" : nonEmptyString(message.scheduledTaskId) ? "routine"
         : message.createdBy === "agent" || message.creationSource === "server" ? "bot" : "you";
     } else if (scheduledTaskIdFromMessageId(userMessageId)) {
       source = "routine";
@@ -123,9 +126,9 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
     const entry: UsageEntry = {
       key, day: dayIn(timeZone, Date.parse(completedAt)), bot: bot.slice(0, 100), source, model,
       // T3's inputTokens already include cache reads and writes; `input` is the uncached part, as in T3's usage summary.
-      input: Math.max(0, count(u.inputTokens) - count(u.cachedInputTokens) - count(u.cacheCreationTokens)) + count(u.otherUsage?.inputTokens),
-      cached: count(u.cachedInputTokens), cacheWrite: count(u.cacheCreationTokens),
-      output: count(u.outputTokens) + count(u.otherUsage?.outputTokens),
+      input: Math.max(0, count(own.inputTokens) - count(own.cachedInputTokens) - count(own.cacheCreationTokens)) + count(u.otherUsage?.inputTokens),
+      cached: count(own.cachedInputTokens), cacheWrite: count(own.cacheCreationTokens),
+      output: count(own.outputTokens) + count(u.otherUsage?.outputTokens),
     };
     if (sourceFallback) unresolvedSource.add(entry);
     if (!plainKey || plainKey.length > MAX_KEY_LENGTH) {
