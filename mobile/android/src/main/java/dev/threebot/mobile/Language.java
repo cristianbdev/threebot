@@ -1,5 +1,6 @@
 package dev.threebot.mobile;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.Configuration;
@@ -11,6 +12,7 @@ final class Language {
     private Language() { }
 
     /** The app's resources in that language, in the context's current size and light or dark setting; null keeps the phone's. */
+    @SuppressLint("AppBundleLocaleChanges") // build.gradle keeps every language in a bundle
     static Resources resources(Context context, String tag) {
         if (Page.language(tag) == null) return null;
         Configuration config = new Configuration();
