@@ -8,7 +8,7 @@ import { conversation } from "../lib/reviewedActions";
 import { botGroups, compareWork, draftRows, nextFailureExpiry, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY, type RoutineOrigin, type WorkRow } from "../lib/workOverview";
 import { planWorkWatch, type RemoteWork } from "../lib/workWatch";
 import { isWorkflowStep } from "../lib/workflowSteps";
-import { pendingCardFor, withPendingCard } from "../lib/t3Cards";
+import { pendingCardFor, withoutIdleFailure, withPendingCard } from "../lib/t3Cards";
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { isThreadProjectionFresh, scopedShell } from "../store/threadsSlice";
 import { isUserFacingPendingRuntimeRequest } from "../lib/runtimeRequests";
@@ -233,7 +233,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     const bot = ownerOf(id);
     if (!bot) continue;
     // T3's move and feedback cards wait on the user without a pending request on the shell.
-    const state = workState(withPendingCard(shell, shell ? pendingCardFor({ threadData: data, previews }, id) : null), agent);
+    const state = workState(withPendingCard(withoutIdleFailure(shell, previews[id]), shell ? pendingCardFor({ threadData: data, previews }, id) : null), agent);
     const child = agent?.remoteChild;
     const route = child ? routes.get(child.environmentId) : undefined;
     const inApp = !child || !!shell || route === "linked" || route === "direct";

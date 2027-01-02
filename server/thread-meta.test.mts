@@ -311,6 +311,18 @@ test("a preview marks a quiet pass from the full reply, not its flattened text",
   assert.equal(pass(`${"Checked everything. ".repeat(20)}(pass)`), true, "a reply longer than the preview");
 });
 
+test("compacting an idle conversation leaves its preview as it was, and says which run did it", () => {
+  const chat = (creationSource: string, scheduledTaskId?: string) => latestPreview({
+    turnItems: [message(1, "user_message", { text: "Book the table" }), message(2, "assistant_message", { text: "Booked for 8." }), message(3, "user_message", { text: "/compact", creationSource }), message(4, "compaction", {})],
+    messages: [{ id: "m1", text: "Book the table", creationSource: "web", scheduledTaskId }, { id: "m2", text: "/compact", creationSource }],
+    runs: [{ id: "run-1", userMessageId: "m1", requestedAt: "2026-10-30T10:00:01.000Z" }, { id: "run-2", userMessageId: "m2", requestedAt: "2026-10-30T10:30:00.000Z" }],
+  })!;
+  const idle = chat("server"), typed = chat("web");
+  assert.deepEqual([idle.role, idle.text, idle.compactedRunId], ["assistant", "Booked for 8.", "run-2"]);
+  assert.deepEqual([typed.role, typed.text, typed.compactedRunId], ["user", "/compact", undefined], "one a person asked for is theirs");
+  assert.deepEqual(chat("server", "task-1").routine, { taskId: "task-1", runId: "run-1" }, "the routine before it still spoke last");
+});
+
 test("a preview carries the card still waiting on the user, asked in this thread", () => {
   const card = (ordinal: number, type: string, fields: Partial<TurnItem>) => message(ordinal, type, { id: `${type}-${ordinal}`, threadId: "thread-1", ...fields });
   const preview = (threadId: string, ...items: TurnItem[]) => latestPreview({ turnItems: [message(9, "assistant_message", { text: "Reply" }), ...items] }, () => null, threadId)?.pendingCard;

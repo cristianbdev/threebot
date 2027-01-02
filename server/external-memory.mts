@@ -9,6 +9,7 @@
 // A turn is sanitized with the same rules the memory files and Bot archives use, and a dead provider
 // never blocks or breaks a turn: every send is bounded and every failure is dropped.
 import { promises as fs } from "node:fs";
+import { isIdleCompaction } from "../shared/idle-compaction.mts";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { isProjectEnrichmentSnapshot, type SharedT3Streams } from "./t3-observations.mts";
 import {
@@ -37,7 +38,7 @@ export type RetainRpcClient = {
 type ProjectionItem = {
   item?: ProjectionItem | null;
   id?: unknown; type?: unknown; runId?: unknown; text?: unknown; status?: unknown; toolName?: unknown;
-  ordinal?: unknown; startedAt?: unknown; updatedAt?: unknown; completedAt?: unknown;
+  ordinal?: unknown; startedAt?: unknown; updatedAt?: unknown; completedAt?: unknown; creationSource?: unknown; idleCompaction?: unknown;
 };
 export type RetainProjection = {
   runs?: { id?: unknown; status?: unknown; startedAt?: unknown; requestedAt?: unknown; userMessageId?: unknown }[] | null;
@@ -63,6 +64,7 @@ function itemText(item: ProjectionItem): string | null {
   if (typeof item.toolName === "string" && /request_secret/i.test(item.toolName)) return null;
   if (item.status === "failed" || item.status === "error") return null;
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
+  if (isIdleCompaction(item)) return null;
   const text = typeof item.text === "string" ? item.text : "";
   return text.trim() ? text : null;
 }

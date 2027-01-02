@@ -102,6 +102,18 @@ test("a server startup warning takes one line until Details opens, without swall
   assert.doesNotMatch(host.textContent, /Transport/);
 });
 
+test("an idle compaction that failed stays out of the chat, unless a message waits behind it", () => {
+  const items = [
+    item("assistant_message", { id: "said", ordinal: 1, status: "completed", messageId: "m1", text: "Booked for 8.", streaming: false, attachments: [] }),
+    item("user_message", { id: "sent", runId: "run-compact", ordinal: 2, status: "completed", messageId: "m2", text: "/compact", attachments: [], createdBy: "user", creationSource: "server" }),
+    item("compaction", { id: "tried", runId: "run-compact", ordinal: 3, status: "failed", driver: "claudeAgent" }),
+    item("error", { id: "why", runId: "run-compact", ordinal: 4, status: "failed", failure: { class: "usage_limit", message: "Usage limit reached" } }),
+  ];
+  const shown = (more = {}) => buildEntries(items, { ...ctx(), ...more }).filter((e) => e.kind !== "date").map((e) => e.id);
+  assert.deepEqual(shown(), ["said"]);
+  assert.deepEqual(shown({ messageWaits: true }), ["said", "tried", "why"]);
+});
+
 test("the transcript turns every T3 card and timeline item into an entry, and keeps T3's internal items hidden", () => {
   const items = [
     item("user_message", { ordinal: 1, status: "completed", messageId: "m1", text: "Hi", attachments: [], createdBy: "user" }),
@@ -114,7 +126,8 @@ test("the transcript turns every T3 card and timeline item into an entry, and ke
     item("system_notice", { id: "warn", ordinal: 8, status: "completed", message: "Sandbox restarted", level: "warning" }),
     item("checkpoint", { id: "checkpoint", ordinal: 9, status: "completed", checkpointId: "c", scopeId: "s", files: [] }),
     item("reasoning", { id: "thinking", ordinal: 10, status: "completed", text: "hmm", streaming: false }),
-    item("user_message", { id: "idle-compact", ordinal: 11, status: "completed", messageId: "m2", text: "/compact", attachments: [], createdBy: "server", idleCompaction: "beforeCacheExpires" }),
+    item("user_message", { id: "idle-compact", runId: "run-idle", ordinal: 11, status: "completed", messageId: "m2", text: "/compact", attachments: [], createdBy: "server", idleCompaction: "beforeCacheExpires" }),
+    item("user_message", { id: "gateway-compact", runId: "run-idle-2", ordinal: 11, status: "completed", messageId: "m4", text: "/compact", attachments: [], createdBy: "user", creationSource: "server" }),
     link({ ordinal: 12 }),
     handoff({ ordinal: 13 }),
     feedback({ ordinal: 14 }),

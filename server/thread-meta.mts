@@ -2,6 +2,7 @@
 // projection always nulls, plus reactions and the voice call log.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isIdleCompaction } from "../shared/idle-compaction.mts";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { singleFlight } from "./single-flight.mts";
 
@@ -21,6 +22,8 @@ export type TurnItem = {
   startedAt?: string | null;
   updatedAt?: string | null;
   text?: unknown;
+  creationSource?: unknown;
+  idleCompaction?: unknown;
   attachments?: unknown[] | null;
   questions?: unknown;
   input?: unknown;
@@ -43,7 +46,7 @@ export type ThreadProjection = {
   environmentId?: string | null;
 };
 type ProjectionRow = (Partial<TurnItem> & { item?: TurnItem | null }) | null | undefined;
-type ProjectionMessage = { id?: unknown; runId?: unknown; scheduledTaskId?: unknown };
+type ProjectionMessage = { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; text?: unknown; idleCompaction?: unknown; creationSource?: unknown };
 type ProjectionRun = { id?: unknown; userMessageId?: unknown; requestedAt?: unknown };
 export type Preview = {
   kind: "text" | "attachment" | "question" | "sent";
@@ -57,6 +60,8 @@ export type Preview = {
   remoteWork?: { kind: "active" } | { kind: "done"; at: string };
   /** The full assistant reply was a quiet "(pass)"; `text` is shortened and flattened, so it can't tell. */
   pass?: true;
+  /** The newest run, when it only compacted the idle conversation: there is nothing new to read. */
+  compactedRunId?: string;
   /** A T3 move or feedback card (or a newer request) still waiting on the user; T3's shell doesn't flag these. */
   pendingCard?: { id: string; type: string };
   /** Pending user-facing runtime request IDs present in this projection. */
@@ -179,7 +184,13 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
   const items = (rows.map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort((a, b) => b.ordinal - a.ordinal);
   const runs = (projection?.runs ?? []).filter((run) => typeof run?.id === "string" && run.id)
     .sort((a, b) => String(a.requestedAt ?? "").localeCompare(String(b.requestedAt ?? "")));
-  const routine = routineForRun(projection, runs.at(-1));
+  // Compacting an idle conversation adds nothing to it: the run before it is still the one that spoke.
+  const compacts = (run: ProjectionRun | undefined) => !!run && (projection?.messages ?? []).some((message) => message?.id === run.userMessageId && isIdleCompaction(message));
+  const newest = runs.at(-1);
+  const compactedRunId = typeof newest?.id === "string" && compacts(newest) ? newest.id : undefined;
+  let spoke = runs.length - 1;
+  while (compacts(runs[spoke])) spoke--;
+  const routine = routineForRun(projection, runs[spoke]);
   const routineOrigin = routineForRun(projection, runs[0]);
   // Every conversation's delegations to other machines, not only a routine's: Work watches a conversation
   // only while this says it holds one, instead of streaming every Bot to find out.
@@ -202,12 +213,14 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     ...preview,
     ...(routine ? { routine } : {}),
     ...(routineOrigin ? { routineOrigin } : {}),
+    ...(compactedRunId ? { compactedRunId } : {}),
     ...(remoteWork ? { remoteWork } : {}),
     ...(card ? { pendingCard: card } : {}),
     ...(pendingRequestIds !== undefined ? { pendingRequestIds } : {}),
   });
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
+    if (item.type === "user_message" && isIdleCompaction(item)) continue;
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
       const text = previewText(item.text);

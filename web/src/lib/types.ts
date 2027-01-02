@@ -1,4 +1,5 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import type { IdleCompactionMode } from "../../../shared/idle-compaction.mts";
 import type { IosStatusBarStyle } from "../../../shared/ios-status-bar.mts";
 import type { PeerDiagnostic } from "../../../shared/peer-diagnostics.mts";
 import type { BuiltinPaletteId } from "../../../shared/theme-preferences.mts";
@@ -89,6 +90,8 @@ export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMach
 
 /** The roster line for a conversation, which T3's shell stream leaves empty. */
 export type ThreadPreview = { kind: "text" | "attachment" | "question" | "sent"; role: "user" | "assistant"; text: string; at: string | null; routine?: { taskId: string; runId: string }; routineOrigin?: { taskId: string; runId: string }; remoteWork?: { kind: "active" } | { kind: "done"; at: string }; pass?: true;
+  /** The newest run, when it only compacted the idle conversation. */
+  compactedRunId?: string;
   /** A T3 move or feedback card (or a newer request) still waiting on the user in this thread. */
   pendingCard?: { id: string; type: string } };
 
@@ -126,6 +129,8 @@ export type Settings = {
   /** Settings → Appearance: show grouped tool/command activity rows in Bot chats (default false). */
   showToolActivity?: boolean;
   showChatLimits?: boolean;
+  /** Settings → Models: sum up a Bot's long chat once it has been idle for a while. */
+  compactIdleChats?: IdleCompactionMode;
   /** Settings → Appearance: `apple-mobile-web-app-status-bar-style` for the iPhone Home Screen app. */
   iosStatusBarStyle?: IosStatusBarStyle;
 };
