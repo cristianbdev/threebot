@@ -1,6 +1,6 @@
 # Mobile Setup — Android
 
-Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It has no push notifications yet, so start with the WebAPK below for everyday use.
+Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It can't sign in with Google yet, so start with the WebAPK below for everyday use.
 
 New to using T3 Code from your phone? Start with [Use T3 Code from your phone](phone-access.md) for the short version and how to pick a link.
 
@@ -63,7 +63,7 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** The app can't receive push notifications or sign in with Google yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
+> **Beta status:** The app can't sign in with Google yet. Keep the Chrome WebAPK from Section 1 for that. There is no Google Play release.
 
 ### Download and Install
 
@@ -92,17 +92,33 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 - **Local Wi-Fi codes.** The code in the Mac app under **Threebot → Pair iPhone → Local Wi-Fi** also works on Android. It carries the fingerprint of your Mac's certificate. The app then accepts only that certificate. Scan it inside the app; a link can't carry it. On Android 11 and older the phone may not find `.local` addresses, so use Tailscale there.
 - **Switch Bots.** Tap or swipe the slim handle on the right edge to open the Bot list. It uses your existing sign-in. Your main and pinned Bots come first, and search also finds hidden Bots. Long-press a Bot to share its link.
 - **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
+- **Push notifications.** See [Notifications in the app](#notifications-in-the-app) below.
 - **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. `threebot://connect?url=<address>` offers to connect to a gateway. A link never switches you to a different gateway without asking.
 - **Share from other apps.** Share text, links, photos, videos, audio, PDFs, Office documents, ZIPs and other files to **Threebot**, confirm the gateway, then pick a Bot in the usual share dialog. The limits match the Chrome app: up to **10 files, 100 MB per file**. Nothing is sent to a Bot until you tap **Send**. The app streams files to the page and keeps no copies of its own; the page's copies are removed when you close the dialog, or the next time Threebot opens. If handing over text fails, the app offers **Copy text**.
 - **Attachments, voice and downloads.** **`+`** opens Android's file picker and camera, and photos taken this way stay out of your gallery. Voice input asks for microphone access the first time. Downloads go to Android's Downloads, including files the page makes itself, such as an exported Bot or diagram. On Android 9 and older, files the page makes go to the app's own Downloads folder.
 - **Your language.** The Bot list, menus and messages use the language you chose in Threebot's settings. Until you connect, they use your phone's language.
 - **Stays inside Threebot.** Only your gateway and its sign-in pages open in the app. Other links open in their usual Android apps, and pages with an untrusted certificate are not loaded. The app reloads by itself when you are back online.
 
+### Notifications in the App
+
+The first beta, 0.1.71, has no notifications: [install the newest version](#download-and-install) first.
+
+The first time you are signed in, Android 13 and newer asks whether Threebot may send notifications. Tap **Allow** and that's it. Older versions don't ask: notifications are on. Notices arrive when the app is closed and after a restart, and they work like the WebAPK's: each shows the Bot's name and face, a newer one about the same thing replaces the old one, nothing shows for the chat you have open, and a request you answer elsewhere disappears.
+
+- **Check or change it.** **⋮ → Notifications** in the Bot list, or **Settings → Notifications**, shows whether they work on this phone, sends a test and turns them on or off.
+- **Sounds.** Android lists two kinds, **Needs you** (approvals and questions) and **Finished** (everything else), so each can have its own sound. On Android 11 and newer, touch and hold a notice to silence or prioritize one Bot.
+- **Every notice comes twice?** The WebAPK or Chrome is sending them too. Open Threebot there and turn off push in **Settings → Notifications**, or remove the WebAPK.
+- **Change server, Forget server and Sign out** stop that gateway's notices on this phone.
+- **Stopped arriving?** Google can drop a phone's registration. Threebot makes a new one the next time you open the app. If that keeps failing, the Notifications screen says so and offers **Try again**.
+- **Late notices.** Open Android **Settings → Apps → Threebot → Battery** and allow background use.
+- **Phones without Google Play services** need a [UnifiedPush](https://unifiedpush.org/) app, such as [ntfy](https://ntfy.sh/). Install it and open it once, then tap **⋮ → Notifications → Try again**. It has to use a server on the public internet: your gateway doesn't send notices to addresses on your home network or tailnet.
+
+The app needs no Firebase project and no relay. Your gateway sends the same encrypted Web Push it sends to Chrome, straight to Google's push service, and [PRIVACY.md](https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#push-notifications) says what each side sees.
+
 ### What the Chrome WebAPK Still Covers (and Fallback)
 
 Keep the Chrome WebAPK installed next to the beta app. Both use the same gateway and Bots, and the WebAPK still handles the following.
 
-- **Push notifications.** The beta app cannot receive background notifications. **⋮ → Notifications** explains this and opens Chrome.
 - **Google sign-in.** Google and some other providers block sign-in inside apps like this one, for example behind Cloudflare Access. Use Tailscale, a Cloudflare Access one-time PIN or GitHub login, or switch to Chrome.
 - **Quick switch.** Tap **⋮ → Open in browser**, or **Open in browser** on the connection error screen, to open the same page in Chrome.
 
@@ -135,3 +151,4 @@ gradle assembleDebug assembleRelease lintDebug
 
 - **Debug APK** at `build/outputs/apk/debug/Threebot-debug.apk`. Install it on a USB-connected phone or an emulator with `adb install -r build/outputs/apk/debug/Threebot-debug.apk`. Debug builds also accept `http://127.0.0.1`, so after `adb reverse tcp:3780 tcp:3780` the app can reach a gateway running on your computer at `http://127.0.0.1:3780`.
 - **Unsigned Release APK** at `build/outputs/apk/release/Threebot-release-unsigned.apk`. It accepts only `https://` gateways and has to be signed before Android will install it. Stable releases are signed by the [Release workflow](https://github.com/swk-tools/threebot/blob/main/.github/workflows/release.yml) in a separate job that never runs Gradle. An APK you sign with your own key can't update the official app, and it doesn't look for updates.
+- **Changing a library or the Android plugin?** The build accepts only the exact files listed in `gradle/verification-metadata.xml` and stops when one differs or isn't listed. After you change a version, run `gradle --write-verification-metadata sha256 coreTest testDebugUnitTest assembleDebug assembleRelease lintDebug`, remove the old version's entries, and check that the new checksums match the files on Google's Maven and Maven Central. Gradle only records `aapt2` for the computer it runs on, so add the `linux` one by hand: CI and releases build on Linux.

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Asked only when the gateway's own page starts voice input or voice chat. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Asked once, after the app is connected and signed in to a gateway that can send notices. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Asked only when the person taps Scan QR code, or the page's own Camera button. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -62,5 +64,16 @@
         <!-- One photo file per capture for the camera app; not exported, granted per intent. -->
         <provider android:name=".CaptureProvider" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />
+        <!-- Called by the push library inside this app, never by other apps. -->
+        <service android:name=".PushEvents" android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".PushEvents$Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -92,10 +92,23 @@ final class GatewayHttp {
         throw new Failure(Failure.Kind.HTTP, status);
     }
 
-    Response get(String path, String cookie, String accept) throws Failure {
+    Response get(String path, String cookie, String accept) throws Failure { return request(path, cookie, accept, null); }
+
+    /** Posts JSON the way the page does, with its cookies. */
+    Response post(String path, String cookie, String json) throws Failure { return request(path, cookie, "application/json", json); }
+
+    private Response request(String path, String cookie, String accept, String json) throws Failure {
         HttpURLConnection connection = null;
         try {
             connection = open(path, cookie, accept);
+            if (json != null) {
+                byte[] body = json.getBytes(StandardCharsets.UTF_8);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setFixedLengthStreamingMode(body.length);
+                try (OutputStream out = connection.getOutputStream()) { out.write(body); }
+            }
             int status = connection.getResponseCode();
             String location = connection.getHeaderField("Location");
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();

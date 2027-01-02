@@ -123,6 +123,19 @@ test("a targeted send reaches only the endpoint that asked", async () => {
   assert.deepEqual(delivered, [subscription.endpoint, subscription.endpoint, other.endpoint]);
 });
 
+test("a UnifiedPush endpoint is sent to through the guarded agent, and a local one is never stored", async () => {
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const guarded: boolean[] = [];
+  const store = createPushStore({ file, generateKeys: () => keys, sender: async (_target, _payload, options) => { guarded.push(!!options?.agent); } });
+  for (const endpoint of ["https://192.168.1.10/up", "https://nas.local/up", "http://localhost:4317/api/logout", "https://169.254.169.254/latest"]) {
+    assert.equal((await store.subscribe({ ...subscription, endpoint })).ok, false, endpoint);
+  }
+  await store.subscribe({ ...subscription, endpoint: "https://ntfy.sh/upAbc?up=1" });
+  await store.subscribe({ ...subscription, endpoint: "https://fcm.googleapis.com/fcm/send/abc" });
+  await store.send({ title: "Alpha", body: "Done", tag: "alpha", url: "/?bot=alpha", bot: "alpha" });
+  assert.deepEqual(guarded, [true, false]);
+});
+
 test("the notifier ignores the first snapshot and pushes completions and requests", async () => {
   let handler: any = null;
   let cancelled = false;
@@ -698,6 +711,7 @@ test("an opted-in own-thread routine notifies finished, failed and waiting with 
   const finished = await finish("own", "completed");
   assert.deepEqual([finished.title, finished.body, finished.tag, finished.kind, finished.thread, finished.bot], ["Alpha · Own check", "The report is ready.", "routine:task-own", "finished", "own", "alpha"]);
   assert.equal(finished.url, "/?bot=alpha&thread=own");
+  assert.equal(finished.name, "Alpha", "the Android app names the conversation after the Bot alone");
   const failed = await finish("own", "failed");
   assert.deepEqual([failed.title, failed.body, failed.kind, failed.tag], ["Alpha · Own check", "The run failed", "failed", "routine:task-own"]);
   const waiting = await wait("own");

@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { cloudTranscription, PROVIDER_LABELS, saveCloudTranscription, type CloudProvider, type CloudTranscription, type CloudTranscriptionPatch } from "../../lib/cloudSpeech";
 import { setSquareCorners, squareCorners } from "../../lib/corners";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../../lib/fullscreen";
-import { disablePushNotifications, enablePushNotifications, pushDeviceStatus, sendTestPush, type PushDeviceStatus } from "../../lib/push";
+import { ANDROID_NOTIFICATIONS, ANDROID_PUSH_EVENT, disablePushNotifications, enablePushNotifications, pushDeviceStatus, sendTestPush, type PushDeviceStatus } from "../../lib/push";
 import { t3http } from "../../lib/t3";
 import { activeThemeLabel, resolveThemePreferences } from "../../lib/themeEngine";
 import type { Settings } from "../../lib/types";
@@ -304,6 +304,8 @@ export function NotificationsPane() {
   const [problem, setProblem] = useState("");
   const refresh = async () => {
     const device = await pushDeviceStatus();
+    // The app has already checked with the gateway, under an endpoint the page doesn't know.
+    if (device.native) { setStatus(device); return; }
     // On only when the gateway confirms it holds this endpoint: one it refused, forgot or can't be
     // asked about shows Off, and the switch can register it again.
     let registered = false;
@@ -317,7 +319,12 @@ export function NotificationsPane() {
     } catch { /* the device count is informational */ }
     setStatus({ ...device, subscribed: device.subscribed && registered });
   };
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const changed = () => void refresh();
+    window.addEventListener(ANDROID_PUSH_EVENT, changed);
+    return () => window.removeEventListener(ANDROID_PUSH_EVENT, changed);
+  }, []);
   const enable = async () => {
     setBusy(true);
     setProblem("");
@@ -349,6 +356,7 @@ export function NotificationsPane() {
     }
   };
   if (!status) return <div role="status" className="grid h-32 place-items-center"><Spinner /></div>;
+  if (status.native) return <AndroidNotifications on={status.subscribed} />;
   const permission = status.permission === "granted" ? "Allowed" : status.permission === "denied" ? "Blocked" : status.permission === "default" ? "Not asked yet" : "Not available";
   const blocker = pushBlocker(status);
   return (
@@ -383,6 +391,21 @@ export function NotificationsPane() {
         {problem}
       </div>
       {status.supported && status.secure && !status.subscribed && <p className="text-[12.5px] leading-5 text-muted">If this browser refuses to register, its push service is the problem. Some Chromium browsers (for example Brave) need their push-service setting on; otherwise use Chrome or your phone.</p>}
+    </>
+  );
+}
+
+/** In the Android app: whether this phone gets notices, and the way to the app's own screen, which has the switch and the test. */
+function AndroidNotifications({ on }: { on: boolean }) {
+  const t = useT();
+  return (
+    <>
+      <p className="mb-5 text-[13px] leading-6 text-muted">{t("settings.notifications.androidIntro")}</p>
+      <Group>
+        <Row title={t("settings.notifications.pushTitle")} desc={on ? t("settings.notifications.onForDevice") : t("settings.notifications.offForDevice")}>
+          <Pill variant="soft" onClick={() => { location.href = ANDROID_NOTIFICATIONS; }}>{t("settings.notifications.androidOpen")}</Pill>
+        </Row>
+      </Group>
     </>
   );
 }
