@@ -716,7 +716,7 @@ Threebot listens on \`http://127.0.0.1:3780\` by default.
 - [Landing page](${SITE_ORIGIN}/): Product overview, live demos, launch film and FAQ
 - [Catalog](${SITE_ORIGIN}/catalog/): Browseable directory of every curated MCP connector (Official Verified remote HTTP + OAuth, Reviewed Community stdio) and Bot template (\`threebot-template-v2\`) from [swk-tools/threebot-catalog](https://github.com/swk-tools/threebot-catalog), with copyable configs, downloadable templates, and a GitHub-native Submit to Catalog form (PR or issue). Machine-readable index: ${SITE_ORIGIN}/catalog/index.json (\`threebot-catalog-v1\`)
 - [Roadmap](${SITE_ORIGIN}/roadmap/): Upcoming features (Soon™) and chronological release history
-- [Public stats](${SITE_ORIGIN}/stats/): Daily AI lab share (Anthropic, OpenAI, Google, Z.ai, DeepSeek, xAI and other) and OS and CPU share from self-hosted installs that opted in to anonymous usage stats, refreshed every 4 hours. Aggregates only, with no install IDs or model names; machine-readable at ${SITE_ORIGIN}/stats/data.json
+- [Public stats](${SITE_ORIGIN}/stats/): Daily token and output totals and rounded turns per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, xAI and other), and monthly OS and CPU shares to the nearest 10%, from self-hosted installs that opted in to anonymous usage stats, refreshed every 4 hours. Aggregates only, with no install IDs, install counts or model names; machine-readable at ${SITE_ORIGIN}/stats/data.json
 - [Documentation hub](${SITE_ORIGIN}/docs/): Overview, install steps, comparisons, FAQ, and all guides
 - [README](${REPO_BLOB_BASE}/README.md): Project overview, screenshots, and quick start
 ${guideLines.join("\n")}

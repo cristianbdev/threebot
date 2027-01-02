@@ -141,19 +141,56 @@ test("labOf groups raw model ids into the six public labs", () => {
   for (const [model, lab] of Object.entries(cases)) assert.equal(labOf(model), lab, model);
 });
 
-test("percentages have two decimals and always add up to 100", () => {
-  assert.deepEqual(percentages({ a: 1, b: 1, c: 1 }, ["a", "b", "c"]), { a: 33.34, b: 33.33, c: 33.33 });
-  assert.deepEqual(percentages({ a: 4, b: 3, c: 1 }, ["a", "b", "c"]), { a: 50, b: 37.5, c: 12.5 });
+test("percentages are in steps of 10 and always add up to 100", () => {
+  assert.deepEqual(percentages({ a: 1, b: 1, c: 1 }, ["a", "b", "c"]), { a: 40, b: 30, c: 30 });
+  assert.deepEqual(percentages({ a: 4, b: 3, c: 1 }, ["a", "b", "c"]), { a: 50, b: 40, c: 10 });
+  assert.deepEqual(percentages({ a: 999, b: 1, c: 1 }, ["a", "b", "c"]), { a: 100, b: 0, c: 0 });
   assert.deepEqual(percentages({ a: 0, b: 0 }, ["a", "b"]), { a: 0, b: 0 });
-  for (const counts of [[7, 11, 13], [1, 2, 3, 4, 5, 6, 7], [999, 1, 1]]) {
-    const keys = counts.map((_, i) => `k${i}`);
-    const out = percentages(Object.fromEntries(keys.map((k, i) => [k, counts[i]])), keys);
-    assert.equal(Math.round(Object.values(out).reduce((a, b) => a + b, 0) * 100), 10_000, counts.join());
-    for (const v of Object.values(out)) assert.equal(Number(v.toFixed(2)), v);
+});
+
+test("a platform row fits every install count from 10 up", () => {
+  // Every split of 3 to 60 installs, and the counts that could have produced each published row.
+  const MOST = 60;
+  const os = new Map<string, Set<number>>(), arch = new Map<string, Set<number>>();
+  const add = (map: Map<string, Set<number>>, row: Record<string, number>, n: number) => { const key = Object.values(row).join("/"); map.set(key, (map.get(key) ?? new Set<number>()).add(n)); };
+  for (let n = PUBLIC_MIN_INSTALLS; n <= MOST; n++) for (let a = 0; a <= n; a++) {
+    add(arch, percentages({ x64: a, arm64: n - a }, ["x64", "arm64"]), n);
+    for (let b = 0; b <= n - a; b++) add(os, percentages({ macOS: a, Linux: b, Windows: n - a - b }, ["macOS", "Linux", "Windows"]), n);
+  }
+  assert.equal(os.size * arch.size, 66 * 11, "every row there can be");
+  for (const [osKey, osCounts] of os) for (const [archKey, archCounts] of arch) {
+    for (let n = 10; n <= MOST; n++) assert.ok(osCounts.has(n) && archCounts.has(n), `${osKey} with ${archKey} rules out ${n} installs`);
   }
 });
 
-test("GET /v1/public publishes lab sums and platform percentages, cached for threebot.dev", async () => {
+test("platform shares are one row per complete UTC month, the same in every later snapshot", async () => {
+  const db = fakeD1();
+  const month = async (name: string, from: number, to: number, installs: string[], arch = "x64") => {
+    for (let day = from; day <= to; day++) await seed(db, `${name}-${String(day).padStart(2, "0")}`, installs.length, (i) => ({ os: installs[i], arch: i ? "x64" : arch }));
+  };
+  const months = async (today: string) => (await publicStats(db, today)).platformMonths;
+  const row = (name: string, macOS: number, Linux: number, Windows: number) => ({ month: name, os: { macOS, Linux, Windows }, arch: { x64: 100, arm64: 0 } });
+  const october = row("2026-10", 40, 40, 20), december = row("2026-12", 0, 0, 100), january = row("2027-01", 0, 100, 0);
+
+  // Five installs for 28 days, then silence. The month appears once it has ended, and no row follows it.
+  await month("2026-10", 1, 28, ["darwin", "darwin", "linux", "linux", "win32"]);
+  assert.deepEqual(await months("2026-10-31"), []);
+  const quiet = await publicStats(db, "2026-11-18");
+  assert.deepEqual(quiet.platformMonths, [october]);
+  assert.equal(quiet.latestDay, "2026-10-28", "the platform month doesn't move the newest day");
+
+  // November has 13 days with 3 installs on a listed system and CPU, one too few; the others have 2.
+  await month("2026-11", 16, 16, ["linux", "linux", "freebsd"]);
+  await month("2026-11", 17, 17, ["linux", "linux", "linux"], "riscv64");
+  await month("2026-11", 18, 30, ["linux", "linux", "linux"]);
+  await month("2026-12", 1, 31, ["win32", "win32", "win32"]);
+  assert.deepEqual(await months("2026-12-31"), [october]);
+  await month("2027-01", 1, 31, ["linux", "linux", "linux"]);
+  for (const today of ["2027-01-01", "2027-01-02", "2027-01-31"]) assert.deepEqual(await months(today), [october, december], today);
+  for (const today of ["2027-02-01", "2027-02-28"]) assert.deepEqual(await months(today), [december, january], `${today}: October is out of range`);
+});
+
+test("GET /v1/public publishes lab sums, cached for threebot.dev", async () => {
   const db = fakeD1();
   const today = new Date().toISOString().slice(0, 10);
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -176,7 +213,7 @@ test("GET /v1/public publishes lab sums and platform percentages, cached for thr
   assert.equal(response.headers.get("access-control-allow-origin"), "https://threebot.dev");
   const text = await response.text();
   const body = JSON.parse(text);
-  assert.deepEqual(Object.keys(body), ["schema", "generatedAt", "note", "firstDay", "latestDay", "labs", "days", "platformDays"]);
+  assert.deepEqual(Object.keys(body), ["schema", "generatedAt", "note", "firstDay", "latestDay", "labs", "days", "platformMonths", "platformDays"]);
   assert.equal(body.schema, 1);
   assert.match(body.generatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   assert.deepEqual(body.labs, [...LABS]);
@@ -188,12 +225,14 @@ test("GET /v1/public publishes lab sums and platform percentages, cached for thr
   assert.equal(day.tokens.OpenAI, 3 * 550);
   assert.equal(day.output.OpenAI, 3 * 50);
   assert.equal(day.turns.Anthropic, 40);
+  assert.equal(day.turns.OpenAI, 20, "15 turns, rounded up to the next 10");
   // The threshold is per day, not per lab: labs are coarse enough to publish once the day has 3 installs.
   assert.equal(day.tokens.DeepSeek, 220);
   assert.equal(day.tokens["xAI / Other"], 2 * 110);
-  assert.equal(day.turns["xAI / Other"], 2);
-  assert.equal(day.tokens.Google, 0);
-  assert.deepEqual(body.platformDays, [{ day: yesterday, os: { macOS: 25, Linux: 50, Windows: 25 }, arch: { x64: 50, arm64: 50 } }]);
+  assert.equal(day.turns["xAI / Other"], 10, "2 turns are never 0");
+  assert.equal(day.tokens.Google, 0); assert.equal(day.turns.Google, 0);
+  // The copy in the repo, shown until the site's first deploy, describes the numbers the same way.
+  assert.equal(JSON.parse(readFileSync(new URL("../../web/public/welcome/stats/data.json", import.meta.url), "utf8")).note, body.note);
   // Nothing identifying: no install IDs, raw model ids, versions or install counts.
   assert.doesNotMatch(text, /install_?id|"installs"|claude-opus|gpt-5|deepseek-v|grok-code|0\.1\.5|22\.18|nightly/i);
   for (let i = 1; i <= 4; i++) assert.ok(!text.includes(uuid(i)), `install ${i}`);
@@ -207,27 +246,24 @@ test("GET /v1/public leaves out days with fewer installs than the threshold", as
   await seed(db, "2026-12-01", 2, () => ({}));
   // Day 2: three installs (one also on Gemini): published whole.
   await seed(db, "2026-12-02", 3, (i) => ({ tokens: { "claude-opus-5-5": usage(1, 10, 1), ...(i === 0 ? { "gemini-3-pro": usage(9, 900, 90) } : {}) } }));
-  // Day 3: three installs, but only two on a named OS: the platform shares for it are left out.
-  await seed(db, "2026-12-03", 3, (i) => ({ os: i === 0 ? "freebsd" : "linux" }));
+  await seed(db, "2026-12-03", 3, () => ({}));
   const body = await publicStats(db, "2026-12-04", Date.parse("2026-12-04T12:00:00Z"));
   assert.equal(body.generatedAt, "2026-12-04T12:00:00Z");
   assert.deepEqual(body.days.map((d) => d.day), ["2026-12-02", "2026-12-03"]);
   assert.equal(body.days[0].tokens.Google, 990);
   assert.equal(body.days[0].tokens["xAI / Other"], 0);
   assert.equal(body.days[0].tokens.Anthropic, 33);
-  // Day 4: only two installs sent tokens, though three pinged: no lab sums for it, but platform shares.
+  // Day 4: only two installs sent tokens, though three pinged: no lab sums for it.
   await seed(db, "2026-12-04", 3, (i) => (i === 2 ? { tokens: undefined } : {}));
   // Day 5: one install with usage and two with none: rows without turns or tokens don't count toward the threshold.
   await seed(db, "2026-12-05", 3, (i) => (i ? { tokens: { "claude-opus-5-5": usage(0, 0, 0) } } : {}));
   const later = await publicStats(db, "2026-12-06");
   assert.ok(!later.days.some((d) => d.day === "2026-12-04" || d.day === "2026-12-05"));
-  assert.ok(later.platformDays.some((d) => d.day === "2026-12-04"));
   assert.ok(!(await publicStats(db, "2026-12-04")).days.some((d) => d.day === "2026-12-04"), "the day in progress is left out");
-  assert.deepEqual(body.platformDays.map((d) => d.day), ["2026-12-02"]);
   assert.equal(body.firstDay, "2026-12-02"); assert.equal(body.latestDay, "2026-12-03");
   // Older than 90 days is out of range; an empty database answers with empty lists.
   const empty = await publicStats(fakeD1(), "2026-12-03");
-  assert.deepEqual([empty.days, empty.platformDays, empty.firstDay, empty.latestDay], [[], [], null, null]);
+  assert.deepEqual([empty.days, empty.platformMonths, empty.firstDay, empty.latestDay], [[], [], null, null]);
   const old = fakeD1();
   await seed(old, "2026-08-01", 3, () => ({}));
   assert.deepEqual((await publicStats(old, "2026-12-03")).days, []);

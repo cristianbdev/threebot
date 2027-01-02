@@ -1,6 +1,6 @@
 # Deployed at https://stats.swk.tools (account of the Threebot maintainer). See README.md.
 name = "threebot-telemetry"
-main = "src/worker.ts"
+main = "src/index.ts"
 compatibility_date = "2026-10-01"
 workers_dev = false
 routes = [{ pattern = "stats.swk.tools", custom_domain = true }]
