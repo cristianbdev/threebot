@@ -8,6 +8,7 @@ import { sanitizeMermaidSvg } from "../lib/mermaidSanitize";
 import { buildMermaidConfig } from "../lib/mermaidTheme";
 import { usePinchZoom } from "../lib/pinchZoom";
 import { MermaidExportBar } from "./MermaidExportBar";
+import { triggerBlobDownload } from "../lib/download";
 import { Modal } from "./ui";
 
 type Theme = "light" | "dark";
@@ -83,7 +84,6 @@ export function MermaidDiagram({ streaming = false, ...card }: MermaidSource & {
     if (state.kind !== "ready" || exporting) return;
     setExporting(true); setExportError(false);
     let sourceUrl: string | undefined;
-    let downloadUrl: string | undefined;
     try {
       const parsed = new DOMParser().parseFromString(state.svg, "image/svg+xml");
       const svg = parsed.documentElement;
@@ -99,12 +99,10 @@ export function MermaidDiagram({ streaming = false, ...card }: MermaidSource & {
       if (!context) throw new Error("Canvas unavailable");
       context.drawImage(image, 0, 0, width, height);
       const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("PNG unavailable")), "image/png"));
-      downloadUrl = URL.createObjectURL(png);
-      const link = document.createElement("a"); link.href = downloadUrl; link.download = "diagram.png"; link.click();
+      triggerBlobDownload(png, "diagram.png");
     } catch { setExportError(true); }
     finally {
       if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-      if (downloadUrl) { const url = downloadUrl; window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
       setExporting(false);
     }
   };

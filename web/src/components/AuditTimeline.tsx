@@ -3,6 +3,7 @@ import { Download, KeyRound, ShieldCheck } from "lucide-react";
 import { api, type AuditEntry } from "../lib/api";
 import { exportBotBundle } from "../lib/botTemplates";
 import { toast } from "../store";
+import { triggerBlobDownload } from "../lib/download";
 import type { Bot } from "../lib/types";
 
 export function AuditTimeline({ bot }: { bot: Bot }) {
@@ -36,12 +37,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
   const exportBot = () => {
     const bundle = exportBotBundle(bot);
     const blob = new Blob([JSON.stringify(bundle, null, 2) + "\n"], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${bot.slug}.threebot.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(blob, `${bot.slug}.threebot.json`);
   };
 
   return (

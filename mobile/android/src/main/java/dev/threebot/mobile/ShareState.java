@@ -17,16 +17,24 @@ final class ShareState {
 
     enum Phase { EMPTY, UNCONFIRMED, CONFIRMED, CHECKING, WAITING_SIGN_IN, SETTLING, POSTING }
 
+    /** Files that came with the share. {@code end()} is called once the share is sent, replaced, declined or dropped. */
+    interface Files {
+        String summary();
+        void end();
+    }
+
     static final class Prompt {
         final long shareId;
         final String gateway;
         final String text;
+        final Files files;
         final String preview;
 
-        Prompt(long shareId, String gateway, String text, String preview) {
+        Prompt(long shareId, String gateway, String text, Files files, String preview) {
             this.shareId = shareId;
             this.gateway = gateway;
             this.text = text;
+            this.files = files;
             this.preview = preview;
         }
 
@@ -41,13 +49,15 @@ final class ShareState {
         final long page;
         final long token;
         final String text;
+        final Files files;
 
-        Attempt(long shareId, String gateway, long page, long token, String text) {
+        Attempt(long shareId, String gateway, long page, long token, String text, Files files) {
             this.shareId = shareId;
             this.gateway = gateway;
             this.page = page;
             this.token = token;
             this.text = text;
+            this.files = files;
         }
     }
 
@@ -96,6 +106,7 @@ final class ShareState {
     private Phase phase = Phase.EMPTY;
     private long shareId;
     private String text;
+    private Files files;
     private String confirmedGateway;
     private long activePage;
     private long activeToken;
@@ -115,11 +126,14 @@ final class ShareState {
     boolean isPosting() { return phase == Phase.POSTING; }
 
     /** Replaces any existing share (and invalidates all work for the previous one). */
-    boolean receive(String sharedText) {
-        if (sharedText == null || sharedText.isEmpty()) return false;
+    boolean receive(String sharedText) { return receive(sharedText, null); }
+
+    boolean receive(String sharedText, Files sharedFiles) {
+        if ((sharedText == null || sharedText.isEmpty()) && sharedFiles == null) return false;
         clearShare();
         shareId = ++nextShareId;
-        text = sharedText;
+        text = sharedText == null ? "" : sharedText;
+        files = sharedFiles;
         phase = Phase.UNCONFIRMED;
         return true;
     }
@@ -183,7 +197,9 @@ final class ShareState {
     /** The confirmation question to ask for the current gateway, or null if none is needed. */
     Prompt pendingPrompt() {
         if (phase != Phase.UNCONFIRMED || gateway == null || text == null) return null;
-        return new Prompt(shareId, gateway, text, preview(text));
+        String shown = preview(text);
+        if (files != null) shown = text.isEmpty() ? files.summary() : files.summary() + "\n\n" + shown;
+        return new Prompt(shareId, gateway, text, files, shown);
     }
 
     /** Records consent only for the exact current share and gateway. */
@@ -214,7 +230,7 @@ final class ShareState {
         retryIndex = 0;
         scheduledRetryIndex = -1;
         interactionDuringCheck = false;
-        return new Attempt(shareId, confirmedGateway, pageId, activeToken, text);
+        return new Attempt(shareId, confirmedGateway, pageId, activeToken, text, files);
     }
 
     /** Starts a scheduled bounded retry only if it still matches the current share, gateway and page. */
@@ -226,7 +242,7 @@ final class ShareState {
         scheduledRetryIndex = -1;
         activeToken = ++nextToken;
         interactionDuringCheck = false;
-        return new Attempt(shareId, confirmedGateway, pageId, activeToken, text);
+        return new Attempt(shareId, confirmedGateway, pageId, activeToken, text, files);
     }
 
     /** Handles a session check result, ignoring late callbacks for superseded work. */
@@ -237,7 +253,7 @@ final class ShareState {
             activeToken = ++nextToken;
             scheduledRetryIndex = -1;
             interactionDuringCheck = false;
-            return CheckOutcome.settle(new Attempt(shareId, confirmedGateway, currentPage, activeToken, text));
+            return CheckOutcome.settle(new Attempt(shareId, confirmedGateway, currentPage, activeToken, text, files));
         }
         phase = Phase.WAITING_SIGN_IN;
         boolean notify = !signInNoticed;
@@ -249,7 +265,7 @@ final class ShareState {
         if (retryIndex < SIGN_IN_RETRY_MS.length) {
             scheduledRetryIndex = retryIndex;
             activeToken = ++nextToken;
-            Attempt next = new Attempt(shareId, confirmedGateway, currentPage, activeToken, text);
+            Attempt next = new Attempt(shareId, confirmedGateway, currentPage, activeToken, text, files);
             return CheckOutcome.waitSignIn(notify, new Retry(next, SIGN_IN_RETRY_MS[retryIndex]));
         }
         scheduledRetryIndex = -1;
@@ -273,7 +289,7 @@ final class ShareState {
         retryIndex = 0;
         scheduledRetryIndex = 0;
         activeToken = ++nextToken;
-        return new Retry(new Attempt(shareId, confirmedGateway, currentPage, activeToken, text), SIGN_IN_RETRY_MS[0]);
+        return new Retry(new Attempt(shareId, confirmedGateway, currentPage, activeToken, text, files), SIGN_IN_RETRY_MS[0]);
     }
 
     /** Transitions a valid settling handoff into POSTING once, preventing duplicate posting. */
@@ -303,6 +319,8 @@ final class ShareState {
         phase = Phase.EMPTY;
         shareId = 0;
         text = null;
+        if (files != null) files.end();
+        files = null;
         confirmedGateway = null;
         clearDelivery();
         signInNoticed = false;

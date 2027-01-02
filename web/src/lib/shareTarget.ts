@@ -139,6 +139,58 @@ export async function storeTextShare(storage: ShareStorage | null, base: string,
   return payload;
 }
 
+/** A file the Android app holds for this share: its bytes come from `path` when asked, or it says why there are none. */
+export type NativeSharedFile = { name: string; mimeType: string; size: number; path: string | null; reason?: ShareFileReason };
+
+/** Marks an answer as the app's own. Without it the gateway answered, which would hand over its start page as the file. */
+export const NATIVE_FILE_HEADER = "x-threebot-native-share";
+
+/**
+ * Store files the Android app is sharing in the service worker's share slot, each streamed from the
+ * app to disk one after another, so a 100 MB video is never held in memory. A file that can't be read
+ * in full says so in the sheet instead of arriving cut short.
+ */
+export async function storeNativeFileShare(
+  storage: ShareStorage, base: string, share: { text: string; files: NativeSharedFile[] },
+  read: (path: string) => Promise<Response> = (path) => fetch(path, { cache: "no-store", credentials: "omit", redirect: "error" }),
+): Promise<SharePayload> {
+  const id = newShareId();
+  const cache = await storage.open(SHARE_CACHE);
+  for (const request of await cache.keys()) await cache.delete(request);
+  const files: ShareFileMeta[] = [];
+  for (const [index, file] of share.files.entries()) {
+    const meta: ShareFileMeta = { name: file.name, mimeType: file.mimeType, size: file.size, stored: false };
+    if (!file.path) meta.reason = file.reason ?? "unreadable";
+    else {
+      const key = shareKey(base, id, index);
+      try {
+        const response = await read(file.path);
+        if (!response.ok || !response.headers.has(NATIVE_FILE_HEADER)) throw new Error("Not a shared file");
+        await cache.put(key, new Response(response.body, { headers: { "content-type": meta.mimeType } }));
+        // The sharing app's own size is only a claim.
+        const size = (await (await cache.match(key))?.blob())?.size;
+        if (size === undefined) throw new Error("Not stored");
+        if (size > MAX_SHARE_FILE_BYTES) { await cache.delete(key); meta.reason = "too-large"; }
+        else { meta.size = size; meta.stored = true; }
+      } catch {
+        await cache.delete(key).catch(() => false);
+        meta.reason = "unreadable";
+      }
+    }
+    files.push(meta);
+  }
+  const payload: SharePayload = { v: 1, id, receivedAt: new Date().toISOString(), title: "", text: share.text, url: "", files };
+  await cache.put(shareKey(base, id), new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } }));
+  return payload;
+}
+
+/** Forget every stored share, such as one left behind when the phone closed the app. */
+export async function clearShares(storage: ShareStorage | null): Promise<void> {
+  if (!storage) return;
+  const cache = await storage.open(SHARE_CACHE);
+  for (const request of await cache.keys()) await cache.delete(request);
+}
+
 /** Remove this share's payload and file bytes; a missing cache is already clean. */
 export async function discardShare(storage: ShareStorage | null, base: string, id: string): Promise<void> {
   if (!storage || !isShareId(id)) return;

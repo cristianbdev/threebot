@@ -16,6 +16,7 @@ import {
   type UsageDashboardView,
   type UsageLabId,
 } from "../../../shared/usage.mts";
+import { triggerBlobDownload } from "./download.ts";
 
 export const SHARE_CARD_WIDTH = 1200;
 export const SHARE_CARD_HEIGHT = 675;
@@ -488,16 +489,5 @@ export async function copyUsageShareCardPng(png: Blob | Promise<Blob>, env: Clip
 
 /** Save the card PNG through a temporary download link. */
 export function downloadUsageShareCardPng(png: Blob, rangeDays: 7 | 30): void {
-  const url = URL.createObjectURL(png);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = usageShareCardFilename(rangeDays);
-  link.hidden = true;
-  document.body.appendChild(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  triggerBlobDownload(png, usageShareCardFilename(rangeDays));
 }

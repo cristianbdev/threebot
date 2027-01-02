@@ -171,6 +171,8 @@ public class CoreTest {
         assert Page.mimeTypes(new String[]{""}, ext).isEmpty() && Page.mimeTypes(null, ext).isEmpty();
         assert Page.imagesOnly(Arrays.asList("image/*")) && !Page.imagesOnly(Arrays.asList("image/*", "video/*"));
         assert !Page.imagesOnly(Arrays.asList());
+        for (String tag : Page.LANGUAGES) assert tag.equals(Page.language(tag)) : tag;
+        for (String tag : new String[]{null, "", "EN", "es-MX", "zh", "xx", "en\"]"}) assert Page.language(tag) == null : tag;
         assert Page.themeColor("#000000") == 0 && Page.themeColor("#fff") == 0xffffff;
         assert Page.themeColor("\"#AD93FF\"") == 0xad93ff && Page.themeColor("rgb(16, 16, 17)") == 0x101011;
         assert Page.themeColor("#ad93ff80") == 0xad93ff && Page.themeColor("red") == null && Page.themeColor("rgb(300,0,0)") == null;

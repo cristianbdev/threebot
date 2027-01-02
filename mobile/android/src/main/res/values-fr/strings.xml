@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_title">Se connecter à Threebot</string>
-    <string name="setup_message">Saisissez l’adresse de votre passerelle Threebot, par exemple bot.example.com.</string>
+    <string name="setup_message">Sur votre ordinateur, ouvrez Obtenir Threebot sur mobile depuis le menu du compte et scannez le code. Ou saisissez l’adresse de votre passerelle.</string>
     <string name="setup_connect">Se connecter</string>
     <string name="setup_checking">Vérification…</string>
     <string name="setup_anyway">Utiliser cette adresse quand même</string>
@@ -42,11 +42,11 @@
     <string name="share_title">Partager vers Threebot</string>
     <string name="share_message">Envoyer ce texte à %1$s ?</string>
     <string name="share_send">Partager</string>
-    <string name="share_sign_in">Connectez-vous à Threebot. Le texte sera partagé une fois connecté.</string>
+    <string name="share_sign_in">Connectez-vous à Threebot. Le partage reprendra une fois connecté.</string>
     <string name="share_done">Partagé vers Threebot.</string>
     <string name="share_failed">Threebot n’a pas pu recevoir le texte partagé.</string>
     <string name="share_no_answer">Threebot n’a pas répondu. La passerelle a peut-être besoin d’une mise à jour.</string>
-    <string name="share_empty">Il n’y a aucun texte à partager.</string>
+    <string name="share_empty">Il n’y a rien à partager.</string>
     <string name="copy_text">Copier le texte</string>
     <string name="copied">Copié.</string>
     <string name="download_started">Téléchargement de %1$s</string>
@@ -55,4 +55,21 @@
     <string name="no_app">Aucune app de cet appareil ne peut ouvrir ce lien.</string>
     <string name="mic_denied">L’accès au micro est désactivé pour Threebot. Activez-le dans les paramètres Android pour utiliser la voix.</string>
     <string name="picker_failed">Aucune app de cet appareil ne peut choisir de fichiers.</string>
+    <string name="scan_qr">Scanner le code QR</string>
+    <string name="scan_hint">Pointez la caméra vers le code affiché sur votre ordinateur.</string>
+    <string name="scan_other_code">Ce n’est pas un code Threebot. Scannez celui de Obtenir Threebot sur mobile.</string>
+    <string name="scan_denied">Threebot n’a pas accès à la caméra. Activez-le dans les paramètres Android ou saisissez l’adresse.</string>
+    <string name="scan_unavailable">La caméra n’est pas disponible pour le moment. Saisissez l’adresse.</string>
+    <string name="connect_title">Se connecter à cet ordinateur ?</string>
+    <string name="connect_check">Vérifiez qu’elle correspond à l’adresse affichée sur votre ordinateur.</string>
+    <string name="connect_code">Code : %1$s. Votre ordinateur doit afficher le même.</string>
+    <string name="connect_from_link">Un lien l’a demandé. Continuez seulement s’il s’agit de votre propre Threebot.</string>
+    <string name="connect_replaces">Cela remplace %1$s dans l’app.</string>
+    <string name="connect_bad_link">Ce lien ne contient pas d’adresse Threebot utilisable par l’app.</string>
+    <string name="error_wifi">Impossible de joindre %1$s sur ce Wi-Fi. Mettez les deux appareils sur le même réseau, réactivez le Wi-Fi local et scannez le nouveau code.</string>
+    <string name="share_files_message">Envoyer ces fichiers à %1$s ?</string>
+    <string name="share_preparing">Préparation de vos fichiers…</string>
+    <string name="share_files_failed">Threebot n’a pas pu recevoir ces fichiers. Fermez les fenêtres ouvertes et partagez-les à nouveau. Si cela persiste, mettez à jour votre passerelle.</string>
+    <string name="share_unreadable">Ces fichiers ne peuvent pas être partagés. Chacun peut faire jusqu’à 100 Mo.</string>
+    <string name="download_saved">%1$s enregistré dans Téléchargements.</string>
 </resources>

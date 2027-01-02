@@ -1,7 +1,11 @@
 package dev.threebot.mobile;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -12,9 +16,69 @@ final class Gateway {
     private static final Pattern SLUG = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}");
     /** Cloudflare Access sign-in pages, which may stand in front of a remote gateway. */
     private static final String SIGN_IN_SUFFIX = ".cloudflareaccess.com";
+    /** The code a computer shows for its own Wi-Fi address ends in its certificate's SHA-256 digest. */
+    private static final Pattern LOCAL_PIN = Pattern.compile("^threebot-pin=([0-9a-fA-F]{64})$");
+    private static final String CONNECT = "threebot://connect?url=";
     final String origin;
+    /** SHA-256 of the one certificate this address may use, in lower-case hex, or null for ordinary trust. */
+    final String pin;
 
-    private Gateway(String origin) { this.origin = origin; }
+    private Gateway(String origin) { this(origin, null); }
+    private Gateway(String origin, String pin) { this.origin = origin; this.pin = pin; }
+
+    /**
+     * The address in a QR code from "Get Threebot for mobile", under the iPhone app's rules (GatewayOrigin.pairing):
+     * an https origin and nothing else, so no sign-in links, paths or passwords. Only a computer's own Wi-Fi
+     * address ({@code *.local:3788}) may carry a certificate digest.
+     */
+    static Gateway pairing(String code) {
+        if (code == null || code.length() > 512) return null;
+        try {
+            URI uri = new URI(code);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawQuery() != null) return null;
+            if (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !uri.getRawPath().equals("/")) return null;
+            Gateway plain = parse(code, false);
+            if (plain == null || uri.getRawFragment() == null) return plain;
+            Matcher digest = LOCAL_PIN.matcher(uri.getRawFragment());
+            if (!digest.matches() || uri.getPort() != 3788 || !uri.getHost().toLowerCase(Locale.ROOT).endsWith(".local")) return null;
+            return new Gateway(plain.origin, digest.group(1).toLowerCase(Locale.ROOT));
+        } catch (URISyntaxException ignored) { return null; }
+    }
+
+    /** {@code threebot://connect?url=<https origin>}, which the web app offers on a phone. Never a certificate digest. */
+    static Gateway connectLink(String link) {
+        if (link == null || !link.startsWith(CONNECT)) return null;
+        try {
+            Gateway target = pairing(URLDecoder.decode(link.substring(CONNECT.length()), "UTF-8"));
+            return target == null || target.pin != null ? null : target;
+        } catch (UnsupportedEncodingException | IllegalArgumentException ignored) { return null; }
+    }
+
+    static boolean isConnectLink(String link) { return link != null && link.startsWith("threebot://connect"); }
+
+    /** What is saved: the origin, with the certificate digest when there is one. */
+    String address() { return pin == null ? origin : origin + "/#threebot-pin=" + pin; }
+
+    /** A saved or typed address. */
+    static Gateway read(String text, boolean debug) {
+        Gateway paired = text != null && text.contains("#threebot-pin=") ? pairing(text.trim()) : null;
+        return paired != null ? paired : parse(text, debug);
+    }
+
+    boolean same(Gateway other) { return other != null && address().equals(other.address()); }
+
+    /** The start of the digest, as the computer shows it beside its code. */
+    String pinCode() { return pin == null ? null : pin.substring(0, 12).toUpperCase(Locale.ROOT); }
+
+    /** Whether a certificate (DER) is the pinned one. */
+    boolean trusts(byte[] certificate) {
+        if (pin == null || certificate == null) return false;
+        try {
+            StringBuilder hex = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(certificate)) hex.append(String.format(Locale.ROOT, "%02x", b));
+            return hex.toString().equals(pin);
+        } catch (NoSuchAlgorithmException impossible) { return false; }
+    }
 
     static Gateway parse(String text, boolean debug) {
         if (text == null) return null;

@@ -16,7 +16,7 @@ const bundle = await buildOnce({
     name: "mobile-link-test-entry",
     resolveId: (id) => id.endsWith("virtual:mobile-link") ? "\0mobile-link" : undefined,
     load: (id) => id === "\0mobile-link" ? `
-      export { mobileLink } from ${JSON.stringify(`${src}lib/mobileLink.ts`)};
+      export { appConnectLink, mobileLink } from ${JSON.stringify(`${src}lib/mobileLink.ts`)};
       export { renderSVG } from "uqr";` : undefined,
   }],
   ssr: { noExternal: true },
@@ -25,7 +25,7 @@ const bundle = await buildOnce({
 const dir = await mkdtemp(join(tmpdir(), "bot-mobile-link-"));
 const file = join(dir, "entry.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { mobileLink, renderSVG } = await import(pathToFileURL(file).href);
+const { appConnectLink, mobileLink, renderSVG } = await import(pathToFileURL(file).href);
 after(async () => { await rm(dir, { recursive: true, force: true }); });
 
 // AccessState fixtures, everything off by default.
@@ -68,4 +68,14 @@ test("landingOnly suppresses a Cloudflare quick-tunnel link so Get Threebot for 
 
 test("the QR renderer produces SVG markup for the link", () => {
   assert.match(renderSVG("https://mac.tail5678.ts.net"), /<svg/);
+});
+
+test("only an Android browser is offered the app, with an address the app asks about", () => {
+  const phone = "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+  const link = appConnectLink(phone, "https://bot.example.com:8443");
+  assert.ok(link?.startsWith("intent://connect?url=https%3A%2F%2Fbot.example.com%3A8443%2F#Intent;scheme=threebot;"));
+  assert.match(link ?? "", /S\.browser_fallback_url=https%3A%2F%2Fthreebot\.dev%2F/);
+  assert.equal(appConnectLink(`${phone} ThreebotAndroid/0.1.71`, "https://bot.example.com"), null, "already in the app");
+  assert.equal(appConnectLink(phone, "http://127.0.0.1:3780"), null);
+  assert.equal(appConnectLink("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", "https://bot.example.com"), null);
 });

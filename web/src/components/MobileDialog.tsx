@@ -5,6 +5,7 @@ import { isAndroidWebView } from "../lib/nativeShare";
 import { OTHER_DOCS, REMOTE_DOCS, type HelpTopicId } from "../lib/remoteSetup";
 import { openDialog, useApp } from "../store";
 import { HelpTip } from "./HelpTip";
+import { OpenInApp } from "./OpenInApp";
 import { QrCode } from "./QrCode";
 import { Address } from "./RemoteAccessPane";
 import { Modal, Pill, Spinner } from "./ui";
@@ -81,7 +82,7 @@ function LinkView({ link }: { link: MobileLink }) {
   </>;
   return <div className="min-h-0 overflow-y-auto p-4">
     <p className="mb-4 text-[13px] leading-5 text-muted">{t("settings.mobile.scanPrompt")}</p>
-    <div className="flex flex-col items-center gap-2"><QrCode url={link.url} className="size-[184px]" /><Address url={link.url} /></div>
+    <div className="flex flex-col items-center gap-2"><QrCode url={link.url} className="size-[184px]" /><Address url={link.url} /><OpenInApp className="mt-1" /></div>
     {link.kind === "tailscale" ? <>
       <div className="mt-4"><Steps items={[t("settings.mobile.tailscaleQrStepInstall"), t("settings.mobile.qrStepScan"), t("settings.mobile.qrStepAddHome")]} /></div>
       <p className="mt-4 text-[12.5px] leading-5 text-muted">{t("settings.mobile.tailscalePrivateNote")}</p>

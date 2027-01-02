@@ -12,8 +12,9 @@ import {
   type SharePayload,
 } from "../src/lib/shareTarget.ts";
 import {
-  MAX_NATIVE_SHARE_MESSAGE_CHARS, NATIVE_SHARE_TYPE, installNativeAndroidShare, isAndroidWebView, isHttpOrigin, parseNativeSharePayload,
+  MAX_NATIVE_SHARE_MESSAGE_CHARS, NATIVE_FILE_SHARE_TYPE, NATIVE_SHARE_TYPE, installNativeAndroidShare, isAndroidWebView, isHttpOrigin, parseNativeFileShare, parseNativeSharePayload,
 } from "../src/lib/nativeShare.ts";
+import { NATIVE_SAVE_PIECE, rememberForNativeSave } from "../src/lib/nativeDownload.ts";
 
 // Real Shell, useNavigationHistory, ShareDialog, store, composer drafts and native Android share
 // listener; only Cache Storage, T3 transport and HTTP are replaced at the boundary.
@@ -769,4 +770,92 @@ test("Chrome PWA share payload stays compatible and main.tsx wires native share 
   const installIndex = mainSource.indexOf("installNativeAndroidShare(");
   assert.ok(installIndex >= 0 && swGuardIndex > installIndex, "main.tsx installs native share outside the service-worker-only guard");
   assert.doesNotMatch(mainSource + nativeShareSource, /addJavascriptInterface|permissions\.query|requestPermission/i);
+});
+
+const filePath = (index: number, token = "0123456789abcdef".repeat(2)) => `/__threebot-native-share__/${token}/${index}`;
+const nativeFile = (index: number, over: Record<string, unknown> = {}) => ({ name: `photo-${index}.png`, mimeType: "application/pdf", size: 4, path: filePath(index), ...over });
+const fileShare = (files: unknown[], text = "") => JSON.stringify({ type: NATIVE_FILE_SHARE_TYPE, text, files });
+
+test("a file share is refused unless every file is described, and only the app's own paths are read", () => {
+  const ok = parseNativeFileShare(fileShare([nativeFile(0), nativeFile(1, { path: undefined, reason: "too-large" })], " Look "));
+  assert.equal(ok?.text, "Look");
+  assert.equal(ok?.files[0].path, filePath(0));
+  assert.deepEqual([ok?.files[1].path, ok?.files[1].reason], [null, "too-large"]);
+  for (const path of ["https://evil.example/x", "/api/bots", `${filePath(0)}/..`, filePath(0, "zz"), `${filePath(0)}0`, "//evil.example/", 7]) {
+    assert.deepEqual(parseNativeFileShare(fileShare([nativeFile(0, { path })]))?.files[0].path, null, String(path));
+  }
+  assert.equal(parseNativeFileShare(fileShare([nativeFile(0, { name: "../../etc/passwd" })]))?.files[0].name, "passwd");
+  const many = parseNativeFileShare(fileShare(Array.from({ length: 12 }, (_, i) => nativeFile(i, { path: filePath(i % 10) }))));
+  assert.equal(many?.files[9].path, filePath(9));
+  assert.equal(many?.files[10].path, null, "never more than ten");
+  for (const bad of [fileShare([]), fileShare(Array(21).fill(nativeFile(0))), fileShare([null]), fileShare([nativeFile(0, { size: "4" })]), fileShare([nativeFile(0, { name: 1 })]),
+    fileShare([nativeFile(0)], "a".repeat(MAX_SHARE_TEXT + 1)), JSON.stringify({ type: NATIVE_SHARE_TYPE, text: "", files: [nativeFile(0)] }), "{", 3]) {
+    assert.equal(parseNativeFileShare(bad), null);
+  }
+  assert.equal(parseNativeSharePayload(fileShare([nativeFile(0)], "text")), null, "a gateway from before files answers error instead of dropping them");
+});
+
+test("shared files wait in the share sheet with their real sizes, are never sent by themselves, and are cleaned up on cancel", async () => {
+  await act(async () => root.render(h(Shell)));
+  const bodies: Record<string, () => Response> = {
+    [filePath(0)]: () => new Response("PNG!!", { headers: { "x-threebot-native-share": "1" } }),
+    // The gateway answering instead of the app would be its start page.
+    [filePath(1)]: () => new Response("<!doctype html>"),
+    [filePath(2)]: () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(3)); controller.error(new Error("cut")); } }), { headers: { "x-threebot-native-share": "1" } }),
+  };
+  const asked: [string, RequestInit | undefined][] = [];
+  globalThis.fetch = async (url: unknown, init?: RequestInit) => { asked.push([String(url), init]); const body = bodies[String(url)]; if (!body) throw new Error(`Unexpected fetch: ${String(url)}`); return body(); };
+  stopNativeShare = installShare();
+  const { replies } = dispatchWebMessage(fileShare([nativeFile(0, { size: 999 }), nativeFile(1), nativeFile(2), nativeFile(3, { path: null, reason: "too-large" })], "Receipts"));
+  for (let i = 0; i < 40 && replies.length === 0; i++) await settle();
+  assert.deepEqual(replies, ["ok"]);
+  assert.deepEqual(asked.map(([url]) => url), [filePath(0), filePath(1), filePath(2)]);
+  assert.ok(asked.every(([, init]) => init?.credentials === "omit" && init.cache === "no-store"));
+  const dialog = useApp.getState().dialog as { kind: "share"; id: string };
+  const stored = await readShare(storage, shareBase(location.href), dialog.id);
+  assert.equal(stored.state, "ready");
+  assert.deepEqual(stored.payload.files.map((file) => [file.name, file.stored, file.reason ?? null, file.size]), [
+    ["photo-0.png", true, null, 5], ["photo-1.png", false, "unreadable", 4], ["photo-2.png", false, "unreadable", 4], ["photo-3.png", false, "too-large", 4]]);
+  assert.equal(stored.payload.text, "Receipts");
+  await waitForDialogText(/photo-0\.png/);
+  assert.equal(commands.length, 0, "nothing is sent until Send");
+  await act(async () => { openDialog(null); await flush(); });
+  assert.deepEqual(await shareCacheKeys(), [], "the copies go with the sheet");
+});
+
+test("a share left behind by a closed app is forgotten at the next start", async () => {
+  await storeTextShare(storage, shareBase(location.href), "left behind");
+  assert.equal((await shareCacheKeys()).length, 1);
+  stopNativeShare = installShare();
+  await flush();
+  assert.deepEqual(await shareCacheKeys(), []);
+});
+
+test("the app saves a file the page made, piece by piece, and only one of this page's own", async () => {
+  stopNativeShare = installShare();
+  const ask = async (data: string) => {
+    const channel = new globalThis.MessageChannel();
+    const got: string[] = [];
+    let wake = () => {};
+    channel.port1.onmessage = (event) => { got.push(event.data); wake(); };
+    dispatchWebMessage(data, { ports: [channel.port2] });
+    const next = async (count: number) => { while (got.length < count) await new Promise<void>((resolve) => { wake = resolve; }); return got[count - 1]; };
+    return { next, more: () => channel.port1.postMessage("next") };
+  };
+  const bytes = new Uint8Array(NATIVE_SAVE_PIECE + 10).map((_, i) => i % 251);
+  const url = "blob:https://bot.example/1b2c";
+  // The page keeps the file for half a minute; the test run shouldn't wait for that.
+  const setTimer = globalThis.setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms: number) => setTimer(run, ms).unref()) as typeof setTimeout;
+  try { rememberForNativeSave(url, new Blob([bytes], { type: "application/zip" }), "alpha.zip"); } finally { globalThis.setTimeout = setTimer; }
+  const save = await ask(JSON.stringify({ type: "threebot.save", url }));
+  assert.deepEqual(JSON.parse(await save.next(1)), { name: "alpha.zip", mimeType: "application/zip", size: bytes.length });
+  save.more(); const first = await save.next(2);
+  save.more(); const second = await save.next(3);
+  save.more(); assert.equal(await save.next(4), "end");
+  assert.deepEqual(new Uint8Array(Buffer.concat([Buffer.from(first, "base64"), Buffer.from(second, "base64")])), bytes);
+  for (const other of ["blob:https://evil.example/1", "blob:null/1", "https://bot.example/api/bots", 5]) {
+    assert.equal(await (await ask(JSON.stringify({ type: "threebot.save", url: other }))).next(1), "error", String(other));
+  }
+  assert.equal(useApp.getState().dialog, null);
 });
