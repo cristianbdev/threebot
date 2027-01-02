@@ -75,40 +75,24 @@ test("both base modes supply the core palette", () => {
   }
 });
 
-for (const palette of palettes) {
-  for (const dark of [false, true]) {
-    test(`${palette} ${dark ? "dark" : "light"} surfaces and AA contrast`, () => {
-      // Midnight has a separate desktop media block.
-      for (const desktop of [false, true]) {
-        const color = colors(palette, dark, desktop);
-        const app = color("--bg-app");
-        for (const name of ["--bg-sidebar", "--bg-chat", "--bg-card-inner"]) color(name);
-        for (const name of ["--bg-app", "--bg-elevated", "--fg", "--pill", "--pill-fg"]) {
-          assert.equal(color(name)[3], 1, `${name} must be opaque`);
-        }
-        for (const bg of ["--bg-app", "--bg-card", "--bg-elevated", "--pill"]) {
-          const fg = bg === "--pill" ? "--pill-fg" : "--fg";
-          const ratio = contrastRatio(color(fg), compositeOver(color(bg), app));
-          assert.ok(ratio >= 4.5, `${fg} on ${bg} (desktop=${desktop}): ${ratio}:1`);
-        }
-      }
-    });
-  }
-}
-
 // Tokens that focus rings are drawn with. --control-focus is mixed per component, so it's read from its rule.
 const controlFocus = /--control-focus:\s*([^;]+);/.exec(read("../src/styles/layout.css"))?.[1];
 
 for (const palette of palettes) {
   for (const dark of [false, true]) {
-    test(`${palette} ${dark ? "dark" : "light"} error text, muted text and focus rings`, () => {
+    test(`${palette} ${dark ? "dark" : "light"} surfaces, text and focus rings are readable`, () => {
       assert.ok(controlFocus, "Missing --control-focus");
+      // Midnight has a separate desktop media block.
       for (const desktop of [false, true]) {
         const color = colors(palette, dark, desktop, { "--control-focus": controlFocus });
+        for (const name of ["--bg-app", "--bg-elevated", "--fg", "--pill", "--pill-fg"]) {
+          assert.equal(color(name)[3], 1, `${name} must be opaque`);
+        }
+        assert.ok(contrastRatio(color("--pill-fg"), color("--pill")) >= 4.5, "--pill-fg on --pill");
         for (const [where, bg] of backgrounds(color)) {
           for (const [name, minimum] of [
-            ["--danger-text", 4.5], ["--fg-muted", 4.5],
-            ["--accent", 3], ["--pill", 3], ["--fg", 3], ["--control-focus", 3],
+            ["--danger-text", 4.5], ["--fg-muted", 4.5], ["--fg", 4.5],
+            ["--accent", 3], ["--pill", 3], ["--control-focus", 3],
             ...(palette === "grokbot" ? [["--sand-border-focus", 3]] as const : []),
           ] as const) {
             const ratio = contrastRatio(color(name), bg);
