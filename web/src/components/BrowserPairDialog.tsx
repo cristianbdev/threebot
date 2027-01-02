@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { Pill } from "./ui";
 
@@ -16,6 +16,10 @@ export function BrowserPairDialog() {
   const [failed, setFailed] = useState(false);
   const [manualToken, setManualToken] = useState<{ token: string; deviceId: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [closedHint, setClosedHint] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const manualTokenId = useId();
 
   // Capture once at mount: the app's boot navigation rewrites the URL (?bot=...) and
   // would otherwise drop the pair params (and this dialog) before the user clicks Allow.
@@ -34,11 +38,53 @@ export function BrowserPairDialog() {
     return { isPair: params.get("pair-browser") === "1" || Boolean(stash), extId: hash.get("ext") ?? "", nonce: hash.get("n") ?? "", code: hash.get("c") ?? "" };
   });
   const { isPair, extId, nonce, code } = captured;
-  if (!isPair || !/^[a-p]{32}$/.test(extId) || !nonce) return null;
+  const active = isPair && /^[a-p]{32}$/.test(extId) && Boolean(nonce);
 
   const extensionOrigin = `chrome-extension://${extId}`;
 
   const clearStash = () => { try { sessionStorage.removeItem("tb-pair-browser-hash"); } catch { /* ignore */ } };
+
+  const cancelManual = async () => {
+    if (manualToken) {
+      void fetch(`/api/browser-devices/${encodeURIComponent(manualToken.deviceId)}`, { method: "DELETE" }).catch(() => {});
+      setManualToken(null);
+    }
+    clearStash();
+    window.close();
+    setClosedHint(true);
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusables = () =>
+      [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), textarea, input, [tabindex]:not([tabindex="-1"])')];
+    focusables()[0]?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!busy) void cancelManual();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, busy, manualToken]);
+
+  if (!active) return null;
 
   const allow = async () => {
     setBusy(true);
@@ -104,29 +150,29 @@ export function BrowserPairDialog() {
     }
   };
 
-  const cancelManual = async () => {
-    if (manualToken) {
-      void fetch(`/api/browser-devices/${encodeURIComponent(manualToken.deviceId)}`, { method: "DELETE" }).catch(() => {});
-      setManualToken(null);
-    }
-    clearStash();
-    window.close();
-  };
-
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-app p-6">
-      <div className="w-full max-w-[420px] rounded-[22px] border border-line bg-elevated p-6" role="dialog" aria-label={t("browserEmbed.pairTitle")}>
-        <h1 className="text-[16px] font-medium">{t("browserEmbed.pairTitle")}</h1>
+      <div
+        ref={dialogRef}
+        className="w-full max-w-[420px] rounded-[22px] border border-line bg-elevated p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <h1 id={titleId} className="text-[16px] font-medium">{t("browserEmbed.pairTitle")}</h1>
         <p className="mt-2 text-[13px] leading-5 text-muted">{t("browserEmbed.pairBody", { origin: extensionOrigin })}</p>
         {code && <p className="mt-3 font-mono text-[15px]" data-browser-pair-code="">{t("browserEmbed.pairCode", { code })}</p>}
         {done ? (
           <p className="mt-4 text-[13px] text-accent" role="status">{t("browserEmbed.pairDone")}</p>
+        ) : closedHint ? (
+          <p className="mt-4 text-[13px] text-muted" role="status">{t("browserEmbed.pairCancel")}</p>
         ) : manualToken ? (
           <div className="mt-4 space-y-3">
-            <p className="text-[12.5px] leading-5 text-muted">
+            <label htmlFor={manualTokenId} className="block text-[12.5px] leading-5 text-muted">
               Copy this one-time token and paste it in the Threebot Browser side panel to finish pairing on this domain:
-            </p>
+            </label>
             <textarea
+              id={manualTokenId}
               readOnly
               rows={3}
               value={manualToken.token}
@@ -150,7 +196,7 @@ export function BrowserPairDialog() {
             {failed && <p className="mt-3 text-[13px] text-danger" role="alert">{t("browserEmbed.pairFailed")}</p>}
             <div className="mt-5 flex gap-2">
               <Pill variant="soft" disabled={busy} onClick={() => void allow()}>{busy ? "…" : t("browserEmbed.pairAllow")}</Pill>
-              <Pill disabled={busy} onClick={() => { clearStash(); window.close(); }}>{t("browserEmbed.pairCancel")}</Pill>
+              <Pill disabled={busy} onClick={() => void cancelManual()}>{t("browserEmbed.pairCancel")}</Pill>
             </div>
           </>
         )}

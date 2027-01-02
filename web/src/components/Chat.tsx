@@ -1007,7 +1007,7 @@ const EntryView = memo(function EntryView({ entry, prevKind, bot, threadId, onOp
           {entry.sharedTab && (
             <span
               data-shared-tab-chip={entry.sharedTab.host}
-              aria-label={`Pestaña compartida: ${entry.sharedTab.host}`}
+              aria-label={t("browserEmbed.chipLabel", { host: entry.sharedTab.host })}
               title={entry.sharedTab.host}
               className="mb-1 inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-0.5 text-[11.5px] leading-4 text-muted"
             >

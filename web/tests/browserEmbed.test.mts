@@ -324,3 +324,13 @@ test("initBrowserEmbed still activates if router strips ?embed=sidepanel while /
     globals.fetch = savedFetch;
   }
 });
+
+test("ARGUS-02: shareReference and stripShareReference accept base64url leaseId from browser-bridge", () => {
+  const leaseId = "AbCdEf0123456789_-XyZw";
+  const ref = shareReference(leaseId, "https://example.com");
+  assert.ok(ref.includes(`task=${leaseId}`));
+  assert.deepEqual(stripShareReference(`Check this${ref}`), {
+    text: "Check this",
+    sharedTab: { taskId: leaseId, origin: "https://example.com", host: "example.com" },
+  });
+});
