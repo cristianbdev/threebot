@@ -13,6 +13,7 @@ import { canonicalHostPath, hostPathKey } from "./workspaceLinks";
 import { readImage, readImageStrips, type ReadImage } from "./readImages";
 import type { WorkflowView } from "./t3Extensions";
 import type { MessageKey } from "../../../shared/i18n/types.mts";
+import { isIdleCompaction } from "../../../shared/idle-compaction.mts";
 
 export { stableEntries };
 export type { ToolCallSummary };
@@ -70,6 +71,8 @@ type Ctx = {
   voiceCalls?: { at: string; seconds: number }[];
   /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
+  /** A message waits behind the newest turn, so why that turn failed is worth showing, whatever it was. */
+  messageWaits?: boolean;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
   routineReports?: { id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }[];
   /** A local thread's title, for reports from threads that aren't Bots. */
@@ -175,6 +178,8 @@ function commandKey(item: TurnItem): string | null {
 
 export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const sorted = [...items].sort((a, b) => a.ordinal - b.ordinal || (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  // Compacting an idle conversation may fail: nobody asked for it, and the conversation goes on as it was.
+  const idleCompactions = new Set(ctx.messageWaits ? [] : sorted.flatMap((i) => i.type === "user_message" && i.runId && isIdleCompaction(i) ? [i.runId] : []));
   // null marks an ambiguous key (two command items for one call): such approvals keep their own text.
   const commandInputs = new Map<string, { input: string; title: string | null } | null>();
   for (const item of items) {
@@ -271,8 +276,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "user_message": {
         turnPages.clear();
         if (answeredMessages.has(i.messageId)) break;
-        // T3 Code's own `/compact` before the prompt cache expires: its compaction item marks it.
-        if (typeof i.idleCompaction === "string") break;
+        // A `/compact` sent to an idle conversation: its compaction item marks it.
+        if (isIdleCompaction(i)) break;
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
         const switched = ctx.modelSwitches?.get(i.messageId);
@@ -382,6 +387,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "compaction": {
+        if (i.status === "failed" && idleCompactions.has(i.runId!)) break;
         const line = compactionLine(i);
         out.push({ kind: "timeline", id: i.id, at: i.startedAt ?? i.updatedAt, icon: "compaction", ...line });
         break;
@@ -427,7 +433,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         out.push({ kind: "plan", id: i.id, item: i });
         break;
       case "error":
-        if (i.failure?.message) out.push({ kind: "error", id: i.id, message: i.failure.message, ...errorExtras(i) });
+        if (i.failure?.message && !idleCompactions.has(i.runId!)) out.push({ kind: "error", id: i.id, message: i.failure.message, ...errorExtras(i) });
         break;
       case "run_interrupt_result":
         out.push({ kind: "event", id: i.id, icon: "stop", text: "Stopped" });

@@ -396,6 +396,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     sideChatInteracted.current = null;
   }
   const runs = useMemo(() => Object.values(data?.runs ?? {}), [data?.runs]);
+  const messageWaits = runs.some((run) => run.status === "queued");
   const switches = useMemo(() => modelSwitches(runs, (selection) => {
     const provider = providers.find((p) => p.instanceId === selection.instanceId);
     const model = provider?.models.find((m) => m.slug === selection.model);
@@ -443,7 +444,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           ? pendingSlots.current.ids
           : false;
     const built = buildEntries(items, {
-      bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle, localEnvironmentId,
+      bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, messageWaits, routineReports, threadTitle, localEnvironmentId,
       ...(threadId ? threadTarget(threadId) : {}),
       toolCallSummary,
       readImages,
@@ -458,7 +459,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const next = previous.calendar === calendar ? stableEntries(previous.entries, built) : built;
     previousEntries.current = { calendar, entries: next };
     return { entries: next, builtEntries: next, waitingForToolActivity: false };
-  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, calendar, threadId, activeThreadKey, showToolActivity, readImages, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
+  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, tasks, data?.requests, vaultSites, voiceCalls, switches, messageWaits, routineReports, calendar, threadId, activeThreadKey, showToolActivity, readImages, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
   const transcriptLoaded = data?.loaded === true && !waitingForToolActivity;
   useLayoutEffect(() => {
     if (entries.length > 0) {

@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { automatedMessage } from "./automatedMessage";
+import { isIdleCompaction } from "../../../shared/idle-compaction.mts";
 import { createStreamHub } from "./streamHub";
 import { environmentT3, threadClient, threadKey, threadTarget, uuid, type StreamHandle } from "./t3";
 
@@ -603,6 +604,8 @@ export function activeFooterTodoPlan(
       scheduledTaskId?: string;
       senderThreadId?: string;
       idleCompaction?: unknown;
+      creationSource?: unknown;
+      text?: unknown;
     }
   >,
   threadRuns?: Record<string, { id: string; status: string; ordinal: number }>,
@@ -625,7 +628,7 @@ export function activeFooterTodoPlan(
           !item.scheduledTaskId &&
           !item.senderThreadId &&
           item.createdBy !== "agent" &&
-          typeof item.idleCompaction !== "string",
+          !isIdleCompaction(item),
       )
       .sort((a, b) => b.ordinal - a.ordinal)[0];
     if (latestUser) {

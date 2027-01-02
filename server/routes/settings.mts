@@ -5,6 +5,7 @@ import path from "node:path";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type BetaSettings, type SavedSettings } from "../beta.mts";
 import { EXTERNAL_MEMORY_DEFAULTS, externalMemorySettings, type ExternalMemorySettings } from "../../shared/external-memory.mts";
 import { DEFAULT_IOS_STATUS_BAR_STYLE, isIosStatusBarStyle, normalizeIosStatusBarStyle, type IosStatusBarStyle } from "../../shared/ios-status-bar.mts";
+import { isIdleCompactionMode, type IdleCompactionMode } from "../../shared/idle-compaction.mts";
 import { normalizeBotBudget, type BotBudgetConfig, type BotSpendBudget } from "../bot-budget.mts";
 import type { CodingWork } from "../bot-template.mts";
 import { accountsFromBuckets, usageDays } from "../bot-usage.mts";
@@ -61,6 +62,8 @@ export type GatewaySettings = {
   showToolActivity: boolean;
   /** Settings → Usage: limits above main chats and on mobile Home. */
   showChatLimits: boolean;
+  /** Settings → Models: sum up a Bot's long chat once it has been idle for a while (idle-compaction.mts). */
+  compactIdleChats: IdleCompactionMode;
   /** Settings → Appearance: `apple-mobile-web-app-status-bar-style` served to iPhone Home Screen apps. */
   iosStatusBarStyle: IosStatusBarStyle;
   /** Opt-in external memory retain; `provider: "none"` is off, which is the default. */
@@ -165,6 +168,7 @@ export function createSettingsStore({
     budgets: null,
     showToolActivity: false,
     showChatLimits: false,
+    compactIdleChats: "claude",
     iosStatusBarStyle: DEFAULT_IOS_STATUS_BAR_STYLE,
     externalMemory: { ...EXTERNAL_MEMORY_DEFAULTS },
   };
@@ -206,6 +210,7 @@ export function createSettingsStore({
       themePreferences: normalizeThemePreferences(raw.themePreferences),
       updateChannel: channel,
       showChatLimits: raw.showChatLimits === true,
+      compactIdleChats: isIdleCompactionMode(raw.compactIdleChats) ? raw.compactIdleChats : DEFAULT_SETTINGS.compactIdleChats,
       budgets: raw.budgets && typeof raw.budgets === "object" && !Array.isArray(raw.budgets)
         ? (raw.budgets as BotBudgetConfig)
         : null,
@@ -541,6 +546,7 @@ export function createSettingsRoutes({
       if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean") return send(res, 400, { error: "starReminderDismissed must be true or false" });
       if ("showToolActivity" in patch && typeof patch.showToolActivity !== "boolean") return send(res, 400, { error: "showToolActivity must be true or false" });
       if ("showChatLimits" in patch && typeof patch.showChatLimits !== "boolean") return send(res, 400, { error: "showChatLimits must be true or false" });
+      if ("compactIdleChats" in patch && !isIdleCompactionMode(patch.compactIdleChats)) return send(res, 400, { error: "compactIdleChats must be off, claude or all" });
       if ("iosStatusBarStyle" in patch && !isIosStatusBarStyle(patch.iosStatusBarStyle)) return send(res, 400, { error: "iosStatusBarStyle must be default, black, or black-translucent" });
       if ("githubFeedback" in patch && !isGithubFeedbackMode(patch.githubFeedback)) return send(res, 400, { error: "githubFeedback must be ask, background, or off" });
       if ("rules" in patch) await approvalRules.policyStore.pauseApprovalRules(current.rules.alwaysAsk, next.rules.alwaysAsk);

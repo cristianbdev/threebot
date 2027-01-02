@@ -210,6 +210,41 @@ test("a Bot turn that hits its usage limit continues on the backup model, once",
   } finally { await h.cleanup(); }
 });
 
+test("compacting an idle conversation never moves the Bot to another model", async () => {
+  const h = await harness();
+  try {
+    const failed = (creationSource: string): Projection => ({ thread: { modelSelection: CODEX, archivedAt: null }, runs: [failedRun(creationSource, 1, "m1")], turnItems: [errorItem(creationSource, { class: "usage_limit", message: "limit" })], messages: [{ id: "m1", text: "/compact", creationSource }], runtimeRequests: [] });
+    await h.fail("main", failed("server"));
+    assert.deepEqual([h.t3.dispatched.length, h.events.length], [0, 0]);
+    await h.fail("main", failed("web"));
+    assert.equal(h.t3.dispatched.length, 1, "one a person asked for still continues");
+  } finally { await h.cleanup(); }
+});
+
+test("a message waiting behind a failed idle compaction still gets its answer", async () => {
+  for (const [failure, backup] of [[{ class: "provider_error", message: "exited with code 1" }, CLAUDE], [{ class: "usage_limit", message: "limit" }, CLAUDE], [{ class: "usage_limit", message: "limit" }, null]] as const) {
+    const h = await harness({ backup });
+    try {
+      const projection: Projection = {
+        thread: { modelSelection: CODEX, archivedAt: null }, turnItems: [errorItem("r1", failure)], runtimeRequests: [],
+        runs: [failedRun("r1", 1, "m1"), { ...failedRun("r2", 2, "m2"), status: "queued" }],
+        messages: [{ id: "m1", text: "/compact", creationSource: "server" }, { id: "m2", text: "Is the table booked?" }],
+      };
+      await h.fail("main", projection);
+      const sent = h.t3.dispatched.map(({ type, threadId, runId, text, modelSelection }) => ({ type, threadId, runId, text, modelSelection }));
+      const resume = { type: "queue.resume", threadId: "main", runId: undefined, text: undefined, modelSelection: undefined };
+      if (failure.class !== "usage_limit" || !backup) { assert.deepEqual([sent, h.events.length], [[resume], 0]); continue; }
+      assert.deepEqual(sent, [{ type: "queued-run.edit", threadId: "main", runId: "r2", text: "Is the table booked?", modelSelection: CLAUDE }, resume]);
+      assert.deepEqual([h.events[0]!.outcome, h.events[0]!.to, h.events[0]!.bot], ["retried", CLAUDE, "alpha"]);
+      // The backup runs out too: one hop, as for any other turn.
+      projection.runs[1] = failedRun("r2", 2, "m2", CLAUDE);
+      projection.turnItems.push(errorItem("r2", failure));
+      await h.fail("main", projection);
+      assert.deepEqual([h.t3.dispatched.length, h.events.at(-1)!.skip], [2, "cap"]);
+    } finally { await h.cleanup(); }
+  }
+});
+
 test("a retry that completes is recorded as succeeded", async () => {
   const h = await harness();
   try {

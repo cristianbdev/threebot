@@ -15,10 +15,10 @@ for (const key of ['window','document','navigator','HTMLElement','Element','Node
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.HTMLElement.prototype.getClientRects = () => [{ width: 32, height: 32 }] as unknown as DOMRectList;
 const src = fileURLToPath(new URL('../src/', import.meta.url));
-const bundle = await buildOnce({ configFile:false, logLevel:'silent', define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'inbox', resolveId:id=>id.endsWith('virtual:inbox')?'\0inbox':undefined,load:id=>id==='\0inbox'?`export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client'; export { Sidebar } from ${JSON.stringify(src+'components/Sidebar.tsx')}; export { SearchDialog } from ${JSON.stringify(src+'components/SearchDialog.tsx')}; export * from ${JSON.stringify(src+'store.ts')}; export { t3 } from ${JSON.stringify(src+'lib/t3.ts')}; export { api } from ${JSON.stringify(src+'lib/api.ts')};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:inbox',write:false, rollupOptions: { output: { codeSplitting: false } } }});
+const bundle = await buildOnce({ configFile:false, logLevel:'silent', define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'inbox', resolveId:id=>id.endsWith('virtual:inbox')?'\0inbox':undefined,load:id=>id==='\0inbox'?`export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client'; export { Sidebar } from ${JSON.stringify(src+'components/Sidebar.tsx')}; export { SearchDialog } from ${JSON.stringify(src+'components/SearchDialog.tsx')}; export * from ${JSON.stringify(src+'store.ts')}; export { t3 } from ${JSON.stringify(src+'lib/t3.ts')}; export { api } from ${JSON.stringify(src+'lib/api.ts')}; export { threadDot } from ${JSON.stringify(src+'lib/notificationDots.ts')}; export { workState } from ${JSON.stringify(src+'lib/workOverview.ts')};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:inbox',write:false, rollupOptions: { output: { codeSplitting: false } } }});
 const entry=entryChunk(bundle);
 const directory=await mkdtemp(path.join(tmpdir(),'bot-inbox-test-')); await writeFile(path.join(directory,'entry.mjs'),entry.code);
-const {createElement:h,act,createRoot,Sidebar,SearchDialog,useApp,t3,api,setThreadDone,snoozeThread,archiveThread,botStatus,resolvedSnoozes,completionNotification,loadThreadMeta,navigateSearchHit,loadArchivedThreads}=await import(pathToFileURL(path.join(directory, 'entry.mjs')).href);
+const {createElement:h,act,createRoot,Sidebar,SearchDialog,useApp,t3,api,setThreadDone,snoozeThread,archiveThread,botStatus,resolvedSnoozes,completionNotification,loadThreadMeta,navigateSearchHit,loadArchivedThreads,mainThread,quietRoutinePass,threadDot,workState}=await import(pathToFileURL(path.join(directory, 'entry.mjs')).href);
 const bot={slug:'sample',name:'Sample',projectId:'project',mainThreadId:'main',shape:'blob',color:'blue',createdAt:'2026-01-01',workspaceRoot:'/fixture',notifications:true};
 const original={id:'main',projectId:'project',title:'Conversation',status:'completed',activityRunStatus:null,pendingRuntimeRequest:null,settledOverride:null,settledAt:null,archivedAt:null,snoozedUntil:null,lastVisitedAt:'2026-01-01',latestRunCompletedAt:'2026-01-01',latestRunStartedAt:'2026-01-01',latestRunId:'run',lineage:{parentThreadId:null,rootThreadId:'main'},updatedAt:'2026-01-01'};
 let root,host,thread,commands;
@@ -318,6 +318,33 @@ test('a routine ending in (pass) raises no in-app notification',async()=>{
   assert.deepEqual(notifications,[],'a quiet pass must not raise a notice');
   assert.equal(useApp.getState().quietRuns.main,'run','the run is recorded as quiet for the unread dot');
  }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;}
+});
+
+test('compacting an idle conversation raises no notice and leaves a reply before it unread',async()=>{
+ const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
+ globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;
+ const compacted=(lastVisitedAt)=>({...thread,status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunId:'run-compact',latestRunStartedAt:'2026-01-02T00:30:00Z',latestRunCompletedAt:'2026-01-02T00:30:40.000Z',updatedAt:'2026-01-02T00:30:40Z',lastVisitedAt});
+ const preview={role:'assistant',kind:'text',text:'Booked for 8.',at:'2026-01-02T00:00:30Z',compactedRunId:'run-compact'};
+ useApp.setState({tasks:[],threads:{main:compacted(null)},selected:null,previews:{},quietRuns:{}});
+ api.threadPreviews=async()=>({main:preview});
+ try{
+  await completionNotification(compacted(null));
+  assert.deepEqual(notifications,[]);
+  const status=(lastVisitedAt)=>{useApp.setState({threads:{main:compacted(lastVisitedAt)},previews:{main:preview}});return botStatus(bot);};
+  assert.equal(status(null),'unread','the reply nobody has read yet');
+  assert.equal(status('2026-01-02T00:00:20Z'),'unread');
+  assert.equal(status('2026-01-02T00:05:00Z'),'idle','read before it was compacted');
+  assert.equal(status('2026-01-02T00:30:39.999Z'),'unread','marked as unread afterwards');
+  // A compaction that failed changed nothing, so nothing says it failed: no status, no dot, no Work row.
+  const failed=(lastVisitedAt)=>{useApp.setState({threads:{main:{...compacted(lastVisitedAt),status:'failed',activityRunStatus:null,lastErrorClass:'usage_limit',lastError:'Usage limit reached'}},previews:{main:preview}});return [botStatus(bot),threadDot(mainThread(bot),{quiet:quietRoutinePass(mainThread(bot))})?.state,workState(mainThread(bot),undefined,Date.parse('2026-01-02T00:31:00Z')).status];};
+  assert.deepEqual(failed('2026-01-02T00:05:00Z'),['idle',undefined,'Completed']);
+  assert.deepEqual(failed(null),['unread','unread','Completed']);
+  // A card from before it waits on the user, and was announced when it appeared.
+  useApp.setState({threads:{main:compacted(null)}});
+  api.threadPreviews=async()=>({main:{...preview,pendingCard:{id:'card',type:'link_request'}}});
+  await completionNotification(compacted(null));
+  assert.deepEqual(notifications,[]);
+ }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;useApp.setState({previews:{}});}
 });
 
 test('a routine status line ending in the word still raises a notice',async()=>{
