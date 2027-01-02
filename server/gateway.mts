@@ -125,6 +125,7 @@ import { startLogRotation } from "./log-rotate.mts";
 import { handleMcpHttp, parseMcpAllowedIps } from "./vault-mcp.mts";
 import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
 import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
+import { isDeviceAllowedPath } from "./browser-devices.mts";
 import { createBrowserTools } from "./browser-mcp.mts";
 import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
 
@@ -1191,10 +1192,16 @@ const server = http.createServer(async (req, res) => {
       if (!(await executorLabOn())) return send(res, 404, { error: "Executor is a Labs feature. Turn it on in Settings → Labs." });
       if (await executorProxyRoutes.handle(req, res, url)) return;
     }
+    let deviceIdForRequest: string | undefined;
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
-      if (!(await auth.authed(req))) return send(res, 401, { error: "login required" });
+      const authResult = await auth.authenticateRequest(req);
+      if (authResult.kind === "none") return send(res, 401, { error: "login required" });
+      if (authResult.kind === "device") {
+        if (!isDeviceAllowedPath(req.method ?? "GET", p)) return send(res, 401, { error: "login required" });
+        deviceIdForRequest = authResult.deviceId;
+      }
     }
-    if (p === "/api/events" && req.method === "GET") { events.handle(req, res, (await auth.deviceIdFromRequest(req)) ?? undefined); return; }
+    if (p === "/api/events" && req.method === "GET") { events.handle(req, res, deviceIdForRequest); return; }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
       return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
@@ -1216,9 +1223,11 @@ async function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Bu
   socket.on("error", () => socket.destroy());
   auth.upgraded.add(socket as Socket);
   socket.once("close", () => auth.upgraded.delete(socket as Socket));
-  // Tag device-authenticated upgrades so revoking that browser (or turning Labs off) drops only its sockets.
-  const deviceId = await auth.deviceIdFromRequest(req);
-  if (deviceId) (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId = deviceId;
+  // Authenticate once atomically and tag device-authenticated upgrades before any async handoff,
+  // so revoking that browser (or turning Labs off) closes the socket even mid-upgrade.
+  const upgradeAuth = await auth.authenticateRequest(req);
+  if (upgradeAuth.kind === "device") (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId = upgradeAuth.deviceId;
+  if (socket.destroyed) return;
   if (auth.publicPortClosed(req) || (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port))) {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     return socket.destroy();

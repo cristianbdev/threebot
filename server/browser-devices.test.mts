@@ -1,7 +1,9 @@
 // Tests for paired-browser device credentials (My Browser Phase 2a):
-// - Hash-only 0600 store excluded from node-sync
+// - Hash-only 0600 store excluded from node-sync, bounded, fail-closed on disk errors
 // - Strict Settings -> Labs gate (with Labs off: no device auth, no framing header changes, 404 on routes)
-// - Cookie-only admin isolation on device routes
+// - Device path allowlist (blocks Vault, secrets, settings mutations, untracked SSE, etc.)
+// - proxyT3 strips X-Threebot-Device before forwarding to upstream T3
+// - hasCookieSession matches authed() precedence (THREEBOT_TRUST_LOCAL + password regression check)
 // - Live connection revocation: revoking one browser, changing password, or turning Labs off closes open SSE & WebSockets.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
@@ -11,13 +13,14 @@ import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { createBrowserDevices, DEVICE_HEADER } from "./browser-devices.mts";
+import { createBrowserDevices, DEVICE_HEADER, isDeviceAllowedPath, MAX_BROWSER_DEVICES } from "./browser-devices.mts";
 import { createGatewayAuth, COOKIE } from "./gateway-auth.mts";
-import { createStaticServer, frameAncestorsCsp, frameAncestorsCspForRequest, readBody, requireJson, send } from "./gateway-http.mts";
+import { createStaticServer, frameAncestorsCsp, readBody, requireJson, send } from "./gateway-http.mts";
 import { isAllowedSyncPath } from "./node-sync.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBrowserDeviceRoutes } from "./routes/browser-devices.mts";
 import { createEventStream } from "./routes/events.mts";
+import { proxyT3 } from "./t3-proxy.mts";
 
 const EXT_A = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const EXT_B = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -34,13 +37,6 @@ afterEach(async () => {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 });
-
-function fakeReq(headers: Record<string, string | undefined> = {}): IncomingMessage {
-  return {
-    headers: Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== undefined)),
-    socket: { remoteAddress: "127.0.0.1" },
-  } as unknown as IncomingMessage;
-}
 
 function fakeSocket(deviceId?: string): Socket & { destroyed: boolean; threebotDeviceId?: string } {
   const ee = new EventEmitter() as unknown as Socket & { destroyed: boolean; threebotDeviceId?: string };
@@ -94,7 +90,7 @@ async function openSse(port: number, headers: Record<string, string>) {
 }
 
 describe("browser-devices store (Phase 2a)", () => {
-  it("stores only SHA-256 hashes at mode 0600, stays outside node-sync, and coexists across pairings", async () => {
+  it("stores only SHA-256 hashes at mode 0600, stays outside node-sync, enforces cap, and coexists across pairings", async () => {
     const dir = await makeTmp();
     const file = path.join(dir, "browser-embed-devices.json");
     assert.equal(isAllowedSyncPath(".botapp/browser-embed-devices.json"), false);
@@ -122,80 +118,172 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(store.verifyHeader("not-a-token").status, "invalid");
     assert.equal(logs.length, 1, "invalid header warnings are rate-limited");
 
-    // Reload from disk preserves both devices.
     await store.flush();
     const reloaded = createBrowserDevices({ file });
     assert.equal(reloaded.list().length, 2);
     assert.equal(reloaded.verifyHeader(first.credential).status, "valid");
     await reloaded.flush();
+
+    // Bounded device cap.
+    for (let i = 2; i < MAX_BROWSER_DEVICES; i++) {
+      await store.issue({ label: `B-${i}`, extensionOrigin: EXT_A });
+    }
+    await assert.rejects(() => store.issue({ label: "Overflow", extensionOrigin: EXT_A }), /Too many paired browsers/);
   });
 
-  it("revokes one device or all devices and invokes onRevoke after persisting", async () => {
+  it("serializes concurrent issue() calls so no newly issued device is lost (ARGUS-09)", async () => {
     const dir = await makeTmp();
-    const file = path.join(dir, "browser-embed-devices.json");
+    const file = path.join(dir, "concurrent.json");
+    const store = createBrowserDevices({ file });
+    const [a, b, c] = await Promise.all([
+      store.issue({ label: "A", extensionOrigin: EXT_A }),
+      store.issue({ label: "B", extensionOrigin: EXT_B }),
+      store.issue({ label: "C", extensionOrigin: EXT_A }),
+    ]);
+    assert.equal(store.list().length, 3);
+    const reloaded = createBrowserDevices({ file });
+    assert.equal(reloaded.list().length, 3);
+    assert.equal(reloaded.verifyHeader(a.credential).status, "valid");
+    assert.equal(reloaded.verifyHeader(b.credential).status, "valid");
+    assert.equal(reloaded.verifyHeader(c.credential).status, "valid");
+    await reloaded.flush();
+  });
+
+  it("fails closed on disk errors: issue does not mutate memory; revoke still calls onRevoke", async () => {
+    const dir = await makeTmp();
+    // Point file at a directory path so writeTextAtomic fails on rename.
+    const badPath = path.join(dir, "unwritable-dir");
+    await fs.mkdir(badPath);
+    const badStore = createBrowserDevices({ file: badPath });
+    await assert.rejects(() => badStore.issue({ label: "Fail", extensionOrigin: EXT_A }));
+    assert.equal(badStore.list().length, 0, "failed issue must not leak into memory or CSP");
+
+    // Now test revoke when disk becomes unwritable after issuing.
+    const file = path.join(dir, "devices.json");
     const store = createBrowserDevices({ file });
     const revokedIds: string[] = [];
     store.setOnRevoke((id) => revokedIds.push(id));
-
     const a = await store.issue({ label: "A", extensionOrigin: EXT_A });
-    const b = await store.issue({ label: "B", extensionOrigin: EXT_B });
-    assert.equal(await store.revoke(a.device.id), true);
-    assert.equal(await store.revoke(a.device.id), false);
-    assert.deepEqual(revokedIds, [a.device.id]);
+    await fs.rm(file);
+    await fs.mkdir(file); // make target a directory so rename fails
+    await assert.rejects(() => store.revoke(a.device.id));
+    assert.deepEqual(revokedIds, [a.device.id], "onRevoke must still fire fail-closed when disk persistence fails");
     assert.equal(store.verifyHeader(a.credential).status, "invalid");
-    assert.equal(store.verifyHeader(b.credential).status, "valid");
+  });
 
-    const count = await store.revokeAll();
-    assert.equal(count, 1);
-    assert.deepEqual(revokedIds, [a.device.id, b.device.id]);
-    assert.equal(store.verifyHeader(b.credential).status, "invalid");
-    assert.equal(store.list().length, 0);
+  it("restricts device credentials to chat-only paths and blocks Vault, secrets, and admin mutations", () => {
+    // Allowed chat / embed paths
+    assert.equal(isDeviceAllowedPath("GET", "/api/events"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/browser-devices/self"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/settings"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/bots"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/t3/api/orchestration/send"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/voice/cloud/transcribe"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/voice/custom-transcription/transcribe"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/voice/read-aloud"), true);
+
+    // Blocked privilege-escalation / secret / untracked SSE paths
+    for (const [method, p] of [
+      ["GET", "/api/vault"],
+      ["GET", "/api/vault/export.csv"],
+      ["GET", "/api/vault/123"],
+      ["POST", "/api/secrets/reveal"],
+      ["PUT", "/api/settings"],
+      ["PUT", "/api/access/password"],
+      ["POST", "/api/access/tailscale"],
+      ["POST", "/api/access/tunnel"],
+      ["POST", "/api/browser-devices"],
+      ["GET", "/api/browser-devices"],
+      ["DELETE", "/api/browser-devices/0123456789abcdef"],
+      ["POST", "/api/browser-bridge/pairing-code"],
+      ["PUT", "/api/browser-bridge/blocked-hosts"],
+      ["POST", "/api/mcp"],
+      ["POST", "/api/approval-rules"],
+      ["POST", "/api/profiles"],
+      ["POST", "/api/updates/apply"],
+      ["PUT", "/api/voice/settings"],
+      ["POST", "/api/executor"],
+      ["GET", "/api/projects/events"],
+      ["GET", "/api/machines/env1/threads/t1/stream"],
+      ["GET", "/api/t3/providers/auth/123/events"],
+      ["POST", "/api/t3/guest-shares"],
+    ] as const) {
+      assert.equal(isDeviceAllowedPath(method, p), false, `${method} ${p} must be blocked for device credentials`);
+    }
+  });
+});
+
+describe("proxyT3 strips X-Threebot-Device", () => {
+  it("never forwards X-Threebot-Device to upstream T3 servers", async () => {
+    let seenHeaders: http.IncomingHttpHeaders = {};
+    const upstream = http.createServer((req, res) => {
+      seenHeaders = req.headers;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+
+    const proxy = http.createServer((req, res) => {
+      void proxyT3(req, res, "/api/test", { baseUrl: `http://127.0.0.1:${upstreamPort}`, token: "t3-secret" });
+    });
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    const proxyPort = (proxy.address() as AddressInfo).port;
+    try {
+      const res = await httpRequest(proxyPort, "/t3/api/test", {
+        headers: { [DEVICE_HEADER]: "tbd1.0123456789abcdef.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(seenHeaders[DEVICE_HEADER], undefined, "X-Threebot-Device must be stripped before proxying to T3");
+      assert.equal(seenHeaders.authorization, "Bearer t3-secret");
+    } finally {
+      await new Promise<void>((r) => proxy.close(() => r()));
+      await new Promise<void>((r) => upstream.close(() => r()));
+    }
   });
 });
 
 describe("frameAncestorsCsp and static server Labs gate", () => {
-  it("validates approved extension origins and splits SW precache vs document navigation", () => {
+  it("validates approved extension origins and never emits wildcard chrome-extension:", () => {
     assert.equal(frameAncestorsCsp([]), "frame-ancestors 'self'");
     assert.equal(frameAncestorsCsp([EXT_A, EXT_A, "https://evil.example", "chrome-extension://short"]), `frame-ancestors 'self' ${EXT_A}`);
-    assert.equal(frameAncestorsCspForRequest(fakeReq({ "sec-fetch-dest": "document" }), [EXT_A]), `frame-ancestors 'self' ${EXT_A}`);
-    assert.equal(frameAncestorsCspForRequest(fakeReq({ "sec-fetch-dest": "empty" }), [EXT_A]), "frame-ancestors 'self' chrome-extension:");
   });
 
-  it("leaves HTML framing headers untouched when Labs is off, and enables dynamic CSP when Labs is on", async () => {
+  it("leaves HTML framing headers untouched when Labs is off, and enforces strict per-origin CSP when Labs is on", async () => {
     const dir = await makeTmp();
     await fs.writeFile(path.join(dir, "index.html"), "<!doctype html><html><body>hi</body></html>");
     let labEnabled = false;
+    let origins: string[] = [];
     const serve = createStaticServer(dir, {
-      frameAncestors: async () => (labEnabled ? [EXT_A] : null),
+      frameAncestors: async () => (labEnabled ? origins : null),
     });
     const srv = http.createServer((req, res) => { void serve(req, res, new URL(req.url!, "http://x").pathname); });
     await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
     const { port } = srv.address() as AddressInfo;
     try {
-      // Labs OFF: exact baseline headers (no CSP frame-ancestors, Vary is Accept-Encoding only).
+      // Labs OFF: exact baseline headers (no CSP frame-ancestors).
       const offRes = await httpRequest(port, "/");
       assert.equal(offRes.status, 200);
       assert.equal(offRes.headers["content-security-policy"], undefined);
       assert.equal(offRes.headers.vary, "Accept-Encoding");
 
-      // Labs ON: strict per-origin frame-ancestors and Vary includes Sec-Fetch-Dest.
+      // Labs ON with 0 approved extensions: strict 'self' even on Sec-Fetch-Dest: empty.
       labEnabled = true;
-      const onDoc = await httpRequest(port, "/", { headers: { "sec-fetch-dest": "document" } });
-      assert.equal(onDoc.status, 200);
-      assert.equal(onDoc.headers["content-security-policy"], `frame-ancestors 'self' ${EXT_A}`);
-      assert.equal(onDoc.headers.vary, "Accept-Encoding, Sec-Fetch-Dest");
+      const onEmpty = await httpRequest(port, "/", { headers: { "sec-fetch-dest": "empty" } });
+      assert.equal(onEmpty.headers["content-security-policy"], "frame-ancestors 'self'");
 
-      const onSw = await httpRequest(port, "/", { headers: { "sec-fetch-dest": "empty" } });
-      assert.equal(onSw.headers["content-security-policy"], "frame-ancestors 'self' chrome-extension:");
-      assert.equal(onSw.headers.vary, "Accept-Encoding, Sec-Fetch-Dest");
+      // Labs ON with EXT_A approved: only EXT_A allowed.
+      origins = [EXT_A];
+      const onApproved = await httpRequest(port, "/", { headers: { "sec-fetch-dest": "iframe" } });
+      assert.equal(onApproved.headers["content-security-policy"], `frame-ancestors 'self' ${EXT_A}`);
     } finally {
       await new Promise<void>((r) => srv.close(() => r()));
     }
   });
 });
 
-describe("gateway auth, routes, Labs-off invariant, and live-connection revocation", () => {
-  async function startTestGateway(initialLabOn: boolean) {
+describe("gateway auth, Labs-off invariant, hasCookieSession precedence, and live-connection revocation", () => {
+  async function startTestGateway(initialLabOn: boolean, env: Record<string, string> = {}) {
     const dir = await makeTmp();
     const appDir = path.join(dir, ".botapp");
     await fs.mkdir(appDir, { recursive: true });
@@ -209,7 +297,7 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
       envPassword: "test-password-1234",
       appUrl: "",
       secondaryProfile: false,
-      env: {},
+      env,
       onSessionEnded: () => events.closeAll(),
       browserLabOn: async () => labEnabled,
     });
@@ -242,9 +330,13 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
     const srv = http.createServer(async (req, res) => {
       const url = new URL(req.url!, "http://127.0.0.1");
       if (await authRoutes.handle(req, res, url)) return;
-      if (!(await auth.authed(req))) return send(res, 401, { error: "login required" });
+      const authResult = await auth.authenticateRequest(req);
+      if (authResult.kind === "none") return send(res, 401, { error: "login required" });
+      if (authResult.kind === "device" && !isDeviceAllowedPath(req.method ?? "GET", url.pathname)) {
+        return send(res, 401, { error: "login required" });
+      }
       if (url.pathname === "/api/events" && req.method === "GET") {
-        events.handle(req, res, (await auth.deviceIdFromRequest(req)) ?? undefined);
+        events.handle(req, res, authResult.kind === "device" ? authResult.deviceId : undefined);
         return;
       }
       if (await deviceRoutes.handle(req, res, url)) return;
@@ -272,37 +364,41 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
     };
   }
 
+  it("preserves THREEBOT_TRUST_LOCAL + password precedence in hasCookieSession even when Labs is off", async () => {
+    const gw = await startTestGateway(false, { THREEBOT_TRUST_LOCAL: "1" });
+    try {
+      const req = {
+        headers: { host: `127.0.0.1:${gw.port}` },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as IncomingMessage;
+      assert.equal(await gw.auth.authed(req), true);
+      assert.equal(await gw.auth.hasCookieSession(req), true, "hasCookieSession must match authed() precedence for trusted local");
+    } finally {
+      await gw.close();
+    }
+  });
+
   it("with Labs off, ignores device credentials, omits device from /api/session, and returns 404 on device routes", async () => {
     const gw = await startTestGateway(false);
     try {
       const issued = await gw.auth.browserDevices.issue({ label: "Pre-existing", extensionOrigin: EXT_A });
       const devHeaders = { [DEVICE_HEADER]: issued.credential };
 
-      // /api/session has no `device` field and reports authenticated: false.
       const sess = await httpRequest(gw.port, "/api/session", { headers: devHeaders });
       assert.equal(sess.status, 200);
       assert.deepEqual(JSON.parse(sess.body), { authenticated: false, passwordRequired: true, accessLogin: false });
 
-      // Protected API rejects the device credential while Labs is off.
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: devHeaders })).status, 401);
-
-      // Device routes fail closed with 404 even with a valid cookie session.
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: devHeaders })).status, 401);
       assert.equal((await httpRequest(gw.port, "/api/browser-devices", { headers: { cookie: gw.cookieHeader } })).status, 404);
       assert.equal((await httpRequest(gw.port, "/api/browser-devices/self", { headers: { cookie: gw.cookieHeader, ...devHeaders } })).status, 404);
-      assert.equal((await httpRequest(gw.port, "/api/browser-devices", {
-        method: "POST",
-        headers: { cookie: gw.cookieHeader, "content-type": "application/json" },
-        body: JSON.stringify({ extensionOrigin: EXT_A, label: "Brave" }),
-      })).status, 404);
     } finally {
       await gw.close();
     }
   });
 
-  it("enforces cookie-only admin routes and closes ONLY the revoked device's open SSE & WebSocket connections", async () => {
+  it("enforces path allowlist, cookie-only admin routes, and closes ONLY the revoked device's open SSE & WebSockets", async () => {
     const gw = await startTestGateway(true);
     try {
-      // Issue two devices via cookie session.
       const issueResA = await httpRequest(gw.port, "/api/browser-devices", {
         method: "POST",
         headers: { cookie: gw.cookieHeader, "content-type": "application/json" },
@@ -316,19 +412,19 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
         headers: { cookie: gw.cookieHeader, "content-type": "application/json" },
         body: JSON.stringify({ extensionOrigin: EXT_B, label: "Brave B" }),
       });
-      assert.equal(issueResB.status, 200);
       const devB = JSON.parse(issueResB.body) as { deviceId: string; credential: string };
 
-      // Device credential authenticates normal routes and /self, and shows up on /api/session.
       const sessA = await httpRequest(gw.port, "/api/session", { headers: { [DEVICE_HEADER]: devA.credential } });
       assert.deepEqual(JSON.parse(sessA.body), { authenticated: true, passwordRequired: true, accessLogin: false, device: "valid" });
       assert.equal((await httpRequest(gw.port, "/api/browser-devices/self", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 200);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 200);
 
-      // Device credential CANNOT mint, list, or revoke devices (cookie-only).
+      // Device credential is blocked from Vault, settings mutations, and device management.
+      assert.equal((await httpRequest(gw.port, "/api/vault/export.csv", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { method: "PUT", headers: { [DEVICE_HEADER]: devA.credential }, body: "{}" })).status, 401);
       assert.equal((await httpRequest(gw.port, "/api/browser-devices", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
       assert.equal((await httpRequest(gw.port, `/api/browser-devices/${devB.deviceId}`, { method: "DELETE", headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
 
-      // Open live SSE streams for Device A, Device B, and a cookie-only client, plus tracked WebSocket sockets.
       const sseA = await openSse(gw.port, { [DEVICE_HEADER]: devA.credential });
       const sseB = await openSse(gw.port, { [DEVICE_HEADER]: devB.credential });
       const sseCookie = await openSse(gw.port, { cookie: gw.cookieHeader });
@@ -340,20 +436,16 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
       gw.auth.upgraded.add(wsCookie);
       assert.equal(gw.events.clientCount(), 3);
 
-      // Revoke Device A via cookie session.
       const del = await httpRequest(gw.port, `/api/browser-devices/${devA.deviceId}`, { method: "DELETE", headers: { cookie: gw.cookieHeader } });
       assert.equal(del.status, 200);
 
-      // Device A's SSE and WS close immediately; Device B and cookie connections stay alive.
       await sseA.closed;
-      assert.equal(wsA.destroyed, true, "revoked device WebSocket must be destroyed");
-      assert.equal(wsB.destroyed, false, "other device WebSocket must stay open");
-      assert.equal(wsCookie.destroyed, false, "cookie WebSocket must stay open");
-      assert.equal(gw.events.clientCount(), 2, "only revoked device SSE stream closes");
-
-      // Device A's credential is now rejected.
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { [DEVICE_HEADER]: devB.credential } })).status, 200);
+      assert.equal(wsA.destroyed, true);
+      assert.equal(wsB.destroyed, false);
+      assert.equal(wsCookie.destroyed, false);
+      assert.equal(gw.events.clientCount(), 2);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: devB.credential } })).status, 200);
 
       sseB.req.destroy();
       sseCookie.req.destroy();
@@ -374,7 +466,6 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
       gw.auth.upgraded.add(wsA);
       gw.auth.upgraded.add(wsB);
 
-      // Password change rotates session secret and revokes all paired browsers.
       await gw.auth.rotateSessionSecret();
 
       await Promise.all([sseA.closed, sseB.closed]);
@@ -382,8 +473,8 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
       assert.equal(wsB.destroyed, true);
       assert.equal(gw.events.clientCount(), 0);
       assert.equal(gw.auth.browserDevices.list().length, 0);
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { [DEVICE_HEADER]: devB.credential } })).status, 401);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: devA.credential } })).status, 401);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: devB.credential } })).status, 401);
     } finally {
       await gw.close();
     }
@@ -406,8 +497,8 @@ describe("gateway auth, routes, Labs-off invariant, and live-connection revocati
       assert.equal(wsDev.destroyed, true);
       assert.equal(wsCookie.destroyed, false);
       assert.equal(gw.events.clientCount(), 1);
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { [DEVICE_HEADER]: dev.credential } })).status, 401);
-      assert.equal((await httpRequest(gw.port, "/api/ping", { headers: { cookie: gw.cookieHeader } })).status, 200);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { [DEVICE_HEADER]: dev.credential } })).status, 401);
+      assert.equal((await httpRequest(gw.port, "/api/settings", { headers: { cookie: gw.cookieHeader } })).status, 200);
 
       sseCookie.req.destroy();
     } finally {

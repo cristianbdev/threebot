@@ -2,11 +2,12 @@
 // DNR-injected `X-Threebot-Device` header, never seen by page JS; only SHA-256 hashes
 // are stored, mode 0600, in a file excluded from node-sync.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, promises as fs, readFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { writeTextAtomic } from "./memory.mts";
 
 export const DEVICE_HEADER = "x-threebot-device";
 export const DEVICE_ERROR_LOG_INTERVAL_MS = 60_000;
+export const MAX_BROWSER_DEVICES = 32;
 
 export interface BrowserDeviceRecord {
   id: string;
@@ -55,6 +56,48 @@ export function publicDevice(record: BrowserDeviceRecord): PublicBrowserDevice {
   };
 }
 
+/**
+ * Fail-closed path allowlist for requests authenticated ONLY via `X-Threebot-Device`.
+ * Administrative, secret, vault, settings, machine/cluster, profile, update, executor,
+ * OAuth, approval-rule, and untracked SSE routes require a real cookie session.
+ */
+export function isDeviceAllowedPath(method: string, pathname: string): boolean {
+  const m = method.toUpperCase();
+  // T3 chat/orchestration proxy (X-Threebot-Device is stripped by proxyT3 before forwarding).
+  if (pathname.startsWith("/t3/")) return true;
+  if (m === "GET" || m === "HEAD") {
+    if (
+      pathname === "/api/events"
+      || pathname === "/api/browser-devices/self"
+      || pathname === "/api/settings"
+      || pathname === "/api/access"
+      || pathname === "/api/machines"
+      || pathname === "/api/mcp"
+      || pathname === "/api/browser-bridge"
+      || pathname === "/api/projects"
+      || pathname === "/api/t3/models"
+      || pathname === "/api/t3/providers"
+    ) return true;
+    // Read-only bot/room/theme/catalog/docs/draft/meta/usage/file/voice/read-aloud data used by the chat UI.
+    if (/^\/api\/(bots|rooms|open-tasks|themes|catalog|docs|thread-meta|drafts|usage|routines|skills|files|snapshots|voice|read-aloud)(\/|$)/.test(pathname)) {
+      return true;
+    }
+    return false;
+  }
+  // Interactive chat-only mutations allowed from inside the embedded Side Panel.
+  if (
+    pathname === "/api/voice/cloud/transcribe"
+    || pathname === "/api/voice/custom-transcription/transcribe"
+    || pathname === "/api/voice/read-aloud"
+    || pathname === "/api/read-aloud"
+    || pathname.startsWith("/api/read-aloud/")
+    || pathname.startsWith("/api/drafts/")
+    || pathname.startsWith("/api/thread-meta/")
+    || /^\/api\/rooms\/[^/]+\/(messages|turns)(\/|$)/.test(pathname)
+  ) return true;
+  return false;
+}
+
 export function createBrowserDevices({
   file,
   log = (line: string) => console.warn(line),
@@ -78,20 +121,13 @@ export function createBrowserDevices({
   }
 
   let onRevoke: ((deviceId: string) => void) | null = null;
-  let persistChain: Promise<void> = Promise.resolve();
+  let mutationChain: Promise<unknown> = Promise.resolve();
   let lastInvalidLogAt = 0;
 
-  // Fail-closed: callers that must not report success await this and let errors propagate.
-  // Only the best-effort lastUsedAt stamp in verifyHeader swallows write failures.
-  function persist(): Promise<void> {
-    const run = persistChain.then(async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const tmp = `${file}.tmp-${process.pid}`;
-      await fs.writeFile(tmp, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(tmp, file);
-      await fs.chmod(file, 0o600).catch(() => {});
-    });
-    persistChain = run.catch(() => {});
+  /** Serialize every read-modify-write so concurrent issue()/revoke() calls never clobber each other (ARGUS-09). */
+  function serialized<T>(fn: () => Promise<T>): Promise<T> {
+    const run = mutationChain.then(fn, fn);
+    mutationChain = run.catch(() => {});
     return run;
   }
 
@@ -102,21 +138,27 @@ export function createBrowserDevices({
     log("browser devices: invalid X-Threebot-Device header (treated as absent)");
   }
 
-  /** Issue a credential. Every pairing gets its own record so two browsers with the same
-   * extension origin coexist and re-approving never silently unpairs another browser. */
+  /** Issue a credential. Serialized and persisted before updating memory so disk failure never leaks into CSP. */
   async function issue({ label, extensionOrigin }: { label: string; extensionOrigin: string }) {
-    const secret = randomBytes(32).toString("base64url");
-    const record: BrowserDeviceRecord = {
-      id: randomBytes(8).toString("hex"),
-      label,
-      extensionOrigin,
-      secretHash: sha256Hex(secret),
-      createdAt: new Date().toISOString(),
-      lastUsedAt: null,
-    };
-    records.push(record);
-    await persist();
-    return { device: publicDevice(record), credential: `tbd1.${record.id}.${secret}` };
+    return serialized(async () => {
+      const active = records.filter((r) => !r.revokedAt);
+      if (active.length >= MAX_BROWSER_DEVICES) {
+        throw Object.assign(new Error(`Too many paired browsers (max ${MAX_BROWSER_DEVICES})`), { status: 409 });
+      }
+      const secret = randomBytes(32).toString("base64url");
+      const record: BrowserDeviceRecord = {
+        id: randomBytes(8).toString("hex"),
+        label,
+        extensionOrigin,
+        secretHash: sha256Hex(secret),
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+      };
+      const next = [...records, record];
+      await writeTextAtomic(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+      records = next;
+      return { device: publicDevice(record), credential: `tbd1.${record.id}.${secret}` };
+    });
   }
 
   function verifyHeader(header: string | string[] | undefined): DeviceVerifyResult {
@@ -133,34 +175,46 @@ export function createBrowserDevices({
     if (!record.lastUsedAt || now - Date.parse(record.lastUsedAt) > LAST_USED_UPDATE_MS) {
       record.lastUsedAt = new Date(now).toISOString();
       // Best-effort only: a failed stamp write must not fail authentication.
-      void persist().catch((error) => log(`browser devices: could not save lastUsedAt (${(error as Error).message})`));
+      void serialized(() => writeTextAtomic(file, `${JSON.stringify(records, null, 2)}\n`, 0o600))
+        .catch((error) => log(`browser devices: could not save lastUsedAt (${(error as Error).message})`));
     }
     return { status: "valid", device: record };
   }
 
+  /** Revoke one device. Always cuts live connections in finally even if disk persistence fails (fail-closed). */
   async function revoke(deviceId: string): Promise<boolean> {
-    const record = records.find((r) => r.id === deviceId);
-    if (!record || record.revokedAt) return false;
-    record.revokedAt = new Date().toISOString();
-    await persist();
-    onRevoke?.(deviceId);
-    return true;
+    return serialized(async () => {
+      const record = records.find((r) => r.id === deviceId);
+      if (!record || record.revokedAt) return false;
+      record.revokedAt = new Date().toISOString();
+      try {
+        await writeTextAtomic(file, `${JSON.stringify(records, null, 2)}\n`, 0o600);
+      } finally {
+        onRevoke?.(deviceId);
+      }
+      return true;
+    });
   }
 
+  /** Revoke every active device. Always cuts live connections in finally even if disk persistence fails. */
   async function revokeAll(): Promise<number> {
-    const now = new Date().toISOString();
-    const revokedIds: string[] = [];
-    for (const record of records) {
-      if (!record.revokedAt) {
-        record.revokedAt = now;
-        revokedIds.push(record.id);
+    return serialized(async () => {
+      const now = new Date().toISOString();
+      const revokedIds: string[] = [];
+      for (const record of records) {
+        if (!record.revokedAt) {
+          record.revokedAt = now;
+          revokedIds.push(record.id);
+        }
       }
-    }
-    if (revokedIds.length) {
-      await persist();
-      for (const id of revokedIds) onRevoke?.(id);
-    }
-    return revokedIds.length;
+      if (!revokedIds.length) return 0;
+      try {
+        await writeTextAtomic(file, `${JSON.stringify(records, null, 2)}\n`, 0o600);
+      } finally {
+        for (const id of revokedIds) onRevoke?.(id);
+      }
+      return revokedIds.length;
+    });
   }
 
   return {
@@ -172,7 +226,7 @@ export function createBrowserDevices({
     setOnRevoke: (fn: (deviceId: string) => void) => { onRevoke = fn; },
     list: (): PublicBrowserDevice[] => records.filter((r) => !r.revokedAt).map(publicDevice),
     get: (deviceId: string) => records.find((r) => r.id === deviceId) ?? null,
-    flush: () => persistChain,
+    flush: async () => { await mutationChain; },
   };
 }
 

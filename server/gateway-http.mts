@@ -12,23 +12,12 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
  * Only Threebot itself and the *approved* extension origins may frame the app shell —
- * never the bare `chrome-extension:` scheme on document navigations. Origins come from
- * the paired-browser store, validated and deduplicated.
+ * never the bare `chrome-extension:` scheme. Origins come from the paired-browser store,
+ * validated and deduplicated.
  */
 export function frameAncestorsCsp(origins: readonly string[] = []): string {
   const approved = [...new Set(origins.filter((o) => /^chrome-extension:\/\/[a-p]{32}$/.test(o)))];
   return approved.length ? `frame-ancestors 'self' ${approved.join(" ")}` : "frame-ancestors 'self'";
-}
-
-/**
- * The SW precaches the shell (headers included) at install; a per-origin CSP cached
- * then would block a later-approved extension. Document navigations get the strict
- * per-origin policy and SW shell fetches (`Sec-Fetch-Dest: empty`) get the cache-safe
- * scheme-level policy.
- */
-export function frameAncestorsCspForRequest(req: IncomingMessage, origins: readonly string[] = []): string {
-  if (req.headers["sec-fetch-dest"] === "empty") return "frame-ancestors 'self' chrome-extension:";
-  return frameAncestorsCsp(origins);
 }
 
 const MIME: Record<string, string> = {
@@ -229,8 +218,8 @@ export function createStaticServer(staticDir: string, transforms: StaticTransfor
     const framingOrigins = ext === ".html" && transforms.frameAncestors ? await transforms.frameAncestors() : null;
     const htmlFramingHeaders = framingOrigins !== null
       ? {
-          vary: "Accept-Encoding, Sec-Fetch-Dest",
-          "content-security-policy": frameAncestorsCspForRequest(req, framingOrigins),
+          vary: "Accept-Encoding",
+          "content-security-policy": frameAncestorsCsp(framingOrigins),
         }
       : { vary: "Accept-Encoding" };
     // A transformed file is rebuilt per request: it is small, and its bytes decide what the PWA caches.

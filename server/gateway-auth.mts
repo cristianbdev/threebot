@@ -137,7 +137,8 @@ export async function createGatewayAuth({
     sessionSecret = randomBytes(32).toString("hex");
     await writeTextAtomic(secretPath, sessionSecret, 0o600);
     // Changing the password revokes every paired browser too (reloadSessionSecret does not).
-    await browserDevices.revokeAll();
+    // Even if persisting the device file fails, revokeAll cuts live connections in finally; never block session teardown.
+    await browserDevices.revokeAll().catch((error) => console.warn("browser devices: revokeAll failed after password change:", (error as Error).message));
     onSessionRotated?.();
   }
 
@@ -325,48 +326,47 @@ export async function createGatewayAuth({
 
   const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
 
-  /** A valid session cookie OR (when My Browser Labs is on) a valid paired-browser device credential. */
-  async function hasSession(req: IncomingMessage): Promise<boolean> {
-    if (validSession(cookies(req)[COOKIE])) return true;
-    if (!(await browserLabOn())) return false;
-    return browserDevices.verifyHeader(req.headers[DEVICE_HEADER]).status === "valid";
-  }
+  type RequestAuth = { kind: "cookie" } | { kind: "device"; deviceId: string } | { kind: "none" };
 
-  /** Session WITHOUT a device credential: approving/revoking browsers and security-sensitive mutations are cookie-only. */
-  async function hasCookieSession(req: IncomingMessage): Promise<boolean> {
-    if (validSession(cookies(req)[COOKIE])) return true;
-    if (await passwordRequired()) return false;
-    if (onTailnet(req, exposure)) return tailnetRequestAllowed(req);
-    if (isTrustedLocalRequest(req, { env })) return true;
-    if (verifyAccess) {
-      const accessToken = accessTokenFrom(req, cookies(req));
-      return Boolean(accessToken && (await verifyAccess(accessToken)));
-    }
-    return hostAllowed(req);
-  }
+  /** Single atomic auth decision shared by authed(), hasCookieSession(), and gateway routing (eliminates TOCTOU and precedence drift). */
+  async function authenticateRequest(req: IncomingMessage, allowDevice = true): Promise<RequestAuth> {
+    const checkDevice = async (): Promise<RequestAuth> => {
+      if (!allowDevice || !(await browserLabOn())) return { kind: "none" };
+      const { status, device } = browserDevices.verifyHeader(req.headers[DEVICE_HEADER]);
+      return status === "valid" && device ? { kind: "device", deviceId: device.id } : { kind: "none" };
+    };
+    const jar = cookies(req);
+    const hasCookie = validSession(jar[COOKIE]);
 
-  async function authed(req: IncomingMessage) {
     // A direct Wi-Fi client must always have a current password session, even during a settings change.
-    if (req.socket instanceof TLSSocket) return (await passwordRequired()) && (await hasSession(req));
+    if (req.socket instanceof TLSSocket) {
+      if (!(await passwordRequired())) return { kind: "none" };
+      return hasCookie ? { kind: "cookie" } : await checkDevice();
+    }
     // Tailscale identity is the only way in on this port, and it counts nowhere else.
-    // It also requires a trusted host (no DNS rebinding), a verified local tailscaled peer
-    // with a non-self X-Forwarded-For, and—whenever a password is set—a valid session cookie
-    // (or paired-browser device credential when Labs is on).
     if (onTailnet(req, exposure)) {
-      if (!tailnetRequestAllowed(req)) return false;
-      if (await passwordRequired()) return await hasSession(req);
-      return true;
+      if (!tailnetRequestAllowed(req)) return { kind: "none" };
+      if (await passwordRequired()) return hasCookie ? { kind: "cookie" } : await checkDevice();
+      return { kind: "cookie" };
     }
     // Explicit THREEBOT_TRUST_LOCAL opt-in: only unproxied direct loopback requests with a loopback Host.
-    if (isTrustedLocalRequest(req, { env })) return true;
-    const jar = cookies(req);
+    if (isTrustedLocalRequest(req, { env })) return { kind: "cookie" };
     if (verifyAccess) {
       const accessToken = accessTokenFrom(req, jar);
-      if (accessToken && (await verifyAccess(accessToken))) return true;
+      if (accessToken && (await verifyAccess(accessToken))) return { kind: "cookie" };
     }
-    if (await passwordRequired()) return await hasSession(req);
+    if (await passwordRequired()) return hasCookie ? { kind: "cookie" } : await checkDevice();
     // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup.
-    return !verifyAccess && hostAllowed(req);
+    return !verifyAccess && hostAllowed(req) ? { kind: "cookie" } : { kind: "none" };
+  }
+
+  /** Session WITHOUT a device credential: exact same precedence as authed(), minus X-Threebot-Device. */
+  async function hasCookieSession(req: IncomingMessage): Promise<boolean> {
+    return (await authenticateRequest(req, false)).kind === "cookie";
+  }
+
+  async function authed(req: IncomingMessage): Promise<boolean> {
+    return (await authenticateRequest(req, true)).kind !== "none";
   }
 
   function canLogin(req: IncomingMessage): boolean {
@@ -421,6 +421,7 @@ export async function createGatewayAuth({
     onAllDevicesClosed,
     deviceIdFromRequest,
     deviceStatusFromRequest,
+    authenticateRequest,
     hasCookieSession,
     openTailnet,
     closeTailnet,
