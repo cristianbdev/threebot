@@ -3,12 +3,14 @@ import { useT } from "../i18n";
 import { clearShareChip, setShareChip, useBrowserEmbed, type ShareErrorCode } from "../lib/browserEmbed";
 import type { Bot } from "../lib/types";
 
-/** Embed-only share affordance: prompt row, local chip (never transfers on bot/thread switch), inline refusals. */
-export function BrowserShareBar({ bot }: { bot: Bot }) {
+/** Embed-only share affordance: prompt row, local chip (only in the chat it was chosen in), inline refusals. */
+export function BrowserShareBar({ bot, chat }: { bot: Bot; chat: string }) {
   const t = useT();
   const embed = useBrowserEmbed((s) => s.embed);
   const activeTab = useBrowserEmbed((s) => s.activeTab);
-  const chip = useBrowserEmbed((s) => s.chip);
+  const chip = useBrowserEmbed((s) => s.chip?.chat === chat ? s.chip : null);
+  // A tab joins a group the Bot already has open; without one there is nothing to add it to.
+  const hasGroup = useBrowserEmbed((s) => s.tasks.some((task) => task.bot === bot.slug));
   const shareError = useBrowserEmbed((s) => s.shareError);
   const shareCurrentOrigin = useBrowserEmbed((s) => s.shareCurrentOrigin);
   if (!embed) return null;
@@ -50,7 +52,7 @@ export function BrowserShareBar({ bot }: { bot: Bot }) {
       </div>
     );
   }
-  if (!activeTab?.shareable) return null;
+  if (!activeTab?.shareable || !hasGroup) return null;
   return (
     <div className="browser-share-bar" role="status">
       {/* ARGUS-13: no third-party favicon request from the app; a neutral local icon. */}
@@ -58,7 +60,7 @@ export function BrowserShareBar({ bot }: { bot: Bot }) {
       <button
         type="button"
         className="browser-share-prompt"
-        onClick={() => setShareChip({ tabId: activeTab.tabId, host: activeTab.host, origin: activeTab.origin })}
+        onClick={() => setShareChip({ tabId: activeTab.tabId, host: activeTab.host, origin: activeTab.origin, chat })}
       >
         <span className="browser-share-host">{activeTab.host}</span>
         <span className="browser-share-verb">· {t("browserEmbed.sharePrompt", { bot: bot.name })}</span>

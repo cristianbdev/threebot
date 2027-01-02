@@ -64,7 +64,7 @@ async function setup(t: TestContext, { timing = {}, file }: { timing?: Partial<B
     // Short enough that a test expecting a refusal fails fast if the command is sent instead.
     timing: { sweepMs: 10, commandMs: 2_000, openMs: 2_000, graceMs: 100, ...timing },
   });
-  const routes = createBrowserBridgeRoutes({ bridge, labOn: async () => labs.on, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null, botRef: async () => null, instanceOf: () => "", toolsState: () => null, syncTools: async () => {} });
+  const routes = createBrowserBridgeRoutes({ bridge, labOn: async () => labs.on, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null, botRef: async () => null, instanceOf: () => "", toolsState: () => null, hasCookieSession: async () => true, syncTools: async () => {} });
   const server = http.createServer();
   server.on("upgrade", (req, socket, head) => void routes.upgrade(req, socket, head));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -912,7 +912,7 @@ test("removing a browser resyncs the tools of the Bots that could use it", async
   const synced: string[] = [];
   const routes = createBrowserBridgeRoutes({
     bridge: ctx.bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null,
-    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, hasCookieSession: async () => true, syncTools: async (slug) => void synced.push(slug),
   });
   const target = `/api/browser-bridge/devices/${deviceId}`;
   await routes.handle({ method: "DELETE" } as http.IncomingMessage, {} as http.ServerResponse, new URL(target, "http://localhost"));
@@ -965,7 +965,7 @@ test("changing a permission resyncs that Bot's tools", async (t) => {
   const synced: string[] = [];
   const routes = createBrowserBridgeRoutes({
     bridge: ctx.bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => ({ allowed: true }),
-    botRef: async () => ADA, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+    botRef: async () => ADA, instanceOf: () => ADA.instance, toolsState: () => null, hasCookieSession: async () => true, syncTools: async (slug) => void synced.push(slug),
   });
   const target = `/api/browser-bridge/devices/${deviceId}/bots/${ADA.slug}`;
   await routes.handle({ method: "PUT" } as http.IncomingMessage, {} as http.ServerResponse, new URL(target, "http://localhost"));
@@ -980,7 +980,7 @@ test("a browser whose removal can't be saved still resyncs its Bots", async () =
   } as unknown as Parameters<typeof createBrowserBridgeRoutes>[0]["bridge"];
   const routes = createBrowserBridgeRoutes({
     bridge, labOn: async () => true, canLogin: () => true, send: () => {}, requireJson: () => {}, readBody: async () => null,
-    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, syncTools: async (slug) => void synced.push(slug),
+    botRef: async () => null, instanceOf: () => ADA.instance, toolsState: () => null, hasCookieSession: async () => true, syncTools: async (slug) => void synced.push(slug),
   });
   await routes.handle({ method: "DELETE" } as http.IncomingMessage, {} as http.ServerResponse, new URL("http://localhost/api/browser-bridge/devices/d1")).catch(() => {});
   assert.deepEqual(synced, [ADA.slug]);

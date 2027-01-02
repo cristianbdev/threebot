@@ -176,6 +176,7 @@ test("POST /api/bots/:slug/failover parses modelSelection and rejects a malforme
     events,
     send: (_res, code, body) => { status = code; sent = body; },
     readBody: async () => nextBody,
+    hasCookieSession: async () => true,
     requireJson: () => {},
   });
   const req = { headers: { "content-type": "application/json" }, method: "POST" } as any;

@@ -1,12 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { useApp } from "../store";
 import { Pill } from "./ui";
+
+/** Allow waits this long, so a click or a key press meant for the page before doesn't approve anything. */
+const ALLOW_AFTER_MS = 600;
+/** As the extension makes them (`PAIR_CODE_ALPHABET`): without one there is nothing to compare. */
+const PAIR_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 /**
  * Approval page for Embed v3 pairing: opened by the extension panel in a normal tab
  * (`?pair-browser=1#ext=<extId>&n=<nonce>&c=<code>`). Allow creates the device with
  * this tab's cookie session (the server refuses device credentials here) and hands
- * the one-time credential to the extension via externally_connectable. The 4-char
+ * the browser's key to the extension via externally_connectable. The 4-char
  * code is the human cross-check that the tab approving is the panel asking.
  */
 export function BrowserPairDialog() {
@@ -16,8 +22,12 @@ export function BrowserPairDialog() {
   const [failed, setFailed] = useState(false);
   const [manualToken, setManualToken] = useState<{ token: string; deviceId: string } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [closedHint, setClosedHint] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const settings = useApp((s) => s.settings);
+  const labOn = settings?.beta?.myBrowser === true;
   const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const manualTokenId = useId();
 
@@ -38,21 +48,33 @@ export function BrowserPairDialog() {
     return { isPair: params.get("pair-browser") === "1" || Boolean(stash), extId: hash.get("ext") ?? "", nonce: hash.get("n") ?? "", code: hash.get("c") ?? "" };
   });
   const { isPair, extId, nonce, code } = captured;
-  const active = isPair && /^[a-p]{32}$/.test(extId) && Boolean(nonce);
+  const active = labOn && !dismissed && isPair && /^[a-p]{32}$/.test(extId) && Boolean(nonce) && PAIR_CODE_RE.test(code);
 
   const extensionOrigin = `chrome-extension://${extId}`;
 
   const clearStash = () => { try { sessionStorage.removeItem("tb-pair-browser-hash"); } catch { /* ignore */ } };
 
-  const cancelManual = async () => {
-    if (manualToken) {
-      void fetch(`/api/browser-devices/${encodeURIComponent(manualToken.deviceId)}`, { method: "DELETE" }).catch(() => {});
-      setManualToken(null);
-    }
+  // With the Lab off there is nothing to approve, now or after a reload.
+  const labOff = Boolean(settings) && !labOn;
+  useEffect(() => { if (labOff) clearStash(); }, [labOff]);
+
+  // The browser only closes tabs a page may close, so the app is there underneath when it doesn't.
+  const leave = () => {
     clearStash();
     window.close();
-    setClosedHint(true);
+    setDismissed(true);
   };
+  const cancel = () => {
+    if (manualToken) void fetch(`/api/browser-devices/${encodeURIComponent(manualToken.deviceId)}`, { method: "DELETE" }).catch(() => {});
+    leave();
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    cancelRef.current?.focus();
+    const arm = setTimeout(() => setArmed(true), ALLOW_AFTER_MS);
+    return () => clearTimeout(arm);
+  }, [active]);
 
   useEffect(() => {
     if (!active) return;
@@ -60,11 +82,12 @@ export function BrowserPairDialog() {
     if (!dialog) return;
     const focusables = () =>
       [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), textarea, input, [tabindex]:not([tabindex="-1"])')];
-    focusables()[0]?.focus();
+    if (!dialog.contains(document.activeElement)) focusables()[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (!busy) void cancelManual();
+        // A token on screen may already be in use in the panel: only the buttons decide what happens to it.
+        if (!busy && !manualToken) leave();
         return;
       }
       if (event.key !== "Tab") return;
@@ -134,7 +157,7 @@ export function BrowserPairDialog() {
           throw new Error("extension rejected credential");
         } catch (err) {
           if (err instanceof Error && err.message === "extension rejected credential") throw err;
-          // Fall through to manual one-time token for custom HTTPS domains outside externally_connectable.
+          // Fall through to a token to paste, for custom HTTPS domains outside externally_connectable.
         }
       }
       const payload = JSON.stringify({ v: 1, nonce, deviceId, credential, ...(bridgeCode ? { bridgeCode } : {}) });
@@ -161,15 +184,16 @@ export function BrowserPairDialog() {
       >
         <h1 id={titleId} className="text-[16px] font-medium">{t("browserEmbed.pairTitle")}</h1>
         <p className="mt-2 text-[13px] leading-5 text-muted">{t("browserEmbed.pairBody", { origin: extensionOrigin })}</p>
-        {code && <p className="mt-3 font-mono text-[15px]" data-browser-pair-code="">{t("browserEmbed.pairCode", { code })}</p>}
+        <p className="mt-3 font-mono text-[15px]" data-browser-pair-code="">{t("browserEmbed.pairCode", { code })}</p>
         {done ? (
-          <p className="mt-4 text-[13px] text-accent" role="status">{t("browserEmbed.pairDone")}</p>
-        ) : closedHint ? (
-          <p className="mt-4 text-[13px] text-muted" role="status">{t("browserEmbed.pairCancel")}</p>
+          <>
+            <p className="mt-4 text-[13px] text-accent" role="status">{t("browserEmbed.pairDone")}</p>
+            <div className="mt-5 flex gap-2"><Pill onClick={leave}>{t("common.close")}</Pill></div>
+          </>
         ) : manualToken ? (
           <div className="mt-4 space-y-3">
             <label htmlFor={manualTokenId} className="block text-[12.5px] leading-5 text-muted">
-              Copy this one-time token and paste it in the Threebot Browser side panel to finish pairing on this domain:
+              {t("browserEmbed.manualToken")}
             </label>
             <textarea
               id={manualTokenId}
@@ -186,17 +210,18 @@ export function BrowserPairDialog() {
                   void navigator.clipboard?.writeText(manualToken.token).then(() => setCopied(true)).catch(() => {});
                 }}
               >
-                {copied ? "Copied" : "Copy token"}
+                {copied ? t("common.copied") : t("common.copy")}
               </Pill>
-              <Pill onClick={() => void cancelManual()}>{t("browserEmbed.pairCancel")}</Pill>
+              <Pill onClick={leave}>{t("common.done")}</Pill>
+              <Pill onClick={cancel}>{t("common.cancel")}</Pill>
             </div>
           </div>
         ) : (
           <>
             {failed && <p className="mt-3 text-[13px] text-danger" role="alert">{t("browserEmbed.pairFailed")}</p>}
             <div className="mt-5 flex gap-2">
-              <Pill variant="soft" disabled={busy} onClick={() => void allow()}>{busy ? "…" : t("browserEmbed.pairAllow")}</Pill>
-              <Pill disabled={busy} onClick={() => void cancelManual()}>{t("browserEmbed.pairCancel")}</Pill>
+              <Pill variant="soft" disabled={busy || !armed} onClick={() => void allow()}>{busy ? "…" : t("browserEmbed.pairAllow")}</Pill>
+              <Pill ref={cancelRef} disabled={busy} onClick={cancel}>{t("common.cancel")}</Pill>
             </div>
           </>
         )}

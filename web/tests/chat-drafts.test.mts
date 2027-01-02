@@ -38,6 +38,7 @@ const bundle = await buildOnce({
       export { Modal } from ${JSON.stringify(`${src}components/ui.tsx`)};
       export { useApp, flushPendingOutbox } from ${JSON.stringify(`${src}store.ts`)};
       export { t3, T3Client, T3RpcError, environmentT3, threadKey } from ${JSON.stringify(`${src}lib/t3.ts`)};
+      export { useBrowserEmbed } from ${JSON.stringify(`${src}lib/browserEmbed.ts`)};
       export { appendPrompt, chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:chat-drafts", write: false },
@@ -356,6 +357,33 @@ test("a reply sends its quote, shows a chip, and a failed send restores both wit
   assert.equal(host.querySelector(".composer-reply"), null);
   await click(send());
   assert.equal(sends[1].command.text, "My answer");
+});
+
+test("a tab chosen in the side panel stays with the chat it was chosen in, and waits for a message", async () => {
+  const asked = [], parent = window.parent, extensionOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (message) => asked.push(message.type) } });
+  try {
+    runtime.useBrowserEmbed.setState({
+      embed: { deviceId: "0123456789abcdef", label: "Panel", extensionOrigin }, tasks: [{ taskId: "task", bot: bot.slug, host: "a.example", state: "bot" }],
+      activeTab: { tabId: 7, origin: "https://a.example", host: "a.example", titleUntrusted: "", shareable: true },
+    });
+    await render("one", { keyed: true });
+    await click(host.querySelector(".browser-share-prompt"));
+    assert.match(host.querySelector(".browser-share-chip-text").textContent, /a\.example/);
+    const enter = () => runtime.act(async () => textarea().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    await enter();
+    assert.deepEqual(asked, [], "an empty message shares nothing");
+
+    await render("two", { keyed: true });
+    assert.equal(host.querySelector(".browser-share-chip-text"), null, "the other chat has no tab chosen");
+    await type("Hello"); await click(send());
+    assert.deepEqual(asked, [], "its message goes without the tab");
+    assert.equal(sends[0].command.text, "Hello");
+
+    await render("one", { keyed: true });
+    await type("Look at this"); await click(send());
+    assert.deepEqual(asked, ["threebot:share-request"]);
+  } finally { Object.defineProperty(window, "parent", { configurable: true, value: parent }); }
 });
 
 test("Cite adds the selection as a blockquote after the draft, with the caret and focus after it", async () => {

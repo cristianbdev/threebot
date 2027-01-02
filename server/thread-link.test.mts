@@ -31,7 +31,7 @@ test('the Work handoff opens the machine’s T3 thread even when it can open in 
   machineFor: async () => { throw new Error('Unexpected machine read'); },
   readLinkedThread: async () => null, t3McpCall: async () => null, resolveEnvironment: async () => ({ baseUrl: 'https://mac.example.test', token: 'fixture' }),
   resolveThreadLink: async (ref) => linkedThreadUrl(links, ref), events: createEventStream(),
-  send: () => {}, readBody: async () => null, requireJson: () => {},
+  send: () => {}, readBody: async () => null, requireJson: () => {}, hasCookieSession: async () => true,
  });
  const server = createServer((req, res) => void routes.handle(req, res, new URL(req.url ?? '/', 'http://localhost')));
  server.listen(0, '127.0.0.1');

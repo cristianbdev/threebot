@@ -315,7 +315,7 @@ function WorkScope({ open, children }: { open: boolean; children: ReactNode }) {
   return <WorkRows.Provider value={rows}>{children}</WorkRows.Provider>;
 }
 
-/** Embed v3: tell the extension panel which bot/thread is live and whether `mybrowser` is registered for it. */
+/** Embed v3: tell the extension panel which bot/thread is live and whether `my-browser` is registered for it. */
 function useEmbedContext(bot: import("./lib/types").Bot | undefined, activeThreadId: string | null) {
   const embed = useBrowserEmbed((s) => s.embed);
   const { locale } = useLocale();

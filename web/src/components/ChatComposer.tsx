@@ -234,7 +234,8 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
     startFresh();
   };
   // Scheduling is explicit. Never replay a command or an answer to a possibly stale request.
-  const embedChip = useBrowserEmbed((s) => s.chip);
+  const chat = threadId ?? bot.slug;
+  const embedChip = useBrowserEmbed((s) => s.chip?.chat === chat ? s.chip : null);
   // A shared-tab chip must never enter the offline outbox: the task would wait on a later send.
   const canQueue = offline && threadId && !embedChip && !shell?.pendingRuntimeRequest && !text.trimStart().startsWith("/")
     && !sending && (text.trim() || atts.length > 0) && atts.every(item => item.state === "ready");
@@ -248,7 +249,8 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   };
   const submitWithShare = async () => {
     const chipNow = useBrowserEmbed.getState().chip;
-    if (!chipNow) return;
+    // Nothing to send: the tab waits for a message, as it would without one.
+    if (chipNow?.chat !== chat || (!text.trim() && !atts.length)) return;
     if (draft.getSnapshot().sending) {
       useBrowserEmbed.setState({ shareError: "tab_busy", shareCurrentOrigin: null });
       return;
@@ -270,7 +272,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
       return;
     }
     clearShareChip();
-    const reference = shareReference(taskId, outcome.origin ?? "");
+    const reference = shareReference(taskId, outcome.origin ?? "", chipNow.tabId);
     if (reference) setText(`${draft.getSnapshot().text.trimEnd()}${reference}`);
     // Real delivery result (ARGUS-05): on failure cancel now and strip the reference.
     const sent = await draft.submit();
@@ -308,16 +310,9 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const shellRef = useRef<HTMLDivElement>(null);
   const mobile = useMobileChat();
   const browserEmbed = useBrowserEmbed((s) => s.embed);
-  const [finePointer, setFinePointer] = useState(() =>
-    browserEmbed !== null && typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(pointer: fine)").matches
-      : false,
-  );
+  const [finePointer, setFinePointer] = useState(false);
   useEffect(() => {
-    if (browserEmbed === null || typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      setFinePointer(false);
-      return;
-    }
+    if (!browserEmbed || typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(pointer: fine)");
     const update = () => setFinePointer(media.matches);
     update();
@@ -939,7 +934,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
           <PendingAttachments items={atts} onRemove={draft.removeAttachment} onRetry={draft.retryAttachment} onAnnotate={draft.replaceAttachment} />
           {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>{t("chat.composer.startFreshNotice", { bot: bot.name })}</span><button type="button" aria-label={t("chat.composer.keepCurrentSession")} title={t("chat.composer.keepCurrentSession")} onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
           {replyTo && <div className="composer-reply"><span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span><button type="button" aria-label={t("chat.composer.cancelReply")} onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
-          <BrowserShareBar bot={bot} />
+          <BrowserShareBar bot={bot} chat={chat} />
           {offline && (
             <div className="composer-offline flex flex-wrap items-center justify-between gap-x-2 px-3 pt-1.5 text-[12px] text-fg">
               <span>{embedChip ? t("browserEmbed.offlineWithChip") : t("chat.composer.offlineDraftNotice")}</span>
@@ -958,7 +953,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
             <textarea
               ref={ta}
               readOnly={requiresTapFocus}
-              enterKeyHint={mobile ? (enterSends ? "send" : "enter") : undefined}
+              enterKeyHint={desktopPanelKeyboard ? "send" : mobile ? "enter" : undefined}
               aria-autocomplete="list"
               aria-controls={mentionOpen ? mentionListId : slashHasListbox ? slashListId : undefined}
               aria-expanded={mentionOpen || slashHasListbox ? true : undefined}
@@ -1106,7 +1101,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
                     return;
                   }
                 }
-                if (enterSends && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
+                if (enterSends && e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   submit();
                 }

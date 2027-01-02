@@ -253,3 +253,32 @@ test("a linked machine with open streams is asked again after a failed reconnect
   await settle();
   assert.equal(reconnects.length, 0, "nothing is open there, so nothing keeps asking");
 });
+
+test("in the browser extension's side panel every socket asks for its own ticket first", async (t) => {
+  const answers: Array<() => Promise<Response>> = [
+    async () => Response.json({ ticket: "one/time" }), async () => { throw new TypeError("offline"); }, async () => new Response("", { status: 401 }), async () => Response.json({ ticket: "two" }),
+  ];
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => { asked.push(`${init.method} ${url}`); return answers.shift()!(); });
+  Object.assign(globalThis.window, { location: { search: "?embed=sidepanel" }, parent: {} });
+  const panel = await import(`${pathToFileURL(filename).href}?sidepanel`);
+  const client = new panel.T3Client(), settle = () => new Promise((resolve) => setImmediate(resolve));
+  const states: string[] = [];
+  client.onState((state: string) => states.push(state));
+  client.connect();
+  client.connect();
+  assert.equal(sockets.length, 0);
+  await settle();
+  assert.deepEqual([sockets.length, asked.length], [1, 1], "one ticket, one socket");
+  assert.ok(sockets[0].url.endsWith("/t3/ws?panel-ticket=one%2Ftime"), sockets[0].url);
+  sockets[0].open();
+  // Without a ticket it tries all the same, is refused, and comes back later like any lost connection.
+  for (const ending of ["/t3/ws", "/t3/ws", "/t3/ws?panel-ticket=two"]) {
+    sockets.at(-1).close();
+    reconnects.shift()();
+    await settle();
+    assert.ok(sockets.at(-1).url.endsWith(ending), sockets.at(-1).url);
+  }
+  assert.deepEqual(new Set(asked), new Set(["POST /api/browser-devices/self/socket-ticket"]));
+  assert.deepEqual(states.slice(0, 3), ["connecting", "open", "closed"]);
+});

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { createBrowserDevices, DEVICE_HEADER, isDeviceAllowedPath, MAX_BROWSER_DEVICES } from "./browser-devices.mts";
+import { filterDeviceMessage, isDeviceCall, isDeviceUpgradePath } from "./device-rpc.mts";
 import { createGatewayAuth, COOKIE } from "./gateway-auth.mts";
 import { createStaticServer, frameAncestorsCsp, readBody, requireJson, send } from "./gateway-http.mts";
 import { isAllowedSyncPath } from "./node-sync.mts";
@@ -24,6 +25,8 @@ import { proxyT3 } from "./t3-proxy.mts";
 
 const EXT_A = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const EXT_B = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+const key = () => "the sign-in secret";
 
 const tempDirs: string[] = [];
 async function makeTmp(): Promise<string> {
@@ -96,7 +99,7 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(isAllowedSyncPath(".botapp/browser-embed-devices.json"), false);
 
     const logs: string[] = [];
-    const store = createBrowserDevices({ file, log: (line) => logs.push(line) });
+    const store = createBrowserDevices({ key, file, log: (line) => logs.push(line) });
     const first = await store.issue({ label: "Brave Laptop", extensionOrigin: EXT_A });
     const second = await store.issue({ label: "Chrome Work", extensionOrigin: EXT_A });
     assert.notEqual(first.device.id, second.device.id);
@@ -119,7 +122,7 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(logs.length, 1, "invalid header warnings are rate-limited");
 
     await store.flush();
-    const reloaded = createBrowserDevices({ file });
+    const reloaded = createBrowserDevices({ key, file });
     assert.equal(reloaded.list().length, 2);
     assert.equal(reloaded.verifyHeader(first.credential).status, "valid");
     await reloaded.flush();
@@ -134,14 +137,14 @@ describe("browser-devices store (Phase 2a)", () => {
   it("serializes concurrent issue() calls so no newly issued device is lost (ARGUS-09)", async () => {
     const dir = await makeTmp();
     const file = path.join(dir, "concurrent.json");
-    const store = createBrowserDevices({ file });
+    const store = createBrowserDevices({ key, file });
     const [a, b, c] = await Promise.all([
       store.issue({ label: "A", extensionOrigin: EXT_A }),
       store.issue({ label: "B", extensionOrigin: EXT_B }),
       store.issue({ label: "C", extensionOrigin: EXT_A }),
     ]);
     assert.equal(store.list().length, 3);
-    const reloaded = createBrowserDevices({ file });
+    const reloaded = createBrowserDevices({ key, file });
     assert.equal(reloaded.list().length, 3);
     assert.equal(reloaded.verifyHeader(a.credential).status, "valid");
     assert.equal(reloaded.verifyHeader(b.credential).status, "valid");
@@ -154,13 +157,13 @@ describe("browser-devices store (Phase 2a)", () => {
     // Point file at a directory path so writeTextAtomic fails on rename.
     const badPath = path.join(dir, "unwritable-dir");
     await fs.mkdir(badPath);
-    const badStore = createBrowserDevices({ file: badPath });
+    const badStore = createBrowserDevices({ key, file: badPath });
     await assert.rejects(() => badStore.issue({ label: "Fail", extensionOrigin: EXT_A }));
     assert.equal(badStore.list().length, 0, "failed issue must not leak into memory or CSP");
 
     // Now test revoke when disk becomes unwritable after issuing.
     const file = path.join(dir, "devices.json");
-    const store = createBrowserDevices({ file });
+    const store = createBrowserDevices({ key, file });
     const revokedIds: string[] = [];
     store.setOnRevoke((id) => revokedIds.push(id));
     const a = await store.issue({ label: "A", extensionOrigin: EXT_A });
@@ -177,10 +180,19 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(isDeviceAllowedPath("GET", "/api/browser-devices/self"), true);
     assert.equal(isDeviceAllowedPath("GET", "/api/settings"), true);
     assert.equal(isDeviceAllowedPath("GET", "/api/bots"), true);
-    assert.equal(isDeviceAllowedPath("POST", "/t3/api/orchestration/send"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/t3/api/orchestration/threads/t1/history"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/t3/environments/env-1/api/orchestration/threads/t1/history"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/t3/api/assets/signed/picture.png"), true);
+    assert.equal(isDeviceAllowedPath("PUT", "/t3/api/attachments/upload/signed"), true);
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/cloud/transcribe"), true);
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/custom-transcription/transcribe"), true);
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/read-aloud"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/t3/features"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/mcp/projects/p1/effective"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/thread-previews"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/rooms/r1/messages"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/rooms/r1/stop"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/settings/always-ask"), true);
 
     // Blocked privilege-escalation / secret / untracked SSE paths
     for (const [method, p] of [
@@ -189,6 +201,11 @@ describe("browser-devices store (Phase 2a)", () => {
       ["GET", "/api/vault/123"],
       ["POST", "/api/secrets/reveal"],
       ["PUT", "/api/settings"],
+      ["PUT", "/api/settings/always-ask"],
+      ["POST", "/api/rooms"],
+      ["PATCH", "/api/rooms/r1"],
+      ["DELETE", "/api/rooms/r1"],
+      ["POST", "/api/rooms/r1/reset"],
       ["PUT", "/api/access/password"],
       ["POST", "/api/access/tailscale"],
       ["POST", "/api/access/tunnel"],
@@ -198,6 +215,10 @@ describe("browser-devices store (Phase 2a)", () => {
       ["POST", "/api/browser-bridge/pairing-code"],
       ["PUT", "/api/browser-bridge/blocked-hosts"],
       ["POST", "/api/mcp"],
+      ["GET", "/api/mcp/projects/p1"],
+      ["PUT", "/api/mcp/projects/p1/effective"],
+      ["GET", "/api/mcp/projects/p1/x/effective"],
+      ["PUT", "/api/t3/features"],
       ["POST", "/api/approval-rules"],
       ["POST", "/api/profiles"],
       ["POST", "/api/updates/apply"],
@@ -207,9 +228,157 @@ describe("browser-devices store (Phase 2a)", () => {
       ["GET", "/api/machines/env1/threads/t1/stream"],
       ["GET", "/api/t3/providers/auth/123/events"],
       ["POST", "/api/t3/guest-shares"],
+      ["GET", "/api/access"],
+      // T3 Code's own sign-in and everything else its token opens.
+      ["POST", "/t3/api/auth/pairing-token"],
+      ["POST", "/t3/environments/env-1/api/auth/pairing-token"],
+      ["GET", "/t3/api/auth/session"],
+      ["POST", "/t3/oauth/token"],
+      ["POST", "/t3/api/orchestration/dispatch"],
+      ["GET", "/t3/api/orchestration/../auth/session"],
+      ["GET", "/t3/api/orchestration/%2e%2e/auth/session"],
+      ["GET", "/t3/api/assets/..%2fauth%2fsession"],
+      ["GET", "/t3/api/assets//../auth/session"],
+      ["GET", "/t3/"],
+      ["GET", "/t3/environments/"],
     ] as const) {
       assert.equal(isDeviceAllowedPath(method, p), false, `${method} ${p} must be blocked for device credentials`);
     }
+  });
+});
+
+describe("paired browsers stay cut off", () => {
+  it("a new sign-in secret ends every browser, whoever changed it and however the gateway learns of it", async () => {
+    const file = path.join(await makeTmp(), "devices.json");
+    let secret = "before";
+    const store = createBrowserDevices({ key: () => secret, file });
+    const { credential } = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    assert.deepEqual(store.origins(), [EXT_A]);
+    await store.flush();
+
+    // `threebot password` only writes the new secret; the gateway starts again with it.
+    const restarted = createBrowserDevices({ key: () => "after", file });
+    assert.equal(restarted.verifyHeader(credential).status, "invalid");
+    assert.deepEqual([restarted.list(), restarted.origins()], [[], []], "one that can't get in isn't shown or allowed to frame");
+
+    secret = "after";
+    assert.equal(store.verifyHeader(credential).status, "invalid");
+  });
+
+  it("a removal that couldn't be saved stays in view, and trying again saves it", async () => {
+    const dir = await makeTmp(), file = path.join(dir, "devices.json"), aside = path.join(dir, "aside.json");
+    const store = createBrowserDevices({ key, file });
+    const a = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    const b = await store.issue({ label: "B", extensionOrigin: EXT_B });
+    await fs.rename(file, aside);
+    await fs.mkdir(file);
+    await assert.rejects(() => store.revoke(a.device.id));
+    assert.equal(store.verifyHeader(a.credential).status, "invalid");
+    assert.deepEqual(store.list().map((d) => d.label), ["A", "B"]);
+    assert.deepEqual(store.origins(), [EXT_B]);
+
+    await fs.rmdir(file);
+    await fs.rename(aside, file);
+    assert.equal(await store.revoke(a.device.id), true);
+    assert.deepEqual(store.list().map((d) => d.label), ["B"]);
+    const restarted = createBrowserDevices({ key, file });
+    assert.equal(restarted.verifyHeader(a.credential).status, "invalid");
+    assert.equal(restarted.verifyHeader(b.credential).status, "valid");
+    await restarted.flush();
+    await store.flush();
+    assert.equal(await store.revoke(a.device.id), false);
+    assert.ok(!(await fs.readFile(file, "utf8")).includes(a.device.id), "a removed browser leaves nothing in the file");
+  });
+
+  it("a removed browser is out at once, also while another write is under way", async () => {
+    const store = createBrowserDevices({ key, file: path.join(await makeTmp(), "devices.json") });
+    const a = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    const b = await store.issue({ label: "B", extensionOrigin: EXT_B });
+    const ended: string[] = [];
+    store.setOnRevoke((id) => ended.push(id));
+    assert.equal(store.verifyHeader(a.credential).status, "valid", "and starts saving when it was last used");
+    const removing = store.revoke(a.device.id);
+    assert.equal(store.verifyHeader(a.credential).status, "invalid");
+    assert.equal(await removing, true);
+    const all = store.revokeAll();
+    assert.equal(store.verifyHeader(b.credential).status, "invalid");
+    assert.equal(await all, 1);
+    assert.deepEqual(ended, [a.device.id, b.device.id]);
+    await store.flush();
+  });
+
+  it("a socket ticket works once, for half a minute, while its browser is paired", async (t) => {
+    const store = createBrowserDevices({ key, file: path.join(await makeTmp(), "devices.json") });
+    const { device } = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    const ticket = store.socketTicket(device.id);
+    assert.equal(store.redeemSocketTicket(ticket), device.id);
+    assert.equal(store.redeemSocketTicket(ticket), null);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const late = store.socketTicket(device.id);
+    t.mock.timers.tick(30_000);
+    assert.equal(store.redeemSocketTicket(late), null);
+    // However many are asked for, only the newest are kept.
+    const first = store.socketTicket(device.id);
+    for (let i = 0; i < 300; i++) store.socketTicket(device.id);
+    assert.equal(store.redeemSocketTicket(first), null);
+    assert.equal(store.verifyId(device.id).status, "valid");
+    await store.revoke(device.id);
+    assert.equal(store.verifyId(device.id).status, "invalid");
+    assert.equal(store.verifyId("").status, "invalid");
+  });
+
+  it("says so when its file can't be read, and lets nobody in", async () => {
+    const file = path.join(await makeTmp(), "devices.json");
+    await fs.writeFile(file, "[{");
+    const logs: string[] = [];
+    const store = createBrowserDevices({ key, file, log: (line) => logs.push(line) });
+    assert.deepEqual(store.list(), []);
+    assert.match(logs.join(), /pair again/);
+  });
+});
+
+describe("what a paired browser may ask T3 Code for", () => {
+  const request = (tag: string, payload: unknown = {}, id = "1") => ({ _tag: "Request", id, tag, payload, headers: [] });
+
+  it("lets the chat's calls through and answers the others itself", () => {
+    const say = request("orchestration.dispatchCommand", { type: "message.dispatch", text: "hi" });
+    assert.deepEqual(filterDeviceMessage(JSON.stringify(say)), { forward: JSON.stringify(say), refused: [] });
+    for (const message of [{ _tag: "Ping" }, { _tag: "Ack", requestId: "1" }, { _tag: "Interrupt", requestId: "1" }]) {
+      assert.equal(filterDeviceMessage(JSON.stringify(message))!.forward, JSON.stringify(message));
+    }
+    const mixed = filterDeviceMessage(JSON.stringify([say, request("terminal.open", {}, "2")]))!;
+    assert.equal(mixed.forward, JSON.stringify([say]));
+    const answer = JSON.parse(mixed.refused[0]!);
+    assert.deepEqual([answer._tag, answer.requestId, answer.exit._tag], ["Exit", "2", "Failure"]);
+    assert.match(answer.exit.cause[0].error.message, /normal tab/);
+  });
+
+  it("refuses terminals, files, settings, sign-ins, routines and project changes", () => {
+    for (const tag of ["terminal.open", "terminal.write", "projects.writeFile", "projects.readFile", "filesystem.browse", "server.updateSettings",
+      "subscribeAuthAccess", "provider.auth.start", "peerLinks.answerRequest", "secrets.answerRequest", "scheduledTasks.runNow", "scheduledTasks.upsert",
+      "orchestration.launchThread", "shell.openInEditor", "preview.open", "not.a.method", "constructor", "__proto__"]) {
+      assert.equal(filterDeviceMessage(JSON.stringify(request(tag)))!.forward, null, tag);
+    }
+    assert.equal(isDeviceCall("orchestration.dispatchCommand", { type: "project.update" }), false);
+    assert.equal(isDeviceCall("orchestration.dispatchCommand", { type: ["message.dispatch"] }), false);
+    const model = { type: "project.update", commandId: "c", projectId: "p", defaultModelSelection: { model: "m" } };
+    assert.equal(isDeviceCall("projects.mutate", model), true, "the model picker in the chat");
+    assert.equal(isDeviceCall("projects.mutate", { ...model, workspaceRoot: "/" }), false);
+    assert.equal(isDeviceCall("projects.mutate", { type: "project.delete", commandId: "c", projectId: "p" }), false);
+  });
+
+  it("ends the connection on anything that isn't T3's protocol, and never passes on the original text", () => {
+    for (const text of ["", "not json", "1", "null", "[null]", '{"_tag":"Response"}', '{"tag":"terminal.open"}', '{"_tag":"Request","id":1,"tag":"terminal.open"}']) {
+      assert.equal(filterDeviceMessage(text), null, text);
+    }
+    // Two values for one name: what T3 reads is what was checked.
+    const twice = filterDeviceMessage('{"_tag":"Request","id":"1","tag":"terminal.open","tag":"server.getConfig","payload":{}}')!;
+    assert.equal(twice.forward, '{"_tag":"Request","id":"1","tag":"server.getConfig","payload":{}}');
+  });
+
+  it("opens the chat's sockets, not the Bots' screen", () => {
+    for (const allowed of ["/t3/ws", "/t3/environments/env-1/ws", "/api/voice/cloud/live"]) assert.equal(isDeviceUpgradePath(allowed), true, allowed);
+    for (const refused of ["/t3/api/preview-stream/ws", "/t3/environments/env-1/api/preview-stream/ws", "/t3/ws/", "/t3/%77s", "/ws"]) assert.equal(isDeviceUpgradePath(refused), false, refused);
   });
 });
 
@@ -339,7 +508,8 @@ describe("gateway auth, Labs-off invariant, hasCookieSession precedence, and liv
         events.handle(req, res, authResult.kind === "device" ? authResult.deviceId : undefined);
         return;
       }
-      if (await deviceRoutes.handle(req, res, url)) return;
+      try { if (await deviceRoutes.handle(req, res, url)) return; }
+      catch (error) { return send(res, (error as { status?: number }).status ?? 500, { error: (error as Error).message }); }
       return send(res, 200, { ok: true });
     });
     await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
@@ -478,6 +648,48 @@ describe("gateway auth, Labs-off invariant, hasCookieSession precedence, and liv
     } finally {
       await gw.close();
     }
+  });
+
+  it("a sign-in that ends while its pairing request is still arriving pairs nothing", async () => {
+    for (const end of ["password", "lab"] as const) {
+      const gw = await startTestGateway(true);
+      try {
+        const body = JSON.stringify({ extensionOrigin: EXT_A });
+        const answer = new Promise<number>((resolve, reject) => {
+          const req = http.request({ host: "127.0.0.1", port: gw.port, path: "/api/browser-devices", method: "POST", headers: { cookie: gw.cookieHeader, "content-type": "application/json", "content-length": body.length } },
+            (res) => { res.resume(); resolve(res.statusCode!); });
+          req.on("error", reject);
+          req.write(body.slice(0, 5));
+          // Let in by its cookie, it now waits for the rest.
+          setTimeout(async () => {
+            if (end === "password") await gw.auth.rotateSessionSecret(); else gw.setLab(false);
+            req.end(body.slice(5));
+          }, 50);
+        });
+        assert.equal(await answer, 401, end);
+        assert.deepEqual(gw.auth.browserDevices.list(), [], end);
+      } finally {
+        await gw.close();
+      }
+    }
+  });
+
+  it("a new BOT_PASSWORD ends paired browsers once, and later starts keep everyone signed in", async () => {
+    const dir = await makeTmp(), appDir = path.join(dir, ".botapp");
+    await fs.mkdir(appDir, { recursive: true });
+    const start = (envPassword: string) => createGatewayAuth({ appDir, dataRoot: dir, localPort: 0, envPassword, appUrl: "", secondaryProfile: false, env: {}, browserLabOn: async () => true });
+    const first = await start("old-password-1234");
+    const { credential } = await first.browserDevices.issue({ label: "A", extensionOrigin: EXT_A });
+    const withKey = { headers: { [DEVICE_HEADER]: credential } } as unknown as IncomingMessage;
+    assert.ok(await first.deviceIdFromRequest(withKey));
+    await first.browserDevices.flush();
+
+    const changed = await start("new-password-1234");
+    assert.equal(await changed.deviceIdFromRequest(withKey), null);
+    const session = changed.makeSession();
+    const again = await start("new-password-1234");
+    assert.equal(again.sign("same"), changed.sign("same"), "the next start finds the new password already noted");
+    assert.ok(session);
   });
 
   it("turning Labs off closes open device SSE & WebSockets while keeping cookie connections alive", async () => {
