@@ -171,3 +171,26 @@ test("while the worker port is reconnecting, controls are disabled and status sa
   await state({ groups: [group()] });
   assert.equal(button("Stop").disabled, false);
 });
+
+test("embedded mode renders live Threebot iframe with quiet top strip and collapsible drawer", async () => {
+  await state({
+    connection: "online",
+    address: "https://bots.example",
+    groups: [group()],
+    embed: { address: "https://bots.example", origin: "https://bots.example", paired: true, pendingCode: null },
+  });
+  const iframe = document.querySelector("iframe.embed-frame") as HTMLIFrameElement | null;
+  assert.ok(iframe, "renders embedded Threebot iframe");
+  assert.equal(iframe!.getAttribute("src"), "https://bots.example/?embed=sidepanel");
+  assert.equal(document.querySelector(".drawer"), null, "drawer starts collapsed");
+  const toggle = document.querySelector("button.tb-strip-toggle") as HTMLButtonElement | null;
+  assert.ok(toggle);
+  assert.equal(toggle!.getAttribute("aria-expanded"), "false");
+  // Quick Take over / Stop controls are right in the thin strip when a group is active.
+  assert.ok(button("Take over"));
+  assert.ok(button("Stop"));
+  toggle!.click();
+  await tick(20);
+  assert.equal(toggle!.getAttribute("aria-expanded"), "true");
+  assert.ok(document.querySelector(".drawer"), "clicking strip opens inline drawer");
+});

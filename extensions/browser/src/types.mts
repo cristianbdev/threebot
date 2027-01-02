@@ -57,10 +57,19 @@ export type Run = {
 /** What a person has to sort out before a Bot can go on in a group. */
 export type GroupProblem = "tab_hidden" | "extension_iframe_blocked";
 
-/** Sent whole on every change over the "panel" port. Never holds the token. */
+/** Public embed pairing status sent to the panel (never includes the X-Threebot-Device secret). */
+export type EmbedPublicState = {
+  address: string;
+  origin: string;
+  paired: boolean;
+  pendingCode: string | null;
+};
+
+/** Sent whole on every change over the "panel" port. Never holds any token or device credential. */
 export type PanelState = {
   connection: "unpaired" | "connecting" | "online" | "offline" | "revoked" | "outdated" | "replaced";
   address: string | null;
+  embed?: EmbedPublicState | null;
   question: AskedQuestion | null;
   groups: Array<{
     leaseId: string; bot: string; control: LeaseControl;
@@ -74,6 +83,9 @@ export type PanelState = {
 
 export type PanelRequest =
   | { type: "pair"; address: string; code: string }
+  | { type: "startEmbedPair"; address: string }
+  | { type: "redeemEmbedToken"; token: string }
+  | { type: "clearEmbed" }
   | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
   | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
   | { type: "addTab"; leaseId: string; tabId: number; expectedOrigin?: string }
