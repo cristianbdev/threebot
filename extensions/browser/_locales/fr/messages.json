@@ -145,5 +145,68 @@
   },
   "forget": {
     "message": "Retirer $1"
+  },
+  "unpaired": {
+    "message": "Les Bots ne peuvent pas encore utiliser ce navigateur. Dissociez-le et connectez-le à nouveau."
+  },
+  "settings": {
+    "message": "Paramètres"
+  },
+  "back": {
+    "message": "Retour"
+  },
+  "connectTitle": {
+    "message": "Connectez votre navigateur"
+  },
+  "connectLead": {
+    "message": "Saisissez l'adresse de votre Threebot pour vous connecter en un clic."
+  },
+  "connect": {
+    "message": "Se connecter à Threebot"
+  },
+  "addressHelp": {
+    "message": "Où trouver l'adresse ?"
+  },
+  "addressHelpText": {
+    "message": "Dans Threebot, ouvrez Paramètres → Machines → My Browser et copiez l'adresse affichée."
+  },
+  "manual": {
+    "message": "Configuration manuelle avec un code (avancé)"
+  },
+  "approveTitle": {
+    "message": "Approuvez dans Threebot"
+  },
+  "approveLead": {
+    "message": "Approuvez dans l'onglet Threebot qui vient de s'ouvrir, s'il affiche le même code."
+  },
+  "approveCode": {
+    "message": "Code de vérification"
+  },
+  "approveAgain": {
+    "message": "Rouvrir Threebot"
+  },
+  "tokenToggle": {
+    "message": "Pas de connexion automatique ? Collez le jeton"
+  },
+  "token": {
+    "message": "Jeton de connexion privé"
+  },
+  "tokenApply": {
+    "message": "Appliquer le jeton"
+  },
+  "errToken": {
+    "message": "Ce jeton ne fonctionne pas. Revenez en arrière et reconnectez-vous."
+  },
+  "errPermission": {
+    "message": "Chrome a besoin de votre autorisation pour cette adresse afin d'ouvrir Threebot ici."
+  },
+  "openChat": {
+    "message": "Ouvrir le chat Threebot"
+  },
+  "signedOut": {
+    "message": "Threebot n'accepte plus ce navigateur. Connectez-le à nouveau."
+  },
+  "botOff": {
+    "message": "$1 ne peut pas encore utiliser My Browser. Activez-le dans les détails du Bot, sous Ordinateur."
   }
 }

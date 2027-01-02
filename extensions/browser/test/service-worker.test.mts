@@ -318,3 +318,39 @@ test("addTab refuses to group a tab whose origin changed or that is still loadin
   ctx.panel.say({ type: "addTab", leaseId: ctx.lease.leaseId, tabId: mine.id, expectedOrigin: "https://one.example" });
   await until(() => mine.groupId !== -1);
 });
+
+test("a tab shared from the chat must be in view, and taking it back leaves the Bot its group", async (t) => {
+  const ctx = await allowed(t);
+  const { leaseId, tabGroupId } = ctx.lease;
+  const mine = ctx.chrome.add(1, "https://one.example/page"), front = ctx.chrome.add(1, "https://front.example/");
+  const share = async (tab: { id: number }, expectedOrigin: string) => {
+    const id = `s${ctx.panel.messages.length}`;
+    ctx.panel.say({ type: "shareTab", id, leaseId, tabId: tab.id, expectedOrigin });
+    const { ok, error } = await until(() => ctx.panel.messages.find((message) => message.type === "shareResult" && message.id === id));
+    return ok ? "ok" : error;
+  };
+  assert.equal(await share(mine, "https://one.example"), "tab_changed");
+  Object.assign(mine, { active: true });
+  front.active = false;
+  assert.equal(await share(mine, "https://two.example"), "origin_changed");
+  assert.equal(mine.groupId, -1);
+  assert.equal(await share(mine, "https://one.example"), "ok");
+  assert.equal(mine.groupId, tabGroupId);
+
+  ctx.panel.say({ type: "unshareTab", leaseId: "another" });
+  await tick(30);
+  assert.equal(mine.groupId, tabGroupId);
+  ctx.panel.say({ type: "unshareTab", leaseId });
+  await until(() => mine.groupId === -1 && mine.windowId === 1);
+  assert.equal(ctx.app.leases.snapshot(leaseId)?.control, "bot");
+  assert.ok(!ctx.socket.frames.some((frame) => frame.type === "lease.ended"));
+  assert.equal((await ctx.result(await ctx.open())).ok, true, "the Bot isn't held off");
+
+  // A tab the person had already put there stays when the message that names it again isn't sent.
+  ctx.panel.say({ type: "addTab", leaseId, tabId: mine.id });
+  await until(() => mine.groupId === tabGroupId);
+  assert.equal(await share(mine, "https://one.example"), "ok");
+  ctx.panel.say({ type: "unshareTab", leaseId });
+  await tick(30);
+  assert.equal(mine.groupId, tabGroupId);
+});

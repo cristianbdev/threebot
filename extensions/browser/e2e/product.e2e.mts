@@ -69,10 +69,12 @@ test("E13: the zip pairs from its panel, asks there or in a window, and takes ov
   const url = `chrome-extension://${id}/panel.html`;
   await h.root.send("Target.createTarget", { url });
   const panel = await page(url);
-  await panel.see("Pair a browser. Copy the address");
+  await panel.see("Connect your browser");
   assert.deepEqual(await panel.read("chrome.sidePanel.getPanelBehavior()"), { openPanelOnActionClick: true });
   assert.equal(await panel.read("chrome.runtime.getManifest().name"), "Threebot: My Browser");
 
+  await panel.click("Manual setup with code (advanced)");
+  await panel.see("Pair a browser. Copy the address");
   await panel.fill(0, h.origins.gateway);
   await panel.fill(1, "AAAAAAAAAA");
   await panel.picture("panel-pairing");
@@ -126,6 +128,6 @@ test("E13: the zip pairs from its panel, asks there or in a window, and takes ov
   await again.see("No Bot is using this browser.");
   assert.equal(h.code(await h.act(lease, { type: "click", ref: pay })), "lease_ended");
   await again.click("Unpair");
-  await again.see("Pair a browser. Copy the address");
+  await again.see("Connect your browser");
   again.close();
 });
