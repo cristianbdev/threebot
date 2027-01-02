@@ -173,7 +173,7 @@ export async function pickManagedT3Port(avoidPorts: Set<number> = new Set()): Pr
     if (await canBind(candidate)) return candidate;
   }
 
-  return new Promise<number>((resolve, reject) => {
+  const anyFreePort = () => new Promise<number>((resolve, reject) => {
     const probe = createServer();
     probe.once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
@@ -181,6 +181,12 @@ export async function pickManagedT3Port(avoidPorts: Set<number> = new Set()): Pr
       probe.close((error) => (error ? reject(error) : resolve(port)));
     });
   });
+  // The system doesn't know which ports are spoken for, and Windows hands them out in order.
+  for (let tried = 0; tried < 200; tried++) {
+    const port = await anyFreePort();
+    if (!avoidPorts.has(port)) return port;
+  }
+  throw new Error("No free port for a managed T3 Code.");
 }
 
 async function waitForT3Environment(
