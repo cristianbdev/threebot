@@ -2529,7 +2529,7 @@ export const catalog: MessageCatalog = {
   "settings.remoteAccess.tailscalePrivateLinkNoUser": "tailnet 기기에서 나만 열 수 있는 비공개 https 링크예요.",
   "settings.remoteAccess.tailscaleUnreachable": "Tailscale에 연결하지 못했어요. 실행한 뒤 다시 확인하세요.",
   "settings.mobile.androidApp": "Android 앱(베타):",
-  "settings.mobile.androidAppDesc": "같은 https 주소를 전용 앱에서 열어요. 푸시 알림, Google 로그인, 다른 앱에서 공유한 파일 받기는 아직 지원하지 않아요.",
+  "settings.mobile.androidAppDesc": "같은 https 주소를 전용 앱에서 열어요. 푸시 알림과 Google 로그인은 아직 지원하지 않아요.",
   "settings.mobile.androidAppDownload": "다운로드 및 설치",
   "settings.mobile.cloudflareIfNotOpenBefore": "가장 최신 코드를 스캔하고(재시작 후 이전 링크는 작동하지 않아요) 이 컴퓨터가 켜져 있는지 확인하세요. 참고:",
   "settings.mobile.cloudflareOptionDesc": "계정이 필요 없어요. Threebot 비밀번호로 보호되는 공개 링크이며 재시작할 때마다 바뀌어요.",

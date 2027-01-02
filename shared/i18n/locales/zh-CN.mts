@@ -2529,7 +2529,7 @@ export const catalog: MessageCatalog = {
   "settings.remoteAccess.tailscalePrivateLinkNoUser": "私有 https 链接，仅你可从你的 tailnet 设备打开。",
   "settings.remoteAccess.tailscaleUnreachable": "无法连接 Tailscale。请启动后重新检查。",
   "settings.mobile.androidApp": "Android 应用（测试版）：",
-  "settings.mobile.androidAppDesc": "在独立应用中打开同一个 https 地址。暂不支持推送通知、Google 登录，也不能接收从其他应用分享的文件。",
+  "settings.mobile.androidAppDesc": "在独立应用中打开同一个 https 地址。暂不支持推送通知和 Google 登录。",
   "settings.mobile.androidAppDownload": "下载并安装",
   "settings.mobile.cloudflareIfNotOpenBefore": "请扫描最新二维码（重启后旧链接会失效），并确认此电脑处于唤醒状态。参见",
   "settings.mobile.cloudflareOptionDesc": "无需账号。公网链接受你的 Threebot 密码保护，每次重启都会变化。",
