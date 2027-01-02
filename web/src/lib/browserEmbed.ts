@@ -385,14 +385,14 @@ export function requestShare(args: { botSlug: string; threadId: string | null })
 }
 
 let sidepanelSession = typeof window !== "undefined"
-  && new URLSearchParams(window.location.search).get("embed") === "sidepanel";
+  && new URLSearchParams(window.location?.search ?? "").get("embed") === "sidepanel";
 
 /** Strict activation (§2.1) via /self + ancestorOrigins[0]; installs nothing outside the embed. */
 export async function initBrowserEmbed(): Promise<EmbedDevice | null> {
   if (typeof window === "undefined" || window.parent === window) return null;
   // Capture the boot search before Threebot's router (useNavigationHistory -> replaceNavigation)
-  // rewrites window.location.search and strips ?embed=sidepanel while /self is in flight.
-  const initialSearch = window.location.search;
+  // rewrites window.location?.search ?? "" and strips ?embed=sidepanel while /self is in flight.
+  const initialSearch = window.location?.search ?? "";
   if (new URLSearchParams(initialSearch).get("embed") !== "sidepanel") return null;
   sidepanelSession = true;
   const isFramed = window.parent !== window;
@@ -433,7 +433,7 @@ export async function initBrowserEmbed(): Promise<EmbedDevice | null> {
  * sidepanel key for the lifetime of the iframe session.
  */
 export function selectedBotStorageKey(): string {
-  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("embed") === "sidepanel") {
+  if (typeof window !== "undefined" && new URLSearchParams(window.location?.search ?? "").get("embed") === "sidepanel") {
     sidepanelSession = true;
   }
   if (sidepanelSession || useBrowserEmbed.getState().embed !== null) {

@@ -309,18 +309,21 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
   const mobile = useMobileChat();
   const browserEmbed = useBrowserEmbed((s) => s.embed);
   const [finePointer, setFinePointer] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
+    browserEmbed !== null && typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(pointer: fine)").matches
       : false,
   );
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (browserEmbed === null || typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      setFinePointer(false);
+      return;
+    }
     const media = window.matchMedia("(pointer: fine)");
     const update = () => setFinePointer(media.matches);
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
-  }, []);
+  }, [browserEmbed]);
   // Desktop browser Side Panel is narrow like a phone but driven by a physical keyboard:
   // keep mobile layout while restoring Enter-to-send and non-readonly focus behavior.
   const desktopPanelKeyboard = Boolean(browserEmbed) && finePointer;
@@ -955,7 +958,7 @@ export function ChatComposer({ bot, threadId, latestRun, citeTo, restoreTo, work
             <textarea
               ref={ta}
               readOnly={requiresTapFocus}
-              enterKeyHint={enterSends ? "send" : "enter"}
+              enterKeyHint={mobile ? (enterSends ? "send" : "enter") : undefined}
               aria-autocomplete="list"
               aria-controls={mentionOpen ? mentionListId : slashHasListbox ? slashListId : undefined}
               aria-expanded={mentionOpen || slashHasListbox ? true : undefined}
