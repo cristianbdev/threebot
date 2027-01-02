@@ -261,7 +261,7 @@ function openFromCopy(cachedBoot: CachedBoot) {
 let sessionDoubted = false;
 /**
  * A session that ends while the app is open gets the sign-in screen, not "Reconnecting" for ever. It takes two
- * answers in a row, as the gateway may have trouble checking one, and keeps unsent messages for after the sign-in.
+ * answers in a row, as the gateway may have trouble checking one.
  */
 async function confirmSession() {
   if (get().auth !== "ready" || navigator.onLine === false) return;
@@ -269,7 +269,13 @@ async function confirmSession() {
   if (!session || get().auth !== "ready") return;
   const ended = !session.authenticated && sessionDoubted;
   sessionDoubted = !session.authenticated;
-  if (ended) set({ auth: signInScreen(session) });
+  if (ended) sessionEnded(session);
+}
+
+/** With the app open: only the screen changes, so unsent messages and the saved copy are there after the sign-in. */
+export function sessionEnded(session: { accessLogin: boolean; passwordRequired: boolean }) {
+  sessionDoubted = false;
+  set({ auth: signInScreen(session) });
 }
 
 const signInScreen = (session: { accessLogin: boolean; passwordRequired: boolean }) => session.accessLogin ? "access" : session.passwordRequired ? "password" : "error";
@@ -422,6 +428,7 @@ function startRuntime() {
       notifyFeedbackChange(data);
     },
     onReconnect: () => {
+      sessionDoubted = false;
       void refreshBots();
       resyncRooms();
       void loadMachines();

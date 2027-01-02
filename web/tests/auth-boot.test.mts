@@ -86,8 +86,10 @@ test('a session that ends while the app is open offers sign-in', async () => {
  await render(); const events = sources.find(s => s.url === '/api/events'); assert.ok(events);
  const redirect = new Response(null, { status: 200 }); Object.defineProperty(redirect, 'type', { value: 'opaqueredirect' });
  handler = async url => { if (url === '/api/session') return redirect; throw new TypeError('Failed to fetch'); };
+ localStorage.setItem('threebot.outbox.v2.sample', '[]');
  await app.act(async () => { events.emit('bots'); await flush(); await flush(); });
  assert.ok([...document.querySelectorAll('a')].some(e => e.textContent.trim() === 'Sign in with Cloudflare'));
+ assert.equal(localStorage.getItem('threebot.outbox.v2.sample'), '[]', 'unsent messages wait for the sign-in');
 });
 test('a session that ends while the app waits for live updates offers sign-in, and a dropped connection does not', async () => {
  await render(); const first = sources.find(s => s.url === '/api/events'); assert.ok(first); first.emit('hello');
@@ -102,7 +104,10 @@ test('a session that ends while the app waits for live updates offers sign-in, a
   handler = async url => { if (url === '/api/session') return redirect; throw new TypeError('Failed to fetch'); };
   localStorage.setItem('threebot.outbox.v2.sample', '[]');
   mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'one answer may be a hiccup');
-  mock.timers.tick(4_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), true);
+  const ended = handler; handler = original;
+  mock.timers.tick(4_000); sources.at(-1).emit('hello'); await settle(); await settle(); handler = ended; sources.at(-1).onerror(); await settle();
+  mock.timers.tick(1_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'a connection in between clears the doubt');
+  mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), true);
   assert.equal(localStorage.getItem('threebot.outbox.v2.sample'), '[]', 'unsent messages wait for the sign-in');
  } finally { mock.timers.reset(); }
 });

@@ -3320,7 +3320,7 @@ export const catalog: MessageCatalog = {
   "gateway.appSignIn.badLink": "이 로그인 링크는 사용할 수 없어요. Threebot 앱에서 다시 시작하세요.",
   "gateway.appSignIn.used": "이미 사용한 로그인이에요. Threebot 앱에서 다시 시작하세요.",
   "gateway.appSignIn.noAccess": "이 주소에 로그인되어 있지 않아요. 평소 Threebot을 여는 방법으로 연 다음 앱에서 다시 시작하세요.",
-  "gateway.appSignIn.otherBrowser": "Firefox에서는 이 페이지에서 앱을 열 수 없습니다. 휴대폰의 기본 브라우저를 Chrome으로 바꾼 뒤 Threebot 앱에서 다시 시작하세요.",
+  "gateway.appSignIn.otherBrowser": "Firefox에서는 이 페이지에서 앱을 열 수 없어요. 휴대폰의 기본 브라우저를 Chrome으로 바꾼 뒤 Threebot 앱에서 다시 시작하세요.",
   "gateway.appSignIn.failed": "잘 안됐어요. 다시 시도하세요.",
   "gateway.room.deletedWithThreads": "{count, plural, other {룸과 스레드 #개를 삭제했어요}}",
   "gateway.room.deletedPartialThreads": "룸을 삭제했지만 {count, plural, other {스레드 #개}}는 삭제하지 못했어요.",

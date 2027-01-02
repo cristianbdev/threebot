@@ -32,7 +32,7 @@ We looked for something shorter-lived or easier to revoke. Access's managed OAut
 - **Wrong gateway.** The origin and both public keys go into the encryption key, so a result made for one origin can't be opened for another. The app stores cookies only for the origin it started with, and only if that is still its gateway. Only two cookie names are accepted, with a strict set of characters.
 - **Someone else's session planted in the app.** The result must be encrypted to a key that only the app, the browser tab and the gateway have seen.
 - **Logs, history, referrers, crash reports.** Addresses only ever contain public keys and encrypted data. The page sends no referrer, isn't cached and loads nothing from elsewhere. Neither side logs the session, and errors don't quote it.
-- **Expiry.** The cookies end with the sessions they carry. The page notices when its live connection is refused twice and offers to sign in again, which leads to the app's sign-in screen. Messages that weren't sent yet are kept.
+- **Expiry.** The cookies end with the sessions they carry. The page notices when its live connection is refused twice and offers to sign in again, which leads to the app's sign-in screen. Messages that weren't sent yet wait for that, as long as the app stays open.
 
 There is no separate `state` or PKCE challenge. `state` ties an answer to the request that caused it, and a challenge stops someone who intercepts the answer. The one-time key does both: only the app that asked can open the answer.
 
@@ -44,7 +44,7 @@ There is no separate `state` or PKCE challenge. `state` ties an answer to the re
 
 ## Browsers
 
-The Custom Tab is a window of the phone's default browser. Chrome and the browsers built on it open the answer. Firefox ignores an intent without an address, so there the page says to use Chrome and offers nothing to tap. An answer with an address just for Firefox would bring the Auth Tab problem back as soon as Firefox gets one.
+The Custom Tab is a window of the phone's default browser. Chrome opens the answer, and browsers built on it should too; only Chrome has been tested. Firefox ignores an intent without an address, so there the page says to use Chrome and offers nothing to tap. An answer with an address just for Firefox would bring the Auth Tab problem back as soon as Firefox gets one.
 
 ## iPhone and older gateways
 

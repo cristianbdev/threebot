@@ -3320,7 +3320,7 @@ export const catalog: MessageCatalog = {
   "gateway.appSignIn.badLink": "Dieser Anmeldelink funktioniert nicht. Beginne in der Threebot-App von vorn.",
   "gateway.appSignIn.used": "Diese Anmeldung wurde schon verwendet. Beginne in der Threebot-App von vorn.",
   "gateway.appSignIn.noAccess": "Du bist unter dieser Adresse nicht angemeldet. Öffne sie so, wie du Threebot sonst erreichst, und beginne dann in der App von vorn.",
-  "gateway.appSignIn.otherBrowser": "Firefox kann die App von dieser Seite aus nicht öffnen. Wähle Chrome als Standardbrowser deines Handys und starte dann in der Threebot-App neu.",
+  "gateway.appSignIn.otherBrowser": "Firefox kann die App von dieser Seite aus nicht öffnen. Lege Chrome als Standardbrowser deines Telefons fest. Beginne dann in der Threebot-App von vorn.",
   "gateway.appSignIn.failed": "Das hat nicht geklappt. Versuche es noch einmal.",
   "gateway.room.deletedWithThreads": "{count, plural, one {Raum und # Thread gelöscht} other {Raum und # Threads gelöscht}}",
   "gateway.room.deletedPartialThreads": "Raum gelöscht; {count, plural, one {# Thread konnte} other {# Threads konnten}} nicht entfernt werden.",
