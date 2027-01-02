@@ -1065,7 +1065,8 @@ const settingsRoutes = createSettingsRoutes({
   watchdogNotices: monitors.watchdogNotices, db, recordAudit, devServers, telemetry: monitors.telemetry,
   usagePass: monitors.usagePass, t3rpc, withTimeout, siteIcons, threadPreviews, threadMeta, secretMasker,
   onProjectsDisabled: () => projectRoutes.closeStreams(),
-  onMyBrowserDisabled: () => endMyBrowser(),
+  // Saving settings starts no sync by itself, and the linked machines would keep theirs open until the next one.
+  onMyBrowserDisabled: () => { endMyBrowser(); nodeSync.scheduleSync(); },
   onSettleBotsEnabled: settleBots,
   onProfilesToggled: () => profileRoutes.syncProfileGateways(),
   onGithubFeedbackChanged: (mode) => {
