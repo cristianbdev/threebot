@@ -16,8 +16,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -72,7 +74,7 @@ final class Push {
     private volatile String problem = "";
     private volatile Host host;
     private volatile Notice.View view = Notice.View.NOTHING;
-    private volatile boolean front;
+    private volatile boolean front, paged;
     private Runnable listener;
     private PushSheet sheet;
     /** Only on the work thread: the push service was asked once in this process to confirm the endpoint. */
@@ -116,6 +118,7 @@ final class Push {
 
     /** What the page shows now; null while a native screen covers it. */
     void page(Gateway gateway, String url) {
+        paged = url != null;
         view = Notice.View.of(gateway, url);
         look();
     }
@@ -127,15 +130,18 @@ final class Push {
     }
 
     /** Every request the page makes passes here first, on a background thread. Signing out stops this phone's notices while its session still works. */
-    void requested(String url) {
+    void requested(WebResourceRequest request) {
+        String url = request.getUrl().toString();
         if (!url.contains("/api/log")) return;
         Gateway gateway = gateway();
         if (gateway == null || !url.startsWith(gateway.origin + "/api/log")) return;
-        String path = Uri.parse(url).getPath();
+        String path = request.getUrl().getPath();
         if ("/api/logout".equals(path)) {
-            // Turned off by the person: signing in again must not turn it back on.
-            if (!OFF_USER.equals(prefs().getString(TAG_OFF + gateway.origin, null))) prefs().edit().putString(TAG_OFF + gateway.origin, OFF_SIGN_OUT).commit();
-            try { leave().get(4, TimeUnit.SECONDS); } catch (Exception slow) { /* it goes on; the push service forgets the phone anyway */ }
+            // A picture or a video in a Bot's message can name this address too. That isn't the person signing out.
+            if (PushRecord.media(request.getRequestHeaders())) return;
+            try { leave(OFF_SIGN_OUT).get(4, TimeUnit.SECONDS); } catch (Exception slow) { /* it goes on; the push service forgets the phone anyway */ }
+            // For the status: signed out, or off when the session outlives a sign-out.
+            main.postDelayed(this::sync, 1_500);
         } else if ("/api/login".equals(path)) {
             main.postDelayed(this::sync, 1_500);
         }
@@ -174,12 +180,22 @@ final class Push {
      * and sign-out. Call it while that gateway's cookies still exist. Nothing from it shows from here
      * on, whether or not it can be told.
      */
-    Future<?> leave() {
+    Future<?> leave() { return leave(null); }
+
+    /**
+     * {@code off} also keeps it off. One write, under the lock every change of the registration takes:
+     * a sync that was waiting for the gateway then finds out and stops (see {@link #still}).
+     */
+    private synchronized Future<?> leave(String off) {
         PushRecord left = record();
-        prefs().edit().remove(KEY_RECORD).commit();
+        Gateway gateway = off == null ? null : gateway();
+        SharedPreferences.Editor edit = prefs().edit().remove(KEY_RECORD);
+        if (left != null) edit.putStringSet(KEY_LEFT, with(left));
+        // Turned off by the person: signing out and in again must not turn it back on.
+        if (gateway != null && !OFF_USER.equals(off(gateway))) edit.putString(TAG_OFF + gateway.origin, off);
+        edit.commit();
         setStatus(Status.CHECKING, "");
         String cookie = left == null ? null : cookie(left.origin);
-        if (left != null) remember(left);
         return work.submit(() -> {
             reported = null;
             Notices.clear(context);
@@ -192,12 +208,18 @@ final class Push {
     Status status() { return status; }
     String problem() { return problem; }
     void listen(Runnable listener) { this.listener = listener; }
+    /** Android reports a closed sheet late, when the next one may be listening already. */
+    void unlisten(Runnable listener) { if (this.listener == listener) this.listener = null; }
+
+    /** Try again, from the start. */
+    void again() {
+        retries = 0;
+        setStatus(Status.CHECKING, "");
+        sync();
+    }
 
     void turnOff() {
-        Gateway gateway = gateway();
-        if (gateway == null) return;
-        prefs().edit().putString(TAG_OFF + gateway.origin, OFF_USER).commit();
-        leave();
+        leave(OFF_USER);
         sync();
     }
 
@@ -256,12 +278,17 @@ final class Push {
         if (record != null && (gateway == null || !record.origin.equals(gateway.origin))) { leave(); record = null; }
         if (record == null || record.ready()) retireLeft();
         if (gateway == null) return;
-        String off = prefs().getString(TAG_OFF + gateway.origin, null);
+        String off = off(gateway);
+        if (off != null && record != null) { leave(); record = null; }
         if (OFF_USER.equals(off)) { setStatus(Status.OFF, ""); return; }
 
-        PushRecord.Support support;
+        GatewayHttp.Response response;
         try {
-            GatewayHttp.Response response = http(gateway.origin).get("/api/push" + (record != null && record.ready() ? "?endpoint=" + Uri.encode(record.endpoint) : ""), cookie(gateway.origin), "application/json");
+            response = http(gateway.origin).get("/api/push" + (record != null && record.ready() ? "?endpoint=" + Uri.encode(record.endpoint) : ""), cookie(gateway.origin), "application/json");
+        } catch (GatewayHttp.Failure unreachable) { setStatus(Status.UNREACHABLE, ""); later(); return; }
+        PushRecord.Support support;
+        synchronized (this) {
+            if (!still(gateway, off, record)) { sync(); return; }
             if (response.status == 404) { setStatus(Status.OLD_GATEWAY, ""); return; }
             if (response.status == 401 || response.status == 403 || (response.status >= 300 && response.status < 400)) {
                 if (OFF_SIGN_OUT.equals(off)) prefs().edit().putString(TAG_OFF + gateway.origin, OFF_SIGNED_OUT).commit();
@@ -271,11 +298,10 @@ final class Push {
             if (response.status != 200) { setStatus(Status.UNREACHABLE, ""); later(); return; }
             support = PushRecord.Support.parse(response.text());
             if (support == null) { setStatus(Status.OLD_GATEWAY, ""); return; }
-        } catch (GatewayHttp.Failure unreachable) { setStatus(Status.UNREACHABLE, ""); later(); return; }
-
-        // Still signed in right after a sign-out (Tailscale and Cloudflare Access do that): it stays off until turned on.
-        if (OFF_SIGN_OUT.equals(off)) { setStatus(Status.OFF, ""); return; }
-        if (off != null) prefs().edit().remove(TAG_OFF + gateway.origin).commit();
+            // Still signed in right after a sign-out (Tailscale and Cloudflare Access do that): it stays off until turned on.
+            if (OFF_SIGN_OUT.equals(off)) { setStatus(Status.OFF, ""); return; }
+            if (off != null) prefs().edit().remove(TAG_OFF + gateway.origin).commit();
+        }
 
         String distributor = distributor();
         if (distributor == null) { setStatus(Status.NO_SERVICE, ""); return; }
@@ -284,24 +310,47 @@ final class Push {
             Host open = host;
             // Asked once by itself: connected and signed in, to a gateway that can send, with the page on screen.
             if (Build.VERSION.SDK_INT >= 33 && open != null && !prefs().getBoolean(KEY_ASKED, false)) main.postDelayed(() -> {
-                if (front && host == open && !prefs().getBoolean(KEY_ASKED, false)) ask(open);
+                // Not over the address screen, when the person just left this gateway or is about to.
+                if (front && paged && host == open && status == Status.BLOCKED && !prefs().getBoolean(KEY_ASKED, false)) ask(open);
             }, ASK_MS);
             return;
         }
         if (record == null || !record.fits(gateway.origin, support.key)) {
-            if (record != null) remember(record);
-            save(record = PushRecord.start(UUID.randomUUID().toString(), gateway.origin, support.key));
+            PushRecord next = PushRecord.start(UUID.randomUUID().toString(), gateway.origin, support.key);
+            synchronized (this) {
+                if (!still(gateway, null, record)) { sync(); return; }
+                SharedPreferences.Editor edit = prefs().edit().putString(KEY_RECORD, next.save());
+                if (record != null) edit.putStringSet(KEY_LEFT, with(record));
+                edit.commit();
+            }
+            record = next;
             confirmed = null;
+            retries = 0;
         }
         if (!record.ready()) {
-            setStatus(Status.CHECKING, "");
+            // The push service usually answers in a second or two. It keeps trying, but says so.
+            setStatus(retries > 1 ? Status.FAILED : Status.CHECKING, "");
             register(record, distributor);
             return;
         }
-        if (support.registered) setStatus(Status.ON, "");
+        if (support.registered) on(record);
         else upload(record, null);
         // Once per start, as the push service asks: it answers with the same endpoint, or the new one.
         if (!record.instance.equals(confirmed)) register(record, distributor);
+    }
+
+    /** Nothing changed while the gateway was answering: the person didn't sign out, turn it off or leave. Hold the lock. */
+    private boolean still(Gateway gateway, String off, PushRecord record) {
+        Gateway now = gateway();
+        PushRecord held = record();
+        return now != null && now.origin.equals(gateway.origin) && Objects.equals(off, off(gateway))
+            && Objects.equals(record == null ? null : record.instance, held == null ? null : held.instance);
+    }
+
+    /** It works, unless the person left in the meantime. */
+    private synchronized void on(PushRecord record) {
+        PushRecord held = record();
+        if (held != null && held.instance.equals(record.instance)) setStatus(Status.ON, "");
     }
 
     private void register(PushRecord record, String distributor) {
@@ -321,7 +370,7 @@ final class Push {
             if (response.status == 200) {
                 retries = 0;
                 reported = null;
-                setStatus(Status.ON, "");
+                on(record);
                 main.post(this::look);
             } else if (response.status == 401 || response.status == 403 || (response.status >= 300 && response.status < 400)) setStatus(Status.SIGNED_OUT, "");
             else setStatus(Status.FAILED, error(response.text()));
@@ -354,10 +403,11 @@ final class Push {
         }
     }
 
-    private synchronized void remember(PushRecord left) {
+    /** The registrations still to be taken back, and this one. Hold the lock until it is written. */
+    private Set<String> with(PushRecord left) {
         Set<String> kept = new HashSet<>(prefs().getStringSet(KEY_LEFT, new HashSet<>()));
         kept.add(left.save());
-        prefs().edit().putStringSet(KEY_LEFT, kept).commit();
+        return kept;
     }
 
     private synchronized void forgotten(PushRecord left) {
@@ -376,12 +426,14 @@ final class Push {
 
     void endpoint(String instance, String url, String p256dh, String auth) {
         work.execute(() -> {
-            PushRecord record = record();
-            if (record == null || !record.instance.equals(instance)) return;
-            boolean same = url.equals(record.endpoint) && p256dh.equals(record.p256dh) && auth.equals(record.auth);
-            if (same) return;
-            PushRecord next = record.at(url, p256dh, auth);
-            save(next);
+            PushRecord record, next;
+            synchronized (this) {
+                record = record();
+                if (record == null || !record.instance.equals(instance)) return;
+                if (url.equals(record.endpoint) && p256dh.equals(record.p256dh) && auth.equals(record.auth)) return;
+                next = record.at(url, p256dh, auth);
+                prefs().edit().putString(KEY_RECORD, next.save()).commit();
+            }
             upload(next, record.endpoint);
             retireLeft();
         });
@@ -399,9 +451,12 @@ final class Push {
     /** The push service dropped the registration by itself (its app was removed, or the token revoked): start over. */
     void unregistered(String instance) {
         work.execute(() -> {
-            PushRecord record = record();
-            if (record == null || !record.instance.equals(instance)) return;
-            prefs().edit().remove(KEY_RECORD).commit();
+            synchronized (this) {
+                PushRecord record = record();
+                if (record == null || !record.instance.equals(instance)) return;
+                // Remembered, so the gateway is told too: not every push service answers "gone" for it.
+                prefs().edit().remove(KEY_RECORD).putStringSet(KEY_LEFT, with(record)).commit();
+            }
             syncNow();
         });
     }
@@ -429,16 +484,23 @@ final class Push {
         if (!notice.resolved() && front && notice.about() != null && notice.about().equals(view.key())) return;
         Bitmap face = Notices.face(context, record.origin, notice.icon);
         // Shown at once with the small copy it carries, then with the full picture when that is not kept yet.
-        Notices.show(context, notice, record.origin, face, false);
+        show(notice, record, face, false);
         if (face == null && notice.icon != null && !notice.resolved()) work.execute(() -> sharpen(notice, record));
+    }
+
+    /** Leaving drops the registration, then clears the notices: looked at under the same lock, none can appear after that. */
+    private void show(Notice notice, PushRecord record, Bitmap face, boolean quiet) {
+        synchronized (Notices.class) {
+            PushRecord now = record();
+            if (now != null && now.instance.equals(record.instance)) Notices.show(context, notice, record.origin, face, quiet);
+        }
     }
 
     private void sharpen(Notice notice, PushRecord record) {
         try {
             GatewayHttp.Response response = http(record.origin).get(notice.icon, cookie(record.origin), "image/*");
             Bitmap face = response.status == 200 ? Notices.keep(context, record.origin, notice.icon, response.body) : null;
-            PushRecord now = record();
-            if (face != null && now != null && now.instance.equals(record.instance) && Notices.showing(context, notice)) Notices.show(context, notice, record.origin, face, true);
+            if (face != null && Notices.showing(context, notice)) show(notice, record, face, true);
         } catch (GatewayHttp.Failure offline) { /* the small copy stays */ }
     }
 
@@ -501,7 +563,7 @@ final class Push {
 
     private SharedPreferences prefs() { return context.getSharedPreferences("push", Context.MODE_PRIVATE); }
     private PushRecord record() { return PushRecord.load(prefs().getString(KEY_RECORD, null)); }
-    private void save(PushRecord record) { prefs().edit().putString(KEY_RECORD, record.save()).commit(); }
+    private String off(Gateway gateway) { return prefs().getString(TAG_OFF + gateway.origin, null); }
 
     Gateway gateway() {
         return Gateway.parse(context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_GATEWAY, null), BuildConfig.DEBUG);

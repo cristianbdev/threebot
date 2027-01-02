@@ -21,6 +21,7 @@ final class PushSheet {
     private final Dialog dialog;
     private final TextView subtitle, state, result, note;
     private final Button main, toggle, settings;
+    private final Runnable render = this::render;
 
     @SuppressWarnings("deprecation") // getSystemWindowInsetBottom, only below Android 11
     PushSheet(Activity activity, Push push) {
@@ -71,7 +72,7 @@ final class PushSheet {
         });
         dialog.setContentView(scroll);
         dialog.setCanceledOnTouchOutside(true);
-        dialog.setOnDismissListener(d -> push.listen(null));
+        dialog.setOnDismissListener(d -> push.unlisten(render));
     }
 
     void show() {
@@ -82,7 +83,7 @@ final class PushSheet {
             window.setGravity(Gravity.BOTTOM);
         }
         render();
-        push.listen(this::render);
+        push.listen(render);
         dialog.show();
         push.sync();
     }
@@ -110,7 +111,7 @@ final class PushSheet {
             main.setOnClickListener(v -> push.turnOn());
         } else {
             main.setText(R.string.retry);
-            main.setOnClickListener(v -> push.sync());
+            main.setOnClickListener(v -> push.again());
         }
     }
 

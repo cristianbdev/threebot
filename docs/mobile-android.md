@@ -1,6 +1,6 @@
 # Mobile Setup — Android
 
-Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It has no push notifications yet, so start with the WebAPK below for everyday use.
+Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It can't sign in with Google or take shared files yet, so start with the WebAPK below for everyday use.
 
 New to using T3 Code from your phone? Start with [Use T3 Code from your phone](phone-access.md) for the short version and how to pick a link.
 
@@ -98,7 +98,9 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 
 ### Notifications in the App
 
-The first time you are signed in, Android asks whether Threebot may send notifications. Tap **Allow** and that's it. Notices arrive when the app is closed and after a restart, and they work like the WebAPK's: each shows the Bot's name and face, a newer one about the same thing replaces the old one, nothing shows for the chat you have open, and a request you answer elsewhere disappears.
+The first beta, 0.1.71, has no notifications: [install the newest version](#download-and-install) first.
+
+The first time you are signed in, Android 13 and newer asks whether Threebot may send notifications. Tap **Allow** and that's it. Older versions don't ask: notifications are on. Notices arrive when the app is closed and after a restart, and they work like the WebAPK's: each shows the Bot's name and face, a newer one about the same thing replaces the old one, nothing shows for the chat you have open, and a request you answer elsewhere disappears.
 
 - **Check or change it.** **⋮ → Notifications** in the Bot list, or **Settings → Notifications**, shows whether they work on this phone, sends a test and turns them on or off.
 - **Sounds.** Android lists two kinds, **Needs you** (approvals and questions) and **Finished** (everything else), so each can have its own sound. On Android 11 and newer, touch and hold a notice to silence or prioritize one Bot.

@@ -19,6 +19,7 @@ public class PushTest {
         routes();
         views();
         records();
+        media();
         posts();
         System.out.println("Push notice, link, presence and registration checks passed.");
     }
@@ -91,6 +92,12 @@ public class PushTest {
         assert PushRecord.testProblem("{\"sent\":1,\"removed\":0}") == null;
         assert PushRecord.testProblem("{\"sent\":0,\"removed\":1,\"error\":\"410 gone\"}").equals("410 gone");
         assert PushRecord.testProblem("{\"sent\":0}").isEmpty() && PushRecord.testProblem("oops").isEmpty();
+    }
+
+    /** A Bot's message can show a picture from any address, also the gateway's sign-out. */
+    static void media() {
+        assert PushRecord.media(Map.of("Accept", "image/avif,image/webp,image/apng,*/*;q=0.8")) && PushRecord.media(Map.of("accept", "*/*", "range", "bytes=0-"));
+        assert !PushRecord.media(Map.of("Accept", "*/*", "User-Agent", "x")) && !PushRecord.media(Map.of());
     }
 
     static void posts() throws Exception {

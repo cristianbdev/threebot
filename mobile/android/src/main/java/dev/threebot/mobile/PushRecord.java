@@ -83,6 +83,15 @@ final class PushRecord {
         }
     }
 
+    /** Whether a request loads a picture or a video, by the headers Android's WebView sends for one. */
+    static boolean media(Map<String, String> headers) {
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            if (header.getKey().equalsIgnoreCase("range")) return true;
+            if (header.getKey().equalsIgnoreCase("accept") && header.getValue().startsWith("image/")) return true;
+        }
+        return false;
+    }
+
     /** What the gateway said about a test: null when it went out, otherwise why not ("" when it gave no reason). */
     static String testProblem(String json) {
         try {

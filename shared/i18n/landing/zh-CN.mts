@@ -25,7 +25,7 @@ export const catalog: Readonly<Record<string, string>> = {
   "install.exe": "下载 Windows 版 Threebot <span>(.exe)</span>",
   "install.copy": "复制",
   "install.note.unix": "缺少 Node 或 T3 Code 时会自动装好，然后打开 Threebot。",
-  "install.android": "用 Android？<a>下载测试版应用</a>。暂不支持推送通知、Google 登录和从其他应用分享文件。",
+  "install.android": "用 Android？<a>下载测试版应用</a>。暂不支持 Google 登录和从其他应用分享文件。",
   "film.tag": "发布短片 · 0:36",
   "film.fallback": "观看 Threebot 短片《At Home》",
   "film.play": "观看《At Home》<small>五台机器，一部手机。</small>",

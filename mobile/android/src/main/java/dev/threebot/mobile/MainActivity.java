@@ -1185,7 +1185,7 @@ public final class MainActivity extends Activity {
 
         /** Only looked at, never answered. Runs on a WebView thread. */
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            push.requested(request.getUrl().toString());
+            push.requested(request);
             return null;
         }
 
