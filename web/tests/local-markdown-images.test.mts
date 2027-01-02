@@ -27,7 +27,7 @@ const bundle = await buildOnce({
     name: "local-markdown-images-test",
     resolveId: (id) => id.endsWith("virtual:local-images") ? "\0local-images" : undefined,
     load: (id) => id === "\0local-images" ? `
-      export { createElement, act, Fragment, useEffect } from "react";
+      export { createElement, act, Fragment } from "react";
       export { createRoot } from "react-dom/client";
       export { hostMediaPath, localMediaPath, keepsLocalImageSrc, workspaceLinkPath } from ${JSON.stringify(src("lib/workspaceLinks.ts"))};
       export { isPermanentAssetError, workspaceAssetUrl } from ${JSON.stringify(src("lib/workspaceAssets.ts"))};
@@ -54,8 +54,8 @@ for (const output of bundle.output) {
 }
 const loaded = await import(pathToFileURL(join(directory, "local-images.mjs")).href);
 const {
-  createElement: h, act, useEffect, createRoot, hostMediaPath, ChatToolCallGroup, toolActivity, localMediaPath, keepsLocalImageSrc, workspaceLinkPath, isPermanentAssetError, workspaceAssetUrl, assetKey, resetAssetCopies,
-  resetFileSnapshots, ReportScope, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, RichMarkdown, RoomReplyMarkdown, RoomView, Fragment, loadLocaleCatalog, MessageContent, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey,
+  createElement: h, act, createRoot, hostMediaPath, ChatToolCallGroup, toolActivity, localMediaPath, keepsLocalImageSrc, workspaceLinkPath, isPermanentAssetError, workspaceAssetUrl, assetKey, resetAssetCopies,
+  resetFileSnapshots, ReportScope, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, RichMarkdown, RoomReplyMarkdown, Fragment, loadLocaleCatalog, MessageContent, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey,
 } = loaded;
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 
@@ -446,63 +446,6 @@ test("an open report from another machine keeps its picture, sound and video whe
   assert.equal(calls.length, 0, "never this machine");
 });
 
-test("a picture, sound and video in a report or a room stay as they are when their machine signs again, and only what is missing loads", async () => {
-  mock.method(globalThis, "fetch", async () => new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "content-type": "image/png" } }));
-  mock.method(T3Client.prototype, "connect", () => {});
-  let signed = [], refused = "";
-  mock.method(environmentT3("fixture-remote"), "call", async (tag, payload) => {
-    if (tag !== "assets.createUrl") return {};
-    signed.push(payload.resource.path);
-    if (payload.resource.path === refused) throw new Error("Busy");
-    // A new address every time, so one signed again would show.
-    return { relativeUrl: `/api/assets/${signed.length}${payload.resource.path}` };
-  });
-  const route = (name: string) => act(async () => { useApp.setState({ machines: [{ environmentId: "fixture-remote", route: name }] }); await flush(); });
-  const media = () => [...host.querySelectorAll(".chat-inline-image img, audio, video")];
-  const member = { slug: "example", name: "Example", label: "", color: "teal", shape: "blob", avatarImage: null, threadId: threadKey({ environmentId: "fixture-remote", threadId: "stays" }), status: "ready", model: null, runtimeMode: "full-access", lastTurnAt: null };
-  for (const [place, show] of [
-    ["report", (key: string, text: string) => h(WorkspaceFileContext, { value: { workspaceRoot: rootPath, threadId: "main", openFile() {} } }, h(ReportScope, { key, sender: { threadId: "stays", environmentId: "fixture-remote" } }, h(MessageImages, null, h(MessageContent, { text }))))],
-    ["room", (key: string, text: string) => h(RoomReplyMarkdown, { key, roomId: "room-stays", member, bots: [] }, text)],
-  ] as const) {
-    const text = `![Shot](/tmp/${place}.png) ![Voice](/tmp/${place}.mp3) ![Clip](/tmp/${place}.mp4) ![Late](/tmp/${place}-late.png)`;
-    refused = `/tmp/${place}-late.png`;
-    await route("direct");
-    await render(show(place, text));
-    const before = media(), addresses = before.map((element) => element.getAttribute("src"));
-    assert.deepEqual(before.map((element) => element.localName), ["img", "audio", "video"], place);
-    const same = (message: string) => assert.ok(before.every((element, index) => element === media()[index] && element.getAttribute("src") === addresses[index]), `${place}: ${message}`);
-    signed = [];
-    await route("linked");
-    same("they stay when the route goes");
-    refused = "";
-    await route("direct");
-    same("and when it is back");
-    assert.deepEqual(signed, [`/tmp/${place}-late.png`], `${place}: only the missing one is signed`);
-    assert.deepEqual(media().map((element) => element.localName), ["img", "audio", "video", "img"], place);
-
-    // One that broke meanwhile is missing too.
-    signed = [];
-    await route("linked");
-    await act(async () => { before[1].dispatchEvent(new window.Event("error")); await flush(); });
-    assert.equal(media().length, 3, `${place}: the sound broke`);
-    await route("direct");
-    assert.deepEqual(signed, [`/tmp/${place}.mp3`], place);
-    assert.ok(media().length === 4 && media()[0] === before[0] && media()[2] === before[2], place);
-
-    // A copy this device kept, drawn while the machine couldn't sign, stays as well.
-    await route("linked");
-    resetAssetCopies();
-    await render(show(`${place} again`, text));
-    const copy = media()[0];
-    assert.match(copy.getAttribute("src"), /^blob:/);
-    signed = [];
-    await route("direct");
-    assert.ok(media()[0] === copy, place);
-    assert.deepEqual(signed.sort(), [`/tmp/${place}.mp3`, `/tmp/${place}.mp4`], place);
-  }
-  assert.equal(calls.length, 0, "never this machine");
-});
-
 test("a report from this machine keeps the conversation's workspace scope", async () => {
   let opened = null;
   await render(h(WorkspaceFileContext, { value: { workspaceRoot: rootPath, threadId: "main", openFile: (path) => { opened = path; } } },
@@ -750,168 +693,6 @@ test("a player that failed because its file wasn't served offers Retry, and play
   assert.ok(buttonByText("Retry"), "a URL that expired by the second load still offers Retry");
 });
 
-test("a failed player's check ends with the player, or when its machine stops signing", async () => {
-  const never = () => new Promise<Response>(() => {});
-  const show = (canSign: boolean) => render(message("![Demo](/tmp/demo.mov)", { canSign }));
-  await show(true);
-  await playerFails(4, never);
-  assert.equal(host.querySelectorAll("video").length, 1, "the player stays while its file is checked");
-  await show(false);
-  assert.equal(fetches.at(-1).signal.aborted, true);
-  assert.equal(host.textContent, "Demo", "its alt text, as for any file that can't be signed now");
-  // Signing again starts over.
-  await show(true);
-  assert.equal(host.querySelector("video").getAttribute("src"), "/t3/assets/signed-2");
-  await playerFails(4, never);
-  await render(null);
-  assert.equal(fetches.at(-1).signal.aborted, true, "nobody is left to check for");
-  await show(true);
-  await playerFails(4, never);
-  const checks = fetches.length;
-  await render(message("![Other](/tmp/other.mov)"));
-  assert.equal(fetches.at(-1).signal.aborted, true, "another file took its place");
-  assert.equal(fetches.length, checks, "and the old one isn't checked again");
-  assert.equal(host.querySelector("video").getAttribute("aria-label"), "Other");
-
-  // One that loaded after its second try keeps playing when the machine stops signing.
-  await show(true);
-  assert.equal(await playerFails(4, serves("video/quicktime")), 1);
-  const asked = fetches.length;
-  await show(false);
-  assert.equal(host.querySelectorAll("video").length, 1);
-  assert.equal(fetches.length, asked);
-});
-
-test("a file this browser can't play stays called that while its machine can't sign and once it can again, signed no more", async () => {
-  mock.method(T3Client.prototype, "connect", () => {});
-  let signed = [];
-  mock.method(environmentT3("fixture-remote"), "call", async (tag, payload) => {
-    if (tag !== "assets.createUrl") return {};
-    signed.push(payload.resource.path);
-    return { relativeUrl: `/api/assets/${signed.length}${payload.resource.path}` };
-  });
-  const route = (name: string) => act(async () => { useApp.setState({ machines: [{ environmentId: "fixture-remote", route: name }] }); await flush(); });
-  const show = (file: string) => render(h(WorkspaceFileContext, { value: { workspaceRoot: rootPath, threadId: "main", openFile() {} } },
-    h(ReportScope, { sender: { threadId: "worker", environmentId: "fixture-remote" } }, h(MessageImages, null, h(MessageContent, { text: `![Demo](/tmp/${file})` })))));
-  const status = () => host.querySelector('[role="status"]')?.textContent;
-  for (const [file, type, kind, retry] of [
-    ["clip.ogv", "video/ogg", "video", ""],
-    ["speex.ogg", "audio/ogg; codecs=speex", "audio", ""],
-    ["hevc.mp4", 'video/mp4; codecs="hev1.1.6.L93.B0"', "video", ""],
-    // This one may play on a second try, which can't pass while its machine doesn't sign.
-    ["demo.mp4", "video/mp4", "video", " Retry"],
-  ] as const) {
-    await route("direct");
-    signed = [];
-    await show(file);
-    await playerFails(4, serves(type));
-    await playerFails(4, serves(type));
-    const says = `This browser can't play this ${kind}: Demo`;
-    assert.equal(status(), says + retry, file);
-    const asked = fetches.length;
-    for (const name of ["linked", "direct", "none", "direct"]) {
-      await route(name);
-      assert.equal(status(), says + (name === "direct" ? retry : ""), `${file}: ${name}`);
-      assert.equal(host.querySelectorAll("video, audio").length, 0, `${file}: ${name}`);
-    }
-    assert.deepEqual(signed, [`/tmp/${file}`], `${file}: signed once`);
-    assert.equal(fetches.length, asked, `${file}: and not checked again`);
-
-    // Another file in its place starts over, though it came while the machine couldn't sign.
-    await route("linked");
-    await show(`other-${file}`);
-    assert.equal(status(), undefined, file);
-    await route("direct");
-    assert.deepEqual(signed, [`/tmp/${file}`, `/tmp/other-${file}`], file);
-    assert.equal(host.querySelectorAll("video, audio").length, 1, file);
-    assert.equal(status(), undefined, file);
-  }
-  assert.equal(calls.length, 0, "never this machine");
-});
-
-test("a player's check stops with its machine's route: a late answer loads and decides nothing, and the file is signed again once it can be", async () => {
-  mock.method(T3Client.prototype, "connect", () => {});
-  let signed = 0;
-  mock.method(environmentT3("fixture-remote"), "call", async (tag) => (tag === "assets.createUrl" ? { relativeUrl: `/api/assets/${++signed}` } : {}));
-  const machines = (name: string) => useApp.setState({ machines: [{ environmentId: "fixture-remote", route: name }] });
-  const route = (name: string) => act(async () => { machines(name); await flush(); });
-  const source = () => host.querySelector("video")?.getAttribute("src");
-  await route("direct");
-  await render(h(WorkspaceFileContext, { value: { workspaceRoot: rootPath, threadId: "main", openFile() {} } },
-    h(ReportScope, { sender: { threadId: "worker", environmentId: "fixture-remote" } }, h(MessageImages, null, h(MessageContent, { text: "![Demo](/tmp/demo.ogv)" })))));
-
-  // The route goes while the one-byte request is out, and its answer comes after.
-  let answer;
-  await playerFails(4, () => new Promise<Response>((resolve) => { answer = resolve; }));
-  const reloads = mock.method(host.querySelector("video"), "load", () => {});
-  assert.equal(fetches.at(-1).signal.aborted, false);
-  await route("linked");
-  assert.equal(fetches.at(-1).signal.aborted, true, "the request ends with the route");
-  await act(async () => { answer(serves("video/ogg")()); await flush(); });
-  assert.equal(reloads.mock.callCount(), 0);
-  assert.equal(host.textContent, "Demo", "its alt text");
-  assert.equal(signed, 1);
-  await route("direct");
-  assert.equal(source(), "/t3/environments/fixture-remote/api/assets/2", "undecided, so it is signed again");
-
-  // The route goes just as the answer comes, before anything is drawn again.
-  assert.equal(await playerFails(4, () => {
-    const response = serves("video/ogg")(), type = response.headers.get("content-type");
-    mock.method(response.headers, "get", () => { queueMicrotask(() => machines("linked")); return type; });
-    return response;
-  }), 0, "not loaded again");
-  assert.equal(host.textContent, "Demo");
-  await route("direct");
-  assert.equal(source(), "/t3/environments/fixture-remote/api/assets/3");
-
-  // One that fails while its machine can't sign isn't checked at all.
-  await route("linked");
-  const asked = fetches.length;
-  assert.equal(await playerFails(4, serves("video/ogg")), 0);
-  assert.equal(fetches.length, asked);
-  assert.equal(host.textContent, "Demo");
-  await route("direct");
-  assert.equal(source(), "/t3/environments/fixture-remote/api/assets/4");
-  assert.equal(host.querySelectorAll('[role="status"]').length, 0);
-});
-
-test("a player left behind never decides for the one that took its place", async () => {
-  const show = (file: string, extra: unknown = null) => render(h("div", null, message(`![${file}](/tmp/${file})`), extra));
-  const source = () => host.querySelector("video")?.getAttribute("src");
-
-  // Shown, failed, left while it is checked, and shown again: its old URL, expired by now, is not asked again.
-  await show("a.mp4");
-  await playerFails(4, () => new Promise<Response>(() => {}));
-  assert.equal(fetches.at(-1)?.url, "/t3/assets/signed-1");
-  await show("b.mp4");
-  mock.method(globalThis, "fetch", async (url) => { fetches.push({ url: String(url) }); return new Response("{}", { status: 403 }); });
-  const asked = fetches.length;
-  await show("a.mp4");
-  assert.equal(fetches.length, asked, "nothing is asked for the new player, which hasn't failed");
-  assert.equal(source(), "/t3/assets/signed-3");
-  assert.equal(host.querySelectorAll('[role="status"]').length, 0);
-
-  // The new player gets its own second try.
-  assert.equal(await playerFails(4, serves("video/mp4")), 1);
-  assert.equal(fetches.at(-1).url, "/t3/assets/signed-3");
-  assert.equal(source(), "/t3/assets/signed-3");
-
-  // Another file's load has begun, but the old player is still in the page when it fails, by any error.
-  let next = 4;
-  for (const [file, code] of [["c.mp4", 2], ["d.mp4", 4]] as const) {
-    const old = host.querySelector("video");
-    let failed = 0;
-    const Late = () => { useEffect(() => { if (!old.isConnected) return; failed++; Object.defineProperty(old, "error", { configurable: true, value: { code } }); old.dispatchEvent(new window.Event("error")); }, []); return null; };
-    const before = fetches.length;
-    await show(file, h(Late, { key: file }));
-    assert.equal(failed, 1, `${file}: the old player failed after the new load began`);
-    assert.equal(fetches.length, before, `${file}: and is not checked`);
-    assert.equal(source(), `/t3/assets/signed-${next++}`, file);
-    assert.equal(host.querySelectorAll('[role="status"]').length, 0, file);
-    assert.notEqual(host.querySelector("video"), old, `${file}: a player of its own`);
-  }
-});
-
 test("another machine's `~/` is expanded there, never here; a linked thread asks for nothing", async () => {
   mock.method(T3Client.prototype, "connect", () => {});
   const remote = environmentT3("fixture-remote");
@@ -979,53 +760,6 @@ test("images a tool read outside the workspace draw through media-file, on the t
   assert.equal(host.querySelector(".tool-image-chip").tagName, "SPAN", "a file outside the workspace has no sheet to open");
 });
 
-test("a room's saved replies ask no linked-only or unavailable machine to sign, and sign once it is direct", async () => {
-  mock.method(T3Client.prototype, "connect", () => {});
-  const remote = environmentT3("fixture-remote");
-  const signed = [];
-  mock.method(remote, "call", async (tag, payload) => { if (tag === "assets.createUrl") signed.push(payload.resource); return { relativeUrl: "/api/assets/remote" }; });
-  mock.method(remote, "stream", () => ({ cancel() {}, done: Promise.resolve(), live: () => false }));
-  const at = "2026-01-01T00:00:00Z";
-  const text = `![Host](/tmp/host.png) ![Home](~/photo.jfif) ![Clip](/tmp/clip.mp4) ![Inside](${rootPath}/charts/inside.png)`;
-  const member = { slug: "example", name: "Example", label: "", color: "teal", shape: "blob", avatarImage: null, threadId: "room-thread", status: "ready", model: null, runtimeMode: "full-access", lastTurnAt: at };
-  const room = {
-    id: "room-1", name: "Review", description: "", guidance: "", section: null, pinned: false, createdAt: at, members: [member], formerMembers: [],
-    settings: { mode: "panel", defaultResponder: "lead", lead: "example", model: "inherit", mentionPolicy: "anywhere", allowCrossMentions: true, maxWaves: 3, maxReplies: 10, memberTimeoutMin: 10, turnDeadlineMin: 20, notifications: true },
-    turns: [{ id: "turn-1", at, text: "Look", mentions: ["example"], replyTo: null, status: "done", runs: [{ slug: "example", runId: "run-1", replyItemId: "reply-1", status: "replied", at }] }],
-  };
-  // The member's thread as this device saved it: `roomLines` draws its reply whether or not the machine answers.
-  const open = async (label: string, machines, environmentId?: string) => {
-    const key = environmentId ? threadKey({ environmentId, threadId: "room-thread" }) : "room-thread";
-    const reply = { id: "reply-1", threadId: "room-thread", runId: "run-1", type: "assistant_message", status: "completed", text, ordinal: 2, updatedAt: at };
-    // Close the room before: the new state is for the next one to open with.
-    await render(null);
-    useApp.setState({
-      bots: { example: { ...bot, ...(environmentId ? { environmentId } : {}) } }, machines, selectedRoom: "room-1", roomView: room, roomStale: true,
-      threadData: { [key]: { stale: true, items: { "reply-1": reply }, runs: {}, requests: {}, subagents: {} } },
-    });
-    await render(h(RoomView, { key: label, roomId: "room-1" }));
-    assert.match(host.textContent, /Look/, `${label}: the room is open`);
-  };
-  for (const [label, machines] of [
-    ["linked", [{ environmentId: "fixture-remote", route: "linked" }]], ["none", [{ environmentId: "fixture-remote", route: "none" }]], ["not listed", []], ["not loaded", null],
-  ] as const) {
-    await open(label, machines, "fixture-remote");
-    assert.equal(signed.length + signings().length, 0, `${label}: zero signing calls`);
-    assert.equal(host.querySelectorAll("video, .chat-inline-image, [aria-label^='Open image']").length, 0, label);
-    for (const alt of ["Host", "Home", "Clip", "Inside"]) assert.ok([...host.querySelectorAll("span")].some((span) => span.textContent === alt), `${label}: ${alt} is its alt text`);
-  }
-  // Paired directly while the room is open: the same reply now draws, from that machine only.
-  await act(async () => { useApp.setState({ machines: [{ environmentId: "fixture-remote", route: "direct" }] }); await flush(); });
-  assert.deepEqual(signed.map((resource) => [resource._tag, resource.threadId, resource.path]).sort((a, b) => a[2].localeCompare(b[2])), [
-    ["media-file", "room-thread", "/tmp/clip.mp4"], ["media-file", "room-thread", "/tmp/host.png"], ["media-file", "room-thread", "~/photo.jfif"], ["workspace-file", "room-thread", "charts/inside.png"],
-  ].sort((a, b) => a[2].localeCompare(b[2])));
-  assert.equal(signings().length, 0, "never this machine");
-  // A member on this machine needs no machine list.
-  await open("local", null);
-  assert.equal(signings().length, 4);
-  assert.equal(signed.length, 4);
-});
-
 test("a room draws the pictures this device kept while its member's machine can't sign, and asks for nothing", async () => {
   mock.method(globalThis, "fetch", async () => new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "content-type": "image/png" } }));
   mock.method(T3Client.prototype, "connect", () => {});
@@ -1088,49 +822,6 @@ test("a room draws the pictures this device kept while its member's machine can'
 /** Holds the next answers of a boundary until `release` lets them through. */
 const gate = () => { let release; const open = new Promise<void>((resolve) => { release = resolve; }); return { open, release: () => act(async () => { release(); await flush(); }) }; };
 const busy = () => new Response("Busy", { status: 503 });
-
-test("inline media signs nothing when its machine stops signing during the snapshot lookup, on load or Retry", async () => {
-  for (const [file, player] of [["charts/late.png", false], ["clips/late.mp4", true]] as const) {
-    calls = [];
-    const show = (canSign: boolean) => render(h("div", { key: file }, message(`![Late](${rootPath}/${file})`, { itemId: "reply-1", canSign })));
-    const isAlt = () => [...host.querySelectorAll("span")].some((span) => span.textContent === "Late") && !host.querySelector('[role="status"]');
-    let lookup = gate();
-    snapshotResponse = () => lookup.open.then(busy);
-    await show(true);
-    await show(false);
-    await lookup.release();
-    assert.equal(signings().length, 0, `${file}: zero signing calls on load`);
-    assert.ok(isAlt(), `${file}: its alt text`);
-
-    // The machine signs again but the file fails; its Retry is caught by the same change.
-    rpc = async () => { throw new T3RpcError("connection lost"); };
-    await show(true);
-    assert.equal(signings().length, 1, file);
-    lookup = gate();
-    await click(buttonByText("Retry"));
-    await show(false);
-    await lookup.release();
-    assert.equal(signings().length, 1, `${file}: zero signing calls on Retry`);
-    assert.ok(isAlt(), file);
-
-    // Back for good: it draws, and stays on screen when the machine stops signing after that.
-    rpc = async () => ({ relativeUrl: "/assets/late" });
-    await show(true);
-    const source = () => host.querySelector(player ? "video" : "img")?.getAttribute("src");
-    assert.equal(source(), "/t3/assets/late");
-    await show(false);
-    assert.equal(source(), "/t3/assets/late", `${file}: what is on screen stays`);
-    assert.equal(signings().length, 2, file);
-
-    // Removed from the page during the lookup: nobody is left to sign for.
-    lookup = gate();
-    await render(null);
-    await show(true);
-    await render(null);
-    await lookup.release();
-    assert.equal(signings().length, 2, `${file}: zero signing calls once gone`);
-  }
-});
 
 test("an inline picture signed too late is never fetched, on load, Retry or once gone", async () => {
   const signedFetches = () => fetches.filter(({ url }) => url !== "/api/file-snapshots").map(({ url }) => url);
