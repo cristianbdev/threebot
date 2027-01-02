@@ -31,7 +31,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="threebot" android:host="open" />
+                <data android:scheme="threebot" />
+                <data android:host="open" />
                 <data android:host="connect" />
             </intent-filter>
             <!-- The same kinds of file as the web app's share target (web/public/manifest.webmanifest). -->
