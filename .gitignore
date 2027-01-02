@@ -64,6 +64,7 @@ vault*.enc
 *.db
 /server/t3-probe/
 web/public/welcome/img/ball.js
+web/public/welcome/img/ball-materials.js
 release/
 
 windows/target/

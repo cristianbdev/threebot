@@ -4,7 +4,7 @@
 // The English copy lives in `web/public/welcome/index.html` only. Each translatable piece carries a key there:
 // - text: `<h2 data-i18n="how.title">Same Bot, <span class="dim">same face.</span></h2>`;
 // - attributes: `data-i18n-alt="key"`, `-aria-label`, `-title`, `-placeholder` and `-content` next to the real one;
-// - scripts (the page's own, `img/stats-charts.js` and `web/src/landing/ball.ts`): `tr("key", "English")`, or
+// - scripts (the page's own and `web/src/landing/ball.ts`): `tr("key", "English")`, or
 //   `trHtml("key", "English <code>x</code>")` when the string holds markup;
 // - JSON-LD: keys are worked out here (`ld.*`, and `faq.*.ld` for each FAQ answer).
 // One dictionary per language sits in `shared/i18n/landing/<locale>.mts`. A dictionary value is plain text. It names
@@ -144,8 +144,8 @@ function mapJsonLd(data: { "@graph": LdNode[] }, questionKey: (question: string)
 }
 
 const readSource = (file: string) => readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
-/** The scripts outside the page that write text on it. */
-const landingScripts = () => ["web/public/welcome/img/stats-charts.js", "web/src/landing/ball.ts"].map(readSource).join("\n");
+/** The script outside the page that writes text on it. */
+const landingScripts = () => readSource("web/src/landing/ball.ts");
 export const landingSource = () => readSource("web/public/welcome/index.html");
 
 /** Every message on the English page: key -> English. The release rows have no keys, so they are not here. */

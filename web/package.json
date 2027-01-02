@@ -7,7 +7,7 @@
     "dev": "vite",
     "test": "node --test --test-concurrency=4 --test-timeout=120000 tests/*.test.mts",
     "build": "npm run typecheck && npm run build:ball && vite build",
-    "build:ball": "rolldown src/landing/ball.ts --file public/welcome/img/ball.js --format iife --minify",
+    "build:ball": "rolldown src/landing/ball.ts --dir public/welcome/img --entry-file-names ball.js --chunk-file-names ball-materials.js --format esm --minify",
     "typecheck": "tsrs -b --noEmit && tsrs -p tsconfig.sw.json && tsrs -p tsconfig.node.json",
     "typecheck:tests": "tsrs -p tests/tsconfig.json"
   },

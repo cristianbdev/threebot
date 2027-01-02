@@ -26,7 +26,6 @@ import {
   parseReleaseNotes,
   readReleaseEntries,
   renderDocPageHtml,
-  renderRecentReleaseItems,
   renderShippedReleaseRows,
   replaceMarkedBlock,
   syncDocs,
@@ -494,11 +493,8 @@ test("release notes become roadmap rows: headline and summary from the first hig
   assert.match(links, /<p>a b c d\) <a href="https:\/\/x\.example\/" rel="noopener">e<\/a> <a href="https:\/\/threebot\.dev\/docs\/routines\/#gates" rel="noopener">f<\/a>\.<\/p>/u);
   assert.doesNotMatch(links.match(/<p>[\s\S]*?<\/p>/u)?.[0] ?? "", /href="(?!https:\/\/)/u, "summary links are absolute https");
 
-  const recent = renderRecentReleaseItems([curated, plain, plain, plain]);
-  assert.equal(recent.match(/<li class="rm-mini">/gu)?.length, 3, "the landing page shows the three newest");
-  assert.match(recent, /<b>Threebot 0\.3\.2 — Drafts &amp; &lt;panels&gt;<\/b>/u);
-  assert.match(recent, /<p>Dec 13, 2026 · Review/u);
-  assert.match(recent, /<p>Open the picker once\.<\/p>/u, "an undated release leaves the date out");
+  const undated = renderShippedReleaseRows([plain]);
+  assert.match(undated, /<p>Open the picker once\.<\/p>/u);
 });
 
 test("site helpers replace marked blocks, sync fallback versions and keep roadmap counts honest", () => {
@@ -528,24 +524,21 @@ test("site helpers replace marked blocks, sync fallback versions and keep roadma
   assert.equal(syncRoadmapCounts(roadmap).split("\n")[0], "<b data-count-all>3</b><b data-count-upcoming>1</b><b data-count-shipped>2</b>");
 });
 
-test("anti-drift: the roadmap, landing page and site versions follow release-notes/ and package.json", async (t) => {
-  // The real site: the newest release note is the first shipped row and the first recent release.
+test("anti-drift: the roadmap and site versions follow release-notes/ and package.json", async (t) => {
+  // The real site: the newest release note is the first shipped row.
   const entries = await readReleaseEntries(path.join(REPO_ROOT, "release-notes"));
   assert.ok(entries.length >= 15);
   const latest = entries[0];
   const welcome = path.join(REPO_ROOT, "web", "public", "welcome");
   const roadmap = await readFile(path.join(welcome, "roadmap", "index.html"), "utf8");
-  const landing = await readFile(path.join(welcome, "index.html"), "utf8");
   const firstShipped = roadmap.slice(roadmap.indexOf("<!-- sync:shipped-releases:start -->")).match(/releases\/tag\/v(\d+\.\d+\.\d+)/u)?.[1];
   assert.equal(firstShipped, latest.version);
-  const firstRecent = landing.slice(landing.indexOf("<!-- sync:recent-releases:start -->")).match(/releases\/tag\/v(\d+\.\d+\.\d+)/u)?.[1];
-  assert.equal(firstRecent, latest.version);
   // v0.1.41–v0.1.55 were backfilled from their GitHub release dates; later notes may leave the date out.
   for (const entry of entries.filter((e) => /^0\.1\.(4[1-9]|5[0-5])$/u.test(e.version))) {
     assert.ok(entry.date, `release-notes/v${entry.version}.md names its date (<!-- date: YYYY-MM-DD -->)`);
   }
 
-  // An isolated site: syncing fills both blocks and the counts, check catches edits, and a re-sync heals them.
+  // An isolated site: syncing fills the block, the counts and the versions, check catches edits, and a re-sync heals them.
   const root = await mkdtemp(path.join(tmpdir(), "threebot-site-sync-"));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const docsDir = path.join(root, "docs");
@@ -570,7 +563,7 @@ test("anti-drift: the roadmap, landing page and site versions follow release-not
     "",
   ].join("\r\n");
   await writeFile(path.join(welcomeDir, "roadmap", "index.html"), roadmapPage);
-  await writeFile(path.join(welcomeDir, "index.html"), '<b data-release-name>Threebot 0.1.0</b>\n<ul>\n  <!-- sync:recent-releases:start -->\n  <!-- sync:recent-releases:end -->\n</ul>\n');
+  await writeFile(path.join(welcomeDir, "index.html"), '<b data-release-name>Threebot 0.1.0</b>\n');
   await writeFile(path.join(welcomeDir, "vs", "grok-bot", "index.html"), '<small class="ver">v0.1.0</small>\n');
   await mkdir(path.join(welcomeDir, "vs", "new-rival"), { recursive: true });
   await writeFile(path.join(welcomeDir, "vs", "new-rival", "index.html"), '"softwareVersion": "0.1.0"\n');
@@ -591,12 +584,12 @@ test("anti-drift: the roadmap, landing page and site versions follow release-not
   assert.doesNotMatch(syncedRoadmap, /nightly/u);
   assert.match(syncedRoadmap, /data-count-all>4<\/span><span data-count-upcoming>1<\/span><span data-count-shipped>3</u);
   assert.match(syncedRoadmap, /"softwareVersion": "0\.2\.10"/u);
-  assert.match(await readFile(path.join(welcomeDir, "index.html"), "utf8"), /Threebot 0\.2\.10<\/b>[\s\S]*Threebot 0\.2\.10 — Newer[\s\S]*Threebot 0\.2\.9 — Older/u);
+  assert.match(await readFile(path.join(welcomeDir, "index.html"), "utf8"), /Threebot 0\.2\.10<\/b>/u);
   assert.match(await readFile(path.join(welcomeDir, "vs", "grok-bot", "index.html"), "utf8"), /<small class="ver">v0\.2\.10<\/small>/u);
 
   // A new release note, a hand edit inside the block, or a version bump each count as drift.
   await writeFile(path.join(releaseNotesDir, "v0.2.11.md"), "# Threebot v0.2.11\n\n- **Newest.** Third.\n");
-  assert.deepEqual((await checkDocsSync(options)).drifted.sort(), ["index.html", "roadmap/index.html"]);
+  assert.deepEqual((await checkDocsSync(options)).drifted, ["roadmap/index.html"]);
   await syncDocs(options);
   await writeFile(path.join(welcomeDir, "roadmap", "index.html"), syncedRoadmap.replace("Second.", "Edited by hand."));
   assert.deepEqual((await checkDocsSync(options)).drifted, ["roadmap/index.html"]);
@@ -607,8 +600,8 @@ test("anti-drift: the roadmap, landing page and site versions follow release-not
   assert.deepEqual(await checkDocsSync(bumped), { ok: true, drifted: [] });
 
   // A page that lost its markers fails loudly instead of silently going stale.
-  await writeFile(path.join(welcomeDir, "index.html"), "<ul></ul>\n");
-  await assert.rejects(checkDocsSync(bumped), /index\.html is missing its <!-- sync:recent-releases:start -->/u);
+  await writeFile(path.join(welcomeDir, "roadmap", "index.html"), "<ul></ul>\n");
+  await assert.rejects(checkDocsSync(bumped), /roadmap\/index\.html is missing its <!-- sync:shipped-releases:start -->/u);
 });
 
 test("the guides AGENTS.md points to for avatars, the Vault and connected apps are bundled and found", async () => {

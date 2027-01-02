@@ -7,7 +7,6 @@
 // It also keeps the hand-written site pages in step with each release, so they can't drift:
 // - `roadmap/index.html`: the shipped-release rows between `<!-- sync:shipped-releases:start/end -->`
 //   (one per `release-notes/vX.Y.Z.md`, newest first) and the static filter pill counts;
-// - `index.html`: the three newest releases between `<!-- sync:recent-releases:start/end -->`;
 // - every page in VERSIONED_PAGES and every `vs/<slug>/` page: the fallback version (`softwareVersion`, release badge, Windows
 //   `.exe` link and comparison column label) from `package.json`;
 // - any of those pages with `<!-- sync:install-box:start/end -->` markers: the inline install box (INSTALL_BOX_HTML), the
@@ -1477,13 +1476,9 @@ async function comparisonPages(welcomeDir: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory()).map((entry) => `vs/${entry.name}/index.html`).sort();
 }
 export const ROADMAP_PAGE = "roadmap/index.html";
-export const LANDING_PAGE = "index.html";
 export const SHIPPED_RELEASES_BLOCK = "shipped-releases";
-export const RECENT_RELEASES_BLOCK = "recent-releases";
 /** Hand-written pages (catalog, roadmap, stats) carry the inline install box between these markers. */
 export const INSTALL_BOX_BLOCK = "install-box";
-/** How many releases the landing page's "Recently shipped" column shows. */
-export const RECENT_RELEASE_COUNT = 3;
 
 export type ReleaseEntry = {
   /** `X.Y.Z`, from the file name `vX.Y.Z.md`. */
@@ -1618,21 +1613,6 @@ export function renderShippedReleaseRows(entries: readonly ReleaseEntry[], known
     .join("\n\n");
 }
 
-/** The landing page's "Recently shipped" list items for the newest releases. */
-export function renderRecentReleaseItems(entries: readonly ReleaseEntry[], knownSlugs: ReadonlySet<string> = new Set()): string {
-  return entries
-    .slice(0, RECENT_RELEASE_COUNT)
-    .map((entry) => {
-      const tag = `v${entry.version}`;
-      const lead = entry.date ? `${formatReleaseDate(entry.date)} · ` : "";
-      return `<li class="rm-mini">
-  <div class="rm-mini-top"><b>Threebot ${entry.version} — ${renderReleaseInline(entry.headline, knownSlugs)}</b><a class="rm-tag ver" href="${RELEASE_TAG_BASE}/${tag}" rel="noopener">${tag}</a></div>
-  <p>${lead}${renderReleaseInline(entry.summary, knownSlugs)}</p>
-</li>`;
-    })
-    .join("\n");
-}
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1681,13 +1661,8 @@ async function buildSitePage(
   const onDisk = await readFile(path.join(welcomeDir, ...relPath.split("/")), "utf8").catch(() => null);
   if (onDisk === null) return null;
   let html = syncPageVersion(onDisk.replace(/\r\n/g, "\n"), context.version);
-  if (context.releases.length > 0) {
-    if (relPath === ROADMAP_PAGE) {
-      html = replaceMarkedBlock(html, SHIPPED_RELEASES_BLOCK, renderShippedReleaseRows(context.releases, context.knownSlugs), relPath);
-    }
-    if (relPath === LANDING_PAGE) {
-      html = replaceMarkedBlock(html, RECENT_RELEASES_BLOCK, renderRecentReleaseItems(context.releases, context.knownSlugs), relPath);
-    }
+  if (context.releases.length > 0 && relPath === ROADMAP_PAGE) {
+    html = replaceMarkedBlock(html, SHIPPED_RELEASES_BLOCK, renderShippedReleaseRows(context.releases, context.knownSlugs), relPath);
   }
   if (relPath === ROADMAP_PAGE) html = syncRoadmapCounts(html);
   // Only where the page has the markers: web/tests/site-count.test.mts checks every real page carries the box.

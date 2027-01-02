@@ -7,7 +7,7 @@ import { RICH_MESSAGES } from './fixture-rich-content.mts';
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
 export type FixtureModel = { instanceId: string; model: string };
-export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string };
+export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string; material?: string };
 export type FixtureOption = { label: string; value?: string; description?: string };
 export type FixtureQuestion = {
   id: string; question: string; header?: string; options: FixtureOption[];
@@ -65,7 +65,7 @@ export interface FixtureInteractions {
 }
 type LandingEntry = {
   type: string; at: string; text?: string; requestId?: string; questions?: FixtureQuestion[];
-  title?: string; childThreadId?: string; subagentId?: string;
+  title?: string; childThreadId?: string; subagentId?: string; toolName?: string; input?: unknown;
 };
 
 export const DUMMY_SECRET = 'fixture-dummy-only';
@@ -181,56 +181,81 @@ export function seedFirstRun(push: (tag: string, value: unknown, instanceId?: st
   };
 }
 
-// A believable personal setup for product screenshots. Everything here is invented;
-// no provider runs and nothing can be sent or answered.
+// A believable personal setup for product screenshots: the same five Bots as threebot.dev's home page, which the README's
+// and the site's pictures come from. Everything here is invented; no provider runs and nothing can be sent or answered.
 export const LANDING_SAMPLES: FixtureSample[] = [
-  { slug: 'morning', name: 'Morning', shape: 't3', color: 'purple', primary: true },
-  { slug: 'money', name: 'Money', shape: 'clover', color: 'pink', primary: false, pinned: true },
-  { slug: 'trips', name: 'Trips', shape: 'sparkle', color: 'blue', primary: false, section: 'personal' },
-  { slug: 'site', name: 'Side project', shape: 'hex', color: 'purple', primary: false, section: 'work' },
+  { slug: 'ship', name: 'Ship', shape: 't3', color: 'purple', primary: true },
+  { slug: 'inbox', name: 'Inbox', shape: 'sparkle', color: 'magenta', material: 'fluffy', primary: false, pinned: true },
+  { slug: 'ledger', name: 'Ledger', shape: 'squircle', color: 'green', material: 'fluffy', primary: false, section: 'Tally' },
+  { slug: 'scout', name: 'Scout', shape: 't3', color: 'blue', material: 'glass', primary: false, section: 'Tally' },
+  { slug: 'home', name: 'Home', shape: 'heart', color: 'orange', material: 'fluffy', primary: false, section: 'Personal' },
 ];
-export const LANDING_SECTIONS = ['personal', 'work'];
+export const LANDING_SECTIONS = ['Tally', 'Personal'];
 export const LANDING_USER = 'Sam';
+export const LANDING_MODEL = { slug: 'fixture-idle', name: 'Opus 5.6' };
 
 export function landingData(now = new Date()) {
   const at = (daysAgo: number, hour: number, minute = 0) => { const d = new Date(now); d.setDate(d.getDate() - daysAgo); d.setHours(hour, minute, 0, 0); return d.toISOString(); };
   const transcripts: Record<string, LandingEntry[]> = {
-    morning: [
-      { type: 'user_message', at: at(0, 8, 2), text: 'What do I need to deal with today?' },
-      { type: 'assistant_message', at: at(0, 8, 2), text: 'Two things.\n\n1. Your car insurance renews on Friday. The new quote is €412, up from €388 last year.\n2. The dentist moved you to Thursday at 4:30.\n\nThe rest of the week is clear.' },
-      { type: 'user_message', at: at(0, 8, 4), text: 'Check this for me every morning.' },
-      { type: 'assistant_message', at: at(0, 8, 4), text: 'Done. I\'ll look at your calendar and inbox at 8:00 every day, and only message you when something needs you.' },
-    ],
-    money: [
-      { type: 'user_message', at: at(0, 7, 41), text: 'Anything unusual this week?' },
-      { type: 'assistant_message', at: at(0, 7, 42), text: 'One thing. A €49 charge from a streaming service you cancelled in September. Everything else matches last month.' },
-      { type: 'user_input_request', at: at(0, 7, 42), requestId: 'landing-money-dispute', questions: [{
-        id: 'dispute', question: 'Dispute the €49 charge?', allowCustomAnswer: false,
-        options: [{ label: 'Yes, dispute it', value: 'dispute' }, { label: 'Leave it', value: 'leave' }],
+    ship: [
+      { type: 'user_message', at: at(0, 8, 2), text: 'Morning. Go through today\'s feedback.' },
+      { type: 'assistant_message', at: at(0, 8, 3), text: 'Two bugs, and a thank-you from Priya. I started a thread for each bug.' },
+      { type: 'subagent', at: at(0, 8, 3), title: 'Fix 3-way split losing a cent', childThreadId: 'thread-ship-split', subagentId: 'split' },
+      { type: 'subagent', at: at(0, 8, 3), title: 'Make search case-insensitive', childThreadId: 'thread-ship-search', subagentId: 'search' },
+      { type: 'assistant_message', at: at(0, 8, 21), text: 'Both are fixed and reviewed, and the tests pass. They go out in today\'s update.' },
+      { type: 'user_message', at: at(0, 8, 24), text: 'Great. Do this every weekday at 8.' },
+      { type: 'dynamic_tool', at: at(0, 8, 24), toolName: 'schedule_task', input: { title: 'Morning feedback triage' } },
+      { type: 'assistant_message', at: at(0, 8, 25), text: 'Done. I drafted a note back to Priya: "Hi Priya, thank you! We also fixed a bug where bill splits could lose a cent. It\'s in today\'s update."' },
+      { type: 'user_input_request', at: at(0, 8, 25), requestId: 'landing-ship-note', questions: [{
+        id: 'note', question: 'Send this note to Priya?', allowCustomAnswer: true,
+        options: [{ label: 'Send', value: 'send' }, { label: 'Not yet', value: 'later' }],
       }] },
     ],
-    trips: [
-      { type: 'user_message', at: at(1, 18, 10), text: 'Find a hotel in Lisbon for the 14th to the 17th. Walkable, under €180 a night.' },
-      { type: 'assistant_message', at: at(1, 18, 16), text: 'Booked Lisboa Pessoa, €164 a night, three minutes from Baixa-Chiado. The confirmation is in your email and in Library.' },
+    inbox: [
+      { type: 'user_message', at: at(0, 7, 40), text: 'What came in?' },
+      { type: 'assistant_message', at: at(0, 7, 42), text: '23 new. I archived 19 and drafted a reply to Noor.' },
     ],
-    site: [
-      { type: 'user_message', at: at(3, 14, 5), text: 'The login page breaks on Safari. Can you fix it?' },
-      { type: 'subagent', at: at(3, 14, 6), title: 'Safari regression check', childThreadId: 'thread-site-child', subagentId: 'safari-check' },
-      { type: 'assistant_message', at: at(3, 14, 31), text: 'Found it. The form used a `:has()` selector that Safari 16 doesn\'t support. Fixed, tested on Safari 16 and 17, and opened PR #42.' },
+    ledger: [
+      { type: 'user_message', at: at(0, 7, 30), text: 'Anything I should know this week?' },
+      { type: 'assistant_message', at: at(0, 7, 31), text: 'Two invoices are 30 days late. I drafted a polite reminder for each.' },
     ],
-    'site-child': [
-      { type: 'assistant_message', at: at(3, 14, 20), text: 'Login renders and submits on Safari 16.6 and 17.2. No regressions on Chrome or Firefox.' },
+    scout: [
+      { type: 'user_message', at: at(1, 9, 0), text: 'Morning digest, please.' },
+      { type: 'assistant_message', at: at(1, 9, 2), text: 'Three things worth reading today.' },
+    ],
+    home: [
+      { type: 'user_message', at: at(1, 18, 10), text: 'When does my passport expire?' },
+      { type: 'assistant_message', at: at(1, 18, 11), text: 'March 14. I set a reminder to renew it.' },
+    ],
+    'ship-split': [{ type: 'assistant_message', at: at(0, 8, 14), text: 'The last person now gets the rounding remainder. Three tests added.' }],
+    'ship-search': [{ type: 'assistant_message', at: at(0, 8, 12), text: 'Search ignores case now, accents included.' }],
+    'ship-plan': [
+      { type: 'user_message', at: at(0, 8, 30), text: 'What should go in Tally 1.3?' },
+      { type: 'assistant_message', at: at(0, 8, 34), text: 'Shared groups came up most. I wrote a short plan.' },
+    ],
+    'ship-store': [
+      { type: 'user_message', at: at(1, 16, 0), text: 'Help me answer the App Store review.' },
+      { type: 'assistant_message', at: at(1, 16, 6), text: 'Here is a reply that answers both points.' },
+    ],
+    'ship-pricing': [
+      { type: 'user_message', at: at(3, 11, 0), text: 'Ideas for a simpler pricing page?' },
+      { type: 'assistant_message', at: at(3, 11, 5), text: 'One plan, one price, and the answers to the three questions people ask.' },
     ],
   };
   const tasks = [
-    { id: 'landing-routine-morning', title: 'Morning check', prompt: 'Check my calendar and inbox. Tell me what needs me today.', enabled: true,
-      schedule: { type: 'fixed_time', timeOfDay: '08:00' }, projectId: 'project-morning', threadId: 'thread-morning',
-      nextRunAt: at(-1, 8), lastRunAt: at(0, 8), lastRunStatus: 'completed', runCount: 23 },
-    { id: 'landing-routine-money', title: 'Weekly recap', prompt: 'Sum up what went out this week and flag anything unusual.', enabled: true,
-      schedule: { type: 'fixed_time', timeOfDay: '18:00', weekdays: [0] }, projectId: 'project-money', threadId: 'thread-money',
-      nextRunAt: at(-6, 18), lastRunAt: at(1, 18), lastRunStatus: 'completed', runCount: 9 },
+    { id: 'landing-routine-ship', title: 'Morning feedback triage', prompt: 'Go through today\'s feedback. Fix what is small, and ask me before any reply goes out.', enabled: true,
+      schedule: { type: 'fixed_time', timeOfDay: '08:00', weekdays: [1, 2, 3, 4, 5] }, projectId: 'project-ship', threadId: 'thread-ship',
+      nextRunAt: at(-1, 8), lastRunAt: null, lastRunStatus: null, runCount: 0 },
   ];
-  return { samples: LANDING_SAMPLES, sections: LANDING_SECTIONS, userName: LANDING_USER, transcripts, tasks, unread: ['trips'], child: { parent: 'site', title: 'Safari regression check' } };
+  // Ship's subagents, and its topics: conversations Sam started beside the main chat.
+  const threads = [
+    { slug: 'ship-split', title: 'Fix 3-way split losing a cent', subagent: true },
+    { slug: 'ship-search', title: 'Make search case-insensitive', subagent: true },
+    { slug: 'ship-plan', title: 'Tally 1.3 plan', subagent: false },
+    { slug: 'ship-store', title: 'App Store review', subagent: false },
+    { slug: 'ship-pricing', title: 'Simpler pricing page', subagent: false },
+  ];
+  return { samples: LANDING_SAMPLES, sections: LANDING_SECTIONS, userName: LANDING_USER, transcripts, tasks, threads, parent: 'ship', unread: ['inbox', 'ship-plan'] };
 }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
