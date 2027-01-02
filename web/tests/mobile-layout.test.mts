@@ -318,6 +318,27 @@ test("bundled mobile cascade keeps sheets, file viewer, and search aligned with 
   }
 });
 
+test("the phone header wraps in focus order, and neither a count on Work nor the attention button gets in the way", () => {
+  viewport(320, 568, "coarse");
+  const style = stylesForViewport();
+  host.innerHTML = '<div class="mobile-home"><div class="sidebar-header"><button class="mobile-work"></button><div class="mobile-header-actions"><button></button></div></div><button class="mobile-attention" data-direction="below"></button></div>';
+  const computed = (selector: string) => getComputedStyle(host.querySelector(selector)!);
+  try {
+    for (const skin of ["t3", "grokbot"]) {
+      document.documentElement.dataset.uiStyle = skin;
+      assert.equal(computed(".sidebar-header").flexWrap, "wrap", "larger text wraps the header without reversing its rows");
+      assert.equal(computed(".mobile-work").flexBasis, "10em", "Work asks for the same width with or without a count, so Search keeps its row");
+      assert.equal(computed(".mobile-work").minHeight, "44px");
+      assert.equal(computed(".mobile-header-actions > button").height, "44px");
+      assert.equal(computed(".mobile-attention").top, "auto");
+      assert.equal(computed(".mobile-attention").bottom, "12px", "the button for a Bot further down stays clear of the first Bot");
+    }
+  } finally {
+    delete document.documentElement.dataset.uiStyle;
+    style.remove();
+  }
+});
+
 test("mobile quota follows the active model without rereading provider data", async () => {
   const model = (instanceId: string) => ({ instanceId, model: "example" });
   const providers = ["default", "bot", "project", "thread"].map((instanceId, index) => ({

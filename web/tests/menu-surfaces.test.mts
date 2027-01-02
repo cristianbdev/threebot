@@ -146,3 +146,23 @@ test("destructive menu items meet WCAG AA contrast across every palette", () => 
     }
   }
 });
+
+test("the update button is filled only when it updates by itself, with a visible icon in every palette", () => {
+  const window = menus(1440);
+  const { document } = window;
+  const root = document.documentElement;
+  root.dataset.uiStyle = "grokbot";
+  for (const palette of ALL_PALETTES) {
+    root.dataset.palette = palette;
+    for (const dark of [true, false]) {
+      root.classList.toggle("dark", dark);
+      // New buttons each time: happy-dom keeps an element's matched rules when only its ancestors change.
+      document.body.innerHTML = '<button class="update-button" data-update-kind="runtime"></button><button class="update-button" data-update-kind="runtime" data-update-style="solid"></button>';
+      const [bordered, filled] = [...document.querySelectorAll("button")].map(button => window.getComputedStyle(button));
+      const where = `${palette} ${dark ? "dark" : "light"}`;
+      assert.equal(bordered.backgroundColor, "", `${where}: an update you start yourself keeps its bordered button`);
+      const ratio = contrastRatio(convert.colorToRgb(filled.color), convert.colorToRgb(filled.backgroundColor));
+      assert.ok(ratio >= 3, `${where}: the icon's contrast is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
