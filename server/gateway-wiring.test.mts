@@ -12,6 +12,7 @@ import path from "node:path";
 import { describe, it, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
+import { DEVICE_READS } from "./browser-devices.mts";
 import { tokenForBot } from "./bot-token.mts";
 import { createPushStore } from "./push.mts";
 import { createGatewaySecretMasker } from "./secret-mask.mts";
@@ -1626,6 +1627,14 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
       // Device credential works on /api/browser-devices/self & /api/settings GET, blocked on Vault & PUT /api/settings.
       assert.equal((await fetch(`${gw.url}/api/browser-devices/self`, { headers: devHeaders })).status, 200);
       assert.equal((await fetch(`${gw.url}/api/settings`, { headers: devHeaders })).status, 200);
+      const unreal: string[] = [];
+      for (const path of DEVICE_READS) {
+        const stop = new AbortController();
+        const { status } = await fetch(gw.url + path, { headers: devHeaders, signal: stop.signal });
+        stop.abort();
+        if (status === 401 || status === 404) unreal.push(`${status} ${path}`);
+      }
+      assert.deepEqual(unreal, [], "every path on the list is a real route that a paired browser can read");
       assert.equal((await fetch(`${gw.url}/api/vault/export.csv`, { headers: devHeaders })).status, 401);
       assert.equal((await fetch(`${gw.url}/api/settings`, {
         method: "PUT",
@@ -1660,12 +1669,34 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
       assert.ok(!asked.some((each) => each.includes("terminal.open")));
       const endless = await fetch(`${gw.url}/t3/api/assets/endless`, { headers: devHeaders });
       const cut = endless.text().then(() => "ended", () => "cut");
+
+      // Chrome sends the key with requests only, so the panel's page asks for a ticket for each of the chat's sockets.
+      const ticket = async (headers: Record<string, string> = devHeaders) => {
+        const answer = await fetch(`${gw.url}/api/browser-devices/self/socket-ticket`, { method: "POST", headers: { ...headers, origin: gw.url } });
+        return answer.ok ? (await answer.json() as { ticket: string }).ticket : answer.status;
+      };
+      const withTicket = (value: unknown, path = "/t3/ws", origin = gw.url) => new Promise<{ closed: Promise<void> }>((resolve, reject) => {
+        const ws = new WebSocket(`${gw.url.replace(/^http/, "ws")}${path}?panel-ticket=${value}`, { headers: { origin } });
+        const closed = new Promise<void>((fin) => ws.once("close", () => fin()));
+        ws.once("open", () => resolve({ closed }));
+        ws.once("error", reject);
+      });
+      assert.equal(await ticket({ cookie }), 401, "a signed-in tab needs none");
+      const once = await ticket();
+      assert.equal((await fetch(`${gw.url}/api/settings?panel-ticket=${once}`)).status, 401, "it opens no page");
+      const byTicket = await withTicket(once);
+      for (const [value, path, origin, status] of [[once], ["made-up"], [""], [await ticket(), "/t3/api/preview-stream/ws"], [await ticket(), "/t3/ws", "https://elsewhere.example", 403]] as const) {
+        await assert.rejects(withTicket(value, path, origin), new RegExp(String(status ?? 401)), String(path ?? value));
+      }
+      const unused = await ticket();
+
       const revokeRes = await fetch(`${gw.url}/api/browser-devices/${deviceId}`, {
         method: "DELETE",
         headers: { cookie, origin: gw.url },
       });
       assert.equal(revokeRes.status, 200);
-      await Promise.all([sse1.closed, ws1.closed]);
+      await Promise.all([sse1.closed, ws1.closed, byTicket.closed]);
+      await assert.rejects(withTicket(unused), /401/, "a ticket of a removed browser");
       assert.equal(await cut, "cut", "an answer still arriving stops too");
       assert.equal((await fetch(`${gw.url}/api/settings`, { headers: devHeaders })).status, 401);
 

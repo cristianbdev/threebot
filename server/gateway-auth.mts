@@ -273,14 +273,24 @@ export async function createGatewayAuth({
   function onAllDevicesClosed(hook: () => void): void {
     deviceCloseAllHooks.add(hook);
   }
+  /** Requests that open a live connection with a ticket, and whose it was. Each has its origin checked. */
+  const ticketed = new WeakMap<IncomingMessage, string>();
+  /** Once per upgrade, before anything asks who it is. An unknown ticket is no browser's. */
+  function redeemSocketTicket(req: IncomingMessage, ticket: string | null | undefined) {
+    if (ticket) ticketed.set(req, browserDevices.redeemSocketTicket(ticket) ?? "");
+  }
+  const verifyDevice = (req: IncomingMessage) => {
+    const id = req.headers[DEVICE_HEADER] ? undefined : ticketed.get(req);
+    return id === undefined ? browserDevices.verifyHeader(req.headers[DEVICE_HEADER]) : browserDevices.verifyId(id);
+  };
   async function deviceIdFromRequest(req: IncomingMessage): Promise<string | null> {
     if (!(await browserLabOn())) return null;
-    const { status, device } = browserDevices.verifyHeader(req.headers[DEVICE_HEADER]);
+    const { status, device } = verifyDevice(req);
     return status === "valid" ? device!.id : null;
   }
   async function deviceStatusFromRequest(req: IncomingMessage): Promise<DeviceVerifyStatus | undefined> {
     if (!(await browserLabOn())) return undefined;
-    return browserDevices.verifyHeader(req.headers[DEVICE_HEADER]).status;
+    return verifyDevice(req).status;
   }
 
   async function openTailnet(port: number, users: string[]) {
@@ -356,7 +366,7 @@ export async function createGatewayAuth({
   async function authenticateRequest(req: IncomingMessage, allowDevice = true): Promise<RequestAuth> {
     const checkDevice = async (): Promise<RequestAuth> => {
       if (!allowDevice || !(await browserLabOn())) return { kind: "none" };
-      const { status, device } = browserDevices.verifyHeader(req.headers[DEVICE_HEADER]);
+      const { status, device } = verifyDevice(req);
       return status === "valid" && device ? { kind: "device", deviceId: device.id } : { kind: "none" };
     };
     const jar = cookies(req);
@@ -446,6 +456,7 @@ export async function createGatewayAuth({
     onAllDevicesClosed,
     deviceIdFromRequest,
     deviceStatusFromRequest,
+    redeemSocketTicket,
     authenticateRequest,
     hasCookieSession,
     openTailnet,

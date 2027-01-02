@@ -57,6 +57,14 @@ export function createBrowserDeviceRoutes({
     return send(res, 200, { deviceId: device.id, label: device.label, extensionOrigin: device.extensionOrigin }, NO_STORE);
   });
 
+  router.post("/api/browser-devices/self/socket-ticket", async ({ req, res }) => {
+    const { status, device } = devices.verifyHeader(req.headers[DEVICE_HEADER]);
+    if (status !== "valid" || !device) {
+      return send(res, 401, { error: "device authentication required" }, NO_STORE);
+    }
+    return send(res, 200, { ticket: devices.socketTicket(device.id) }, NO_STORE);
+  });
+
   router.delete("/api/browser-devices/self", async ({ req, res }) => {
     const { status, device } = devices.verifyHeader(req.headers[DEVICE_HEADER]);
     if (status !== "valid" || !device) {

@@ -187,6 +187,12 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/cloud/transcribe"), true);
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/custom-transcription/transcribe"), true);
     assert.equal(isDeviceAllowedPath("POST", "/api/voice/read-aloud"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/t3/features"), true);
+    assert.equal(isDeviceAllowedPath("GET", "/api/mcp/projects/p1/effective"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/thread-previews"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/rooms/r1/messages"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/rooms/r1/stop"), true);
+    assert.equal(isDeviceAllowedPath("POST", "/api/settings/always-ask"), true);
 
     // Blocked privilege-escalation / secret / untracked SSE paths
     for (const [method, p] of [
@@ -195,6 +201,11 @@ describe("browser-devices store (Phase 2a)", () => {
       ["GET", "/api/vault/123"],
       ["POST", "/api/secrets/reveal"],
       ["PUT", "/api/settings"],
+      ["PUT", "/api/settings/always-ask"],
+      ["POST", "/api/rooms"],
+      ["PATCH", "/api/rooms/r1"],
+      ["DELETE", "/api/rooms/r1"],
+      ["POST", "/api/rooms/r1/reset"],
       ["PUT", "/api/access/password"],
       ["POST", "/api/access/tailscale"],
       ["POST", "/api/access/tunnel"],
@@ -204,6 +215,10 @@ describe("browser-devices store (Phase 2a)", () => {
       ["POST", "/api/browser-bridge/pairing-code"],
       ["PUT", "/api/browser-bridge/blocked-hosts"],
       ["POST", "/api/mcp"],
+      ["GET", "/api/mcp/projects/p1"],
+      ["PUT", "/api/mcp/projects/p1/effective"],
+      ["GET", "/api/mcp/projects/p1/x/effective"],
+      ["PUT", "/api/t3/features"],
       ["POST", "/api/approval-rules"],
       ["POST", "/api/profiles"],
       ["POST", "/api/updates/apply"],
@@ -273,6 +288,43 @@ describe("paired browsers stay cut off", () => {
     await store.flush();
     assert.equal(await store.revoke(a.device.id), false);
     assert.ok(!(await fs.readFile(file, "utf8")).includes(a.device.id), "a removed browser leaves nothing in the file");
+  });
+
+  it("a removed browser is out at once, also while another write is under way", async () => {
+    const store = createBrowserDevices({ key, file: path.join(await makeTmp(), "devices.json") });
+    const a = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    const b = await store.issue({ label: "B", extensionOrigin: EXT_B });
+    const ended: string[] = [];
+    store.setOnRevoke((id) => ended.push(id));
+    assert.equal(store.verifyHeader(a.credential).status, "valid", "and starts saving when it was last used");
+    const removing = store.revoke(a.device.id);
+    assert.equal(store.verifyHeader(a.credential).status, "invalid");
+    assert.equal(await removing, true);
+    const all = store.revokeAll();
+    assert.equal(store.verifyHeader(b.credential).status, "invalid");
+    assert.equal(await all, 1);
+    assert.deepEqual(ended, [a.device.id, b.device.id]);
+    await store.flush();
+  });
+
+  it("a socket ticket works once, for half a minute, while its browser is paired", async (t) => {
+    const store = createBrowserDevices({ key, file: path.join(await makeTmp(), "devices.json") });
+    const { device } = await store.issue({ label: "A", extensionOrigin: EXT_A });
+    const ticket = store.socketTicket(device.id);
+    assert.equal(store.redeemSocketTicket(ticket), device.id);
+    assert.equal(store.redeemSocketTicket(ticket), null);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const late = store.socketTicket(device.id);
+    t.mock.timers.tick(30_000);
+    assert.equal(store.redeemSocketTicket(late), null);
+    // However many are asked for, only the newest are kept.
+    const first = store.socketTicket(device.id);
+    for (let i = 0; i < 300; i++) store.socketTicket(device.id);
+    assert.equal(store.redeemSocketTicket(first), null);
+    assert.equal(store.verifyId(device.id).status, "valid");
+    await store.revoke(device.id);
+    assert.equal(store.verifyId(device.id).status, "invalid");
+    assert.equal(store.verifyId("").status, "invalid");
   });
 
   it("says so when its file can't be read, and lets nobody in", async () => {

@@ -1,6 +1,8 @@
 // Paired-browser device credentials for the My Browser Side Panel embed (Phase 2a):
 // DNR-injected `X-Threebot-Device` header, never seen by page JS; only keyed hashes
 // are stored, mode 0600, in a file excluded from node-sync.
+// Chrome adds that header to requests but not to WebSockets, and sends those no cookies from a side panel: the
+// page asks for a ticket (`DEVICE_TICKET_PARAM`) for each, which works once, for half a minute.
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { isDeviceT3Path } from "./device-rpc.mts";
@@ -9,6 +11,9 @@ import { writeTextAtomic } from "./memory.mts";
 import { safeEqual } from "./safe-equal.mts";
 
 export const DEVICE_HEADER = "x-threebot-device";
+export const DEVICE_TICKET_PARAM = "panel-ticket";
+const SOCKET_TICKET_MS = 30_000;
+const MAX_SOCKET_TICKETS = 256;
 export const DEVICE_ERROR_LOG_INTERVAL_MS = 60_000;
 export const MAX_BROWSER_DEVICES = 32;
 
@@ -53,6 +58,19 @@ export function publicDevice(record: BrowserDeviceRecord): PublicBrowserDevice {
   };
 }
 
+/** What a paired browser may read, besides the chat data matched below. The gateway's tests ask for each of these. */
+export const DEVICE_READS: ReadonlySet<string> = new Set([
+  "/api/events",
+  "/api/browser-devices/self",
+  "/api/config",
+  "/api/bot-identities",
+  "/api/settings",
+  "/api/machines",
+  "/api/mcp",
+  "/api/browser-bridge",
+  "/api/t3/features",
+]);
+
 /**
  * Fail-closed path allowlist for requests authenticated ONLY via `X-Threebot-Device`.
  * Administrative, secret, vault, settings, machine/cluster, profile, update, executor,
@@ -65,19 +83,11 @@ export function isDeviceAllowedPath(method: string, pathname: string): boolean {
     try { return isDeviceT3Path(m, environmentPath(pathname).path); } catch { return false; }
   }
   if (m === "GET" || m === "HEAD") {
-    if (
-      pathname === "/api/events"
-      || pathname === "/api/browser-devices/self"
-      || pathname === "/api/settings"
-      || pathname === "/api/machines"
-      || pathname === "/api/mcp"
-      || pathname === "/api/browser-bridge"
-      || pathname === "/api/projects"
-      || pathname === "/api/t3/models"
-      || pathname === "/api/t3/providers"
-    ) return true;
-    // Read-only bot/room/theme/catalog/docs/draft/meta/usage/file/voice/read-aloud data used by the chat UI.
-    if (/^\/api\/(bots|rooms|open-tasks|themes|catalog|docs|thread-meta|drafts|usage|routines|skills|files|snapshots|voice|read-aloud)(\/|$)/.test(pathname)) {
+    if (DEVICE_READS.has(pathname)) return true;
+    // Which tool servers a Bot has, by name. Their addresses and keys are never in it.
+    if (/^\/api\/mcp\/projects\/[^/]+\/effective$/.test(pathname)) return true;
+    // Bots, rooms, themes, the catalog, docs, reactions, usage, shared skills and voice: what the chat shows.
+    if (/^\/api\/(bots|rooms|themes|catalog|docs|thread-meta|usage|skills|voice|read-aloud)(\/|$)/.test(pathname)) {
       return true;
     }
     return false;
@@ -86,14 +96,18 @@ export function isDeviceAllowedPath(method: string, pathname: string): boolean {
   if (m === "DELETE") return pathname === "/api/browser-devices/self";
   // Interactive chat-only mutations allowed from inside the embedded Side Panel.
   if (
-    pathname === "/api/voice/cloud/transcribe"
+    pathname === "/api/browser-devices/self/socket-ticket"
+    // Only reads: the last line of each chat in the list. A POST because the list of chats can be long.
+    || (m === "POST" && pathname === "/api/thread-previews")
+    || pathname === "/api/voice/cloud/transcribe"
     || pathname === "/api/voice/custom-transcription/transcribe"
     || pathname === "/api/voice/read-aloud"
     || pathname === "/api/read-aloud"
     || pathname.startsWith("/api/read-aloud/")
-    || pathname.startsWith("/api/drafts/")
     || pathname.startsWith("/api/thread-meta/")
-    || /^\/api\/rooms\/[^/]+\/(messages|turns)(\/|$)/.test(pathname)
+    || (m === "POST" && /^\/api\/rooms\/[^/]+\/(messages|stop)$/.test(pathname))
+    // "Always ask" on an approval card. It can only make a Bot ask more.
+    || (m === "POST" && pathname === "/api/settings/always-ask")
   ) return true;
   return false;
 }
@@ -150,11 +164,28 @@ export function createBrowserDevices({
     records = next.filter((record) => kept.includes(record));
   }
 
+  const tickets = new Map<string, { deviceId: string; until: number }>();
+  /** For one WebSocket of a browser that has just shown its key. */
+  function socketTicket(deviceId: string): string {
+    const now = Date.now();
+    for (const [ticket, { until }] of tickets) if (until <= now || tickets.size >= MAX_SOCKET_TICKETS) tickets.delete(ticket);
+    const ticket = randomBytes(24).toString("base64url");
+    tickets.set(ticket, { deviceId, until: now + SOCKET_TICKET_MS });
+    return ticket;
+  }
+
+  /** Whose ticket it is, once. */
+  function redeemSocketTicket(ticket: string): string | null {
+    const found = tickets.get(ticket);
+    tickets.delete(ticket);
+    return found && found.until > Date.now() ? found.deviceId : null;
+  }
+
   function noteInvalid() {
     const now = Date.now();
     if (now - lastInvalidLogAt < DEVICE_ERROR_LOG_INTERVAL_MS) return;
     lastInvalidLogAt = now;
-    log("browser devices: invalid X-Threebot-Device header (treated as absent)");
+    log("browser devices: invalid X-Threebot-Device header or socket ticket (treated as absent)");
   }
 
   /**
@@ -189,7 +220,14 @@ export function createBrowserDevices({
     if (value === undefined || value === "") return { status: "absent", device: null };
     const match = CREDENTIAL_RE.exec(value);
     const record = match && records.find((r) => r.id === match[1]);
-    if (!match || !record || !works(record) || !safeEqual(record.secretHash, keyed(record.id, match[2]!))) {
+    return answer(match && record && safeEqual(record.secretHash, keyed(record.id, match[2]!)) ? record : null);
+  }
+
+  /** A browser already known by its ticket: whether it may still come in. */
+  const verifyId = (id: string): DeviceVerifyResult => answer(records.find((r) => r.id === id) ?? null);
+
+  function answer(record: BrowserDeviceRecord | null): DeviceVerifyResult {
+    if (!record || !works(record)) {
       noteInvalid();
       return { status: "invalid", device: null };
     }
@@ -204,14 +242,14 @@ export function createBrowserDevices({
   }
 
   /**
-   * Revoke one device. Always cuts live connections in finally even if disk persistence fails (fail-closed). Then it
+   * Revoke one device. Its key stops working at once, before any write waiting its turn. Always cuts live connections in finally even if disk persistence fails (fail-closed). Then it
    * stays listed, locked out, so the person can try again: after a restart the file would let it back in.
    */
   async function revoke(deviceId: string): Promise<boolean> {
+    const record = records.find((r) => r.id === deviceId);
+    if (!record) return false;
+    record.revokedAt ??= new Date().toISOString();
     return serialized(async () => {
-      const record = records.find((r) => r.id === deviceId);
-      if (!record) return false;
-      record.revokedAt ??= new Date().toISOString();
       try {
         await save();
       } finally {
@@ -223,17 +261,24 @@ export function createBrowserDevices({
 
   /** Revoke every device. Always cuts live connections in finally even if disk persistence fails. */
   async function revokeAll(): Promise<number> {
+    const all = new Set<BrowserDeviceRecord>();
+    const mark = () => {
+      for (const record of records) {
+        record.revokedAt ??= new Date().toISOString();
+        all.add(record);
+      }
+    };
+    mark();
     return serialized(async () => {
-      const all = [...records];
-      if (!all.length) return 0;
-      const now = new Date().toISOString();
-      for (const record of all) record.revokedAt ??= now;
+      // One paired while this waited.
+      mark();
+      if (!all.size) return 0;
       try {
         await save();
       } finally {
         for (const { id } of all) onRevoke?.(id);
       }
-      return all.length;
+      return all.size;
     });
   }
 
@@ -241,6 +286,9 @@ export function createBrowserDevices({
     file,
     issue,
     verifyHeader,
+    verifyId,
+    socketTicket,
+    redeemSocketTicket,
     revoke,
     revokeAll,
     setOnRevoke: (fn: (deviceId: string) => void) => { onRevoke = fn; },

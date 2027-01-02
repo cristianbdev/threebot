@@ -125,7 +125,7 @@ import { startLogRotation } from "./log-rotate.mts";
 import { handleMcpHttp, parseMcpAllowedIps } from "./vault-mcp.mts";
 import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
 import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
-import { isDeviceAllowedPath } from "./browser-devices.mts";
+import { DEVICE_TICKET_PARAM, isDeviceAllowedPath } from "./browser-devices.mts";
 import { isDeviceUpgradePath } from "./device-rpc.mts";
 import { createBrowserTools } from "./browser-mcp.mts";
 import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
@@ -1237,6 +1237,7 @@ async function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Bu
   socket.once("close", () => auth.upgraded.delete(socket as Socket));
   // Authenticate once atomically and tag device-authenticated upgrades before any async handoff,
   // so revoking that browser (or turning Labs off) closes the socket even mid-upgrade.
+  auth.redeemSocketTicket(req, URL.parse(req.url!, "http://x")?.searchParams.get(DEVICE_TICKET_PARAM));
   const upgradeAuth = await auth.authenticateRequest(req);
   const device = upgradeAuth.kind === "device";
   if (device) {
