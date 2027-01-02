@@ -259,6 +259,17 @@ test("pickManagedT3Port skips reserved and occupied ports", async (t) => {
   assert.ok(![occupied, occupied + 1, occupied + 2].includes(picked), `expected a free port outside the reserved set, got ${picked}`);
 });
 
+test("pickManagedT3Port skips reserved ports too when it takes any free one", async (t) => {
+  const firstPort = process.env.THREEBOT_MANAGED_T3_FIRST_PORT;
+  t.after(() => { process.env.THREEBOT_MANAGED_T3_FIRST_PORT = firstPort; });
+  // Past the last port, so nothing is left to scan.
+  process.env.THREEBOT_MANAGED_T3_FIRST_PORT = "65536";
+  const offered: number[] = [];
+  const reserved = new Set<number>();
+  reserved.has = (port) => offered.push(port) < 3;
+  assert.equal(await pickManagedT3Port(reserved), offered[2]);
+});
+
 test("provisionManagedT3 rolls back t3-data when token issuance fails", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "threebot-provision-fail-"));
   t.after(() => rm(root, { recursive: true, force: true }));
