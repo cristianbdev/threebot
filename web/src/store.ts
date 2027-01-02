@@ -121,6 +121,7 @@ export {
   setThreadDone,
   snoozeThread,
   archiveThread,
+  leaveCaptain,
   loadArchivedThreads,
   loadOlderDone,
   startSideChat,

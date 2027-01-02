@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isIdleCompaction } from "../shared/idle-compaction.mts";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { isCaptainNote, sentMessage } from "../shared/sent-message.mts";
 import { singleFlight } from "./single-flight.mts";
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
@@ -27,6 +28,7 @@ export type TurnItem = {
   attachments?: unknown[] | null;
   questions?: unknown;
   input?: unknown;
+  output?: unknown;
   id?: string;
   threadId?: string;
   handoffStatus?: unknown;
@@ -35,6 +37,8 @@ export type TurnItem = {
 };
 /** T3's `orchestration.getThreadProjection` result; rows are either the item or `{ item }`. */
 export type ThreadProjection = {
+  /** `captain`: this thread is a T3 Code captain, so its plain replies are notes to itself. */
+  thread?: { captain?: { promotedAt?: unknown } | null } | null;
   visibleTurnItems?: ProjectionRow[] | null;
   turnItems?: ProjectionRow[] | null;
   /** The message rows carry the routine that sent them; newer projections only. */
@@ -227,7 +231,12 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
     if (item.type === "user_message" && isIdleCompaction(item)) continue;
-    if (item.type === "user_message" || item.type === "assistant_message") {
+    if (item.type === "assistant_message" && isCaptainNote(item.startedAt ?? at, projection?.thread?.captain?.promotedAt)) continue;
+    const sent = sentMessage(item);
+    if (sent) {
+      const text = previewText(sent);
+      if (text) return withRoutine({ kind: "text", role: "assistant", text, at });
+    } else if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
       const text = previewText(item.text);
       if (text) return withRoutine({ kind: "text", role, text, at, ...(role === "assistant" && typeof item.text === "string" && isSilentRoutinePass(item.text) ? { pass: true as const } : {}) });

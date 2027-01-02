@@ -25,6 +25,17 @@ test("the newest recognizable item wins, including attachments, questions and Bo
   assert.equal(latestPreview({ visibleTurnItems: [{ item: message(1, "assistant_message", { text: "wrapped" }) }] })!.text, "wrapped");
 });
 
+test("a message the Bot sent with a T3 tool previews as its words, and a captain's own notes never do", () => {
+  const sent = (ordinal: number, toolName = "mcp__t3-code__message_user") => message(ordinal, "dynamic_tool", { status: "completed", toolName, output: { structuredContent: { sentMessage: "**Two** threads are on it" } } });
+  const note = message(3, "assistant_message", { text: "Internal: wait for both" });
+  const turnItems = [message(1, "assistant_message", { text: "Earlier" }), sent(2), note];
+  const captain = (promotedAt: string) => ({ captain: { promotedAt } });
+  assert.deepEqual(latestPreview({ turnItems: turnItems.slice(0, 2) }), { kind: "text", role: "assistant", text: "Two threads are on it", at: "2026-10-30T10:00:02.000Z" });
+  assert.equal(latestPreview({ turnItems, thread: captain("2026-10-30T10:00:02.000Z") })!.text, "Two threads are on it");
+  assert.equal(latestPreview({ turnItems })!.text, "Internal: wait for both", "not a captain: the last reply is the news");
+  assert.equal(latestPreview({ turnItems: [turnItems[0], sent(2, "mcp__other__message_user")] })!.text, "Earlier");
+});
+
 test("#555: a send to this same thread never previews as messaging another Bot", () => {
   const self = "mcp:launch:d698d6";
   // Career's chat runs on this gateway: elsewhere, the same id is another machine's thread.

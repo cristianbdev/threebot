@@ -14,6 +14,7 @@ import { readImage, readImageStrips, type ReadImage } from "./readImages";
 import type { WorkflowView } from "./t3Extensions";
 import type { MessageKey } from "../../../shared/i18n/types.mts";
 import { isIdleCompaction } from "../../../shared/idle-compaction.mts";
+import { isCaptainNote, sentMessage } from "../../../shared/sent-message.mts";
 
 export { stableEntries };
 export type { ToolCallSummary };
@@ -82,6 +83,8 @@ type Ctx = {
   environmentId?: string;
   /** This gateway's own T3 environment id: a send that names it from a local thread stays on this machine. */
   localEnvironmentId?: string | null;
+  /** When this chat became a T3 Code captain: its plain replies since are notes to itself, and only what it sends is for the user. */
+  captainSince?: string;
   /**
    * Turns a tool/command item into its grouped row. Without it the timeline leaves tool calls out:
    * the parser ships in the tool activity chunk (`loadToolActivity`), not in the core bundle.
@@ -336,6 +339,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "assistant_message": {
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
+        if (isCaptainNote(at, ctx.captainSince)) break;
         // Split on blank-line-separated "message breaks" the agent marks with a lone '---'? Keep one bubble per message.
         out.push({ kind: "bot", id: i.id, text: i.text ?? "", at, streaming: Boolean(i.streaming), attachments: i.attachments ?? [], runId: i.runId });
         break;
@@ -479,6 +483,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "dynamic_tool":
       case "tool_call":
       case "mcp_tool_call": {
+        const sent = sentMessage(i);
+        if (sent) {
+          out.push({ kind: "bot", id: i.id, text: sent, at: i.completedAt ?? i.startedAt ?? i.updatedAt, streaming: false, attachments: [], runId: i.runId });
+          break;
+        }
         const name = shortTool(toolName(i));
         const input = parseInput(i);
         // Never surface vault or secret-handling tool payloads in grouped tool rows.

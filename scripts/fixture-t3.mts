@@ -623,7 +623,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           publish();
           return;
         }
-        if (tag === 'orchestration.dispatchCommand' && ['thread.visit', 'thread.mark-unread', 'thread.settle', 'thread.unsettle', 'thread.snooze', 'thread.unsnooze', 'thread.archive', 'thread.unarchive', 'thread.auto-settle.set', 'thread.runtime-mode.set', 'thread.model-selection.set'].includes(payload.type)) {
+        if (tag === 'orchestration.dispatchCommand' && ['thread.visit', 'thread.mark-unread', 'thread.settle', 'thread.unsettle', 'thread.snooze', 'thread.unsnooze', 'thread.archive', 'thread.unarchive', 'thread.auto-settle.set', 'thread.runtime-mode.set', 'thread.model-selection.set', 'thread.captain.set'].includes(payload.type)) {
           const thread = threads.find((t) => t.id === payload.threadId);
           if (!thread) return fail(ws, id, 'Unknown fixture thread');
           const now = new Date().toISOString();
@@ -639,6 +639,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           if (payload.type === 'thread.visit') thread.lastVisitedAt = payload.visitedAt;
           if (payload.type === 'thread.runtime-mode.set') thread.runtimeMode = payload.runtimeMode;
           if (payload.type === 'thread.model-selection.set') thread.modelSelection = payload.modelSelection;
+          if (payload.type === 'thread.captain.set') thread.captain = payload.captain ? { promotedAt: now } : null;
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }

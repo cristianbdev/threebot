@@ -19,6 +19,7 @@ import { MessageImages } from "./ImageViewer";
 import { MachineBadge } from "./MachineBadge";
 import { FocusExit } from "./FocusExit";
 import { IconButton, Pill, Spinner } from "./ui";
+import { sentMessage } from "../../../shared/sent-message.mts";
 import { loadMachines, machineOf, openDialog, backToThread, selectThread, toast, useApp } from "../store";
 
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
@@ -42,6 +43,12 @@ function RemoteMessageLink({ href, children }: ComponentPropsWithoutRef<"a">) {
     }}>{threadLinkLabel(children)}</a>;
   }
   return <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>;
+}
+/** What a linked thread's item says, by either side; a message its Bot sent with a T3 tool is its own words. */
+function spokenItem(item: Record<string, unknown> | null | undefined): Pick<RemoteItem, "type" | "text"> | null {
+  if (item?.type === "user_message" || item?.type === "assistant_message") return { type: item.type, text: String(item.text ?? "") };
+  const sent = sentMessage(item);
+  return sent ? { type: "assistant_message", text: sent } : null;
 }
 const REMOTE_COMPONENTS = { a: RemoteMessageLink, img: WorkspaceMessageImage };
 
@@ -171,10 +178,11 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         requestItemsRef.current[i.id] = i;
         recomputeWaiting();
       }
-      if (i.type === "user_message" || i.type === "assistant_message") {
+      const message = spokenItem(i);
+      if (message) {
         setItems((current) => {
           const byId = new Map(current.map((item) => [item.itemId, item]));
-          byId.set(String(i.id), { itemId: String(i.id), type: i.type as RemoteItem["type"], position: Number(i.position ?? i.ordinal ?? byId.size), status: String(i.status ?? "running"), text: String(i.text ?? "") });
+          byId.set(String(i.id), { itemId: String(i.id), ...message, position: Number(i.position ?? i.ordinal ?? byId.size), status: String(i.status ?? "running") });
           return [...byId.values()].sort((a, b) => a.position - b.position);
         });
       }
@@ -210,8 +218,8 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
           );
           recomputeWaiting();
           const next: RemoteItem[] = raw
-            .filter((i) => i?.type === "user_message" || i?.type === "assistant_message")
-            .map((i, idx) => ({ itemId: String(i.id ?? idx), type: i.type as RemoteItem["type"], position: Number(i.position ?? i.ordinal ?? idx), status: String(i.status ?? "completed"), text: String(i.text ?? "") }));
+            .flatMap((i) => { const message = spokenItem(i); return message ? [{ i, message }] : []; })
+            .map(({ i, message }, idx) => ({ itemId: String(i.id ?? idx), ...message, position: Number(i.position ?? i.ordinal ?? idx), status: String(i.status ?? "completed") }));
           if (next.length) setItems(next);
           setLoaded(true);
         } else if (msg?.kind === "turnItem.upserted" && msg.item) {
