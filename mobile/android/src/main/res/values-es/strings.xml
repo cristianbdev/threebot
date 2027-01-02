@@ -36,6 +36,8 @@
     <string name="share_link">Compartir enlace</string>
     <string name="notifications">Notificaciones</string>
     <string name="notifications_note">Android muestra las notificaciones de Threebot a través de su app web, no de esta app. Para recibirlas, abre Threebot en Chrome, instálalo en la pantalla de inicio, inicia sesión y activa las notificaciones. Ambas muestran los mismos Bots.</string>
+    <string name="update_available">Actualización disponible: Threebot %1$s</string>
+    <string name="update_later">Ahora no</string>
     <string name="about_version">Threebot %1$s</string>
     <string name="share_title">Compartir con Threebot</string>
     <string name="share_message">¿Enviar este texto a %1$s?</string>

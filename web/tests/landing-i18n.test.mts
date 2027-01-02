@@ -18,12 +18,11 @@ import { readPage } from './landing-page.mts';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const english = landingSource();
 const messages = landingMessages(english);
-const RELEASE_ROWS = /<!-- sync:recent-releases:start -->[\s\S]*?<!-- sync:recent-releases:end -->/;
 const once = (html: string, text: string, where: string) => assert.equal(html.split(text).length - 1, 1, `${where}: one ${text}`);
 const swap = (html: string, from: string | RegExp, to: string) => { const next = html.replace(from, to); assert.notEqual(next, html, `${from} is on the page`); return next; };
 
 test('every language has every message, with the same placeholders, links and tags', () => {
-  assert.ok(messages.size > 300, `${messages.size} messages`);
+  assert.ok(messages.size > 240, `${messages.size} messages`);
   assert.deepEqual(Object.keys(LANDING_CATALOGS).sort(), LANDING_LOCALES.map(({ code }) => code as string).sort());
   assert.deepEqual(LANDING_LOCALES.map(({ code }) => code as string), LOCALE_LIST.map(({ code }) => code as string).filter((code) => code !== 'en'));
   for (const { code } of LANDING_LOCALES) assert.deepEqual(landingProblems(code, LANDING_CATALOGS[code], messages), [], code);
@@ -39,9 +38,9 @@ test('a dictionary that misses a key, adds one, or drops a placeholder, link or 
     ['dropped placeholder', { ...good, 'bot.ask': 'メッセージを送る' }, /bot\.ask/],
     ['renamed placeholder', { ...good, 'bot.ask': '{namae} に送る' }, /bot\.ask/],
     ['spaced placeholder', { ...good, 'bot.ask': '{ name } に送る' }, /bot\.ask.*placeholders/],
-    ['plural the page cannot read', { ...good, 'stats.averages': '{count, plural, one {# 日} other {# 日}}' }, /stats\.averages.*placeholders/],
+    ['plural the page cannot read', { ...good, 'bot.ask': '{name, plural, one {# 人} other {# 人}}' }, /bot\.ask.*placeholders/],
     ['dropped link', { ...good, 'footer.privacy': good['footer.privacy'].replace(/<\/?a>/g, '') }, /footer\.privacy.*<a>/],
-    ['dropped bold', { ...good, 'pulse.optin': good['pulse.optin'].replace(/<\/?b>/g, '') }, /pulse\.optin.*<b>/],
+    ['dropped bold', { ...good, 'hero.lede': good['hero.lede'].replace(/<\/?b>/g, '') }, /hero\.lede.*<b>/],
     ['dropped line break', { ...good, 'how.title': good['how.title'].replace('<br/>', '') }, /how\.title.*<br\/>/],
     ['crossed tags', { ...good, 'footer.about': good['footer.about'].replace('</a>', '</x>').replace('</a2>', '</a>').replace('</x>', '</a2>') }, /footer\.about.*cross/],
     ['raw HTML', { ...good, 'hero.title': '<b class="x">Bot</b>' }, /hero\.title/],
@@ -87,7 +86,7 @@ test('rewording English names the key and every language still made from the old
   assert.deepEqual([...staleTranslations(reworded, some)], [['hero.title', codes.filter((code) => code !== 'es' && code !== 'ja')]]);
   assert.deepEqual(recordTranslated(reworded, some, ['hero.title'], codes.filter((code) => code !== 'es' && code !== 'ja')), recordTranslated(reworded, fresh, ['hero.title'], codes));
   assert.deepEqual(staleTranslations(new Map(messages).set('faq.new', messages.get('hero.title')!), fresh).get('faq.new'), codes, 'a new key is named until it is recorded');
-  assert.ok(Object.keys(landingSources()).length > 300, 'the record is in the repository');
+  assert.ok(Object.keys(landingSources()).length > 240, 'the record is in the repository');
 
   // The deploy's command warns and still succeeds.
   const site = mkdtempSync(path.join(tmpdir(), 'threebot-landing-'));
@@ -100,18 +99,9 @@ test('rewording English names the key and every language still made from the old
   assert.match(readFileSync(`${repo}.github/workflows/check.yml`, 'utf8'), /run: node scripts\/landing-i18n\.mts --check/);
 });
 
-test('a release changes its rows and versions without touching a translation, and the rows stay English', () => {
-  const rows = english.match(RELEASE_ROWS)?.[0] ?? '';
-  assert.ok(rows.includes('<li'), 'the page lists releases');
-  const row = '<li><b>v9.9.9</b> <a href="https://github.com/swk-tools/threebot/releases/tag/v9.9.9">Bots can &amp; will “fly” {now}</a></li>';
-  const released = swap(english, RELEASE_ROWS, `<!-- sync:recent-releases:start -->\n${row}\n<!-- sync:recent-releases:end -->`);
-  assert.deepEqual([...landingMessages(released)], [...messages], 'the rows are no message');
-  for (const { code } of LANDING_LOCALES) {
-    const html = renderLandingPage(released, code);
-    const list = html.slice(0, html.indexOf(row)).lastIndexOf('<ul');
-    assert.match(html.slice(list, html.indexOf(row)), /^<ul class="rm-mini-list" lang="en">(?![\s\S]*<\/ul>)/, `${code}: the rows are in a list marked as English`);
-    assert.ok(readPage(`${code}/index.html`).includes(rows), `${code} shows today's releases as they are`);
-  }
+test('a release changes the page’s version without touching a translation', () => {
+  const released = swap(swap(english, /<b data-release-name>Threebot [^<]*<\/b>/, '<b data-release-name>Threebot 9.9.9</b>'), /"softwareVersion": "[^"]*"/, '"softwareVersion": "9.9.9"');
+  assert.deepEqual([...landingMessages(released)], [...messages], 'the version is no message');
 });
 
 test('the values the deploy writes into the English page reach every language', () => {
@@ -120,13 +110,13 @@ test('the values the deploy writes into the English page reach every language', 
     [/https:\/\/nist\.al\/films\/media\/threebot-at-home\.mp4/g, '/welcome/img/film.mp4?v=5'],
     [/<b data-release-name>Threebot [^<]*<\/b>/, '<b data-release-name>Threebot 9.8.7</b>'],
     [/releases\/download\/v[0-9.]*\/Threebot-Setup-[0-9.]*\.exe/g, 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe'],
+    [/releases\/(latest\/download|download\/(android-)?v[0-9.]+)\/(Threebot\.apk|SHA256SUMS-android)/g, 'releases/latest/download/$3'],
     [/"softwareVersion": "[^"]*"/g, '"softwareVersion": "9.8.7"'],
-    [/<small class="ver">v[0-9.]*<\/small>/g, '<small class="ver">v9.8.7</small>'],
     [/<span data-star-count>[^<]*<\/span>/g, '<span data-star-count>9.9K</span>'],
   ].reduce((html, [from, to]) => swap(html, from as RegExp, to as string), english);
   for (const { code } of LANDING_LOCALES) {
     const html = renderLandingPage(deployed, code);
-    for (const value of ['/welcome/img/film.mp4?v=5', '<b data-release-name>Threebot 9.8.7</b>', 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe', '"softwareVersion": "9.8.7"', '<small class="ver">v9.8.7</small>', '<span data-star-count>9.9K</span>']) {
+    for (const value of ['/welcome/img/film.mp4?v=5', '<b data-release-name>Threebot 9.8.7</b>', 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe', 'releases/latest/download/Threebot.apk', '"softwareVersion": "9.8.7"', '<span data-star-count>9.9K</span>']) {
       assert.equal(html.split(value).length, deployed.split(value).length, `${code} carries ${value}`);
     }
     assert.ok(!html.includes('threebot-at-home.mp4'), `${code}: the original film URL is gone`);
@@ -390,19 +380,6 @@ test('all the copy on the page can be translated: anything left unmarked is a na
     if (!selfClosed && !/^(?:area|br|hr|img|input|link|meta|source|track)$/.test(tag)) open.push(/ data-i18n=| lang="/.test(attributes) || tag === 'code' || tag === 'pre');
   }
   assert.deepEqual([...left].filter((words) => !NAMES.has(words) && !written.test(words)), []);
-});
-
-test('without a language set, the shared charts keep their English words, numbers and dates', () => {
-  const source = readPage('img/stats-charts.js');
-  const load = (threebotI18n?: unknown) => { const module = { exports: {} as any }; vm.runInNewContext(source, { module, window: { threebotI18n }, Intl, Date, Math, Number, String }); return module.exports; };
-  const plain = load();
-  assert.equal(plain.fmtDay('2026-03-09'), 'Mar 9');
-  assert.deepEqual([1234567, 12345678, 2.5e9, 4200].map((v) => plain.fmtVal(v, 'tokens')), ['1.2M', '12M', '2.50B', '4K']);
-  assert.equal(plain.fmtVal(12345, 'turns'), '12,345');
-  const german = load({ locale: 'de', strings: LANDING_CATALOGS.de });
-  assert.equal(german.fmtDay('2026-03-09'), '9. März');
-  assert.equal(german.fmtVal(12345, 'turns'), '12.345');
-  assert.equal(load({ locale: 'ja', strings: LANDING_CATALOGS.ja }).fmtDay('2026-03-09'), '3月9日');
 });
 
 test('the deploy builds the languages last, from the finished English page, and redeploys when a translation changes', () => {

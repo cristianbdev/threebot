@@ -45,7 +45,7 @@ const fileFor = (url: string) => {
   return file;
 };
 // Built by the workflow (npm run build:ball), not checked in.
-const BUILT = new Set(['img/ball.js']);
+const BUILT = new Set(['img/ball.js', 'img/ball-materials.js']);
 
 for (const [url, file] of Object.entries(PAGES)) {
   test(`${url} names itself canonical, with valid structured data and working local links`, () => {
@@ -77,7 +77,7 @@ test('At Home plays on demand with its own poster and English captions, without 
   const html = read('index.html');
   const film = html.match(/<video[^>]*data-video[^>]*>[\s\S]*?<\/video>/)?.[0] ?? '';
   has(film, /controls playsinline preload="none"/, 'launch film');
-  has(film, /poster="\/welcome\/img\/film-poster\.webp\?v=3"/, 'launch poster');
+  has(film, /poster="\/welcome\/img\/film-poster\.webp\?v=4"/, 'launch poster');
   const source = film.match(/<source src="([^"]+)"/)?.[1];
   assert.equal(source, 'https://nist.al/films/media/threebot-at-home.mp4');
   has(film, /<track kind="captions"[^>]+srclang="en"[^>]+src="\/welcome\/img\/at-home\.vtt"/, 'captions');
@@ -130,7 +130,7 @@ test('the comparison pages carry an app and an FAQ, and are linked from the land
 
 test('the comparison tables describe the current release and stay honest', () => {
   const version = currentVersion(repo);
-  for (const page of ['index.html', ...VS_PAGES]) {
+  for (const page of VS_PAGES) {
     const table = read(page).match(/<div class="compare[^"]*">([\s\S]*?)<\/table>/)?.[1] ?? '';
     // The column names the release it describes; the deploy keeps that label on the latest release.
     has(table, /<th scope="col" class="us">[\s\S]*?Threebot <small class="ver">v\d+\.\d+\.\d+<\/small>/, `${page} labels the Threebot column with a version`);
@@ -187,21 +187,14 @@ test('the Hermes page leads with the standalone Hermes gateway GUI (zero T3 Code
   has(html, /"@type": "HowTo"/, 'HowTo structured data');
 });
 
-test('the landing page ships an interactive Model Picker with latest Claude, Codex, Gemini and Meta models', () => {
+test('the landing page names the AI it runs on and shows a current model', () => {
   const html = read('index.html');
-  has(html, /data-mp-sheet/, 'interactive model picker sheet');
-  has(html, /id="i-gemini"/, 'Gemini symbol');
-  has(html, /id="i-meta"/, 'Meta symbol');
-  for (const model of [
-    'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Fable 5.2', 'Claude Haiku 5.5',
-    'GPT-6.2 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra', 'GPT-6 Luna',
-    'Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 4 Carbon', 'Gemini 4 Argon',
-    'Muse Wonder', 'Muse Spark 1.3', 'Muse Ember 1.1',
-  ]) has(html, new RegExp(model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `model ${model}`);
-  lacks(html, /model-sheet\.webp/, 'static model-sheet image replaced');
-  lacks(html, /Claude Opus 4\.|Claude Fable 5\.[01]\b|Claude Opus 5(?!\.5)\b|GPT-[45]\b|Gemini [23]\b/, 'no legacy models');
-  has(html, /Google Gemini/, 'Google Gemini listed');
-  has(html, /Meta Muse Code/, 'Meta Muse Code listed');
+  const runs = html.match(/<section class="runs" id="models"[\s\S]*?<\/section>/)?.[0] ?? '';
+  for (const name of ['Claude', 'Codex', 'Google Gemini', 'Meta Muse Code', 'Cursor', 'Grok Build', 'OpenCode', 'Antigravity', 'Pi', 'Hermes', 'Ollama', 'any ACP agent']) {
+    assert.ok(runs.includes(`>${name}</li>`), name);
+  }
+  has(html, /Opus 5\.6/, 'the T3 Code demo shows a current model');
+  lacks(html, /Opus (?:4|5\.5)|Fable 5\.[01]\b|GPT-[45]\b|Gemini [23]\b/, 'no older models');
 });
 
 test('the roadmap page shows upcoming Soon™ work and dated shipped releases with live stars', () => {
@@ -235,10 +228,10 @@ test('the roadmap page shows upcoming Soon™ work and dated shipped releases wi
   assert.ok(rows.findIndex((r) => r[2] === 'shipped') > rows.findLastIndex((r) => r[2] === 'upcoming'));
 });
 
-test('the roadmap and the landing page follow release-notes/ and lead with what is next', () => {
+test('the roadmap follows release-notes/ and leads with what is next, and the landing page links it', () => {
   const roadmap = read('roadmap/index.html');
   const landing = read('index.html');
-  // Every stable release since the notes began has a row, newest first, and the newest is also on the landing page.
+  // Every stable release since the notes began has a row, newest first.
   const notes = readdirSync(repo + 'release-notes')
     .map((name) => /^v(\d+)\.(\d+)\.(\d+)\.md$/.exec(name))
     .filter((m): m is RegExpExecArray => m !== null)
@@ -246,9 +239,7 @@ test('the roadmap and the landing page follow release-notes/ and lead with what 
     .map((m) => `${m[1]}.${m[2]}.${m[3]}`);
   const shipped = roadmap.slice(roadmap.indexOf('<!-- sync:shipped-releases:start -->'), roadmap.indexOf('<!-- sync:shipped-releases:end -->'));
   assert.deepEqual([...shipped.matchAll(/releases\/tag\/v(\d+\.\d+\.\d+)/g)].map((m) => m[1]), notes, 'run node scripts/sync-docs.mts');
-  const recent = landing.slice(landing.indexOf('<!-- sync:recent-releases:start -->'), landing.indexOf('<!-- sync:recent-releases:end -->'));
-  assert.deepEqual([...recent.matchAll(/releases\/tag\/v(\d+\.\d+\.\d+)/g)].map((m) => m[1]), notes.slice(0, 3));
-  lacks(shipped + recent, /\*\*|\]\(|href="#"/, 'release rows render Markdown, not raw asterisks or link syntax');
+  lacks(shipped, /\*\*|\]\(|href="#"/, 'release rows render Markdown, not raw asterisks or link syntax');
   assert.ok(roadmap.includes(`"softwareVersion": "${currentVersion(repo)}"`) && landing.includes(`<b data-release-name>Threebot ${currentVersion(repo)}</b>`));
 
   // What is next: assert each Upcoming card individually with exact URL boundaries so wrong links cannot pass.
@@ -264,19 +255,10 @@ test('the roadmap and the landing page follow release-notes/ and lead with what 
   has(cardByHeading('Standalone Hermes gateway client'), /href="https:\/\/github\.com\/swk-tools\/threebot\/pull\/316"/, 'roadmap #316');
   has(cardByHeading('Compact read-only Bot Details overview'), /href="https:\/\/github\.com\/swk-tools\/threebot\/issues\/335"/, 'roadmap #335');
 
-  const comingSoonStart = landing.indexOf('Coming Soon&trade;');
-  const recentStart = landing.indexOf('Recently shipped');
-  assert.ok(comingSoonStart >= 0 && recentStart > comingSoonStart, 'landing page has Coming Soon before Recently shipped');
-  const upcomingLanding = landing.slice(comingSoonStart, recentStart);
-  const comingSoonCards = [...upcomingLanding.matchAll(/<li class="rm-mini">[\s\S]*?<\/li>/g)].map((m) => m[0]);
-  assert.equal(comingSoonCards.length, 4, 'landing page has 4 Coming Soon cards');
-  has(comingSoonCards[0], /Topics: several named conversations per Bot[\s\S]*?@juavazmor[\s\S]*?href="https:\/\/github\.com\/swk-tools\/threebot\/issues\/443"/, 'landing #443');
-  has(comingSoonCards[1], /Sandboxed desktop per Bot[\s\S]*?one shared VM or one per Bot[\s\S]*?href="https:\/\/github\.com\/swk-tools\/threebot\/issues\/37"/, 'landing #37');
-  has(comingSoonCards[2], /Standalone Hermes gateway client[\s\S]*?href="https:\/\/github\.com\/swk-tools\/threebot\/pull\/316"/, 'landing #316');
-  has(comingSoonCards[3], /Compact read-only Bot Details overview[\s\S]*?href="https:\/\/github\.com\/swk-tools\/threebot\/issues\/335"[\s\S]*?href="https:\/\/github\.com\/swk-tools\/threebot\/labels\/help%20wanted"[^>]*>help wanted<\/a>/, 'landing #335');
+  has(landing, /<p class="vs-links[^"]*"[\s\S]*?href="https:\/\/threebot\.dev\/roadmap\/"[\s\S]*?<\/p>/, 'the landing page links the roadmap');
 
   const upcomingRoadmap = upcomingCards.join('\n');
-  for (const [label, html] of [['roadmap Upcoming', upcomingRoadmap], ['landing Coming Soon', upcomingLanding]] as const) {
+  for (const [label, html] of [['roadmap Upcoming', upcomingRoadmap]] as const) {
     lacks(html, /Redesign the model &amp; effort selector|issues\/365(?=["'#\s/]|$)/, `${label}: #365 shipped in v0.1.56`);
     lacks(html, /Filter project tasks by owner/, `${label}: Projects owner filter shipped in v0.1.56`);
     lacks(html, /1Password as an optional Vault source/, `${label}: 1Password shipped in v0.1.62`);
@@ -305,7 +287,7 @@ test('the roadmap and the landing page follow release-notes/ and lead with what 
   for (const known of ['365', '348', '370', '373', '381', '506', '515', '528', '529', '530']) {
     assert.ok(shippedNumbers.has(known), `shipped-item extractor covers #${known}`);
   }
-  for (const [label, html] of [['roadmap/index.html', upcomingRoadmap], ['index.html', upcomingLanding]] as const) {
+  for (const [label, html] of [['roadmap/index.html', upcomingRoadmap]] as const) {
     for (const [, kind, id] of html.matchAll(/github\.com\/swk-tools\/threebot\/(issues|pull)\/(\d+)/g)) {
       assert.ok(!shippedNumbers.has(id), `${label} Upcoming still links shipped ${kind}/${id}`);
     }

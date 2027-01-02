@@ -247,7 +247,9 @@ final class BotSheet {
         popup.getMenu().add(0, R.string.notifications, 3, R.string.notifications);
         popup.getMenu().add(0, R.string.change_server, 4, R.string.change_server);
         popup.getMenu().add(0, R.string.forget_server, 5, R.string.forget_server);
-        popup.getMenu().add(0, R.string.about_version, 6, activity.getString(R.string.about_version, BuildConfig.VERSION_NAME)).setEnabled(false);
+        String update = activity.updateVersion();
+        if (update != null) popup.getMenu().add(0, R.string.update_available, 6, activity.getString(R.string.update_available, update));
+        popup.getMenu().add(0, R.string.about_version, 7, activity.getString(R.string.about_version, BuildConfig.VERSION_NAME)).setEnabled(false);
         popup.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == R.string.share_link && current != null) {

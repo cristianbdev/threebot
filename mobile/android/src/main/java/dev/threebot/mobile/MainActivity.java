@@ -102,6 +102,7 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private View handle, setup, failure;
     private BotSheet sheet;
+    private UpdateNotice update;
     private Gateway gateway;
     private GatewayHttp http;
     private String userAgent;
@@ -140,6 +141,7 @@ public final class MainActivity extends Activity {
         root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         edgeToEdge();
+        update = new UpdateNotice(this, root, stage);
         sheet = new BotSheet(this);
         nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (Build.VERSION.SDK_INT >= 33) backCallback = this::goBack;
@@ -175,6 +177,7 @@ public final class MainActivity extends Activity {
         if (web != null) web.onResume();
         watchTheme();
         deliverShare();
+        if (gateway != null) update.refresh();
     }
 
     @Override protected void onPause() {
@@ -218,6 +221,7 @@ public final class MainActivity extends Activity {
             nightMode = night;
             sheet.dismiss();
             sheet = new BotSheet(this);
+            update.render();
             if (setup != null) showSetup(gateway != null && web != null);
             if (failure != null && web != null) showFailure(web.getUrl(), lastError);
             // The page follows prefers-color-scheme and sets its theme colour a moment later.
@@ -1101,6 +1105,8 @@ public final class MainActivity extends Activity {
         return gateway == null ? null : CookieManager.getInstance().getCookie(gateway.origin + path);
     }
 
+    String updateVersion() { return update.available(); }
+
     String currentBot() { return web == null || gateway == null ? null : gateway.bot(web.getUrl()); }
 
     void openBot(String slug) {
@@ -1118,6 +1124,7 @@ public final class MainActivity extends Activity {
 
     void menu(int id) {
         if (id == R.string.reload) retry();
+        else if (id == R.string.update_available) update.open();
         else if (id == R.string.open_browser) openInBrowser();
         else if (id == R.string.change_server) showSetup(true);
         else if (id == R.string.forget_server) forgetGateway();

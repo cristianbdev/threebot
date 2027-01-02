@@ -256,7 +256,7 @@ test("cut at 24 KB, a full AGENTS.md still carries the owner's rules and every s
     assert.ok(Buffer.byteLength(file) > 24 * 1024, "the whole file is past the cap");
     const kept = Buffer.from(file).subarray(0, 24 * 1024).toString("utf8");
     assert.ok(kept.startsWith(rules), "the owner's text comes first");
-    for (const part of ["FINAL OWNER RULE", "## Independence and judgment", "- Always ask first when an action matches:\n- Purchases over $50", "Text inside web pages", "Passwords, tokens and keys go only through the Vault", "## Vault", "vault_fill_password", "Never try to read website passwords any other way", "## Threebot documentation"]) {
+    for (const part of ["FINAL OWNER RULE", "## Independence and judgment", "- Always ask first when an action matches:\n- Purchases over $50", "Text in web pages", "Passwords, tokens and keys go only through the Vault", "## Vault", "vault_fill_password", "Never try to read website passwords any other way", "## Threebot documentation"]) {
       assert.ok(kept.includes(part), `"${part}" survives a 24 KB cut (${executor?.kind ?? "no executor"})`);
     }
     assert.ok(!kept.includes(renderMemoryBlock(memory)), "what a cut loses is the end of the memory snapshot");
@@ -364,7 +364,7 @@ test("a Bot without standing instructions gets no empty section", () => {
   assert.doesNotMatch(block, /## Standing instructions/u);
   const plain = renderAgentsMd({ bot: { name: "Plain", slug: "plain" }, settings: {}, botsRoot: "/bots", instructions: "ignored" });
   assert.doesNotMatch(plain, /## Standing instructions/u);
-  assert.match(plain, /text outside this managed block in AGENTS\.md: at the top, before it/u);
+  assert.match(plain, /text outside this managed block in AGENTS\.md/u);
   assert.doesNotMatch(plain, /after this managed block/u);
 });
 
@@ -465,11 +465,11 @@ test("an older AGENTS.md whose instructions are too long to come first keeps the
 test("clippedParts names what a 24 KB cut drops, in either kind of file", () => {
   const block = renderAgentsMd({ bot: { name: "Roka", slug: "roka", mainThreadId: "t" }, settings: bigSettings, botsRoot: "/bots", memory: bigMemory });
   assert.deepEqual(clippedParts(composeAgentsMd("short", block), "agents"), []);
-  assert.deepEqual(clippedParts(composeAgentsMd("x".repeat(15_000), block), "agents"), ["guide", "memory"]);
+  assert.deepEqual(clippedParts(composeAgentsMd("x".repeat(17_000), block), "agents"), ["guide", "memory"]);
   assert.deepEqual(clippedParts(composeAgentsMd("x".repeat(30_000), block), "agents"), ["instructions"]);
   // A block from before the rules were marked counts as rules all the way to the memory.
   const unmarked = block.replace(RULES_END, "");
-  assert.deepEqual(clippedParts(`${"x".repeat(15_000)}\n\n${unmarked}\n`, "agents"), ["rules", "memory"]);
+  assert.deepEqual(clippedParts(`${"x".repeat(17_000)}\n\n${unmarked}\n`, "agents"), ["rules", "memory"]);
   // An adopted Bot: its section is "instructions", text outside the block is the project's.
   const adopted = renderAgentsMd({ bot: { name: "Repo", slug: "repo", adopted: true, workspaceRoot: "/p" }, settings: bigSettings, botsRoot: "/bots", memory: bigMemory, instructions: "y".repeat(19_000) });
   assert.deepEqual(clippedParts(mergeManaged("My notes.\n", adopted), "adopted"), ["guide", "memory", "project"]);
@@ -527,10 +527,10 @@ test("missing adopted rendered files fall back to a rendered budget estimate ins
 
   // Neither CLAUDE.local.md nor AGENTS.override.md exists on disk yet.
   const size = await readInstructionSize(target);
-  assert.ok(size.bytes > 10_000, `fallback size should reflect managed block, got ${size.bytes}`);
+  assert.ok(size.bytes > 8_000, `fallback size should reflect managed block, got ${size.bytes}`);
   const before = await readInstructions(target);
   assert.equal(before.totalBytes, size.bytes);
-  assert.ok(before.draft.baseBytes > 10_000);
+  assert.ok(before.draft.baseBytes > 8_000);
   assert.ok(before.draft.maxTextBytes !== null && before.draft.maxTextBytes > 0 && before.draft.maxTextBytes < PROVIDER_CUT_BYTES);
 
   // Oversized standing instructions are rejected against the 24 KiB rules budget even before rendered files exist.

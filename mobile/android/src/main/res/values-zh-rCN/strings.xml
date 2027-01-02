@@ -36,6 +36,8 @@
     <string name="share_link">分享链接</string>
     <string name="notifications">通知</string>
     <string name="notifications_note">在 Android 上,Threebot 的通知通过其网页应用而不是此应用显示。要接收通知,请在 Chrome 中打开 Threebot,将其安装到主屏幕,登录并开启通知。两者显示相同的 Bot。</string>
+    <string name="update_available">有可用更新：Threebot %1$s</string>
+    <string name="update_later">暂不</string>
     <string name="about_version">Threebot %1$s</string>
     <string name="share_title">分享到 Threebot</string>
     <string name="share_message">将此文本发送到 %1$s?</string>

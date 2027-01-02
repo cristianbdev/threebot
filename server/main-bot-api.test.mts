@@ -94,6 +94,9 @@ test('gateway budgets AGENTS.md on save and warns without logging owner rules', 
   const memory = `# Memory\n${Array.from({ length: 60 }, (_, index) => `- Fact ${index}: ${'🦫'.repeat(50)}`).join('\n')}\n`;
   await mkdir(memoryDir, { recursive: true });
   await writeFile(path.join(memoryDir, 'MEMORY.md'), memory);
+  // The sections these settings add make the block long enough for both limits to matter.
+  await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
+  await writeFile(path.join(botsRoot, '.botapp', 'settings.json'), JSON.stringify({ beta: { projects: true }, githubFeedback: 'ask' }));
   const app = await gateway(root);
   t.after(async () => { await app.stop(); await rm(root, { recursive: true, force: true }); });
   await app.start();
@@ -101,7 +104,7 @@ test('gateway budgets AGENTS.md on save and warns without logging owner rules', 
   const agents = path.join(botsRoot, 'alpha', 'AGENTS.md');
   const before = (await app.request(route)).body;
   assert.match(await readFile(agents, 'utf8'), /Fact 59/u);
-  const rules = `${'a'.repeat(9_000)}\nNever publish without asking.`;
+  const rules = `${'a'.repeat(11_000)}\nNever publish without asking.`;
   assert.ok(before.totalBytes + Buffer.byteLength(rules) > 32_768);
   const fitted = await app.request('/api/instructions', 'PUT', { slug: 'alpha', text: rules, expectedRevision: before.revision });
   assert.equal(fitted.status, 200);
