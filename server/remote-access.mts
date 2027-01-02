@@ -487,6 +487,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     if (!ts.running) throw Object.assign(new Error(ts.needsLogin ? "Sign in to Tailscale on this machine first." : "Start Tailscale on this machine first."), { status: 409, code: ts.needsLogin ? "needs-login" : "not-running" });
     if (!ts.https) throw Object.assign(new Error("Turn on HTTPS certificates for your tailnet first."), { status: 409, code: "https-off" });
     if (!ts.login) throw Object.assign(new Error("Couldn't tell which Tailscale user this machine belongs to."), { status: 409 });
+    if (!ts.dnsName) throw Object.assign(new Error("Couldn't tell this machine's Tailscale address."), { status: 409 });
     const port = tailnetPort();
     const localUrl = `http://127.0.0.1:${port}`;
     const pick = pickServePort(await tailscale.serveConfig(), localUrl);
@@ -494,8 +495,14 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     const users = [ts.login.toLowerCase()];
     await openTailnet(port, users);
     if (!pick.ours) await tailscale.serve(pick.port, localUrl);
-    await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users, dnsName: ts.dnsName ?? undefined } });
-    return { url: tailnetUrl(ts.dnsName!, pick.port) };
+    try {
+      await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users, dnsName: ts.dnsName } });
+    } catch (error) {
+      // Unsaved, nothing would know to remove it later.
+      if (!pick.ours) await tailscale.unserve(pick.port).catch(() => {});
+      throw error;
+    }
+    return { url: tailnetUrl(ts.dnsName, pick.port) };
   }
 
   /**

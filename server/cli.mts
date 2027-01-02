@@ -588,7 +588,13 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
   const pick = pickServePort(await ts.serveConfig(), localUrl);
   if (!pick) fail("Every HTTPS port Threebot tries is already used by Tailscale Serve.");
   if (!pick.ours) await ts.serve(pick.port, localUrl);
-  await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users: [state.login.toLowerCase()] } });
+  try {
+    await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users: [state.login.toLowerCase()] } });
+  } catch (error) {
+    // Unsaved, `tailscale off` wouldn't know to remove it.
+    if (!pick.ours) await ts.unserve(pick.port).catch(() => {});
+    throw error;
+  }
   say(`Threebot on your tailnet: ${tailnetUrl(state.dnsName, pick.port)} (only ${state.login})`);
   if (restart) await restartIfManaged();
 }

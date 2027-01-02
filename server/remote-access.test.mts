@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -182,6 +182,18 @@ test("Tailscale explains what's missing instead of half setting up", async () =>
     await assert.rejects(access.tailscaleOn(), (error) => (error as { code?: string }).code === code);
     assert.deepEqual(calls, []);
   }
+});
+
+test("a Tailscale link that can't finish leaves no route behind", async () => {
+  for (const missing of [{ login: null }, { dnsName: null }]) {
+    const { calls, access } = setup({ tsStatus: { installed: true, ...parseTailscaleStatus(running), ...missing } });
+    await assert.rejects(access.tailscaleOn());
+    assert.deepEqual(calls, []);
+  }
+  const { dir, calls, access } = setup();
+  mkdirSync(path.join(dir, "access.json")); // so the settings can't be saved
+  await assert.rejects(access.tailscaleOn());
+  assert.deepEqual(calls.slice(1), [["serve", 443, "http://127.0.0.1:3781"], ["unserve", 443]]);
 });
 
 test("an env-configured tailnet advertises the HTTPS route to its listener", async () => {
