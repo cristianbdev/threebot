@@ -74,9 +74,12 @@ test("unpaired: only the address and the code, which is tidied up; errors say wh
   assert.ok(text().includes("Connecting"));
   await state({ connection: "unpaired", address: null });
   assert.ok(!text().includes("Working now"));
-  const [address, code] = [...document.querySelectorAll("input")] as HTMLInputElement[];
+  const [address] = [...document.querySelectorAll("input")] as HTMLInputElement[];
   assert.ok(document.activeElement === address, "focus starts on the address");
   type(address!, "https://bots.example");
+  button("Manual setup with code (advanced)").click();
+  await tick(20);
+  const code = [...document.querySelectorAll("input")][1] as HTMLInputElement;
   type(code!, "abcde fghj2");
   await tick(20);
   assert.equal(code!.value, "ABCDE-FGHJ2");
@@ -103,7 +106,7 @@ test("each connection state is said, and only `replaced` offers to take over", a
   assert.deepEqual(requests.at(-1), { type: "resume" });
   await state({ connection: "revoked", address: null });
   assert.ok(text().includes("removed in Threebot"));
-  assert.ok(button("Pair"));
+  assert.ok(button("Connect with Threebot"));
 });
 
 const group = (patch: Partial<PanelState["groups"][number]> = {}): PanelState["groups"][number] => ({

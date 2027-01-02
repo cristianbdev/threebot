@@ -1,5 +1,6 @@
-// The Side Panel shell (embedded Threebot chat + quiet top status strip + inline details drawer)
-// and the standalone confirmation popup (#popup). Holds no rule and no secret.
+// The Side Panel shell (frameless Threebot Browser onboarding + embedded Threebot chat +
+// quiet top status strip with sliders settings toggle + inline drawer) and the standalone
+// confirmation popup (#popup). Holds no rule and no secret.
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { ActionKind } from "./consequential.mts";
@@ -27,9 +28,20 @@ const ACTIONS: Record<ActionKind, string> = {
 
 type Send = (request: PanelRequest) => void;
 
+function IconSettings() {
+  return (
+    <svg className="tb-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2.5 4.5h7M12 4.5h1.5M2.5 8h2M7 8h6.5M2.5 11.5h5M10 11.5h3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="10.75" cy="4.5" r="1.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="5.75" cy="8" r="1.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="8.75" cy="11.5" r="1.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 function IconShield() {
   return (
-    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3Z" />
       <path d="M12 8.5v4.2M12 16h.01" />
     </svg>
@@ -38,7 +50,7 @@ function IconShield() {
 
 function IconAlert() {
   return (
-    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M10.3 3.9 2.4 17.5a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
       <path d="M12 9.5v4M12 17h.01" />
     </svg>
@@ -47,7 +59,7 @@ function IconAlert() {
 
 function IconClock() {
   return (
-    <svg className="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="tb-icon tb-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
     </svg>
@@ -56,7 +68,7 @@ function IconClock() {
 
 function IconTab() {
   return (
-    <svg className="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="tb-icon tb-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
       <path d="M3 9h18" />
     </svg>
@@ -65,7 +77,7 @@ function IconTab() {
 
 function IconChevron({ open }: { open: boolean }) {
   return (
-    <svg className="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ transform: open ? "rotate(180deg)" : undefined }}>
+    <svg className="tb-icon tb-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ transform: open ? "rotate(180deg)" : undefined }}>
       <path d="m6 9 6 6 6-6" />
     </svg>
   );
@@ -75,20 +87,20 @@ function themeCssVars(theme: EmbedTheme | undefined): CSSProperties | undefined 
   if (!theme) return undefined;
   const vars: Record<string, string> = { colorScheme: theme.dark ? "dark" : "light" };
   if (theme.bg) vars["--bg"] = theme.bg;
-  if (theme.elevated) vars["--surface"] = theme.elevated;
-  if (theme.card) vars["--surface-soft"] = theme.card;
+  if (theme.elevated) vars["--elevated"] = theme.elevated;
+  if (theme.card) vars["--card"] = theme.card;
   if (theme.fg) vars["--fg"] = theme.fg;
   if (theme.muted) vars["--muted"] = theme.muted;
   if (theme.border) vars["--border"] = theme.border;
-  if (theme.borderStrong) vars["--field-border"] = theme.borderStrong;
+  if (theme.borderStrong) vars["--border-strong"] = theme.borderStrong;
   if (theme.danger) vars["--danger"] = theme.danger;
   if (theme.success) vars["--ready"] = theme.success;
   if (theme.dark) {
-    vars["--accent"] = theme.fg ?? "#f5f5f7";
-    vars["--on-accent"] = theme.bg ?? "#0b0b0d";
+    vars["--primary-bg"] = theme.fg ?? "#f5f5f7";
+    vars["--primary-fg"] = theme.bg ?? "#0b0b0d";
   } else {
-    vars["--accent"] = theme.fg ?? "#1b1830";
-    vars["--on-accent"] = theme.elevated ?? "#ffffff";
+    vars["--primary-bg"] = theme.fg ?? "#1b1830";
+    vars["--primary-fg"] = theme.elevated ?? "#ffffff";
   }
   return vars as CSSProperties;
 }
@@ -112,7 +124,7 @@ function useWorker(onShareResult?: (msg: Extract<PanelMessage, { type: "shareRes
         if (message.type === "state") { setReconnecting(false); setState(message.state); }
         else if (message.type === "pairResult") setPairing({ busy: false, error: message.result.ok ? null : message.result.error });
         else if (message.type === "embedTokenResult") {
-          setEmbedNotice(message.result.ok ? null : "That pairing token is invalid or expired. Start again from Connect with Threebot.");
+          setEmbedNotice(message.result.ok ? null : "That pairing token is invalid or expired. Start again from Connect.");
         } else if (message.type === "shareResult") {
           shareCb.current?.(message);
         }
@@ -217,8 +229,8 @@ export function Question({ question, send, disabled = false, popup = false }: { 
       )}
       <p className="ask-timer"><IconClock /><span>{t("timeLeft", String(secondsLeft))}</span></p>
       <div className="ask-actions">
-        <button ref={deny} type="button" disabled={disabled} onClick={() => answer(false)}>{t("deny")}</button>
-        <button type="button" className="primary" disabled={disabled || !armed} onClick={() => answer(true)}>{t(question.type === "bot" ? "allow" : "allowOnce")}</button>
+        <button ref={deny} type="button" className="tb-btn" disabled={disabled} onClick={() => answer(false)}>{t("deny")}</button>
+        <button type="button" className="tb-btn tb-btn-primary" disabled={disabled || !armed} onClick={() => answer(true)}>{t(question.type === "bot" ? "allow" : "allowOnce")}</button>
       </div>
     </section>
   );
@@ -234,7 +246,7 @@ async function requestOriginPermission(rawAddress: string): Promise<boolean> {
   return perms.request({ origins: [`${url.origin}/*`] }).catch(() => false);
 }
 
-function Pairing({ pairing, embedPendingCode, embedNotice, onPermissionDenied, defaultAddress, send, clearError, disabled = false, hasQuestion = false }: {
+function Onboarding({ pairing, embedPendingCode, embedNotice, onPermissionDenied, defaultAddress, send, clearError, disabled = false, hasQuestion = false }: {
   pairing: { busy: boolean; error: PairError | null };
   embedPendingCode: string | null;
   embedNotice: string | null;
@@ -248,7 +260,11 @@ function Pairing({ pairing, embedPendingCode, embedNotice, onPermissionDenied, d
   const [address, setAddress] = useState(defaultAddress);
   const [code, setCode] = useState("");
   const [manualToken, setManualToken] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [manualCodeOpen, setManualCodeOpen] = useState(false);
+  const [manualTokenOpen, setManualTokenOpen] = useState(false);
   const addressId = useId(), codeId = useId(), errorId = useId(), manualTokenId = useId();
+  const iconUrl = typeof chrome.runtime?.getURL === "function" ? chrome.runtime.getURL("icons/128.png") : "icons/128.png";
 
   const submitManual = (event: FormEvent) => {
     event.preventDefault();
@@ -267,17 +283,74 @@ function Pairing({ pairing, embedPendingCode, embedNotice, onPermissionDenied, d
 
   const invalid = (which: "address" | "code") => pairing.error === which || undefined;
 
+  if (embedPendingCode) {
+    return (
+      <section className="tb-onboarding" onKeyDown={(event) => { if (event.key === "Escape") clearError(); }}>
+        <img className="tb-onboarding-icon" src={iconUrl} alt="" width={40} height={40} />
+        <h1 className="tb-onboarding-title">Approve in Threebot</h1>
+        <p className="tb-onboarding-lead">Confirm the connection in the Threebot tab that just opened.</p>
+        <p className="tb-code" role="status">
+          <span>Verification code</span>
+          <strong>{embedPendingCode}</strong>
+        </p>
+        {embedNotice && (
+          <div className="alert-box" role="alert"><IconAlert /><span>{embedNotice}</span></div>
+        )}
+        <div className="tb-onboarding-actions">
+          <button type="button" className="tb-btn tb-btn-primary tb-btn-block" disabled={disabled || !address.trim()} onClick={() => void startOneClick()}>
+            Open Threebot again
+          </button>
+          <button type="button" className="tb-btn tb-btn-block" disabled={disabled} onClick={() => send({ type: "clearEmbed" })}>
+            Back
+          </button>
+        </div>
+        <button
+          type="button"
+          className="tb-btn-link"
+          aria-expanded={manualTokenOpen}
+          onClick={() => setManualTokenOpen((v) => !v)}
+        >
+          Custom domain? Paste one-time token
+        </button>
+        {manualTokenOpen && (
+          <div className="tb-onboarding-advanced">
+            <label className="tb-field" htmlFor={manualTokenId}>
+              <span>One-time pairing token</span>
+              <input
+                id={manualTokenId}
+                className="tb-input tb-input-code"
+                value={manualToken}
+                onChange={(e) => setManualToken(e.target.value)}
+                placeholder="tbpair1.…"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
+            <button
+              type="button"
+              className="tb-btn tb-btn-primary tb-btn-block"
+              disabled={disabled || !manualToken.trim().startsWith("tbpair1.")}
+              onClick={() => send({ type: "redeemEmbedToken", token: manualToken })}
+            >
+              Apply token
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <form className="card" onSubmit={submitManual} onKeyDown={(event) => { if (event.key === "Escape") clearError(); }}>
-      <div className="pair-header">
-        <h2 className="pair-title">Threebot: My Browser</h2>
-        <p className="pair-intro">{t("pairIntro")}</p>
-      </div>
-      <label className="field" htmlFor={addressId}>
-        <span className="field-label">{t("address")}</span>
+    <form className="tb-onboarding" onSubmit={submitManual} onKeyDown={(event) => { if (event.key === "Escape") clearError(); }}>
+      <img className="tb-onboarding-icon" src={iconUrl} alt="" width={40} height={40} />
+      <h1 className="tb-onboarding-title">Connect your browser</h1>
+      <p className="tb-onboarding-lead">Enter your Threebot address to connect in one click.</p>
+
+      <label className="tb-field" htmlFor={addressId}>
+        <span>{t("address")}</span>
         <input
           id={addressId}
-          className="input"
+          className="tb-input"
           value={address}
           onChange={(event) => setAddress(event.target.value)}
           autoFocus={!hasQuestion}
@@ -291,69 +364,68 @@ function Pairing({ pairing, embedPendingCode, embedNotice, onPermissionDenied, d
         />
       </label>
 
-      <button type="button" className="primary full" disabled={disabled || !address.trim()} onClick={() => void startOneClick()}>
+      <p className="tb-hint">{t("pairIntro")}</p>
+
+      {embedNotice && (
+        <div className="alert-box" role="alert"><IconAlert /><span>{embedNotice}</span></div>
+      )}
+
+      <button type="button" className="tb-btn tb-btn-primary tb-btn-block" disabled={disabled || !address.trim()} onClick={() => void startOneClick()}>
         Connect with Threebot
       </button>
 
-      {embedPendingCode && (
-        <div className="pending-code">
-          <div role="status">
-            <span>Approve this browser in Threebot — check code: </span>
-            <span className="code-pill">{embedPendingCode}</span>
-          </div>
-          <label className="field" htmlFor={manualTokenId}>
-            <span className="field-label">Manual pairing token (custom domain)</span>
+      <button
+        type="button"
+        className="tb-btn-link"
+        aria-expanded={helpOpen}
+        onClick={() => setHelpOpen((v) => !v)}
+      >
+        Where do I get the address?
+      </button>
+      {helpOpen && (
+        <div className="tb-onboarding-advanced">
+          <p className="tb-hint">
+            Open Threebot, go to Settings → Machines → My Browser, and copy your Threebot address (local or Tailscale).
+          </p>
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="tb-btn-link"
+        aria-expanded={manualCodeOpen}
+        onClick={() => setManualCodeOpen((v) => !v)}
+      >
+        Manual setup with code (advanced)
+      </button>
+      {manualCodeOpen && (
+        <div className="tb-onboarding-advanced">
+          <label className="tb-field" htmlFor={codeId}>
+            <span>{t("code")}</span>
             <input
-              id={manualTokenId}
-              className="input input-code"
-              value={manualToken}
-              onChange={(e) => setManualToken(e.target.value)}
-              placeholder="tbpair1.…"
-              spellCheck={false}
+              id={codeId}
+              className="tb-input tb-input-code"
+              value={code}
+              onChange={(event) => setCode(formatCode(event.target.value))}
               autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              placeholder="XXXXX-XXXXX"
+              aria-invalid={invalid("code")}
+              aria-describedby={pairing.error ? errorId : undefined}
             />
           </label>
-          {manualToken.trim().startsWith("tbpair1.") && (
-            <button type="button" className="compact primary" disabled={disabled} onClick={() => send({ type: "redeemEmbedToken", token: manualToken })}>
-              Apply token
-            </button>
+          {pairing.error && (
+            <div id={errorId} className="alert-box" role="alert">
+              <IconAlert />
+              <span>{t(PAIR_ERRORS[pairing.error])}</span>
+            </div>
           )}
+          <button type="submit" className="tb-btn tb-btn-block" disabled={disabled || pairing.busy || !address.trim() || !code}>
+            {t(pairing.busy ? "connecting" : "pair")}
+          </button>
         </div>
       )}
-
-      {embedNotice && (
-        <div className="alert-box" role="alert">
-          <IconAlert />
-          <span>{embedNotice}</span>
-        </div>
-      )}
-
-      <div className="divider">or pair with a code</div>
-
-      <label className="field" htmlFor={codeId}>
-        <span className="field-label">{t("code")}</span>
-        <input
-          id={codeId}
-          className="input input-code"
-          value={code}
-          onChange={(event) => setCode(formatCode(event.target.value))}
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="XXXXX-XXXXX"
-          aria-invalid={invalid("code")}
-          aria-describedby={pairing.error ? errorId : undefined}
-        />
-      </label>
-      {pairing.error && (
-        <div id={errorId} className="alert-box" role="alert">
-          <IconAlert />
-          <span>{t(PAIR_ERRORS[pairing.error])}</span>
-        </div>
-      )}
-      <button type="submit" className="full" disabled={disabled || pairing.busy || !address.trim() || !code}>
-        {t(pairing.busy ? "connecting" : "pair")}
-      </button>
     </form>
   );
 }
@@ -420,20 +492,20 @@ function Group({ group, tab, send, disabled = false }: { group: PanelState["grou
           <div className="alert-body">
             <p>{t(group.problem === "tab_hidden" ? "hidden" : "iframeBlocked", bot)}</p>
             {group.problem === "tab_hidden" && (
-              <div><button type="button" className="compact" disabled={disabled} onClick={() => send({ type: "show", leaseId })}>{t("show")}</button></div>
+              <div><button type="button" className="tb-btn tb-btn-compact" disabled={disabled} onClick={() => send({ type: "show", leaseId })}>{t("show")}</button></div>
             )}
           </div>
         </div>
       )}
       <div className="row">
         {botHasControl
-          ? <button type="button" className="primary compact" disabled={disabled} onClick={() => send({ type: "takeOver", leaseId })}>{t("takeOver")}</button>
-          : <button type="button" className="primary compact" disabled={disabled} onClick={() => send({ type: "handBack", leaseId })}>{t("handBack")}</button>}
-        <button type="button" className="danger compact" disabled={disabled} onClick={() => send({ type: "stop", leaseId })}>{t("stop")}</button>
+          ? <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={disabled} onClick={() => send({ type: "takeOver", leaseId })}>{t("takeOver")}</button>
+          : <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={disabled} onClick={() => send({ type: "handBack", leaseId })}>{t("handBack")}</button>}
+        <button type="button" className="tb-btn tb-btn-danger tb-btn-compact" disabled={disabled} onClick={() => send({ type: "stop", leaseId })}>{t("stop")}</button>
       </div>
       {addable && (
         <div className="add-tab-zone">
-          <button type="button" className="compact" disabled={disabled} aria-describedby={`${id}-note`} onClick={() => send({ type: "addTab", leaseId, tabId: tab.id!, expectedOrigin: url!.origin })}>
+          <button type="button" className="tb-btn tb-btn-compact" disabled={disabled} aria-describedby={`${id}-note`} onClick={() => send({ type: "addTab", leaseId, tabId: tab.id!, expectedOrigin: url!.origin })}>
             {t("addTab", bot)}
           </button>
           <p id={`${id}-note`} className="muted-note"><bdi>{t("addTabNote", bot, url!.host)}</bdi></p>
@@ -548,9 +620,9 @@ export function Panel({ popup = false }: { popup?: boolean }) {
   const paired = state.connection !== "unpaired" && state.connection !== "revoked";
   const shownConn = reconnecting ? "connecting" : state.connection;
   const embedded = Boolean(state.embed?.paired && embedOrigin);
+  const showOnboarding = !embedded && (!paired || state.connection === "outdated");
   const activeGroup = state.groups[0] ?? null;
 
-  // Quiet top status strip label & tone.
   const dotClass = reconnecting
     ? "dot"
     : activeGroup
@@ -569,7 +641,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
       ? (activeGroup.control === "bot" ? t("botControls", plain(activeGroup.bot)) : t("youControl"))
       : embedCtx?.bot
         ? `${plain(embedCtx.bot.name)} · ${t(shownConn)}`
-        : (paired ? t(shownConn) : "My Browser");
+        : (paired ? t(shownConn) : "Threebot Browser");
 
   const managementBody = (
     <>
@@ -578,11 +650,11 @@ export function Panel({ popup = false }: { popup?: boolean }) {
         <div className="row-between">
           <span className="muted-note grow" title={state.address}><bdi>{state.address}</bdi></span>
           <div className="row">
-            {state.connection === "replaced" && <button type="button" className="primary compact" disabled={reconnecting} onClick={() => send({ type: "resume" })}>{t("useHere")}</button>}
+            {state.connection === "replaced" && <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "resume" })}>{t("useHere")}</button>}
             {!embedded && (
               <button
                 type="button"
-                className="primary compact"
+                className="tb-btn tb-btn-primary tb-btn-compact"
                 disabled={reconnecting}
                 onClick={async () => {
                   const granted = await requestOriginPermission(state.address!);
@@ -596,25 +668,12 @@ export function Panel({ popup = false }: { popup?: boolean }) {
                 Open Threebot chat
               </button>
             )}
-            <button type="button" className="compact" disabled={reconnecting} onClick={() => send({ type: "unpair" })}>{t("unpair")}</button>
+            <button type="button" className="tb-btn tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "unpair" })}>{t("unpair")}</button>
           </div>
         </div>
       )}
       {paired && embedNotice && (
         <div className="alert-box" role="alert"><IconAlert /><span>{embedNotice}</span></div>
-      )}
-      {(!paired || state.connection === "outdated") && (
-        <Pairing
-          pairing={pairing}
-          embedPendingCode={state.embed?.pendingCode ?? null}
-          embedNotice={embedNotice}
-          onPermissionDenied={() => setEmbedNotice("Site access permission is required to open Threebot in the side panel.")}
-          defaultAddress={state.address ?? state.embed?.address ?? ""}
-          send={send}
-          clearError={clearError}
-          disabled={reconnecting}
-          hasQuestion={Boolean(state.question)}
-        />
       )}
       {(paired || state.groups.length > 0) && (
         <section className="section" aria-labelledby={groupsId}>
@@ -627,7 +686,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
                 {state.groups.map((group) => <Group key={group.leaseId} group={group} tab={tab} send={send} disabled={reconnecting} />)}
               </ul>
               {state.groups.length > 1 && (
-                <button type="button" className="danger full" disabled={reconnecting} onClick={() => send({ type: "stopAll" })}>{t("stopAll")}</button>
+                <button type="button" className="tb-btn tb-btn-danger tb-btn-block" disabled={reconnecting} onClick={() => send({ type: "stopAll" })}>{t("stopAll")}</button>
               )}
             </>
           )}
@@ -642,7 +701,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
               return (
                 <li key={`${bot.slug}\n${bot.instance}`} className="bot-row">
                   <span className="grow"><bdi>{name}</bdi></span>
-                  <button type="button" className="compact" disabled={reconnecting} onClick={() => send({ type: "forgetBot", slug: bot.slug, instance: bot.instance })}>
+                  <button type="button" className="tb-btn tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "forgetBot", slug: bot.slug, instance: bot.instance })}>
                     {t("forget", name)}
                   </button>
                 </li>
@@ -656,30 +715,58 @@ export function Panel({ popup = false }: { popup?: boolean }) {
 
   return (
     <main className="shell" style={themeCssVars(embedCtx?.theme)}>
-      <header className={stripClass}>
-        <div className="tb-strip-row">
-          {embedded ? (
-            <button type="button" className="tb-strip-toggle" aria-expanded={drawerOpen} onClick={() => setDrawerOpen((v) => !v)}>
-              <span className={dotClass} aria-hidden="true" />
-              <span className="tb-strip-label" role="status"><bdi>{stripLabel}</bdi></span>
-              <IconChevron open={drawerOpen} />
+      {showOnboarding ? (
+        <header className="tb-strip">
+          <div className="tb-strip-row">
+            <span className="tb-onboarding-brand">Threebot Browser</span>
+            <button
+              type="button"
+              className={`tb-icon-btn ${drawerOpen ? "tb-icon-btn-active" : ""}`}
+              aria-label="Settings"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen((v) => !v)}
+            >
+              <IconSettings />
             </button>
-          ) : (
-            <div className="tb-strip-toggle" style={{ cursor: "default" }}>
-              <span className={dotClass} aria-hidden="true" />
-              <span className="tb-strip-label" role="status"><bdi>{stripLabel}</bdi></span>
-            </div>
-          )}
-          {embedded && activeGroup && (
-            <div className="tb-strip-actions">
-              {activeGroup.control === "bot"
-                ? <button type="button" className="primary compact" disabled={reconnecting} onClick={() => send({ type: "takeOver", leaseId: activeGroup.leaseId })}>{t("takeOver")}</button>
-                : <button type="button" className="primary compact" disabled={reconnecting} onClick={() => send({ type: "handBack", leaseId: activeGroup.leaseId })}>{t("handBack")}</button>}
-              <button type="button" className="danger compact" disabled={reconnecting} onClick={() => send({ type: "stop", leaseId: activeGroup.leaseId })}>{t("stop")}</button>
-            </div>
-          )}
-        </div>
-      </header>
+          </div>
+        </header>
+      ) : (
+        <header className={stripClass}>
+          <div className="tb-strip-row">
+            {embedded ? (
+              <button type="button" className="tb-strip-toggle" aria-expanded={drawerOpen} onClick={() => setDrawerOpen((v) => !v)}>
+                <span className={dotClass} aria-hidden="true" />
+                <span className="tb-strip-label" role="status"><bdi>{stripLabel}</bdi></span>
+                <IconChevron open={drawerOpen} />
+              </button>
+            ) : (
+              <div className="tb-strip-static">
+                <span className={dotClass} aria-hidden="true" />
+                <span className="tb-strip-label" role="status"><bdi>{stripLabel}</bdi></span>
+              </div>
+            )}
+            {embedded && activeGroup && (
+              <div className="tb-strip-actions">
+                {activeGroup.control === "bot"
+                  ? <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "takeOver", leaseId: activeGroup.leaseId })}>{t("takeOver")}</button>
+                  : <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "handBack", leaseId: activeGroup.leaseId })}>{t("handBack")}</button>}
+                <button type="button" className="tb-btn tb-btn-danger tb-btn-compact" disabled={reconnecting} onClick={() => send({ type: "stop", leaseId: activeGroup.leaseId })}>{t("stop")}</button>
+              </div>
+            )}
+            {embedded && (
+              <button
+                type="button"
+                className={`tb-icon-btn ${drawerOpen ? "tb-icon-btn-active" : ""}`}
+                aria-label="Settings"
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen((v) => !v)}
+              >
+                <IconSettings />
+              </button>
+            )}
+          </div>
+        </header>
+      )}
 
       {state.question && (
         <div className="question-slot">
@@ -698,9 +785,26 @@ export function Panel({ popup = false }: { popup?: boolean }) {
             allow="clipboard-write; microphone"
           />
         </>
+      ) : showOnboarding ? (
+        <div className="scroll-body">
+          {reconnecting && <p className="muted-note" role="status">{t("connecting")}</p>}
+          {state.connection === "revoked" && <div className="alert-box" role="alert"><IconAlert /><span>{t("revoked")}</span></div>}
+          {state.connection === "outdated" && <div className="alert-box" role="alert"><IconAlert /><span>{t("outdated")}</span></div>}
+          {drawerOpen && state.groups.length > 0 && managementBody}
+          <Onboarding
+            pairing={pairing}
+            embedPendingCode={state.embed?.pendingCode ?? null}
+            embedNotice={embedNotice}
+            onPermissionDenied={() => setEmbedNotice("Site access permission is required to open Threebot in the side panel.")}
+            defaultAddress={state.address ?? state.embed?.address ?? ""}
+            send={send}
+            clearError={clearError}
+            disabled={reconnecting}
+            hasQuestion={Boolean(state.question)}
+          />
+        </div>
       ) : (
         <div className="scroll-body">
-          {reconnecting && !paired && <p className="muted-note" role="status">{t("connecting")}</p>}
           {managementBody}
         </div>
       )}
