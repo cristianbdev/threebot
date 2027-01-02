@@ -37,7 +37,8 @@ export function createBrowserDeviceRoutes({
       return send(res, 400, { error: "extensionOrigin must be a chrome-extension:// origin" }, NO_STORE);
     }
     const label = typeof body?.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : "Threebot Browser";
-    const { device, credential } = await devices.issue({ label, extensionOrigin });
+    const allowed = async () => (await labOn()) && (await hasCookieSession(req));
+    const { device, credential } = await devices.issue({ label, extensionOrigin, allowed });
     return send(res, 200, { deviceId: device.id, label: device.label, extensionOrigin: device.extensionOrigin, credential }, NO_STORE);
   });
 
@@ -54,6 +55,24 @@ export function createBrowserDeviceRoutes({
       return send(res, 401, { error: "device authentication required" }, NO_STORE);
     }
     return send(res, 200, { deviceId: device.id, label: device.label, extensionOrigin: device.extensionOrigin }, NO_STORE);
+  });
+
+  router.post("/api/browser-devices/self/socket-ticket", async ({ req, res }) => {
+    const { status, device } = devices.verifyHeader(req.headers[DEVICE_HEADER]);
+    if (status !== "valid" || !device) {
+      return send(res, 401, { error: "device authentication required" }, NO_STORE);
+    }
+    return send(res, 200, { ticket: devices.socketTicket(device.id) }, NO_STORE);
+  });
+
+  router.delete("/api/browser-devices/self", async ({ req, res }) => {
+    const { status, device } = devices.verifyHeader(req.headers[DEVICE_HEADER]);
+    if (status !== "valid" || !device) {
+      return send(res, 401, { error: "device authentication required" }, NO_STORE);
+    }
+    // Answered first: removing it closes everything it has open, this request too.
+    send(res, 200, { ok: true }, NO_STORE);
+    await devices.revoke(device.id);
   });
 
   router.delete(/^\/api\/browser-devices\/([0-9a-f]{16})$/, async ({ req, res, match }) => {

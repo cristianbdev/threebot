@@ -29,7 +29,7 @@ export function createBrowserBridgeRoutes({ bridge, labOn, canLogin, send, requi
   /** Registers or removes a Bot's My Browser server in T3 Code. */
   syncTools: (slug: string) => Promise<unknown>;
   /** Managing bridge pairings, permissions, and blocked sites requires a cookie session, never a device credential. */
-  hasCookieSession?: (req: IncomingMessage) => Promise<boolean>;
+  hasCookieSession: (req: IncomingMessage) => Promise<boolean>;
 }) {
   // The permission is saved and enforced already; T3 Code can take its time, and `toolsState` says how it went.
   const sync = (slugs: string[]) => {
@@ -43,7 +43,7 @@ export function createBrowserBridgeRoutes({ bridge, labOn, canLogin, send, requi
     return { ...rest, devices: shown, tools: Object.fromEntries(slugs.map((slug) => [slug, toolsState(slug) ?? "pending"])) };
   };
   const requireCookieSession = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
-    if (!hasCookieSession || (await hasCookieSession(req))) return true;
+    if (await hasCookieSession(req)) return true;
     send(res, 401, { error: "login required" }, NO_STORE);
     return false;
   };

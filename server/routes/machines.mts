@@ -59,11 +59,11 @@ export function createMachineRoutes({
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
-  hasCookieSession?: (req: IncomingMessage) => Promise<boolean>;
+  hasCookieSession: (req: IncomingMessage) => Promise<boolean>;
 }) {
   const router = createRouter();
   const requireCookieSession = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
-    if (!hasCookieSession || (await hasCookieSession(req))) return true;
+    if (await hasCookieSession(req)) return true;
     send(res, 401, { error: "login required" }, { "cache-control": "no-store" });
     return false;
   };
@@ -344,7 +344,6 @@ export function createClusterPeerRoutes({
   send,
   readBody,
   requireJson,
-  hasCookieSession,
 }: {
   nodeSync: NodeSync;
   recordAudit?: (entry: AuditInput) => void;
@@ -353,14 +352,8 @@ export function createClusterPeerRoutes({
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
-  hasCookieSession?: (req: IncomingMessage) => Promise<boolean>;
 }) {
   const router = createRouter();
-  const requireCookieSession = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
-    if (!hasCookieSession || (await hasCookieSession(req))) return true;
-    send(res, 401, { error: "login required" }, { "cache-control": "no-store" });
-    return false;
-  };
 
   router.post("/api/cluster/redeem", async ({ req, res }) => {
     requireJson(req);

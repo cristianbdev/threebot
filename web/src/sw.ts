@@ -243,8 +243,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   if (/^(api|t3|cdn-cgi|login|logout|auth|welcome)(\/|$)/i.test(route)) return;
   if (request.mode === "navigate") {
-    // Embedded iframe navigations must hit the live gateway so dynamic per-origin frame-ancestors CSP is enforced.
-    if (request.destination === "iframe") {
+    // Inside another page the gateway answers, since its header says who may frame the app and the cached page has none.
+    if (["iframe", "frame", "embed", "object"].includes(request.destination)) {
       event.respondWith(fetch(request));
       return;
     }

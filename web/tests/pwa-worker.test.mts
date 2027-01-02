@@ -237,9 +237,10 @@ function worker(build, caches = cacheStorage()) {
       listeners.get("push")({ data: { json: () => payload }, waitUntil(promise: Promise<unknown>) { pending.push(promise); } });
       return Promise.all(pending);
     },
-    async request(pathname: string, { method = "GET", navigate = false, headers, body }: { method?: string; navigate?: boolean; headers?: HeadersInit; body?: BodyInit | null } = {}) {
+    async request(pathname: string, { method = "GET", navigate = false, destination, headers, body }: { method?: string; navigate?: boolean; destination?: string; headers?: HeadersInit; body?: BodyInit | null } = {}) {
       const request = new Request(new URL(pathname, origin), { method, headers, body });
       if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
+      if (destination) Object.defineProperty(request, "destination", { value: destination });
       let response;
       listeners.get("fetch")({ request, respondWith(promise) { response = promise; } });
       return response;
@@ -376,6 +377,9 @@ test("actual app build precaches core shell on install and caches optional asset
   offline = true;
   const shell = await runtime.request("/?thread=example", { navigate: true });
   assert.deepEqual(Buffer.from(await shell.arrayBuffer()), app.files.get("index.html"));
+  for (const destination of ["iframe", "frame", "embed", "object"]) {
+    await assert.rejects(runtime.request("/", { navigate: true, destination }), /Network offline/, `inside another page's <${destination}> the cached page, which doesn't say who may frame it, is not used`);
+  }
   for (const entry of core) {
     const response = await runtime.request(entry.url);
     assert.equal(digest(Buffer.from(await response.arrayBuffer())), entry.sha256, `${entry.url} loads offline immediately`);

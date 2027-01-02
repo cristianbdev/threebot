@@ -125,7 +125,8 @@ import { startLogRotation } from "./log-rotate.mts";
 import { handleMcpHttp, parseMcpAllowedIps } from "./vault-mcp.mts";
 import { BROWSER_WS_PATH } from "../shared/browser-protocol.mts";
 import { createBrowserBridge, createSelfPolicy, browserToolsAllowed } from "./browser-bridge.mts";
-import { isDeviceAllowedPath } from "./browser-devices.mts";
+import { DEVICE_TICKET_PARAM, isDeviceAllowedPath } from "./browser-devices.mts";
+import { isDeviceUpgradePath } from "./device-rpc.mts";
 import { createBrowserTools } from "./browser-mcp.mts";
 import { createBrowserBridgeRoutes } from "./routes/browser-bridge.mts";
 
@@ -413,6 +414,8 @@ const { nodeSync, syncAfter } = createGatewayNodeSync({
     if (paths.includes(".botapp/settings.json")) {
       await settingsStore.getSettings().then(({ rules }) => botWorkspace.policyStore.pauseApprovalRules(rules.alwaysAsk))
         .catch((error) => console.error("[approval-rules]", (error as Error).message));
+      // Turned off on another machine ends what is open here, as turning it off here does.
+      if (!(await browserLabOn())) endMyBrowser();
     }
     const botMetaChanged = paths.some((rel) => rel === ".botapp/main-bot.json" || rel.endsWith("/.bot/bot.json"));
     if (botMetaChanged) botWorkspace.mainBots.invalidate();
@@ -539,6 +542,11 @@ const browserBridge = createBrowserBridge({
     },
   }),
 });
+/** My Browser was turned off, here or on a linked machine: nothing a browser has open outlives it. */
+function endMyBrowser() {
+  browserBridge.cutOff();
+  auth.closeAllDeviceConnections();
+}
 let provisioner: ReturnType<typeof startProvisioner> | null = null;
 const botWorkspace = createBotWorkspace({
   here, dataRoot, botsRoot: cfg.botsRoot, appDir, port: cfg.port, botMcpUrl: cfg.botMcpUrl, botMcpToken,
@@ -685,7 +693,7 @@ const serveStatic = createStaticServer(cfg.staticDir, {
   indexHtml: async (html) => iosStatusBarHtml(html, await iosStatusBarStyle()),
   serviceWorker: async (source) => iosStatusBarWorker(source, await iosStatusBarStyle()),
   // Dynamic per-origin frame-ancestors CSP while My Browser Labs is on; null when off so headers stay untouched.
-  frameAncestors: async () => (await browserLabOn()) ? auth.browserDevices.list().map((d) => d.extensionOrigin) : null,
+  frameAncestors: async () => (await browserLabOn()) ? auth.browserDevices.origins() : null,
 }, previousStaticDir);
 const checkOrigin = (req: http.IncomingMessage) => sameOriginRequest(req, auth.originPolicy);
 const launchDefaults = async () => {
@@ -710,7 +718,8 @@ const appSignIn = createAppSignIn({
 });
 const webhookRoutes = createWebhookRoutes({
   webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
-  authed: auth.authed, runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }), recordAudit, send,
+  // Ahead of the paired browsers' own list of paths, and starting a routine isn't on it.
+  authed: auth.hasCookieSession, runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }), recordAudit, send,
 });
 const clusterPeerRoutes = createClusterPeerRoutes({
   nodeSync, recordAudit,
@@ -1056,7 +1065,7 @@ const settingsRoutes = createSettingsRoutes({
   watchdogNotices: monitors.watchdogNotices, db, recordAudit, devServers, telemetry: monitors.telemetry,
   usagePass: monitors.usagePass, t3rpc, withTimeout, siteIcons, threadPreviews, threadMeta, secretMasker,
   onProjectsDisabled: () => projectRoutes.closeStreams(),
-  onMyBrowserDisabled: () => { browserBridge.cutOff(); auth.closeAllDeviceConnections(); },
+  onMyBrowserDisabled: () => endMyBrowser(),
   onSettleBotsEnabled: settleBots,
   onProfilesToggled: () => profileRoutes.syncProfileGateways(),
   onGithubFeedbackChanged: (mode) => {
@@ -1177,7 +1186,9 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file" || p === "/api/cluster/deletions") {
       if (await clusterPeerRoutes.handle(req, res, url)) return;
     }
-    if ((p.startsWith("/api/") || p.startsWith("/t3/")) && !["GET", "HEAD"].includes(req.method!) && !checkOrigin(req)) {
+    // The extension unpairs itself from its own origin. That needs its key and ends nothing else.
+    const unpairing = req.method === "DELETE" && p === "/api/browser-devices/self";
+    if ((p.startsWith("/api/") || p.startsWith("/t3/")) && !["GET", "HEAD"].includes(req.method!) && !unpairing && !checkOrigin(req)) {
       return send(res, 403, { error: "cross-site request refused" });
     }
     if (await authRoutes.handle(req, res, url)) return;
@@ -1199,6 +1210,7 @@ const server = http.createServer(async (req, res) => {
       if (authResult.kind === "device") {
         if (!isDeviceAllowedPath(req.method ?? "GET", p)) return send(res, 401, { error: "login required" });
         deviceIdForRequest = authResult.deviceId;
+        auth.trackDeviceRequest(authResult.deviceId, res);
       }
     }
     if (p === "/api/events" && req.method === "GET") { events.handle(req, res, deviceIdForRequest); return; }
@@ -1225,9 +1237,17 @@ async function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Bu
   socket.once("close", () => auth.upgraded.delete(socket as Socket));
   // Authenticate once atomically and tag device-authenticated upgrades before any async handoff,
   // so revoking that browser (or turning Labs off) closes the socket even mid-upgrade.
+  auth.redeemSocketTicket(req, URL.parse(req.url!, "http://x")?.searchParams.get(DEVICE_TICKET_PARAM));
   const upgradeAuth = await auth.authenticateRequest(req);
-  if (upgradeAuth.kind === "device") (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId = upgradeAuth.deviceId;
+  const device = upgradeAuth.kind === "device";
+  if (device) {
+    (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId = upgradeAuth.deviceId;
+    // Cut off between the answer and the tag, nothing would close it.
+    if (!(await auth.deviceIdFromRequest(req))) return void socket.destroy();
+  }
   if (socket.destroyed) return;
+  // One answer for the whole upgrade: asking again could let a paired browser in as something else.
+  const authed = async () => upgradeAuth.kind !== "none";
   if (auth.publicPortClosed(req) || (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port))) {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     return socket.destroy();
@@ -1244,8 +1264,12 @@ async function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Bu
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
+  if (device && !isDeviceUpgradePath(url.pathname)) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   if (url.pathname === "/api/voice/cloud/live") return voiceRoutes.liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed: auth.authed, resolveEnvironment });
+  return upgradeT3(req, socket, head, url, { authed, device, resolveEnvironment });
 }
 // Nothing awaits an event listener: a rejection that got out of here would stop the gateway.
 server.on("upgrade", (req, socket, head) => {
