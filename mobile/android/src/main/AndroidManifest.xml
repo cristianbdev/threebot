@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Asked once, after the app is connected and signed in to a gateway that can send notices. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Asked only when the person taps Scan QR code, or the page's own Camera button. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application android:label="${appName}" android:icon="@mipmap/ic_launcher"
@@ -21,18 +25,42 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <!-- Links and shares from other apps; passes them to the one MainActivity. Its own affinity keeps it out of
+             MainActivity's task, which would otherwise be hidden from Recents with it. -->
+        <activity android:name=".EntryActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="threebot" android:host="open" />
+                <data android:scheme="threebot" />
+                <data android:host="open" />
+                <data android:host="connect" />
             </intent-filter>
+            <!-- The same kinds of file as the web app's share target (web/public/manifest.webmanifest). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+        <activity android:name=".ScanActivity" android:exported="false" android:label="@string/scan_qr" />
         <!-- One photo file per capture for the camera app; not exported, granted per intent. -->
         <provider android:name=".CaptureProvider" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />

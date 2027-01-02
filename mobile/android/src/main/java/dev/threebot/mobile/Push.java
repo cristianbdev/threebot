@@ -100,6 +100,9 @@ final class Push {
         sheet = null;
     }
 
+    /** The app speaks another language now: its channels in Android's settings follow. */
+    void language() { work.execute(() -> Notices.channels(context)); }
+
     void resume() {
         front = true;
         retries = 0;
@@ -249,9 +252,9 @@ final class Push {
             PushRecord record = record();
             if (record != null && record.ready()) {
                 try {
-                    GatewayHttp.Response response = http(record.origin).post("/api/push/test", cookie(record.origin), "{\"endpoint\":" + Json.quote(record.endpoint) + "}");
+                    GatewayHttp.Response response = http(record.gateway).post("/api/push/test", cookie(record.origin), "{\"endpoint\":" + Json.quote(record.endpoint) + "}");
                     why = PushRecord.testProblem(response.text());
-                } catch (GatewayHttp.Failure unreachable) { why = context.getString(R.string.push_unreachable); }
+                } catch (GatewayHttp.Failure unreachable) { why = Notices.words(context).getString(R.string.push_unreachable); }
             }
             String result = why;
             // The gateway may have just let go of an endpoint the push service called gone: register again.
@@ -275,7 +278,7 @@ final class Push {
     private void syncNow() {
         Gateway gateway = gateway();
         PushRecord record = record();
-        if (record != null && (gateway == null || !record.origin.equals(gateway.origin))) { leave(); record = null; }
+        if (record != null && (gateway == null || !record.gateway.same(gateway))) { leave(); record = null; }
         if (record == null || record.ready()) retireLeft();
         if (gateway == null) return;
         String off = off(gateway);
@@ -284,7 +287,7 @@ final class Push {
 
         GatewayHttp.Response response;
         try {
-            response = http(gateway.origin).get("/api/push" + (record != null && record.ready() ? "?endpoint=" + Uri.encode(record.endpoint) : ""), cookie(gateway.origin), "application/json");
+            response = http(gateway).get("/api/push" + (record != null && record.ready() ? "?endpoint=" + Uri.encode(record.endpoint) : ""), cookie(gateway.origin), "application/json");
         } catch (GatewayHttp.Failure unreachable) { setStatus(Status.UNREACHABLE, ""); later(); return; }
         PushRecord.Support support;
         synchronized (this) {
@@ -315,8 +318,8 @@ final class Push {
             }, ASK_MS);
             return;
         }
-        if (record == null || !record.fits(gateway.origin, support.key)) {
-            PushRecord next = PushRecord.start(UUID.randomUUID().toString(), gateway.origin, support.key);
+        if (record == null || !record.fits(gateway, support.key)) {
+            PushRecord next = PushRecord.start(UUID.randomUUID().toString(), gateway, support.key);
             synchronized (this) {
                 if (!still(gateway, null, record)) { sync(); return; }
                 SharedPreferences.Editor edit = prefs().edit().putString(KEY_RECORD, next.save());
@@ -343,7 +346,7 @@ final class Push {
     private boolean still(Gateway gateway, String off, PushRecord record) {
         Gateway now = gateway();
         PushRecord held = record();
-        return now != null && now.origin.equals(gateway.origin) && Objects.equals(off, off(gateway))
+        return now != null && now.same(gateway) && Objects.equals(off, off(gateway))
             && Objects.equals(record == null ? null : record.instance, held == null ? null : held.instance);
     }
 
@@ -365,7 +368,7 @@ final class Push {
 
     private void upload(PushRecord record, String replaces) {
         try {
-            GatewayHttp.Response response = http(record.origin).post("/api/push/subscribe", cookie(record.origin), record.subscription(replaces));
+            GatewayHttp.Response response = http(record.gateway).post("/api/push/subscribe", cookie(record.origin), record.subscription(replaces));
             if (response.status == 409 && replaces != null) { upload(record, null); return; }
             if (response.status == 200) {
                 retries = 0;
@@ -388,7 +391,7 @@ final class Push {
     /** Tells the old gateway and the push service to stop. Offline, it is kept and tried again later. */
     private void retire(PushRecord left, String cookie) {
         if (left.ready()) {
-            try { http(left.origin).post("/api/push/unsubscribe", cookie, "{\"endpoint\":" + Json.quote(left.endpoint) + "}"); }
+            try { http(left.gateway).post("/api/push/unsubscribe", cookie, "{\"endpoint\":" + Json.quote(left.endpoint) + "}"); }
             catch (GatewayHttp.Failure unreachable) { /* it hears "gone" from the push service on its next push */ }
         }
         if (context.getSystemService(ConnectivityManager.class).getActiveNetwork() == null) return;
@@ -474,7 +477,7 @@ final class Push {
         PushRecord record = record();
         Gateway gateway = gateway();
         // Only the registration in use, with the gateway the app is on: a former gateway's push stops here.
-        if (record == null || gateway == null || !record.instance.equals(instance) || !record.origin.equals(gateway.origin)) {
+        if (record == null || gateway == null || !record.instance.equals(instance) || !record.gateway.same(gateway)) {
             work.execute(this::retireLeft);
             return;
         }
@@ -498,7 +501,7 @@ final class Push {
 
     private void sharpen(Notice notice, PushRecord record) {
         try {
-            GatewayHttp.Response response = http(record.origin).get(notice.icon, cookie(record.origin), "image/*");
+            GatewayHttp.Response response = http(record.gateway).get(notice.icon, cookie(record.origin), "image/*");
             Bitmap face = response.status == 200 ? Notices.keep(context, record.origin, notice.icon, response.body) : null;
             if (face != null && Notices.showing(context, notice)) show(notice, record, face, true);
         } catch (GatewayHttp.Failure offline) { /* the small copy stays */ }
@@ -522,7 +525,7 @@ final class Push {
             Notices.seen(context, key);
             if (key == null ? reported == null : key.equals(reported) && System.currentTimeMillis() - reportedAt < REPORT_MS - 1_000) return;
             try {
-                GatewayHttp.Response response = http(record.origin).post("/api/push/presence", cookie(record.origin), now.report(record.endpoint));
+                GatewayHttp.Response response = http(record.gateway).post("/api/push/presence", cookie(record.origin), now.report(record.endpoint));
                 reported = key;
                 reportedAt = System.currentTimeMillis();
                 // It says it isn't watching a phone it no longer holds: register again.
@@ -566,10 +569,10 @@ final class Push {
     private String off(Gateway gateway) { return prefs().getString(TAG_OFF + gateway.origin, null); }
 
     Gateway gateway() {
-        return Gateway.parse(context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_GATEWAY, null), BuildConfig.DEBUG);
+        return Gateway.read(context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_GATEWAY, null), BuildConfig.DEBUG);
     }
 
-    private static GatewayHttp http(String origin) { return new GatewayHttp(Gateway.parse(origin, BuildConfig.DEBUG), "ThreebotAndroid/" + BuildConfig.VERSION_NAME); }
+    private static GatewayHttp http(Gateway gateway) { return new GatewayHttp(gateway, "ThreebotAndroid/" + BuildConfig.VERSION_NAME); }
 
     private static String cookie(String origin) {
         try { return CookieManager.getInstance().getCookie(origin + "/api/push"); }

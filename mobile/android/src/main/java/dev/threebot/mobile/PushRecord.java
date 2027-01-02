@@ -10,10 +10,13 @@ import java.util.Map;
  */
 final class PushRecord {
     final String instance, origin, key, endpoint, p256dh, auth;
+    /** With the certificate it must have, when it was paired over the local Wi-Fi. */
+    final Gateway gateway;
 
-    PushRecord(String instance, String origin, String key, String endpoint, String p256dh, String auth) {
+    PushRecord(String instance, Gateway gateway, String key, String endpoint, String p256dh, String auth) {
         this.instance = instance;
-        this.origin = origin;
+        this.gateway = gateway;
+        origin = gateway.origin;
         this.key = key;
         this.endpoint = endpoint;
         this.p256dh = p256dh;
@@ -21,14 +24,14 @@ final class PushRecord {
     }
 
     /** Registered with the push service under this name; the endpoint arrives later. */
-    static PushRecord start(String instance, String origin, String key) { return new PushRecord(instance, origin, key, null, null, null); }
+    static PushRecord start(String instance, Gateway gateway, String key) { return new PushRecord(instance, gateway, key, null, null, null); }
 
-    PushRecord at(String endpoint, String p256dh, String auth) { return new PushRecord(instance, origin, key, endpoint, p256dh, auth); }
+    PushRecord at(String endpoint, String p256dh, String auth) { return new PushRecord(instance, gateway, key, endpoint, p256dh, auth); }
 
     boolean ready() { return endpoint != null; }
 
     /** Whether it can carry this gateway's pushes: the same address, and the key the gateway signs with now. */
-    boolean fits(String origin, String key) { return this.origin.equals(origin) && this.key.equals(key); }
+    boolean fits(Gateway gateway, String key) { return this.gateway.same(gateway) && this.key.equals(key); }
 
     /** The {@code POST /api/push/subscribe} body, as a browser sends it. */
     String subscription(String replaces) {
@@ -39,7 +42,7 @@ final class PushRecord {
     String save() {
         StringBuilder out = new StringBuilder("{");
         add(out, "instance", instance);
-        add(out, "origin", origin);
+        add(out, "gateway", gateway.address());
         add(out, "key", key);
         add(out, "endpoint", endpoint);
         add(out, "p256dh", p256dh);
@@ -52,8 +55,10 @@ final class PushRecord {
             Object root = saved == null ? null : Json.parse(saved);
             if (!(root instanceof Map)) return null;
             Map<?, ?> map = (Map<?, ?>) root;
-            PushRecord record = new PushRecord(text(map, "instance"), text(map, "origin"), text(map, "key"), text(map, "endpoint"), text(map, "p256dh"), text(map, "auth"));
-            return record.instance == null || record.origin == null || record.key == null ? null : record;
+            // Only the app writes this, so a debug build's loopback address may come back as it was saved.
+            Gateway gateway = Gateway.read(text(map, "gateway"), true);
+            String instance = text(map, "instance"), key = text(map, "key");
+            return instance == null || gateway == null || key == null ? null : new PushRecord(instance, gateway, key, text(map, "endpoint"), text(map, "p256dh"), text(map, "auth"));
         } catch (IllegalArgumentException damaged) { return null; }
     }
 

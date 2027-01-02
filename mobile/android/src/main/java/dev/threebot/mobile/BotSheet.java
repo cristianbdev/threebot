@@ -178,6 +178,8 @@ final class BotSheet {
         refresh();
     }
 
+    boolean showing() { return dialog.isShowing(); }
+
     void dismiss() { if (dialog.isShowing()) dialog.dismiss(); }
 
     /** Forgets everything learned from the previous gateway. */

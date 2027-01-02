@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.LocusId;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -50,10 +51,16 @@ final class Notices {
     }
 
     private static NotificationChannel channel(Context context, Notice.Channel which, int name, int note, int importance) {
-        NotificationChannel channel = new NotificationChannel(id(which), context.getString(name), importance);
-        channel.setDescription(context.getString(note));
+        NotificationChannel channel = new NotificationChannel(id(which), words(context).getString(name), importance);
+        channel.setDescription(words(context).getString(note));
         channel.setShowBadge(true);
         return channel;
+    }
+
+    /** The language the person chose in the web app, as on the app's own screens; a push can arrive without one open. */
+    static Resources words(Context context) {
+        Resources chosen = Language.resources(context, context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_LANGUAGE, null));
+        return chosen != null ? chosen : context.getResources();
     }
 
     private static String id(Notice.Channel channel) { return channel == Notice.Channel.NEEDS_YOU ? "needs_you" : "finished"; }
@@ -113,7 +120,7 @@ final class Notices {
                     .putExtra(EXTRA_PATH, Notice.route(null, notice.room, notice.bot)));
             context.getSystemService(ShortcutManager.class).pushDynamicShortcut(shortcut.build());
         } catch (RuntimeException refused) { return false; /* too many or too often: an ordinary notice then */ }
-        Notification.MessagingStyle style = new Notification.MessagingStyle(new Person.Builder().setName(context.getString(R.string.notice_you)).build())
+        Notification.MessagingStyle style = new Notification.MessagingStyle(new Person.Builder().setName(words(context).getString(R.string.notice_you)).build())
             .addMessage(notice.message(), notice.timestamp > 0 ? notice.timestamp : System.currentTimeMillis(), speaker);
         if (room) style.setConversationTitle(name).setGroupConversation(true);
         builder.setStyle(style).setShortcutId(key).setLocusId(new LocusId(key)).setCategory(Notification.CATEGORY_MESSAGE);

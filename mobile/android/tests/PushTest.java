@@ -75,11 +75,17 @@ public class PushTest {
     }
 
     static void records() {
-        PushRecord start = PushRecord.start("i1", "https://a.example", KEY);
+        Gateway a = Gateway.parse("https://a.example", false), b = Gateway.parse("https://b.example", false);
+        PushRecord start = PushRecord.start("i1", a, KEY);
         assert !start.ready() && !PushRecord.load(start.save()).ready();
         PushRecord ready = PushRecord.load(start.at("https://fcm.googleapis.com/fcm/send/x:\"y", "pub", "auth").save());
         assert ready.ready() && ready.instance.equals("i1") && ready.endpoint.equals("https://fcm.googleapis.com/fcm/send/x:\"y") && ready.auth.equals("auth");
-        assert ready.fits("https://a.example", KEY) && !ready.fits("https://a.example", "B" + "b".repeat(86)) && !ready.fits("https://b.example", KEY);
+        assert ready.fits(a, KEY) && !ready.fits(a, "B" + "b".repeat(86)) && !ready.fits(b, KEY);
+        // A computer paired over Wi-Fi keeps its certificate, so its pushes are set up over the same trust as its page.
+        Gateway paired = Gateway.pairing("https://mac.local:3788/#threebot-pin=" + "ab".repeat(32));
+        PushRecord local = PushRecord.load(PushRecord.start("i2", paired, KEY).save());
+        assert local.gateway.pin.equals("ab".repeat(32)) && local.origin.equals("https://mac.local:3788") && local.fits(paired, KEY);
+        assert !local.fits(Gateway.parse("https://mac.local:3788", false), KEY) && !local.fits(Gateway.pairing("https://mac.local:3788/#threebot-pin=" + "cd".repeat(32)), KEY);
         Map<?, ?> body = (Map<?, ?>) Json.parse(ready.subscription("https://old.example/1"));
         assert body.get("replaces").equals("https://old.example/1") && ((Map<?, ?>) ((Map<?, ?>) body.get("subscription")).get("keys")).get("p256dh").equals("pub");
         assert !((Map<?, ?>) Json.parse(ready.subscription(null))).containsKey("replaces");

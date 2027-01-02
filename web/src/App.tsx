@@ -5,6 +5,7 @@ import { LazyChat, preloadChat } from "./components/LazyChat";
 import { ArtifactHost } from "./components/ArtifactHost";
 import { ComputerDock } from "./components/ComputerDock";
 import { LazyDetails, preloadDetails } from "./components/LazyDetails";
+import { OpenInApp } from "./components/OpenInApp";
 import { Sidebar } from "./components/Sidebar";
 import { T3HealthBanner } from "./components/T3HealthBanner";
 import { StaleUpdateBanner } from "./components/StaleUpdateBanner";
@@ -751,6 +752,7 @@ function Login() {
         <Pill type="submit" className="mt-3 h-10 w-full text-[14px]">
           Sign in →
         </Pill>
+        <OpenInApp className="mt-5" />
       </form>
     </div>
   );
@@ -763,5 +765,6 @@ function AccessLogin() {
     <h1 className="mt-5 text-[22px] font-medium">Threebot</h1>
     <p className="mt-2 text-[13.5px] text-muted">Your session ended. Sign in again with your account.</p>
     <a href={`login?next=${encodeURIComponent(location.pathname + location.search)}`} className="mt-5 flex h-10 w-full items-center justify-center rounded-full bg-pill px-4 text-[14px] font-medium text-pill-fg">Sign in with Cloudflare</a>
+    <OpenInApp className="mt-5" />
   </div></div>;
 }

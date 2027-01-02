@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_title">连接到 Threebot</string>
-    <string name="setup_message">输入你的 Threebot 网关地址,例如 bot.example.com。</string>
+    <string name="setup_message">在电脑上，从账户菜单打开“获取 Threebot 移动版”，然后扫描二维码。也可以输入网关地址。</string>
     <string name="setup_connect">连接</string>
     <string name="setup_checking">正在检查…</string>
     <string name="setup_anyway">仍然使用此地址</string>
@@ -64,11 +64,11 @@
     <string name="share_title">分享到 Threebot</string>
     <string name="share_message">将此文本发送到 %1$s?</string>
     <string name="share_send">分享</string>
-    <string name="share_sign_in">请登录 Threebot。登录后将分享该文本。</string>
+    <string name="share_sign_in">请登录 Threebot。登录后将继续分享。</string>
     <string name="share_done">已分享到 Threebot。</string>
     <string name="share_failed">Threebot 无法接收分享的文本。</string>
     <string name="share_no_answer">Threebot 没有响应。网关可能需要更新。</string>
-    <string name="share_empty">没有可分享的文本。</string>
+    <string name="share_empty">没有可分享的内容。</string>
     <string name="copy_text">复制文本</string>
     <string name="copied">已复制。</string>
     <string name="download_started">正在下载 %1$s</string>
@@ -77,4 +77,21 @@
     <string name="no_app">此设备上没有可以打开此链接的应用。</string>
     <string name="mic_denied">Threebot 的麦克风权限已关闭。要使用语音,请在 Android 设置中开启。</string>
     <string name="picker_failed">此设备上没有可以选择文件的应用。</string>
+    <string name="scan_qr">扫描二维码</string>
+    <string name="scan_hint">将相机对准电脑上的二维码。</string>
+    <string name="scan_other_code">这不是 Threebot 的二维码。请扫描“获取 Threebot 移动版”中的二维码。</string>
+    <string name="scan_denied">Threebot 没有相机权限。请在 Android 设置中开启，或输入地址。</string>
+    <string name="scan_unavailable">相机当前不可用。请改为输入地址。</string>
+    <string name="connect_title">连接到这台电脑？</string>
+    <string name="connect_check">请确认与电脑上显示的地址一致。</string>
+    <string name="connect_code">代码：%1$s。电脑上应显示相同的代码。</string>
+    <string name="connect_from_link">此请求来自一个链接。仅当这是你自己的 Threebot 时才继续。</string>
+    <string name="connect_replaces">这将替换应用中的 %1$s。</string>
+    <string name="connect_bad_link">该链接中没有应用可用的 Threebot 地址。</string>
+    <string name="error_wifi">无法在此 Wi-Fi 上连接 %1$s。请让两台设备处于同一网络，重新开启本地 Wi-Fi，然后扫描新的二维码。</string>
+    <string name="share_files_message">将这些文件发送到 %1$s？</string>
+    <string name="share_preparing">正在准备文件…</string>
+    <string name="share_files_failed">Threebot 无法接收这些文件。请关闭打开的对话框后重新分享。如果仍然失败，请更新网关。</string>
+    <string name="share_unreadable">无法分享这些文件。每个文件最大 100 MB。</string>
+    <string name="download_saved">已将 %1$s 保存到“下载”。</string>
 </resources>

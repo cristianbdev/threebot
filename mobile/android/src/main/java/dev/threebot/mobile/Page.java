@@ -69,6 +69,12 @@ final class Page {
         return null;
     }
 
+    /** The web app's languages (shared/i18n/locales.mts); each but English has its own values folder. */
+    static final List<String> LANGUAGES = List.of("en", "es", "pt-BR", "fr", "de", "ja", "zh-CN", "ko");
+
+    /** The page's {@code <html lang>} when it is one of the app's languages, otherwise null. */
+    static String language(String tag) { return tag != null && LANGUAGES.contains(tag) ? tag : null; }
+
     /** Whether light text reads better on the colour (WCAG relative luminance below 0.179). */
     static boolean isDark(int rgb) {
         return 0.2126 * linear((rgb >> 16) & 0xff) + 0.7152 * linear((rgb >> 8) & 0xff) + 0.0722 * linear(rgb & 0xff) < 0.179;

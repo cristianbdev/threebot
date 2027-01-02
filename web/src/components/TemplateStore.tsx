@@ -50,6 +50,7 @@ import {
 } from "../lib/catalog";
 import type { Bot } from "../lib/types";
 import { createBot, defaultModel, toast, useApp } from "../store";
+import { triggerBlobDownload } from "../lib/download";
 import { useT } from "../i18n";
 
 const errorText = (error: unknown, fallback: string) =>
@@ -839,13 +840,7 @@ export function ShareTemplateModal({
 
   const downloadJson = () => {
     if (!result) return;
-    const blob = new Blob([result.json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = result.filename;
-    link.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(new Blob([result.json], { type: "application/json" }), result.filename);
   };
 
   // True only when the JSON really reached the clipboard (no API, or a refused write, is a failure).

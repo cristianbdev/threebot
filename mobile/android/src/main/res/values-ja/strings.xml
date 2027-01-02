@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_title">Threebot に接続</string>
-    <string name="setup_message">Threebot ゲートウェイのアドレスを入力してください(例: bot.example.com)。</string>
+    <string name="setup_message">コンピューターのアカウントメニューから「モバイル版 Threebot を入手」を開き、コードをスキャンしてください。ゲートウェイのアドレスを入力することもできます。</string>
     <string name="setup_connect">接続</string>
     <string name="setup_checking">確認中…</string>
     <string name="setup_anyway">このアドレスをそのまま使う</string>
@@ -64,11 +64,11 @@
     <string name="share_title">Threebot に共有</string>
     <string name="share_message">このテキストを %1$s に送信しますか?</string>
     <string name="share_send">共有</string>
-    <string name="share_sign_in">Threebot にサインインしてください。サインイン後にテキストを共有します。</string>
+    <string name="share_sign_in">Threebot にサインインしてください。サインイン後に共有を続けます。</string>
     <string name="share_done">Threebot に共有しました。</string>
     <string name="share_failed">Threebot は共有されたテキストを受け取れませんでした。</string>
     <string name="share_no_answer">Threebot から応答がありません。ゲートウェイの更新が必要かもしれません。</string>
-    <string name="share_empty">共有するテキストがありません。</string>
+    <string name="share_empty">共有するものがありません。</string>
     <string name="copy_text">テキストをコピー</string>
     <string name="copied">コピーしました。</string>
     <string name="download_started">%1$s をダウンロード中</string>
@@ -77,4 +77,21 @@
     <string name="no_app">このリンクを開けるアプリがこのデバイスにありません。</string>
     <string name="mic_denied">Threebot のマイクへのアクセスがオフです。音声を使うには Android の設定でオンにしてください。</string>
     <string name="picker_failed">ファイルを選択できるアプリがこのデバイスにありません。</string>
+    <string name="scan_qr">QR コードをスキャン</string>
+    <string name="scan_hint">コンピューターに表示されたコードにカメラを向けてください。</string>
+    <string name="scan_other_code">これは Threebot のコードではありません。「モバイル版 Threebot を入手」のコードをスキャンしてください。</string>
+    <string name="scan_denied">Threebot のカメラへのアクセスがオフです。Android の設定でオンにするか、アドレスを入力してください。</string>
+    <string name="scan_unavailable">現在カメラを使用できません。代わりにアドレスを入力してください。</string>
+    <string name="connect_title">このコンピューターに接続しますか?</string>
+    <string name="connect_check">コンピューターに表示されたアドレスと一致することを確認してください。</string>
+    <string name="connect_code">コード: %1$s。コンピューターにも同じコードが表示されます。</string>
+    <string name="connect_from_link">リンクからの要求です。自分の Threebot である場合のみ続けてください。</string>
+    <string name="connect_replaces">アプリの %1$s と置き換わります。</string>
+    <string name="connect_bad_link">このリンクには、アプリで使える Threebot のアドレスがありません。</string>
+    <string name="error_wifi">この Wi-Fi で %1$s に接続できませんでした。両方のデバイスを同じネットワークに接続し、ローカル Wi-Fi をもう一度オンにして、新しいコードをスキャンしてください。</string>
+    <string name="share_files_message">これらのファイルを %1$s に送信しますか?</string>
+    <string name="share_preparing">ファイルを準備しています…</string>
+    <string name="share_files_failed">Threebot はこれらのファイルを受け取れませんでした。開いているダイアログを閉じて、もう一度共有してください。続く場合はゲートウェイを更新してください。</string>
+    <string name="share_unreadable">これらのファイルは共有できません。1 ファイルあたり最大 100 MB です。</string>
+    <string name="download_saved">%1$s をダウンロードに保存しました。</string>
 </resources>
