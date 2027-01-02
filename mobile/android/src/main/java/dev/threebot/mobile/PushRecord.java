@@ -20,7 +20,7 @@ final class PushRecord {
     final Gateway gateway;
     /** The gateway said it holds this endpoint. If it later doesn't, the push service called the endpoint gone, or the gateway lost its data. */
     final boolean held;
-    /** The push service dropped it by itself. */
+    /** The push service dropped it. */
     final boolean gone;
     /** Registrations with this gateway lost in a row before this one, none of which brought a push. */
     final int lost;
@@ -149,6 +149,14 @@ final class PushRecord {
             if (header.getKey().equalsIgnoreCase("accept") && header.getValue().startsWith("image/")) return true;
         }
         return false;
+    }
+
+    /** Whether the gateway let go of this phone over a test, because the push service called its endpoint gone. */
+    static boolean testRemoved(String json) {
+        try {
+            Object root = Json.parse(json), removed = root instanceof Map ? ((Map<?, ?>) root).get("removed") : null;
+            return removed instanceof Double && (Double) removed > 0;
+        } catch (IllegalArgumentException malformed) { return false; }
     }
 
     /** What the gateway said about a test: null when it went out, otherwise why not ("" when it gave no reason). */

@@ -98,6 +98,7 @@ public class PushTest {
 
         assert PushRecord.testProblem("{\"sent\":1,\"removed\":0}") == null;
         assert PushRecord.testProblem("{\"sent\":0,\"removed\":1,\"error\":\"410 gone\"}").equals("410 gone");
+        assert PushRecord.testRemoved("{\"sent\":0,\"removed\":1}") && !PushRecord.testRemoved("{\"sent\":1,\"removed\":0}") && !PushRecord.testRemoved("{}") && !PushRecord.testRemoved("oops");
         assert PushRecord.testProblem("{\"sent\":0}").isEmpty() && PushRecord.testProblem("oops").isEmpty();
     }
 

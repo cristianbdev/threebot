@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.unifiedpush.android.connector.FailedReason;
 import org.unifiedpush.android.connector.UnifiedPush;
 
@@ -75,6 +76,9 @@ final class Push {
     private volatile Host host;
     private volatile Notice.View view = Notice.View.NOTHING;
     private volatile boolean front, paged;
+    /** The gateway says whether it holds this phone. Older ones don't. */
+    private volatile boolean tells;
+    private final AtomicBoolean queued = new AtomicBoolean();
     private Runnable listener;
     private PushSheet sheet;
     /** Only on the work thread: the push service was asked once in this process to confirm the endpoint. */
@@ -264,11 +268,12 @@ final class Push {
                 try {
                     GatewayHttp.Response response = http(record.gateway).post("/api/push/test", cookie(record.origin), "{\"endpoint\":" + Json.quote(record.endpoint) + "}");
                     why = PushRecord.testProblem(response.text());
+                    if (PushRecord.testRemoved(response.text())) drop(record.instance);
                 } catch (GatewayHttp.Failure unreachable) { why = Notices.words(context).getString(R.string.push_unreachable); }
             }
             String result = why;
             // The gateway may have just let go of an endpoint the push service called gone: register again.
-            if (result != null) sync();
+            if (result != null) check();
             main.post(() -> answer.accept(result));
         });
     }
@@ -288,7 +293,8 @@ final class Push {
 
     void sync() {
         main.removeCallbacks(retry);
-        work.execute(this::syncNow);
+        // One that waits covers them all: it reads everything when it starts.
+        if (queued.compareAndSet(false, true)) work.execute(() -> { queued.set(false); syncNow(); });
     }
 
     private void syncNow() {
@@ -317,6 +323,7 @@ final class Push {
             if (response.status != 200) { setStatus(Status.UNREACHABLE, ""); later(); return; }
             support = PushRecord.Support.parse(response.text());
             if (support == null) { setStatus(Status.OLD_GATEWAY, ""); return; }
+            tells = support.registered || support.missing;
             // Still signed in right after a sign-out (Tailscale and Cloudflare Access do that): it stays off until turned on.
             if (OFF_SIGN_OUT.equals(off)) { setStatus(Status.OFF, ""); return; }
             if (off != null) prefs().edit().remove(TAG_OFF + gateway.origin).commit();
@@ -486,14 +493,16 @@ final class Push {
 
     /** The push service dropped the registration by itself (its app was removed, or the token revoked): start over. */
     void unregistered(String instance) {
-        work.execute(() -> {
-            synchronized (this) {
-                PushRecord record = record();
-                if (record == null || !record.instance.equals(instance)) return;
-                keep(record.dropped());
-            }
-            syncNow();
-        });
+        work.execute(() -> { if (drop(instance)) syncNow(); });
+    }
+
+    /** This registration is dead, whatever the gateway says about it. False when it isn't the one in use. */
+    private synchronized boolean drop(String instance) {
+        PushRecord record = record();
+        if (record == null || !record.instance.equals(instance)) return false;
+        keep(record.dropped());
+        setStatus(Status.CHECKING, "");
+        return true;
     }
 
     /** The app was updated: ask for the endpoint again, and pass it on if it changed. */
@@ -550,7 +559,7 @@ final class Push {
         if (!front) return;
         main.postDelayed(tick, REPORT_MS);
         // While a chat is open, look() notices that the gateway no longer holds this phone. Otherwise ask.
-        boolean unseen = status == Status.ON && (view.key() == null || sheet != null && sheet.showing());
+        boolean unseen = status == Status.ON && tells && (view.key() == null || sheet != null && sheet.showing());
         if (unseen || status == Status.SIGNED_OUT || status == Status.UNREACHABLE) sync();
         look();
     }
