@@ -295,6 +295,8 @@ test("My Browser turned off on one computer ends what a paired browser has open 
       const events = await fetch(right.url + "/api/events", { headers });
       assert.equal(events.status, 200);
       const ended = events.text().then(() => true, () => true);
+      // Past the syncs that joining started: turning it off has to start its own.
+      await delay(3_000);
 
       await left.request("/api/settings", "PUT", { beta: { myBrowser: false } });
       assert.equal(await withTimeout(ended, 15_000, "The paired browser kept its connection"), true);
