@@ -145,5 +145,68 @@
   },
   "forget": {
     "message": "$1を削除"
+  },
+  "unpaired": {
+    "message": "Botはまだこのブラウザーを使えません。ペアリングを解除して、もう一度接続してください。"
+  },
+  "settings": {
+    "message": "設定"
+  },
+  "back": {
+    "message": "戻る"
+  },
+  "connectTitle": {
+    "message": "ブラウザーを接続"
+  },
+  "connectLead": {
+    "message": "Threebotのアドレスを入力すると、ワンクリックで接続できます。"
+  },
+  "connect": {
+    "message": "Threebotに接続"
+  },
+  "addressHelp": {
+    "message": "アドレスはどこで確認できますか？"
+  },
+  "addressHelpText": {
+    "message": "Threebotで「設定 → マシン → My Browser」を開き、表示されているアドレスをコピーしてください。"
+  },
+  "manual": {
+    "message": "コードで手動設定（上級者向け）"
+  },
+  "approveTitle": {
+    "message": "Threebotで承認"
+  },
+  "approveLead": {
+    "message": "今開いたThreebotのタブに同じコードが表示されていれば、そこで承認してください。"
+  },
+  "approveCode": {
+    "message": "確認コード"
+  },
+  "approveAgain": {
+    "message": "Threebotをもう一度開く"
+  },
+  "tokenToggle": {
+    "message": "自動で接続できない場合はトークンを貼り付け"
+  },
+  "token": {
+    "message": "非公開のログイン用トークン"
+  },
+  "tokenApply": {
+    "message": "トークンを適用"
+  },
+  "errToken": {
+    "message": "このトークンは使えません。戻って、もう一度接続してください。"
+  },
+  "errPermission": {
+    "message": "ここでThreebotを開くには、そのアドレスへのアクセスをChromeで許可してください。"
+  },
+  "openChat": {
+    "message": "Threebotのチャットを開く"
+  },
+  "signedOut": {
+    "message": "Threebotがこのブラウザーを受け付けなくなりました。もう一度接続してください。"
+  },
+  "botOff": {
+    "message": "$1はまだMy Browserを使えません。Botの詳細の「コンピューター」でオンにしてください。"
   }
 }

@@ -326,11 +326,27 @@ export function createLeases(deps: LeaseDeps) {
         if (ids.length) await chrome.tabs.ungroup(ids).catch(() => {});
       }));
     },
-    /** A person puts one of their tabs in a Bot's group. */
-    async addTab(leaseId: string, tabId: number) {
+    /** A person puts one of their tabs in a Bot's group. Returns where it was, or null if it was in that group already. */
+    async addTab(leaseId: string, tabId: number): Promise<{ windowId: number; index: number } | null> {
       await ready;
-      await chrome.tabs.group({ groupId: held(leaseId).tabGroupId, tabIds: [tabId] });
+      const { tabGroupId } = held(leaseId);
+      const { groupId, windowId, index } = await chrome.tabs.get(tabId);
+      if (groupId === tabGroupId) return null;
+      // The group has its own window. A window whose last tab leaves closes, and the side panel with it.
+      if ((await chrome.tabs.query({ windowId })).length === 1) await chrome.tabs.create({ windowId, active: false });
+      await chrome.tabs.group({ groupId: tabGroupId, tabIds: [tabId] });
       await sync();
+      return { windowId, index };
+    },
+    /** A person takes that tab back. The rest of the group goes on. */
+    async returnTab(leaseId: string, tabId: number, to: { windowId: number; index: number }) {
+      await ready;
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab || tab.groupId !== leases.get(leaseId)?.tabGroupId) return;
+      await chrome.tabs.ungroup([tabId]);
+      await sync();
+      // Their window may be gone: then it stays where it is.
+      await chrome.tabs.move(tabId, to).then(() => chrome.tabs.update(tabId, { active: true })).catch(() => {});
     },
     /** A tab opened by one the Bot opened is the Bot's too. */
     async opened(tabId: number, openerTabId: number) {

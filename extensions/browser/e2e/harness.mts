@@ -101,7 +101,8 @@ export async function launch(pages: Pages, { flags = [] as string[], extensions 
 
   const profile = path.join(dir, "profile");
   const loaded = [build, ...extensions].join(",");
-  const browser = spawn(chrome, [`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+  // On a desktop whose keyring is locked, Chrome holds every connection until someone unlocks it.
+  const browser = spawn(chrome, ["--password-store=basic", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     "--no-sandbox", "--window-size=1100,800", `--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`, ...flags, "about:blank"], { stdio: "ignore" });
   const port = await until(() => { try { return readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { return ""; } }, "the debugging port", 20_000);
   const targets = async (): Promise<Array<{ id: string; type: string; url: string; webSocketDebuggerUrl: string }>> => (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as never;

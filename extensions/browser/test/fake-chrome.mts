@@ -61,10 +61,16 @@ export function fakeChrome() {
       remove: async (id: number) => { get(id); tabs.delete(id); },
       group: async ({ tabIds, groupId }: { tabIds: number[]; groupId?: number }) => {
         const group = groupId ?? nextGroup++;
-        for (const id of tabIds) get(id).groupId = group;
+        // A group is in one window: a tab from another moves there.
+        const home = [...tabs.values()].find((tab) => tab.groupId === group)?.windowId;
+        for (const id of tabIds) Object.assign(get(id), { groupId: group, windowId: home ?? get(id).windowId });
         return group;
       },
       ungroup: async (ids: number[]) => { for (const id of ids) get(id).groupId = -1; },
+      move: async (id: number, to: { windowId: number; index: number }) => {
+        if (![...tabs.values()].some((tab) => tab.windowId === to.windowId)) throw new Error(`No window with id: ${to.windowId}`);
+        return copy(Object.assign(get(id), to));
+      },
       onCreated: events.created, onUpdated: events.updated, onRemoved: events.removed, onAttached: events.attached, onDetached: events.detached, onReplaced: events.replaced, onActivated: events.activated,
     },
     tabGroups: { update: async () => ({}), onRemoved: events.groupRemoved },

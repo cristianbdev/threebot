@@ -32,11 +32,20 @@ The extension speaks the browser's language: English, Spanish, German, French, J
 
 ## Pair it
 
-1. In Threebot, open **Settings → Machines → My Browser → Pair a browser**. It shows this Threebot's address and a code that works once, for ten minutes.
-2. In the side panel, enter the address and the code, then select **Pair**.
-3. In each Bot you want to use it, open the Bot's details and, under **Computer**, turn the browser on. The tools reach the Bot in its next session.
+1. In Threebot, open **Settings → Machines → My Browser** and copy the address shown there.
+2. In the side panel, enter it and select **Connect with Threebot**. Chrome asks whether the extension may use that address.
+3. A Threebot tab opens. Check that it shows the same code as the panel, then select **Allow**. If the panel doesn't notice, which happens with an address that is neither on this computer nor on Tailscale, copy the token from that tab and paste it under **No automatic connection? Paste the token**.
+4. In each Bot you want to use it, open the Bot's details and, under **Computer**, turn the browser on. The tools reach the Bot in its next session.
 
-One paired browser is one profile on one computer. **Unpair** in the panel, or **Remove** in Settings, ends it.
+One paired browser is one profile on one computer. **Unpair** in the panel ends it. So does **Revoke** under **Settings → Remote access → Paired browsers** for the chat in the panel, and **Remove** under **My Browser** for the tabs. Changing your Threebot password revokes every paired browser.
+
+To let Bots use the browser without showing Threebot in the panel, choose **Manual setup with code (advanced)** instead. **Pair a browser** in Threebot shows the code: it works once, for ten minutes.
+
+## Chat in the side panel
+
+Once connected, **Open Threebot chat** shows Threebot inside the panel, next to the page you are on. It has your Bots and their chats. The Vault, settings changes and routines stay in a normal Threebot tab.
+
+When the open Bot already has a group in this browser, **Let _Bot_ control this tab** above the message box shares the tab in view along with your next message. The chip in the message box names the site. Remove it before you send and nothing is shared.
 
 ## Allow a Bot
 
@@ -90,8 +99,10 @@ The permissions it asks for:
 | `sidePanel` | The panel |
 | `storage` | The pairing, the Bots you allowed and the open groups |
 | `alarms` | Reconnect after the browser puts the extension to sleep |
+| `declarativeNetRequestWithHostAccess` | Sign the panel in: it adds this browser's own key to the panel's requests to your Threebot, and to nothing else |
+| Access to `localhost`, and to your Threebot's address once you agree | Show Threebot in the panel |
 
-It asks for no access to your sites' data as such (no host permissions), no cookies and no history. It only reads and drives the tabs in a Bot's group, but the `debugger` permission is powerful: install it only from your Threebot's releases.
+It asks for no access to any other site's data as such, no cookies and no history. It only reads and drives the tabs in a Bot's group, but the `debugger` permission is powerful: install it only from your Threebot's releases.
 
 ## Behind Cloudflare Access
 

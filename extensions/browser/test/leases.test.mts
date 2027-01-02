@@ -141,6 +141,38 @@ test("only the Bot's own tabs are ever closed", async (t: TestContext) => {
   assert.equal(chrome.tabs.get(mine.id)!.groupId, -1, "closeTab takes it out of the group, no more");
 });
 
+test("a tab taken back returns to where it was, and the group goes on", async () => {
+  const { chrome, leases, sent, released } = setup();
+  const lease = await leases.open("a", bot, "https://site.example/");
+  const mine = chrome.add(1, "https://mine.example/"), other = chrome.add(1, "https://other.example/");
+  const from = await leases.addTab("a", mine.id);
+  assert.deepEqual(from, { windowId: 1, index: 0 });
+  assert.equal(mine.windowId, 100);
+  assert.equal(await leases.addTab("a", mine.id), null, "already there: nothing to take back");
+  sent.length = 0;
+  await leases.returnTab("a", mine.id, from!);
+  assert.deepEqual([mine.groupId, mine.windowId, mine.active, released], [-1, 1, true, [mine.id]]);
+  assert.deepEqual(sent.map((frame) => [frame.type, ids(frame.lease)]), [["lease.update", ids(lease)]]);
+  assert.equal(leases.snapshot("a")!.epoch, lease.epoch);
+  // Not in the group any more, or its window gone: it is left alone.
+  await leases.returnTab("a", other.id, { windowId: 100, index: 0 });
+  assert.equal(other.windowId, 1);
+  await leases.addTab("a", mine.id);
+  await leases.returnTab("a", mine.id, { windowId: 999, index: 0 });
+  assert.deepEqual([mine.groupId, mine.windowId], [-1, 100]);
+});
+
+test("the last tab of a window leaves one behind, so the window and its side panel stay", async () => {
+  const { chrome, leases } = setup();
+  await leases.open("a", bot, "https://site.example/");
+  const only = chrome.add(1, "https://mine.example/");
+  await leases.addTab("a", only.id);
+  assert.equal([...chrome.tabs.values()].filter((tab) => tab.windowId === 1).length, 1);
+  const second = chrome.add(1, "https://two.example/");
+  await leases.addTab("a", second.id);
+  assert.equal([...chrome.tabs.values()].filter((tab) => tab.windowId === 1).length, 1, "another tab was there already");
+});
+
 test("taking over holds all that Bot has here and refuses it another group; handing back returns all", async () => {
   const { leases, sent, cancelled } = setup();
   const bob = { slug: "bob", instance: "i", name: "Bob" };

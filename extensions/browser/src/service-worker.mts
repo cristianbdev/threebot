@@ -245,6 +245,9 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     ...options.link,
   });
 
+  /** The last tab shared from the chat and where it was, to take back just that one if its message isn't sent. */
+  let lastShare: { leaseId: string; tabId: number; from: { windowId: number; index: number } } | null = null;
+
   const embedAuth = createEmbedAuth({
     onChange: () => panel.changed(),
     onBridgeCode: async (address, code) => { await link.pair(address, code); },
@@ -271,7 +274,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       };
     }));
     const embed = await embedAuth.publicState();
-    return { connection, address: state.pairing?.address ?? embed?.address ?? null, embed, question: questions.current(), groups, bots: state.bots };
+    return { connection, address: state.pairing?.address ?? embed?.address ?? null, embed, embedRefused: embedAuth.refused(), question: questions.current(), groups, bots: state.bots };
   }
 
   /** Every Bot allowed here is held off, also one with nothing open: it could come a second later. */
@@ -314,9 +317,10 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         return;
       }
       case "clearEmbed": return embedAuth.clear();
+      case "checkEmbed": return embedAuth.check();
       case "unpair": {
-        await embedAuth.clear();
-        return link.unpair();
+        await Promise.all([embedAuth.clear(), link.unpair()]);
+        return;
       }
       case "resume": return link.resume();
       case "addTab": {
@@ -331,7 +335,14 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         }
         // Only what a Bot could use anyway: a web page, and not one that is blocked.
         if (!policy || !checkUrl(tab.url, policy).ok) return;
-        return leases.addTab(request.leaseId, request.tabId);
+        await leases.addTab(request.leaseId, request.tabId);
+        return;
+      }
+      case "unshareTab": {
+        const share = lastShare;
+        if (share?.leaseId !== request.leaseId) return;
+        lastShare = null;
+        return leases.returnTab(share.leaseId, share.tabId, share.from);
       }
       case "show": {
         const problem = problems.get(request.leaseId);
@@ -371,13 +382,16 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         const policy = link.policy();
         const currentOrigin = URL.parse(tab.url ?? "")?.origin ?? "";
         const navigating = tab.status === "loading" || Boolean(tab.pendingUrl);
+        // Only the tab the person is looking at: the page names it, and it could name any.
+        if (!tab.active) return { ok: false, error: "tab_changed" };
         if (navigating || currentOrigin !== request.expectedOrigin) {
           return { ok: false, error: "origin_changed" };
         }
         if (!policy || !checkUrl(tab.url, policy).ok) {
           return { ok: false, error: "url_blocked" };
         }
-        await leases.addTab(request.leaseId, request.tabId);
+        const from = await leases.addTab(request.leaseId, request.tabId);
+        lastShare = from && { leaseId: request.leaseId, tabId: request.tabId, from };
         return { ok: true, leaseId: request.leaseId, origin: currentOrigin };
       } catch {
         return { ok: false, error: "bridge_offline" };

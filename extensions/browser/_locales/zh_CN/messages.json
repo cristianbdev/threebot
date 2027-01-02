@@ -145,5 +145,68 @@
   },
   "forget": {
     "message": "移除 $1"
+  },
+  "unpaired": {
+    "message": "Bot 还不能使用此浏览器。请取消配对，然后重新连接。"
+  },
+  "settings": {
+    "message": "设置"
+  },
+  "back": {
+    "message": "返回"
+  },
+  "connectTitle": {
+    "message": "连接你的浏览器"
+  },
+  "connectLead": {
+    "message": "输入你的 Threebot 地址，一键连接。"
+  },
+  "connect": {
+    "message": "连接 Threebot"
+  },
+  "addressHelp": {
+    "message": "在哪里找到地址？"
+  },
+  "addressHelpText": {
+    "message": "在 Threebot 中打开“设置 → 机器 → My Browser”，复制那里显示的地址。"
+  },
+  "manual": {
+    "message": "使用代码手动设置（高级）"
+  },
+  "approveTitle": {
+    "message": "在 Threebot 中批准"
+  },
+  "approveLead": {
+    "message": "如果刚打开的 Threebot 标签页显示相同的代码，请在那里批准。"
+  },
+  "approveCode": {
+    "message": "验证码"
+  },
+  "approveAgain": {
+    "message": "再次打开 Threebot"
+  },
+  "tokenToggle": {
+    "message": "没有自动连接？粘贴令牌"
+  },
+  "token": {
+    "message": "私密登录令牌"
+  },
+  "tokenApply": {
+    "message": "应用令牌"
+  },
+  "errToken": {
+    "message": "此令牌无效。请返回并重新连接。"
+  },
+  "errPermission": {
+    "message": "要在这里打开 Threebot，需要你在 Chrome 中允许访问该地址。"
+  },
+  "openChat": {
+    "message": "打开 Threebot 聊天"
+  },
+  "signedOut": {
+    "message": "Threebot 不再接受此浏览器。请重新连接。"
+  },
+  "botOff": {
+    "message": "$1 还不能使用 My Browser。请在 Bot 详情的“电脑”中开启。"
   }
 }

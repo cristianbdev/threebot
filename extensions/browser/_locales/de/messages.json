@@ -145,5 +145,68 @@
   },
   "forget": {
     "message": "$1 entfernen"
+  },
+  "unpaired": {
+    "message": "Bots können diesen Browser noch nicht nutzen. Entkopple ihn und verbinde ihn erneut."
+  },
+  "settings": {
+    "message": "Einstellungen"
+  },
+  "back": {
+    "message": "Zurück"
+  },
+  "connectTitle": {
+    "message": "Browser verbinden"
+  },
+  "connectLead": {
+    "message": "Gib deine Threebot-Adresse ein, um dich mit einem Klick zu verbinden."
+  },
+  "connect": {
+    "message": "Mit Threebot verbinden"
+  },
+  "addressHelp": {
+    "message": "Wo finde ich die Adresse?"
+  },
+  "addressHelpText": {
+    "message": "Öffne in Threebot Einstellungen → Rechner → My Browser und kopiere die dort angezeigte Adresse."
+  },
+  "manual": {
+    "message": "Manuell mit Code einrichten (für Fortgeschrittene)"
+  },
+  "approveTitle": {
+    "message": "In Threebot zustimmen"
+  },
+  "approveLead": {
+    "message": "Stimme im gerade geöffneten Threebot-Tab zu, wenn dort derselbe Code steht."
+  },
+  "approveCode": {
+    "message": "Prüfcode"
+  },
+  "approveAgain": {
+    "message": "Threebot erneut öffnen"
+  },
+  "tokenToggle": {
+    "message": "Keine automatische Verbindung? Token einfügen"
+  },
+  "token": {
+    "message": "Privates Anmelde-Token"
+  },
+  "tokenApply": {
+    "message": "Token übernehmen"
+  },
+  "errToken": {
+    "message": "Dieses Token funktioniert nicht. Geh zurück und verbinde dich erneut."
+  },
+  "errPermission": {
+    "message": "Chrome braucht deine Erlaubnis für diese Adresse, um Threebot hier zu öffnen."
+  },
+  "openChat": {
+    "message": "Threebot-Chat öffnen"
+  },
+  "signedOut": {
+    "message": "Threebot akzeptiert diesen Browser nicht mehr. Verbinde ihn erneut."
+  },
+  "botOff": {
+    "message": "$1 kann My Browser noch nicht nutzen. Aktiviere es in den Details des Bots unter Computer."
   }
 }

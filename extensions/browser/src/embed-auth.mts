@@ -1,13 +1,18 @@
 // Embed v3 pairing & session declarativeNetRequest manager for the Side Panel iframe.
 // The X-Threebot-Device credential lives only in chrome.storage.local and in session DNR
 // rules strictly anchored (`|origin/`) and initiator-scoped to the paired Threebot origin;
-// it is NEVER sent to panel JS.
+// it is NEVER sent to panel JS. Chrome changes no WebSocket's headers, whatever the rule: Threebot
+// gives the page it loads here a cookie for those.
 import type { EmbedPublicState } from "./types.mts";
 
 const STORAGE_KEY = "embedAuth";
 const PENDING_STORAGE_KEY = "embedAuthPending";
-const DNR_HTTP_RULE_ID = 9001;
-const DNR_WS_RULE_ID = 9002;
+const DNR_RULE_ID = 9001;
+/** Chrome's "no tab": the side panel. Without it the key would also sign in every ordinary tab on Threebot. */
+const TAB_ID_NONE = -1;
+const DEVICE_HEADER = "X-Threebot-Device";
+const SELF_PATH = "/api/browser-devices/self";
+const ASK_MS = 5_000;
 const PENDING_TTL_MS = 5 * 60_000;
 const CREDENTIAL_RE = /^tbd1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/;
 const PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -56,41 +61,28 @@ async function setSessionDnrRule(origin: string | null, credential: string | nul
   const dnr = (globalThis as { chrome?: typeof chrome }).chrome?.declarativeNetRequest;
   if (!dnr?.updateSessionRules) return;
   if (!origin || !credential) {
-    await dnr.updateSessionRules({ removeRuleIds: [DNR_HTTP_RULE_ID, DNR_WS_RULE_ID] }).catch(() => {});
+    await dnr.updateSessionRules({ removeRuleIds: [DNR_RULE_ID] }).catch(() => {});
     return;
   }
   const parsed = URL.parse(origin);
   if (!parsed) return;
   const extId = (globalThis as { chrome?: typeof chrome }).chrome?.runtime?.id;
   const initiatorDomains = [parsed.hostname, ...(extId ? [extId] : [])];
-  const wsOrigin = origin.replace(/^http/, "ws");
   await dnr.updateSessionRules({
-    removeRuleIds: [DNR_HTTP_RULE_ID, DNR_WS_RULE_ID],
+    removeRuleIds: [DNR_RULE_ID],
     addRules: [
       {
-        id: DNR_HTTP_RULE_ID,
+        id: DNR_RULE_ID,
         priority: 1,
         action: {
           type: "modifyHeaders",
-          requestHeaders: [{ header: "X-Threebot-Device", operation: "set", value: credential }],
+          requestHeaders: [{ header: DEVICE_HEADER, operation: "set", value: credential }],
         },
         condition: {
           urlFilter: `|${origin}/`,
-          resourceTypes: ["sub_frame", "xmlhttprequest", "other"],
+          resourceTypes: ["sub_frame", "xmlhttprequest", "image", "media", "other"],
           initiatorDomains,
-        },
-      },
-      {
-        id: DNR_WS_RULE_ID,
-        priority: 1,
-        action: {
-          type: "modifyHeaders",
-          requestHeaders: [{ header: "X-Threebot-Device", operation: "set", value: credential }],
-        },
-        condition: {
-          urlFilter: `|${wsOrigin}/`,
-          resourceTypes: ["websocket"],
-          initiatorDomains,
+          tabIds: [TAB_ID_NONE],
         },
       },
     ],
@@ -122,6 +114,8 @@ export function createEmbedAuth({
 }) {
   let stored: StoredEmbedAuth | null = null;
   let pending: PendingPair | null = null;
+  /** Threebot no longer takes the key, so the panel says why it is back at the start. */
+  let refused = false;
 
   const ready = Promise.all([
     chrome.storage.local.get(STORAGE_KEY).then((data) => {
@@ -148,6 +142,23 @@ export function createEmbedAuth({
     await setSessionDnrRule(stored?.origin ?? null, stored?.credential ?? null);
   }
 
+  /** Asks Threebot about a key, as the extension itself. Null: no answer. */
+  async function askAbout(auth: StoredEmbedAuth, method: "GET" | "DELETE"): Promise<number | null> {
+    return fetch(auth.origin + SELF_PATH, {
+      method, headers: { [DEVICE_HEADER]: auth.credential }, credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(ASK_MS),
+    }).then((response) => response.status, () => null);
+  }
+
+  /** Goes back to the start once Threebot refuses the key. My Browser being off (404) or no answer isn't that. */
+  async function check(): Promise<void> {
+    await ready;
+    const asked = stored;
+    if (!asked || (await askAbout(asked, "GET")) !== 401 || stored !== asked) return;
+    await forget();
+    refused = true;
+    onChange();
+  }
+
   async function publicState(): Promise<EmbedPublicState | null> {
     await ready;
     if (pending && Date.now() > pending.expiresAt) await savePending(null);
@@ -164,6 +175,7 @@ export function createEmbedAuth({
     await ready;
     const normalized = normalizeThreebotAddress(rawAddress);
     if (!normalized) return { ok: false, error: "address" };
+    refused = false;
     const nonce = randomHex(16);
     const code = randomCrossCheckCode();
     await savePending({
@@ -186,10 +198,13 @@ export function createEmbedAuth({
     credential: string,
     bridgeCode?: string,
   ): Promise<void> {
+    const replaced = stored;
     stored = { address, origin, deviceId, credential };
+    refused = false;
     await savePending(null);
     await chrome.storage.local.set({ [STORAGE_KEY]: stored });
     await setSessionDnrRule(origin, credential);
+    if (replaced && replaced.credential !== credential) void askAbout(replaced, "DELETE");
     onChange();
     if (bridgeCode) {
       await onBridgeCode(address, bridgeCode).catch(() => {});
@@ -247,18 +262,28 @@ export function createEmbedAuth({
     return { ok: true };
   }
 
-  async function clear(): Promise<void> {
-    await ready;
+  async function forget(): Promise<void> {
     stored = null;
     await savePending(null);
     await chrome.storage.local.remove(STORAGE_KEY).catch(() => {});
     await setSessionDnrRule(null, null);
+  }
+
+  /** Forgets the key here and has Threebot forget it too. Offline, it stays listed there until it is removed by hand. */
+  async function clear(): Promise<void> {
+    await ready;
+    const gone = stored;
+    refused = false;
+    await forget();
     onChange();
+    if (gone) await askAbout(gone, "DELETE");
   }
 
   return {
     ready,
     ensureDnrRule,
+    check,
+    refused: () => refused,
     publicState,
     startPair,
     handleExternalMessage,

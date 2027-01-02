@@ -50,8 +50,10 @@ declare namespace chrome {
     function remove(tabId: number): Promise<void>;
     function group(options: { tabIds: number[]; groupId?: number; createProperties?: { windowId: number } }): Promise<number>;
     function ungroup(tabIds: number[]): Promise<void>;
+    function move(tabId: number, to: { windowId: number; index: number }): Promise<Tab>;
     const onCreated: Event<(tab: Tab) => void>;
-    const onUpdated: Event<(tabId: number, change: { url?: string; groupId?: number; status?: string }) => void>;
+    type Updated = (tabId: number, change: { url?: string; groupId?: number; status?: string }, tab: Tab) => void;
+    const onUpdated: Event<Updated> & { removeListener(listener: Updated): void };
     const onRemoved: Event<(tabId: number) => void>;
     const onAttached: Event<(tabId: number) => void>;
     const onDetached: Event<(tabId: number) => void>;
@@ -108,6 +110,7 @@ declare namespace chrome {
         urlFilter: string;
         resourceTypes: string[];
         initiatorDomains?: string[];
+        tabIds?: number[];
       };
     };
     function updateSessionRules(options: { removeRuleIds?: number[]; addRules?: SessionRule[] }): Promise<void>;

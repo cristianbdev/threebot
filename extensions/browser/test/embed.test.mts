@@ -140,7 +140,7 @@ describe("embed-auth", () => {
     assert.equal(normalizeThreebotAddress("file:///etc/passwd"), null);
   });
 
-  test("ARGUS-01 & ARGUS-03: anchored HTTP+WS DNR rules, initiatorDomains, SW-restart pending persistence, and no secret leak", async () => {
+  test("ARGUS-01 & ARGUS-03: an anchored DNR rule, initiatorDomains, SW-restart pending persistence, and no secret leak", async (t) => {
     const { localStore, sessionStore, dnrCalls } = installFakeChrome();
     const bridgeCalls: Array<{ address: string; code: string }> = [];
     let changes = 0;
@@ -194,7 +194,7 @@ describe("embed-auth", () => {
       { ok: false, error: "bad_credential" },
     );
 
-    // Valid external message succeeds, installs anchored HTTP (9001) + WS (9002) DNR rules, and triggers bridge pairing
+    // Valid external message succeeds, installs the anchored DNR rule, and triggers bridge pairing
     assert.deepEqual(
       await auth2.handleExternalMessage(
         { v: 1, type: "threebot:device-credential", nonce, deviceId: VALID_DEVICE_ID, credential: VALID_CRED, bridgeCode: "ABCDE-FGHJ2" },
@@ -206,16 +206,14 @@ describe("embed-auth", () => {
     assert.equal(sessionStore.size, 0, "pending cleared from session storage");
     assert.equal(dnrCalls.length, 1);
     const rules = dnrCalls[0]!.addRules as Array<any>;
-    assert.equal(rules.length, 2);
+    assert.equal(rules.length, 1);
     assert.equal(rules[0].id, 9001);
     assert.equal(rules[0].condition.urlFilter, "|https://bots.ts.net:10005/");
     assert.deepEqual(rules[0].condition.initiatorDomains, ["bots.ts.net", "ext-id-123"]);
+    // Only the side panel, which is no tab: an ordinary tab on Threebot has its own sign-in.
+    assert.deepEqual(rules.map((rule) => rule.condition.tabIds), [[-1]]);
     assert.equal(rules[0].action.requestHeaders[0].header, "X-Threebot-Device");
     assert.equal(rules[0].action.requestHeaders[0].value, VALID_CRED);
-    assert.equal(rules[1].id, 9002);
-    assert.equal(rules[1].condition.urlFilter, "|wss://bots.ts.net:10005/");
-    assert.deepEqual(rules[1].condition.resourceTypes, ["websocket"]);
-    assert.deepEqual(rules[1].condition.initiatorDomains, ["bots.ts.net", "ext-id-123"]);
 
     const pairedPublic = await auth2.publicState();
     assert.deepEqual(pairedPublic, {
@@ -226,12 +224,37 @@ describe("embed-auth", () => {
     });
     assert.equal(JSON.stringify(pairedPublic).includes(VALID_CRED), false);
 
-    // Clear removes storage and BOTH DNR rules
+    // Clear removes storage and the DNR rule, and has Threebot forget the key
+    const asked: unknown[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => { asked.push([init.method, url, init.headers, init.credentials]); return new Response("{}"); });
     await auth2.clear();
+    assert.deepEqual(asked, [["DELETE", "https://bots.ts.net:10005/api/browser-devices/self", { "X-Threebot-Device": VALID_CRED }, "omit"]]);
     assert.equal(localStore.size, 0);
-    assert.deepEqual(dnrCalls.at(-1), { removeRuleIds: [9001, 9002] });
+    assert.deepEqual(dnrCalls.at(-1), { removeRuleIds: [9001] });
     assert.equal(await auth2.publicState(), null);
     assert.ok(changes >= 3);
+  });
+
+  test("a refused key goes back to the start; My Browser being off or no answer doesn't", async (t) => {
+    const { localStore, dnrCalls } = installFakeChrome();
+    localStore.set("embedAuth", { address: "https://bots.example", origin: "https://bots.example", deviceId: VALID_DEVICE_ID, credential: VALID_CRED });
+    let answer: () => Promise<Response> = async () => new Response("{}");
+    const methods: string[] = [];
+    t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => { methods.push(init.method!); return answer(); });
+    const auth = createEmbedAuth({ onChange: () => {}, onBridgeCode: async () => {} });
+    for (const still of [async () => new Response("{}"), async () => new Response("", { status: 404 }), async () => new Response("", { status: 502 }), async () => { throw new TypeError("offline"); }]) {
+      answer = still;
+      await auth.check();
+      assert.equal((await auth.publicState())?.paired, true);
+      assert.equal(auth.refused(), false);
+    }
+    answer = async () => new Response("", { status: 401 });
+    await auth.check();
+    assert.deepEqual([await auth.publicState(), auth.refused(), localStore.size], [null, true, 0]);
+    assert.deepEqual(dnrCalls.at(-1), { removeRuleIds: [9001] });
+    assert.ok(!methods.includes("DELETE"));
+    await auth.startPair("https://bots.example");
+    assert.equal(auth.refused(), false);
   });
 
   test("ARGUS-05: redeemManualToken rejects JSON null safely and accepts valid tbpair1 token", async () => {
@@ -255,6 +278,5 @@ describe("embed-auth", () => {
     assert.deepEqual(bridgeCalls, [{ address: "http://127.0.0.1:3780", code: "ZZZZZ-22222" }]);
     const rules = dnrCalls.at(-1)!.addRules as Array<any>;
     assert.equal(rules[0].condition.urlFilter, "|http://127.0.0.1:3780/");
-    assert.equal(rules[1].condition.urlFilter, "|ws://127.0.0.1:3780/");
   });
 });

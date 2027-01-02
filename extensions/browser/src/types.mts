@@ -70,6 +70,8 @@ export type PanelState = {
   connection: "unpaired" | "connecting" | "online" | "offline" | "revoked" | "outdated" | "replaced";
   address: string | null;
   embed?: EmbedPublicState | null;
+  /** Threebot stopped taking this browser's key: it was removed, or the sign-in changed. */
+  embedRefused?: boolean;
   question: AskedQuestion | null;
   groups: Array<{
     leaseId: string; bot: string; botSlug?: string; control: LeaseControl;
@@ -85,11 +87,13 @@ export type PanelRequest =
   | { type: "pair"; address: string; code: string }
   | { type: "startEmbedPair"; address: string }
   | { type: "redeemEmbedToken"; token: string }
-  | { type: "clearEmbed" }
+  | { type: "clearEmbed" } | { type: "checkEmbed" }
   | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
   | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
   | { type: "addTab"; leaseId: string; tabId: number; expectedOrigin?: string }
   | { type: "shareTab"; id: string; leaseId: string; tabId: number; expectedOrigin: string }
+  /** Takes back the last tab shared from the chat, and nothing else of the group. */
+  | { type: "unshareTab"; leaseId: string }
   | { type: "forgetBot"; slug: string; instance: string }
   | { type: "answer"; id: string; yes: boolean };
 

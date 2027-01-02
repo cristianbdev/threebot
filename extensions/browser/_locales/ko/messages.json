@@ -145,5 +145,68 @@
   },
   "forget": {
     "message": "$1 삭제"
+  },
+  "unpaired": {
+    "message": "아직 Bot이 이 브라우저를 사용할 수 없어요. 페어링을 해제하고 다시 연결하세요."
+  },
+  "settings": {
+    "message": "설정"
+  },
+  "back": {
+    "message": "뒤로"
+  },
+  "connectTitle": {
+    "message": "브라우저 연결"
+  },
+  "connectLead": {
+    "message": "Threebot 주소를 입력하면 클릭 한 번으로 연결돼요."
+  },
+  "connect": {
+    "message": "Threebot에 연결"
+  },
+  "addressHelp": {
+    "message": "주소는 어디에서 확인하나요?"
+  },
+  "addressHelpText": {
+    "message": "Threebot에서 설정 → 머신 → My Browser를 열고 표시된 주소를 복사하세요."
+  },
+  "manual": {
+    "message": "코드로 직접 설정 (고급)"
+  },
+  "approveTitle": {
+    "message": "Threebot에서 승인"
+  },
+  "approveLead": {
+    "message": "방금 열린 Threebot 탭에 같은 코드가 표시되면 그 탭에서 승인하세요."
+  },
+  "approveCode": {
+    "message": "확인 코드"
+  },
+  "approveAgain": {
+    "message": "Threebot 다시 열기"
+  },
+  "tokenToggle": {
+    "message": "자동으로 연결되지 않나요? 토큰 붙여넣기"
+  },
+  "token": {
+    "message": "비공개 로그인 토큰"
+  },
+  "tokenApply": {
+    "message": "토큰 적용"
+  },
+  "errToken": {
+    "message": "이 토큰은 사용할 수 없어요. 뒤로 가서 다시 연결하세요."
+  },
+  "errPermission": {
+    "message": "여기에서 Threebot을 열려면 Chrome에서 그 주소에 대한 권한을 허용해야 해요."
+  },
+  "openChat": {
+    "message": "Threebot 채팅 열기"
+  },
+  "signedOut": {
+    "message": "Threebot이 더 이상 이 브라우저를 허용하지 않아요. 다시 연결하세요."
+  },
+  "botOff": {
+    "message": "$1 Bot은 아직 My Browser를 사용할 수 없어요. Bot 상세 정보의 컴퓨터에서 켜세요."
   }
 }
