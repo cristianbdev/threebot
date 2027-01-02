@@ -28,14 +28,28 @@ android {
         }
         release {
             manifestPlaceholders = [cleartext: "false", appName: "Threebot"]
+            // Keeps only what the app uses of the push library, so it stays well under 1 MB.
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     buildFeatures { buildConfig = true }
+    // Build-time files of the push library's own dependencies; nothing reads them in the app.
+    packaging.resources.excludes += ['**/*.proto', '**/*.kotlin_builtins', '**/*.kotlin_module', 'META-INF/*.version', 'DebugProbesKt.bin']
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('launcher').get().asFile)
+}
+
+// Push. Google's servers take standard Web Push signed with the gateway's own key: the connector
+// registers, decrypts (RFC 8291) and talks to UnifiedPush apps such as ntfy, and the distributor does
+// the one thing only Google Play services can, get an endpoint. No Firebase project, SDK or relay.
+dependencies {
+    implementation 'org.unifiedpush.android:connector:3.3.6'
+    implementation 'org.unifiedpush.android:embedded-fcm-distributor:3.1.0'
 }
 
 // Reuse the same artwork as the web install. The release variant comes out unsigned: for a stable
@@ -47,8 +61,8 @@ tasks.register('launcherIcon', Copy) {
 tasks.named('preBuild').configure { dependsOn 'launcherIcon' }
 
 // Rules and contract tests on the plain JDK (no device, emulator or network): navigation policy,
-// gateway origin, /api/bots, the native HTTP client and page rules. Every build runs them first.
-def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'Page', 'ShareState', 'Update']
+// gateway origin, /api/bots, the native HTTP client, page rules and pushes. Every build runs them first.
+def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'Page', 'ShareState', 'Update', 'Notice', 'PushRecord']
 def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
     source = files(coreClasses.collect { "src/main/java/dev/threebot/mobile/${it}.java" }) + fileTree('tests') { include '**/*.java' }
     classpath = files()
@@ -58,7 +72,7 @@ def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
     sourceCompatibility = '17'
     targetCompatibility = '17'
 }
-def coreTestRuns = ['GatewayTest', 'CoreTest'].collect { name ->
+def coreTestRuns = ['GatewayTest', 'CoreTest', 'PushTest'].collect { name ->
     tasks.register("run${name}", JavaExec) {
         dependsOn compileCoreTests
         classpath = files(layout.buildDirectory.dir('coreTests'))

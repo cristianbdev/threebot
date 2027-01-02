@@ -2350,6 +2350,8 @@ export const catalog: MessageCatalog = {
   "settings.notifications.iosHomeScreen": "En iPhone y iPad, agrega primero Threebot a la pantalla de inicio y ábrelo desde ahí.",
   "settings.notifications.browserUnsupported": "Este navegador no puede recibir notificaciones push; igual muestra notificaciones de página mientras está abierto.",
   "settings.notifications.permissionDeniedHint": "Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del navegador y vuelve aquí.",
+  "settings.notifications.androidIntro": "La app de Threebot recibe por sí misma las notificaciones de este teléfono, también cuando está cerrada. Actívalas o desactívalas, envía una prueba y elige los sonidos en su propia pantalla. Cada Bot tiene su interruptor de notificaciones en Detalles.",
+  "settings.notifications.androidOpen": "Abrir",
   "settings.vault.desc": "Accesos e información de contacto que tus Bots pueden usar",
   "settings.vault.inlineDesc": "Accesos e información de contacto que tus Bots pueden rellenar por ti.",
   "settings.vault.tabAll": "Todo",

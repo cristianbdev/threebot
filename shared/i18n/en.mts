@@ -2350,6 +2350,8 @@ export const en = {
   "settings.notifications.iosHomeScreen": "On iPhone and iPad, add Threebot to the Home Screen first, then open it from there.",
   "settings.notifications.browserUnsupported": "This browser cannot receive push notifications; it still shows page notifications while open.",
   "settings.notifications.permissionDeniedHint": "Notifications are blocked for this site. Allow them in the browser's settings, then come back.",
+  "settings.notifications.androidIntro": "The Threebot app gets this phone's notices itself, also when it is closed. Turn them on or off, send a test and choose sounds on its own screen. Each Bot has its own Notifications switch in Details.",
+  "settings.notifications.androidOpen": "Open",
   "settings.vault.desc": "Logins and contact info your Bots can use",
   "settings.vault.inlineDesc": "Logins and contact info your Bots can type in for you.",
   "settings.vault.tabAll": "All",

@@ -172,3 +172,22 @@ test("a subscription the browser rotated to while the test ran is kept", async (
   assert.ok(browser.subscription);
   assert.deepEqual(browser.log, ["gateway /api/push/test"]);
 });
+
+test("in the Android app the device's state is what the app says, and an app without notifications keeps the browser's", async () => {
+  const agent = "Mozilla/5.0 (Linux; Android 16; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36 ThreebotAndroid/0.1.80";
+  define("Notification", undefined);
+  define("navigator", { userAgent: agent });
+  define("window", { threebotPush: "on" });
+  assert.deepEqual(await pushDeviceStatus(), { supported: true, secure: true, permission: "granted", subscribed: true, native: true });
+  define("window", { threebotPush: "blocked" });
+  assert.deepEqual(await pushDeviceStatus(), { supported: true, secure: true, permission: "denied", subscribed: false, native: true });
+  define("window", { threebotPush: "off" });
+  assert.equal((await pushDeviceStatus()).subscribed, false);
+  define("window", {});
+  const older = await pushDeviceStatus();
+  assert.equal(older.native, undefined);
+  assert.equal(older.supported, false);
+  define("navigator", { userAgent: "Mozilla/5.0 (Macintosh) Safari/605.1.15" });
+  define("window", { threebotPush: "on" });
+  assert.equal((await pushDeviceStatus()).native, undefined, "only the app can say so");
+});

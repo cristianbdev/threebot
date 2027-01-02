@@ -3,6 +3,7 @@ package dev.threebot.mobile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
@@ -90,7 +91,12 @@ final class GatewayHttp {
         throw new Failure(Failure.Kind.HTTP, status);
     }
 
-    Response get(String path, String cookie, String accept) throws Failure {
+    Response get(String path, String cookie, String accept) throws Failure { return request(path, cookie, accept, null); }
+
+    /** Posts JSON the way the page does, with its cookies. */
+    Response post(String path, String cookie, String json) throws Failure { return request(path, cookie, "application/json", json); }
+
+    private Response request(String path, String cookie, String accept, String json) throws Failure {
         String url = gateway.origin + path;
         if (!path.startsWith("/") || !gateway.owns(url)) throw new Failure(Failure.Kind.NOT_THREEBOT, 0);
         HttpURLConnection connection = null;
@@ -103,6 +109,14 @@ final class GatewayHttp {
             connection.setRequestProperty("Accept", accept);
             if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent);
             if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
+            if (json != null) {
+                byte[] body = json.getBytes(StandardCharsets.UTF_8);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setFixedLengthStreamingMode(body.length);
+                try (OutputStream out = connection.getOutputStream()) { out.write(body); }
+            }
             int status = connection.getResponseCode();
             String location = connection.getHeaderField("Location");
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();

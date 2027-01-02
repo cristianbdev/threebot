@@ -161,6 +161,22 @@ for (const [label, pane] of [["General", "general"], ["Voice", "voice"], ["Permi
   await click(labeled("Back")); assert.equal(useApp.getState().settingsPane, "overview"); assert.ok(homeRow(), "Back leaves the originating group open");
 });
 
+test("in the Android app Notifications shows the app's own state and follows it", async (t) => {
+  const agent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Linux; Android 16; wv) Chrome/140.0 ThreebotAndroid/0.1.80" });
+  const app = window as unknown as { threebotPush?: string };
+  app.threebotPush = "on";
+  t.after(() => { delete app.threebotPush; if (agent) Object.defineProperty(navigator, "userAgent", agent); else delete (navigator as { userAgent?: string }).userAgent; });
+  useApp.setState({ settingsPane: "notifications" });
+  await render();
+  await act(async () => { await Promise.resolve(); });
+  assert.ok(document.body.textContent.includes("On for this device."), "the gateway is not asked about an endpoint the page doesn't have");
+  assert.ok(button("Open"));
+  app.threebotPush = "off";
+  await act(async () => { window.dispatchEvent(new window.Event("threebot:push")); await Promise.resolve(); });
+  assert.ok(document.body.textContent.includes("Off for this device."));
+});
+
 /** Settings → Apps' reads: no MCP servers here, the bundled catalog, and Executor as `executor` answers. */
 const appsRequests = (executor: (url: string, init) => Response | Promise<Response>) => async (url, init) => {
   if (url === "/api/mcp") return Response.json({ supported: true, servers: {}, projects: {}, icons: {} });

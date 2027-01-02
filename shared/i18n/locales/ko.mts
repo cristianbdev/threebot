@@ -2350,6 +2350,8 @@ export const catalog: MessageCatalog = {
   "settings.notifications.iosHomeScreen": "iPhone 및 iPad에서는 먼저 Threebot을 홈 화면에 추가한 뒤, 홈 화면에서 실행해 주세요.",
   "settings.notifications.browserUnsupported": "이 브라우저는 푸시 알림을 지원하지 않아요. 대신 열려 있는 동안 페이지 알림은 표시돼요.",
   "settings.notifications.permissionDeniedHint": "이 사이트의 알림이 차단되어 있어요. 브라우저 설정에서 알림을 허용한 뒤 다시 돌아와 주세요.",
+  "settings.notifications.androidIntro": "Threebot 앱이 닫혀 있을 때도 이 휴대전화의 알림을 직접 받습니다. 켜기와 끄기, 테스트, 소리는 앱의 알림 화면에서 설정하세요. Bot마다 세부정보에 알림 스위치가 따로 있습니다.",
+  "settings.notifications.androidOpen": "열기",
   "settings.vault.desc": "Bot이 사용할 수 있는 로그인 및 연락처 정보",
   "settings.vault.inlineDesc": "Bot이 대신 입력할 수 있는 로그인 및 연락처 정보예요.",
   "settings.vault.tabAll": "전체",

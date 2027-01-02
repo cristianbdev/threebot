@@ -62,7 +62,7 @@ Turn on Tailscale or a Cloudflare link in **Settings → Remote access**. Both c
 
 ### Do I need an App Store app on iPhone or Android?
 
-No. On iPhone or iPad, open the link in Safari and add it to the Home Screen (push needs iOS 16.4 or later); on Android, install it from Chrome. Native [iPhone](mobile-ios.md#7-native-iphone-app-beta) and [Android](mobile-android.md#6-native-android-app-beta) apps are in early beta for testers, but the Home Screen app is the one to use every day.
+No. On iPhone or iPad, open the link in Safari and add it to the Home Screen (push needs iOS 16.4 or later); on Android, install it from Chrome. Native [iPhone](mobile-ios.md#7-native-iphone-app-beta) and [Android](mobile-android.md#6-native-android-app-beta) apps are in early beta for testers, both with push notifications, but the Home Screen app is the one to use every day.
 
 ### Do my T3 Code Bots keep running when I lock my phone?
 

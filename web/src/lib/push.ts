@@ -1,5 +1,8 @@
 // Browser side of Web Push. The service worker shows the notification when the app is closed;
-// when the app is open, the page's own notification logic remains in charge.
+// when the app is open, the page's own notification logic remains in charge. The Android app
+// receives the same pushes itself, so there this file only reports what the app says.
+import { isAndroidWebView } from "./nativeShare.ts";
+
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
@@ -17,7 +20,23 @@ export type PushDeviceStatus = {
   /** This browser's subscription endpoint, so the Settings test reaches this device only. */
   endpoint?: string;
   endpointHost?: string;
+  /** The Android app receives the pushes itself; its own screen turns them on and off. */
+  native?: boolean;
 };
+
+/** The Android app's Notifications screen. Only the app answers this link, and only on the gateway's own page. */
+export const ANDROID_NOTIFICATIONS = "threebot://notifications";
+/** Fired on the window when the app's own registration changes. */
+export const ANDROID_PUSH_EVENT = "threebot:push";
+
+/**
+ * What the Android app last said about its own notifications (its Push.Status in lower case), or null
+ * in a browser and in an app version that can't receive them.
+ */
+function androidPush(): string | null {
+  const status = typeof window === "undefined" ? undefined : (window as Window & { threebotPush?: unknown }).threebotPush;
+  return typeof status === "string" && isAndroidWebView(navigator.userAgent ?? "") ? status : null;
+}
 
 let pending: Promise<PushResult> | null = null;
 // Set by startPushPresence: says again what this device is looking at.
@@ -107,6 +126,8 @@ export function ensurePushSubscription(): Promise<PushResult> {
 
 /** What this browser can do right now: permission, support and whether it has a subscription. */
 export async function pushDeviceStatus(): Promise<PushDeviceStatus> {
+  const android = androidPush();
+  if (android) return { supported: true, secure: true, permission: android === "blocked" ? "denied" : "granted", subscribed: android === "on", native: true };
   const supported = typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";
   const permission: PushDeviceStatus["permission"] = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
   let subscribed = false;

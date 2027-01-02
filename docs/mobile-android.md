@@ -63,7 +63,7 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** The app can't receive push notifications, sign in with Google or take photos and files shared from other apps yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
+> **Beta status:** The app can't sign in with Google or take photos and files shared from other apps yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
 
 ### Download and Install
 
@@ -90,16 +90,29 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 - **Connect once.** Enter your gateway address. The app checks that it is a Threebot gateway before saving it and accepts only `https://` addresses. If the gateway is offline or Tailscale is off, tap **Use this address anyway**.
 - **Switch Bots.** Tap or swipe the slim handle on the right edge to open the Bot list. It uses your existing sign-in. Your main and pinned Bots come first, and search also finds hidden Bots. Long-press a Bot to share its link.
 - **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
+- **Push notifications.** See [Notifications in the app](#notifications-in-the-app) below.
 - **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. A link never switches you to a different gateway.
 - **Share text from other apps.** Share text or a link to **Threebot**, confirm the gateway, then pick a Bot in the usual share dialog. Nothing is sent until you tap **Send**. If the hand-off fails, the app offers **Copy text**.
 - **Attachments, voice and downloads.** **`+`** opens Android's file picker and camera, and photos taken this way stay out of your gallery. Voice input asks for microphone access the first time. Downloads from your gateway go to Android's Downloads.
 - **Stays inside Threebot.** Only your gateway and its sign-in pages open in the app. Other links open in their usual Android apps, and pages with an untrusted certificate are not loaded. The app reloads by itself when you are back online.
 
+### Notifications in the App
+
+The first time you are signed in, Android asks whether Threebot may send notifications. Tap **Allow** and that's it. Notices arrive when the app is closed and after a restart, and they work like the WebAPK's: each shows the Bot's name and face, a newer one about the same thing replaces the old one, nothing shows for the chat you have open, and a request you answer elsewhere disappears.
+
+- **Check or change it.** **⋮ → Notifications** in the Bot list, or **Settings → Notifications**, shows whether they work on this phone, sends a test and turns them on or off.
+- **Sounds.** Android lists two kinds, **Needs you** (approvals and questions) and **Finished** (everything else), so each can have its own sound. On Android 11 and newer, touch and hold a notice to silence or prioritize one Bot.
+- **Every notice comes twice?** The WebAPK or Chrome is sending them too. Open Threebot there and turn off push in **Settings → Notifications**, or remove the WebAPK.
+- **Change server, Forget server and Sign out** stop that gateway's notices on this phone.
+- **Late notices.** Open Android **Settings → Apps → Threebot → Battery** and allow background use.
+- **Phones without Google Play services** need a [UnifiedPush](https://unifiedpush.org/) app, such as [ntfy](https://ntfy.sh/). Install it and open it once, then tap **⋮ → Notifications → Try again**. It has to use a server on the public internet: your gateway doesn't send notices to addresses on your home network or tailnet.
+
+The app needs no Firebase project and no relay. Your gateway sends the same encrypted Web Push it sends to Chrome, straight to Google's push service, and [PRIVACY.md](https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#push-notifications) says what each side sees.
+
 ### What the Chrome WebAPK Still Covers (and Fallback)
 
 Keep the Chrome WebAPK installed next to the beta app. Both use the same gateway and Bots, and the WebAPK still handles the following.
 
-- **Push notifications.** The beta app cannot receive background notifications. **⋮ → Notifications** explains this and opens Chrome.
 - **Sharing photos, videos and files.** The beta app accepts shared text and links only. Use the WebAPK share target from [Section 4](#4-android-share-target-share-to-a-bot) for files.
 - **Files created in the page.** Some files the web app builds on the fly cannot be saved from the beta app, which asks you to open Threebot in your browser instead.
 - **Google sign-in.** Google and some other providers block sign-in inside apps like this one, for example behind Cloudflare Access. Use Tailscale, a Cloudflare Access one-time PIN or GitHub login, or switch to Chrome.

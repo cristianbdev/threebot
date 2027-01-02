@@ -2350,6 +2350,8 @@ export const catalog: MessageCatalog = {
   "settings.notifications.iosHomeScreen": "在 iPhone 和 iPad 上，请先将 Threebot 添加到主屏幕，再从主屏幕打开。",
   "settings.notifications.browserUnsupported": "此浏览器不支持后台推送通知，但在页面打开时仍会显示页面通知。",
   "settings.notifications.permissionDeniedHint": "此网站的通知权限已被屏蔽。请在浏览器设置中允许通知后再回来。",
+  "settings.notifications.androidIntro": "Threebot 应用会自行接收此手机的通知,关闭时也能收到。可在应用的通知页面开启或关闭、发送测试并选择声音。每个 Bot 在详情中都有自己的通知开关。",
+  "settings.notifications.androidOpen": "打开",
   "settings.vault.desc": "供 Bot 使用的登录凭据和联系信息",
   "settings.vault.inlineDesc": "供你的 Bot 自动代填的登录凭据和联系信息。",
   "settings.vault.tabAll": "全部",

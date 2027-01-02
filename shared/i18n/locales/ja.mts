@@ -2350,6 +2350,8 @@ export const catalog: MessageCatalog = {
   "settings.notifications.iosHomeScreen": "iPhone や iPad では、まず Threebot をホーム画面に追加し、そこから開いてください。",
   "settings.notifications.browserUnsupported": "このブラウザーはプッシュ通知に非対応です（ページを開いている間はページ内通知が表示されます）。",
   "settings.notifications.permissionDeniedHint": "このサイトの通知がブロックされています。ブラウザーの設定で許可してから戻ってください。",
+  "settings.notifications.androidIntro": "Threebot アプリは、閉じているときもこのスマートフォンの通知を直接受け取ります。オン・オフ、テスト、音の設定はアプリの通知画面で行えます。Bot ごとの通知スイッチは詳細にあります。",
+  "settings.notifications.androidOpen": "開く",
   "settings.vault.desc": "Bot が利用できるログイン情報と連絡先",
   "settings.vault.inlineDesc": "Bot が代わりに入力できるログイン情報と連絡先です。",
   "settings.vault.tabAll": "すべて",

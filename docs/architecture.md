@@ -344,7 +344,11 @@ changes with the look, so no cache keeps an old face. The worker hands the brows
 never fetches them at display time, when it may be offline or signed out of Access and would draw a
 letter. A push also carries small copies of both (`iconData`, `badgeData`, about 2 KB, dropped
 first if a message would pass the push services' 4 KB), for a device that has nothing cached and
-cannot fetch. Each push also carries an RFC 8030 `Topic`, a hash of the tag, so a device that was
+cannot fetch. The native Android app registers as one more Web Push device: Google Play services gives it an
+`fcm.googleapis.com` endpoint for the gateway's own VAPID key (or a UnifiedPush app gives it one on its
+server), and it sends the same subscribe, presence and test calls with the page's cookies. A
+subscription may name any server, so `push-endpoint.mts` only accepts public https addresses and
+checks what the name resolves to on every connection. Each push also carries an RFC 8030 `Topic`, a hash of the tag, so a device that was
 offline receives the latest notice per conversation instead of a burst. Safari ignores the icon,
 badge and timestamp, and iOS still stacks notifications because it does not coalesce tags. The page
 builds the same options for its own notifications, so the two replace each other. Delivery is best

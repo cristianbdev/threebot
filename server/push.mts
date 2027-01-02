@@ -1,9 +1,10 @@
-// Web Push for the installed PWA and APNs for the native iPhone app: VAPID keys, browser
+// Web Push for the installed PWA and the native Android app, and APNs for the native iPhone app: VAPID keys, browser
 // subscriptions and iPhone device tokens live in one JSON file, and the gateway watches T3's thread
 // shell for finished or waiting Bots. A push only says which Bot and a short preview; the actual
 // conversation stays in T3.
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
+import type { Agent } from "node:https";
 import path from "node:path";
 import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push";
 import type { Bot } from "./main-bot.mts";
@@ -16,6 +17,7 @@ import { appRouteUrl } from "../shared/deep-link.mts";
 import { draftRecipient, draftTag, type ReviewedAction } from "../shared/reviewed-actions.mts";
 import { createThrottledLog } from "./t3-transient.mts";
 import { singleFlight } from "./single-flight.mts";
+import { publicPushEndpoint, pushAgent } from "./push-endpoint.mts";
 import { apnsTokenGone, validApnsToken, type ApnsDevice, type ApnsEnvironment, type ApnsRequest, type ApnsResult } from "./apns.mts";
 
 const MAX_SUBSCRIPTIONS = 20;
@@ -57,6 +59,8 @@ export type PushPayload = {
   body: string;
   tag: string;
   url: string;
+  /** The Bot's own name, when the title says more than that (a routine's notice). */
+  name?: string;
   /** The Bot this push is about. A room push leaves it out and sets `room` instead. */
   bot?: string;
   /** The room this push is about. A room push is held back on the device looking at that room. */
@@ -117,16 +121,13 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
     return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("The push service did not answer in time")), ms); })]);
   } finally { clearTimeout(timer); }
 }
-type Sender = (subscription: PushSubscription, payload: string, options?: { TTL?: number; timeout?: number; urgency?: string; vapidDetails?: VapidDetails; topic?: string }) => Promise<unknown>;
+type Sender = (subscription: PushSubscription, payload: string, options?: { TTL?: number; timeout?: number; urgency?: string; vapidDetails?: VapidDetails; topic?: string; agent?: Agent }) => Promise<unknown>;
 
 function record(value: unknown): PushSubscriptionRecord | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
   if (typeof candidate.endpoint !== "string" || candidate.endpoint.length > MAX_ENDPOINT) return null;
-  let url: URL;
-  try { url = new URL(candidate.endpoint); } catch { return null; }
-  // Web Push endpoints are HTTPS. Allow the localhost form only for a browser test server.
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname))) return null;
+  if (!publicPushEndpoint(candidate.endpoint)) return null;
   if (typeof candidate.keys?.p256dh !== "string" || typeof candidate.keys?.auth !== "string") return null;
   if (candidate.keys.p256dh.length < 16 || candidate.keys.p256dh.length > 512 || candidate.keys.auth.length < 8 || candidate.keys.auth.length > 256) return null;
   return { endpoint: candidate.endpoint, keys: { p256dh: candidate.keys.p256dh, auth: candidate.keys.auth }, createdAt: "" };
@@ -589,7 +590,7 @@ export function createPushStore({
      */
     async send(message: PushPayload, options?: { endpoint?: string; apnsToken?: string }): Promise<{ sent: number; removed: number; watching: number; error?: string }> {
       const masked: PushPayload = maskText
-        ? { ...message, title: maskText(message.title), body: maskText(message.body), ...(message.speakerName ? { speakerName: maskText(message.speakerName) } : {}) }
+        ? { ...message, title: maskText(message.title), body: maskText(message.body), ...(message.name ? { name: maskText(message.name) } : {}), ...(message.speakerName ? { speakerName: maskText(message.speakerName) } : {}) }
         : message;
       const payload = fitPayload(masked);
       const current = await load();
@@ -640,8 +641,9 @@ export function createPushStore({
         continue;
       }
       try {
+        const agent = pushAgent(subscription.endpoint);
         // The same topic as the "waiting" push it answers: a device that was offline gets only this one.
-        await within(webTimeoutMs, sender(subscription as unknown as PushSubscription, JSON.stringify(payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload), { TTL: 3_600, timeout: webTimeoutMs, urgency: payload.kind === "resolved" ? "normal" : "high", vapidDetails, topic: webPushTopic(payload.tag) }));
+        await within(webTimeoutMs, sender(subscription as unknown as PushSubscription, JSON.stringify(payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload), { TTL: 3_600, timeout: webTimeoutMs, urgency: payload.kind === "resolved" ? "normal" : "high", vapidDetails, topic: webPushTopic(payload.tag), ...(agent ? { agent } : {}) }));
         sent += 1;
       } catch (failure) {
         const status = failure instanceof WebPushError ? failure.statusCode : 0;
@@ -1048,6 +1050,7 @@ export function createPushNotifier({
       tag: waiting ? waitingTag(routine.bot.slug, thread.id) : routineTag(routine.task.id),
       url: appRouteUrl({ bot: routine.bot.slug, thread: thread.id, request: targetRequestId }),
       bot: routine.bot.slug,
+      name: routine.bot.name,
       ...(threadView ? { thread: threadView } : {}),
       ...await botIdentity(routine.bot),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
@@ -1105,6 +1108,7 @@ export function createPushNotifier({
       tag: routineTag(task.id),
       url: appRouteUrl({ bot: owner.slug, thread: task.threadId }),
       bot: owner.slug,
+      name: owner.name,
       ...(threadView ? { thread: threadView } : {}),
       ...await botIdentity(owner),
       timestamp: Date.parse(task.lastRunAt ?? "") || Date.now(),

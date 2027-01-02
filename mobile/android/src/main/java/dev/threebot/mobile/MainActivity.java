@@ -50,6 +50,7 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
@@ -80,10 +81,12 @@ import java.util.concurrent.Executors;
  * The page gets no JavaScript interface. The app reads the page's address and (after a load, a tap,
  * Back, resume or a light/dark change, never on an idle timer) its theme colour, loads
  * gateway URLs into it, and (only after the person shares text and confirms) posts one WebMessage to
- * the gateway's exact origin.
+ * the gateway's exact origin. Notifications are native ({@link Push}): the page only hears whether
+ * they work.
  */
 public final class MainActivity extends Activity {
-    private static final String PREFS = "threebot", KEY_GATEWAY = "gateway", STATE_URL = "url";
+    static final String PREFS = "threebot", KEY_GATEWAY = "gateway";
+    private static final String STATE_URL = "url";
     private static final int REQUEST_FILES = 1, REQUEST_CAMERA = 2, REQUEST_MIC = 3;
     private static final long SHARE_TIMEOUT_MS = 10_000, SHARE_SETTLE_MS = 800;
     /** After something that may change the page's theme colour, read it a few times while the page settles. */
@@ -103,6 +106,7 @@ public final class MainActivity extends Activity {
     private View handle, setup, failure;
     private BotSheet sheet;
     private UpdateNotice update;
+    private Push push;
     private Gateway gateway;
     private GatewayHttp http;
     private String userAgent;
@@ -127,6 +131,11 @@ public final class MainActivity extends Activity {
     private ConnectivityManager.NetworkCallback networkCallback;
     private int nightMode, lastError;
 
+    private final Push.Host pushHost = new Push.Host() {
+        @Override public Activity activity() { return MainActivity.this; }
+        @Override public void runInPage(String script) { if (web != null && gateway != null && gateway.owns(web.getUrl())) web.evaluateJavascript(script, null); }
+    };
+
     private final Runnable themeRead = () -> { if (resumed) readTheme(); };
 
     // ---- Lifecycle -------------------------------------------------------------------------------
@@ -148,6 +157,8 @@ public final class MainActivity extends Activity {
         watchNetwork();
         io.execute(() -> CaptureProvider.prune(this));
 
+        push = Push.get(this);
+        push.start(pushHost);
         gateway = Gateway.parse(prefs().getString(KEY_GATEWAY, null), BuildConfig.DEBUG);
         if (gateway != null) {
             http = new GatewayHttp(gateway, userAgent);
@@ -178,10 +189,12 @@ public final class MainActivity extends Activity {
         watchTheme();
         deliverShare();
         if (gateway != null) update.refresh();
+        push.resume();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        push.pause();
         main.removeCallbacks(themeRead);
         cancelShareTimer();
         share.pauseDelivery();
@@ -207,6 +220,7 @@ public final class MainActivity extends Activity {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback); } catch (RuntimeException ignored) { }
         }
         sheet.dismiss();
+        push.stop(pushHost);
         for (WebView popup : new ArrayList<>(popups)) closePopup(popup);
         destroyWeb();
         io.shutdownNow();
@@ -250,6 +264,8 @@ public final class MainActivity extends Activity {
     private String handleIntent(Intent intent) {
         // Reopened from Recents after the process ended: the old link or share was already handled.
         if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        String noticed = Push.opened(intent, gateway);
+        if (noticed != null) return noticed;
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             String link = intent.getDataString();
             if (gateway == null) { pendingLink = link; return null; }
@@ -484,6 +500,7 @@ public final class MainActivity extends Activity {
     }
 
     private void useGateway(Gateway chosen) {
+        if (gateway != null && !gateway.origin.equals(chosen.origin)) push.leave();
         prefs().edit().putString(KEY_GATEWAY, chosen.origin).apply();
         boolean same = gateway != null && gateway.origin.equals(chosen.origin) && web != null;
         String target = pendingLink != null ? chosen.appLink(pendingLink) : null;
@@ -504,6 +521,7 @@ public final class MainActivity extends Activity {
             else deliverShare();
         } else {
             startWeb(target);
+            push.sync();
         }
         confirmShare();
     }
@@ -515,6 +533,7 @@ public final class MainActivity extends Activity {
             .setMessage(R.string.forget_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.forget_confirm, (d, w) -> {
+                push.leave();
                 prefs().edit().remove(KEY_GATEWAY).apply();
                 // One gateway at a time: its session and stored data go with it.
                 CookieManager.getInstance().removeAllCookies(null);
@@ -612,7 +631,9 @@ public final class MainActivity extends Activity {
         return target;
     }
 
+    /** The page moved, or a native screen covers it: the Bot directory's tab and the notifications follow. */
     private void updateHandle() {
+        push.page(gateway, web != null && setup == null && failure == null ? web.getUrl() : null);
         if (handle == null) return;
         boolean show = web != null && setup == null && failure == null && !imeVisible && gateway != null && gateway.owns(web.getUrl());
         handle.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -903,6 +924,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (push.permissionResult(request)) return;
         if (request != REQUEST_MIC || micRequest == null) return;
         PermissionRequest pending = micRequest;
         micRequest = null;
@@ -1128,14 +1150,7 @@ public final class MainActivity extends Activity {
         else if (id == R.string.open_browser) openInBrowser();
         else if (id == R.string.change_server) showSetup(true);
         else if (id == R.string.forget_server) forgetGateway();
-        else if (id == R.string.notifications) {
-            new AlertDialog.Builder(this)
-                .setTitle(R.string.notifications)
-                .setMessage(R.string.notifications_note)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.open_browser, (d, w) -> openInBrowser())
-                .show();
-        }
+        else if (id == R.string.notifications) push.show();
     }
 
     void background(Runnable task) {
@@ -1157,6 +1172,7 @@ public final class MainActivity extends Activity {
             if (view != web) return true;
             String url = request.getUrl().toString();
             boolean mainFrame = request.isForMainFrame();
+            if (mainFrame && push.link(gateway, view.getUrl(), url)) return true;
             // A server redirect keeps the tap that started it.
             if (mainFrame && !request.isRedirect()) lastGesture = request.hasGesture();
             boolean gesture = request.hasGesture() || (request.isRedirect() && lastGesture);
@@ -1165,6 +1181,12 @@ public final class MainActivity extends Activity {
             if (decision == Policy.Decision.ALLOW) return false;
             if (decision == Policy.Decision.EXTERNAL) openExternal(url);
             return true;
+        }
+
+        /** Only looked at, never answered. Runs on a WebView thread. */
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            push.requested(request.getUrl().toString());
+            return null;
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
@@ -1188,6 +1210,7 @@ public final class MainActivity extends Activity {
             updateBack();
             watchTheme();
             deliverShare();
+            push.loaded();
         }
 
         @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {

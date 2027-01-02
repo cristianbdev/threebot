@@ -85,6 +85,15 @@ To show logos, the Threebot gateway (not your browser) fetches a site's own icon
 
 Icons T3 Code finds itself come from T3 Code, which asks the MCP server it already signs in to and its site's favicon.
 
+## Push notifications
+
+If you allow notifications, your own gateway sends each one to the push service of that device: Google's for Chrome and the Android app, Apple's for Safari and the iPhone app, Mozilla's for Firefox, Microsoft's for Edge on Windows, or the server of the UnifiedPush app you chose on an Android phone without Google Play services. Nothing goes through the Threebot project.
+
+- **What the push service sees:** the device's push address, when a notice was sent, its size and urgency, a scrambled label that lets a newer notice replace an older one, and a contact address for your gateway. In a browser and in the Android app, the text and pictures are encrypted on your gateway and only that device can read them. Apple's service for the iPhone app gets them over an encrypted connection and can read them.
+- **What is in a notice:** the name and face of the Bot or room, a short preview and a link into your Threebot. Secrets that Threebot knows are masked first.
+- **What is kept:** your gateway keeps the device's push address and keys in `.botapp/push.json` until you turn notifications off, sign out in the Android app or the push service says the device is gone. The Android app keeps its own copy and its Bots' faces on the phone, and deletes them when you change or forget the server or sign out.
+- **The Android app and Google:** it asks Google Play services on the phone for a push address. It contains no Firebase or analytics code, and it asks only after you connect it to a gateway and allow notifications.
+
 ## Android app update check
 
 The Android app from GitHub Releases asks GitHub whether a newer stable version is out. It asks when you open the app, at most once a day, and never before you have connected it to your Threebot.

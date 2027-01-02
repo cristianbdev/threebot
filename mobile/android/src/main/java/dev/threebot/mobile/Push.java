@@ -1,0 +1,524 @@
+package dev.threebot.mobile;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.webkit.CookieManager;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.unifiedpush.android.connector.FailedReason;
+import org.unifiedpush.android.connector.UnifiedPush;
+
+/**
+ * Push notifications. Google's push servers take the same standard Web Push the gateway already sends
+ * to browsers, signed with that gateway's own key, so there is no Firebase project and no relay: the
+ * phone asks Play services for an endpoint under that key and hands it to the gateway exactly as
+ * Chrome would. A phone without Play services can use a UnifiedPush app (such as ntfy) instead.
+ *
+ * Everything that talks to the gateway or changes the registration runs on one thread, in order, so
+ * leaving a gateway can never be overtaken by a registration with it. Requests carry the page's own
+ * cookies, so password, Tailscale and Cloudflare Access sign-in work with no extra credential.
+ */
+@android.annotation.SuppressLint("ApplySharedPref") // written before going on: a push can arrive in a process Android ends right after
+final class Push {
+    enum Status { CHECKING, ON, OFF, BLOCKED, SIGNED_OUT, NO_SERVICE, OLD_GATEWAY, UNREACHABLE, FAILED }
+
+    /** The screen the app shows: an activity for permission prompts, and the gateway page to tell. */
+    interface Host {
+        Activity activity();
+        void runInPage(String script);
+    }
+
+    static final int REQUEST_PERMISSION = 41;
+    private static final String TAG_OFF = "off:", KEY_RECORD = "record", KEY_ASKED = "asked", KEY_LEFT = "left";
+    /** Turned off by the person; or by signing out, which a later sign-in lifts (once the session was seen to end). */
+    private static final String OFF_USER = "user", OFF_SIGN_OUT = "sign-out", OFF_SIGNED_OUT = "signed-out";
+    /** The gateway forgets what a phone shows after 30 seconds of silence (WATCHING_MS in server/push.mts). */
+    private static final long REPORT_MS = 15_000;
+    private static final long ASK_MS = 3_000;
+    private static final long[] RETRY_MS = {3_000, 10_000, 30_000, 60_000};
+
+    @android.annotation.SuppressLint("StaticFieldLeak") // the application context, which lives as long as the process
+    private static Push shared;
+
+    static synchronized Push get(Context context) {
+        if (shared == null) shared = new Push(context.getApplicationContext());
+        return shared;
+    }
+
+    private final Context context;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+
+    private volatile Status status = Status.CHECKING;
+    private volatile String problem = "";
+    private volatile Host host;
+    private volatile Notice.View view = Notice.View.NOTHING;
+    private volatile boolean front;
+    private Runnable listener;
+    private PushSheet sheet;
+    /** Only on the work thread: the push service was asked once in this process to confirm the endpoint. */
+    private String confirmed;
+    private String reported;
+    private long reportedAt;
+    private int retries;
+    private final Runnable tick = this::tick, retry = this::sync;
+
+    private Push(Context context) { this.context = context; }
+
+    // ---- Hooks from the activity ---------------------------------------------------------------------
+
+    void start(Host host) {
+        this.host = host;
+        work.execute(() -> Notices.channels(context));
+    }
+
+    void stop(Host host) {
+        if (this.host != host) return;
+        this.host = null;
+        if (sheet != null) sheet.dismiss();
+        sheet = null;
+    }
+
+    void resume() {
+        front = true;
+        retries = 0;
+        sync();
+        main.removeCallbacks(tick);
+        main.postDelayed(tick, REPORT_MS);
+        look();
+    }
+
+    void pause() {
+        front = false;
+        main.removeCallbacks(tick);
+        main.removeCallbacks(retry);
+        look();
+    }
+
+    /** What the page shows now; null while a native screen covers it. */
+    void page(Gateway gateway, String url) {
+        view = Notice.View.of(gateway, url);
+        look();
+    }
+
+    /** The page finished loading, perhaps right after a sign-in. */
+    void loaded() {
+        if (status != Status.ON) sync();
+        tell();
+    }
+
+    /** Every request the page makes passes here first, on a background thread. Signing out stops this phone's notices while its session still works. */
+    void requested(String url) {
+        if (!url.contains("/api/log")) return;
+        Gateway gateway = gateway();
+        if (gateway == null || !url.startsWith(gateway.origin + "/api/log")) return;
+        String path = Uri.parse(url).getPath();
+        if ("/api/logout".equals(path)) {
+            // Turned off by the person: signing in again must not turn it back on.
+            if (!OFF_USER.equals(prefs().getString(TAG_OFF + gateway.origin, null))) prefs().edit().putString(TAG_OFF + gateway.origin, OFF_SIGN_OUT).commit();
+            try { leave().get(4, TimeUnit.SECONDS); } catch (Exception slow) { /* it goes on; the push service forgets the phone anyway */ }
+        } else if ("/api/login".equals(path)) {
+            main.postDelayed(this::sync, 1_500);
+        }
+    }
+
+    /** {@code threebot://notifications} from the page's own Settings. */
+    boolean link(Gateway gateway, String page, String url) {
+        if (!"threebot://notifications".equals(url) || gateway == null || !gateway.owns(page)) return false;
+        show();
+        return true;
+    }
+
+    void show() {
+        Host open = host;
+        if (open == null) return;
+        if (sheet != null) sheet.dismiss();
+        sheet = new PushSheet(open.activity(), this);
+        sheet.show();
+    }
+
+    boolean permissionResult(int request) {
+        if (request != REQUEST_PERMISSION) return false;
+        sync();
+        return true;
+    }
+
+    /** The page a tapped notice opens, or null when the intent isn't one or came from another gateway. */
+    static String opened(Intent intent, Gateway gateway) {
+        if (intent == null || gateway == null || !Notices.ACTION.equals(intent.getAction())) return null;
+        if (!gateway.origin.equals(intent.getStringExtra(Notices.EXTRA_ORIGIN))) return null;
+        return gateway.origin + Notice.route(intent.getStringExtra(Notices.EXTRA_PATH), null, null);
+    }
+
+    /**
+     * Stops this phone's notices from the gateway it is registered with: Change server, Forget server
+     * and sign-out. Call it while that gateway's cookies still exist. Nothing from it shows from here
+     * on, whether or not it can be told.
+     */
+    Future<?> leave() {
+        PushRecord left = record();
+        prefs().edit().remove(KEY_RECORD).commit();
+        setStatus(Status.CHECKING, "");
+        String cookie = left == null ? null : cookie(left.origin);
+        if (left != null) remember(left);
+        return work.submit(() -> {
+            reported = null;
+            Notices.clear(context);
+            if (left != null) retire(left, cookie);
+        });
+    }
+
+    // ---- The notifications screen --------------------------------------------------------------------
+
+    Status status() { return status; }
+    String problem() { return problem; }
+    void listen(Runnable listener) { this.listener = listener; }
+
+    void turnOff() {
+        Gateway gateway = gateway();
+        if (gateway == null) return;
+        prefs().edit().putString(TAG_OFF + gateway.origin, OFF_USER).commit();
+        leave();
+        sync();
+    }
+
+    void turnOn() {
+        Gateway gateway = gateway();
+        if (gateway == null) return;
+        prefs().edit().remove(TAG_OFF + gateway.origin).commit();
+        if (allowed()) { sync(); return; }
+        Host open = host;
+        if (open == null) return;
+        // Android stops showing its prompt after a second refusal: its settings are the way then.
+        if (Build.VERSION.SDK_INT >= 33 && (!prefs().getBoolean(KEY_ASKED, false) || open.activity().shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) ask(open);
+        else openSettings();
+    }
+
+    void openSettings() {
+        Host open = host;
+        if (open == null) return;
+        try { open.activity().startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName())); }
+        catch (ActivityNotFoundException none) { /* every Android has this screen */ }
+    }
+
+    /** One push to this phone only. Answers on the main thread: null when it went out, otherwise why not. */
+    void test(java.util.function.Consumer<String> answer) {
+        work.execute(() -> {
+            String why = "";
+            PushRecord record = record();
+            if (record != null && record.ready()) {
+                try {
+                    GatewayHttp.Response response = http(record.origin).post("/api/push/test", cookie(record.origin), "{\"endpoint\":" + Json.quote(record.endpoint) + "}");
+                    why = PushRecord.testProblem(response.text());
+                } catch (GatewayHttp.Failure unreachable) { why = context.getString(R.string.push_unreachable); }
+            }
+            String result = why;
+            // The gateway may have just let go of an endpoint the push service called gone: register again.
+            if (result != null) sync();
+            main.post(() -> answer.accept(result));
+        });
+    }
+
+    /** Android holds this app back, so notices can come late. */
+    boolean restricted() {
+        return Build.VERSION.SDK_INT >= 28 && context.getSystemService(android.app.ActivityManager.class).isBackgroundRestricted();
+    }
+
+    // ---- Registering ---------------------------------------------------------------------------------
+
+    void sync() {
+        main.removeCallbacks(retry);
+        work.execute(this::syncNow);
+    }
+
+    private void syncNow() {
+        Gateway gateway = gateway();
+        PushRecord record = record();
+        if (record != null && (gateway == null || !record.origin.equals(gateway.origin))) { leave(); record = null; }
+        if (record == null || record.ready()) retireLeft();
+        if (gateway == null) return;
+        String off = prefs().getString(TAG_OFF + gateway.origin, null);
+        if (OFF_USER.equals(off)) { setStatus(Status.OFF, ""); return; }
+
+        PushRecord.Support support;
+        try {
+            GatewayHttp.Response response = http(gateway.origin).get("/api/push" + (record != null && record.ready() ? "?endpoint=" + Uri.encode(record.endpoint) : ""), cookie(gateway.origin), "application/json");
+            if (response.status == 404) { setStatus(Status.OLD_GATEWAY, ""); return; }
+            if (response.status == 401 || response.status == 403 || (response.status >= 300 && response.status < 400)) {
+                if (OFF_SIGN_OUT.equals(off)) prefs().edit().putString(TAG_OFF + gateway.origin, OFF_SIGNED_OUT).commit();
+                setStatus(Status.SIGNED_OUT, "");
+                return;
+            }
+            if (response.status != 200) { setStatus(Status.UNREACHABLE, ""); later(); return; }
+            support = PushRecord.Support.parse(response.text());
+            if (support == null) { setStatus(Status.OLD_GATEWAY, ""); return; }
+        } catch (GatewayHttp.Failure unreachable) { setStatus(Status.UNREACHABLE, ""); later(); return; }
+
+        // Still signed in right after a sign-out (Tailscale and Cloudflare Access do that): it stays off until turned on.
+        if (OFF_SIGN_OUT.equals(off)) { setStatus(Status.OFF, ""); return; }
+        if (off != null) prefs().edit().remove(TAG_OFF + gateway.origin).commit();
+
+        String distributor = distributor();
+        if (distributor == null) { setStatus(Status.NO_SERVICE, ""); return; }
+        if (!allowed()) {
+            setStatus(Status.BLOCKED, "");
+            Host open = host;
+            // Asked once by itself: connected and signed in, to a gateway that can send, with the page on screen.
+            if (Build.VERSION.SDK_INT >= 33 && open != null && !prefs().getBoolean(KEY_ASKED, false)) main.postDelayed(() -> {
+                if (front && host == open && !prefs().getBoolean(KEY_ASKED, false)) ask(open);
+            }, ASK_MS);
+            return;
+        }
+        if (record == null || !record.fits(gateway.origin, support.key)) {
+            if (record != null) remember(record);
+            save(record = PushRecord.start(UUID.randomUUID().toString(), gateway.origin, support.key));
+            confirmed = null;
+        }
+        if (!record.ready()) {
+            setStatus(Status.CHECKING, "");
+            register(record, distributor);
+            return;
+        }
+        if (support.registered) setStatus(Status.ON, "");
+        else upload(record, null);
+        // Once per start, as the push service asks: it answers with the same endpoint, or the new one.
+        if (!record.instance.equals(confirmed)) register(record, distributor);
+    }
+
+    private void register(PushRecord record, String distributor) {
+        confirmed = record.instance;
+        try {
+            UnifiedPush.saveDistributor(context, distributor);
+            UnifiedPush.register(context, record.instance, null, record.key);
+            // The answer comes as a broadcast. Without one, try again.
+            if (!record.ready()) later();
+        } catch (RuntimeException refused) { setStatus(Status.FAILED, ""); later(); }
+    }
+
+    private void upload(PushRecord record, String replaces) {
+        try {
+            GatewayHttp.Response response = http(record.origin).post("/api/push/subscribe", cookie(record.origin), record.subscription(replaces));
+            if (response.status == 409 && replaces != null) { upload(record, null); return; }
+            if (response.status == 200) {
+                retries = 0;
+                reported = null;
+                setStatus(Status.ON, "");
+                main.post(this::look);
+            } else if (response.status == 401 || response.status == 403 || (response.status >= 300 && response.status < 400)) setStatus(Status.SIGNED_OUT, "");
+            else setStatus(Status.FAILED, error(response.text()));
+        } catch (GatewayHttp.Failure unreachable) { setStatus(Status.UNREACHABLE, ""); later(); }
+    }
+
+    /** Google's own service when the phone has it, else the person's UnifiedPush app, else null. */
+    private String distributor() {
+        List<String> found = UnifiedPush.getDistributors(context);
+        if (found.contains(context.getPackageName())) return context.getPackageName();
+        String saved = UnifiedPush.getSavedDistributor(context);
+        return saved != null && found.contains(saved) ? saved : found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Tells the old gateway and the push service to stop. Offline, it is kept and tried again later. */
+    private void retire(PushRecord left, String cookie) {
+        if (left.ready()) {
+            try { http(left.origin).post("/api/push/unsubscribe", cookie, "{\"endpoint\":" + Json.quote(left.endpoint) + "}"); }
+            catch (GatewayHttp.Failure unreachable) { /* it hears "gone" from the push service on its next push */ }
+        }
+        if (context.getSystemService(ConnectivityManager.class).getActiveNetwork() == null) return;
+        UnifiedPush.unregister(context, left.instance);
+        forgotten(left);
+    }
+
+    private void retireLeft() {
+        for (String saved : new HashSet<>(prefs().getStringSet(KEY_LEFT, new HashSet<>()))) {
+            PushRecord left = PushRecord.load(saved);
+            if (left != null) retire(left, cookie(left.origin));
+        }
+    }
+
+    private synchronized void remember(PushRecord left) {
+        Set<String> kept = new HashSet<>(prefs().getStringSet(KEY_LEFT, new HashSet<>()));
+        kept.add(left.save());
+        prefs().edit().putStringSet(KEY_LEFT, kept).commit();
+    }
+
+    private synchronized void forgotten(PushRecord left) {
+        Set<String> kept = new HashSet<>(prefs().getStringSet(KEY_LEFT, new HashSet<>()));
+        kept.removeIf(saved -> { PushRecord each = PushRecord.load(saved); return each == null || each.instance.equals(left.instance); });
+        prefs().edit().putStringSet(KEY_LEFT, kept).commit();
+    }
+
+    private void later() {
+        if (!front || retries >= RETRY_MS.length) return;
+        main.removeCallbacks(retry);
+        main.postDelayed(retry, RETRY_MS[retries++]);
+    }
+
+    // ---- Answers from the push service (PushEvents) ----------------------------------------------------
+
+    void endpoint(String instance, String url, String p256dh, String auth) {
+        work.execute(() -> {
+            PushRecord record = record();
+            if (record == null || !record.instance.equals(instance)) return;
+            boolean same = url.equals(record.endpoint) && p256dh.equals(record.p256dh) && auth.equals(record.auth);
+            if (same) return;
+            PushRecord next = record.at(url, p256dh, auth);
+            save(next);
+            upload(next, record.endpoint);
+            retireLeft();
+        });
+    }
+
+    void refused(String instance, FailedReason reason) {
+        work.execute(() -> {
+            PushRecord record = record();
+            if (record == null || !record.instance.equals(instance) || record.ready()) return;
+            setStatus(reason == FailedReason.NETWORK ? Status.UNREACHABLE : Status.FAILED, "");
+            later();
+        });
+    }
+
+    /** The push service dropped the registration by itself (its app was removed, or the token revoked): start over. */
+    void unregistered(String instance) {
+        work.execute(() -> {
+            PushRecord record = record();
+            if (record == null || !record.instance.equals(instance)) return;
+            prefs().edit().remove(KEY_RECORD).commit();
+            syncNow();
+        });
+    }
+
+    /** The app was updated: ask for the endpoint again, and pass it on if it changed. */
+    void updated() {
+        work.execute(() -> {
+            PushRecord record = record();
+            String distributor = record == null ? null : distributor();
+            if (distributor != null) register(record, distributor);
+        });
+    }
+
+    void message(String instance, byte[] content) {
+        PushRecord record = record();
+        Gateway gateway = gateway();
+        // Only the registration in use, with the gateway the app is on: a former gateway's push stops here.
+        if (record == null || gateway == null || !record.instance.equals(instance) || !record.origin.equals(gateway.origin)) {
+            work.execute(this::retireLeft);
+            return;
+        }
+        Notice notice = Notice.parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
+        if (notice == null) return;
+        // The gateway holds back what is on screen; this covers the moment before it heard.
+        if (!notice.resolved() && front && notice.about() != null && notice.about().equals(view.key())) return;
+        Bitmap face = Notices.face(context, record.origin, notice.icon);
+        // Shown at once with the small copy it carries, then with the full picture when that is not kept yet.
+        Notices.show(context, notice, record.origin, face, false);
+        if (face == null && notice.icon != null && !notice.resolved()) work.execute(() -> sharpen(notice, record));
+    }
+
+    private void sharpen(Notice notice, PushRecord record) {
+        try {
+            GatewayHttp.Response response = http(record.origin).get(notice.icon, cookie(record.origin), "image/*");
+            Bitmap face = response.status == 200 ? Notices.keep(context, record.origin, notice.icon, response.body) : null;
+            PushRecord now = record();
+            if (face != null && now != null && now.instance.equals(record.instance) && Notices.showing(context, notice)) Notices.show(context, notice, record.origin, face, true);
+        } catch (GatewayHttp.Failure offline) { /* the small copy stays */ }
+    }
+
+    // ---- What this phone shows -----------------------------------------------------------------------
+
+    private void tick() {
+        if (!front) return;
+        main.postDelayed(tick, REPORT_MS);
+        if (status == Status.SIGNED_OUT) sync(); else look();
+    }
+
+    /** Tells the gateway what is on screen (or that nothing is), so it holds back a push about it. */
+    private void look() {
+        Notice.View now = front ? view : Notice.View.NOTHING;
+        work.execute(() -> {
+            PushRecord record = record();
+            if (status != Status.ON || record == null || !record.ready()) return;
+            String key = now.key();
+            Notices.seen(context, key);
+            if (key == null ? reported == null : key.equals(reported) && System.currentTimeMillis() - reportedAt < REPORT_MS - 1_000) return;
+            try {
+                GatewayHttp.Response response = http(record.origin).post("/api/push/presence", cookie(record.origin), now.report(record.endpoint));
+                reported = key;
+                reportedAt = System.currentTimeMillis();
+                // It says it isn't watching a phone it no longer holds: register again.
+                if (key != null && response.status == 200 && response.text().contains("\"watching\":false")) syncNow();
+                else if (response.status == 401) setStatus(Status.SIGNED_OUT, "");
+            } catch (GatewayHttp.Failure offline) { reported = null; }
+        });
+    }
+
+    // ---- Small helpers -------------------------------------------------------------------------------
+
+    private void ask(Host open) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        prefs().edit().putBoolean(KEY_ASKED, true).commit();
+        open.activity().requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PERMISSION);
+    }
+
+    boolean allowed() {
+        return (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+            && context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    private void setStatus(Status status, String problem) {
+        if (this.status == status && this.problem.equals(problem)) return;
+        this.status = status;
+        this.problem = problem;
+        main.post(() -> {
+            if (listener != null) listener.run();
+            tell();
+        });
+    }
+
+    /** The page's own Settings shows the same state. It gets a word, never the endpoint. */
+    private void tell() {
+        Host open = host;
+        if (open != null) open.runInPage("window.threebotPush=" + Json.quote(status.name().toLowerCase(java.util.Locale.ROOT)) + ";window.dispatchEvent(new Event(\"threebot:push\"))");
+    }
+
+    private SharedPreferences prefs() { return context.getSharedPreferences("push", Context.MODE_PRIVATE); }
+    private PushRecord record() { return PushRecord.load(prefs().getString(KEY_RECORD, null)); }
+    private void save(PushRecord record) { prefs().edit().putString(KEY_RECORD, record.save()).commit(); }
+
+    Gateway gateway() {
+        return Gateway.parse(context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_GATEWAY, null), BuildConfig.DEBUG);
+    }
+
+    private static GatewayHttp http(String origin) { return new GatewayHttp(Gateway.parse(origin, BuildConfig.DEBUG), "ThreebotAndroid/" + BuildConfig.VERSION_NAME); }
+
+    private static String cookie(String origin) {
+        try { return CookieManager.getInstance().getCookie(origin + "/api/push"); }
+        catch (RuntimeException noWebView) { return null; /* Android's WebView is being updated */ }
+    }
+
+    private static String error(String json) {
+        try {
+            Object root = Json.parse(json);
+            Object error = root instanceof java.util.Map ? ((java.util.Map<?, ?>) root).get("error") : null;
+            return error instanceof String ? (String) error : "";
+        } catch (IllegalArgumentException malformed) { return ""; }
+    }
+}
