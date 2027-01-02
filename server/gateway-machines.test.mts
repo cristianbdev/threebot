@@ -289,7 +289,9 @@ test("My Browser turned off on one computer ends what a paired browser has open 
       // Joining takes over the other computer's sign-in secret, so everybody signs in again.
       const cookie = await signIn();
       await post("/api/settings", { beta: { myBrowser: true } }, cookie);
-      await eventually(async () => (await left.request("/api/settings")).beta.myBrowser === true);
+      // Turning it on waits for the next sync, so this asks for one.
+      await left.request("/api/cluster/sync", "POST");
+      assert.equal((await left.request("/api/settings")).beta.myBrowser, true);
       const { credential } = await (await post("/api/browser-devices", { extensionOrigin: `chrome-extension://${"a".repeat(32)}`, label: "Paired" }, cookie)).json() as { credential: string };
       const headers = { "x-threebot-device": credential, connection: "close" };
       const events = await fetch(right.url + "/api/events", { headers });
