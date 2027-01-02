@@ -266,6 +266,7 @@ public final class MainActivity extends Activity {
     private void rebuild() {
         sheet.dismiss();
         sheet = new BotSheet(this);
+        push.close();
         update.render();
         if (handle != null) handle.setContentDescription(getString(R.string.bots_handle));
         if (setup != null) showSetup(gateway != null && web != null);
@@ -305,7 +306,10 @@ public final class MainActivity extends Activity {
         // Reopened from Recents after the process ended: the old link or share was already handled.
         if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
         String noticed = Push.opened(intent, gateway);
-        if (noticed != null) return noticed;
+        if (noticed != null) {
+            push.close();
+            return noticed;
+        }
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             String link = intent.getDataString();
             if (Gateway.isConnectLink(link)) return null;

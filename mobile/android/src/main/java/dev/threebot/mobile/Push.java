@@ -96,6 +96,11 @@ final class Push {
     void stop(Host host) {
         if (this.host != host) return;
         this.host = null;
+        close();
+    }
+
+    /** Away with the notifications screen: a notice was tapped, or the colours or language it was drawn in changed. */
+    void close() {
         if (sheet != null) sheet.dismiss();
         sheet = null;
     }
@@ -160,7 +165,7 @@ final class Push {
     void show() {
         Host open = host;
         if (open == null) return;
-        if (sheet != null) sheet.dismiss();
+        close();
         sheet = new PushSheet(open.activity(), this);
         sheet.show();
     }
