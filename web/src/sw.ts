@@ -243,6 +243,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   if (/^(api|t3|cdn-cgi|login|logout|auth|welcome)(\/|$)/i.test(route)) return;
   if (request.mode === "navigate") {
+    // Inside another page the gateway answers, since its header says who may frame the app and the cached page has none.
+    if (["iframe", "frame", "embed", "object"].includes(request.destination)) {
+      event.respondWith(fetch(request));
+      return;
+    }
     // An evicted page falls back to the original navigation, including any login redirect.
     event.respondWith(caches.open(SHELL).then(async (cache) => (await cache.match(INDEX, MATCH)) || fetch(request)));
     return;

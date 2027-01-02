@@ -3,6 +3,8 @@ import { Readable, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
+import { DEVICE_HEADER } from "./browser-devices.mts";
+import { filterDeviceMessage } from "./device-rpc.mts";
 import { environmentPath, type EnvironmentTarget } from "./environment-routes.mts";
 import { encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
 import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
@@ -22,6 +24,7 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
   delete headers.connection;
   headers.authorization = `Bearer ${target.token}`;
   delete headers["cf-access-jwt-assertion"];
+  delete headers[DEVICE_HEADER];
   // Node 22's fetch decodes gzip, deflate and br, not zstd; since we strip content-encoding below,
   // forwarding a browser's zstd would stream raw compressed bytes to the web app.
   headers["accept-encoding"] = "gzip, deflate, br";
@@ -112,21 +115,26 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
 /** Chats are text and shrink about 7×. Without context takeover, short messages go out as they are. */
 const chatWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true } });
 
-export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment }: {
+export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, device = false, resolveEnvironment }: {
   authed: (req: IncomingMessage) => Promise<boolean>;
+  /** A paired browser: only the chat's own calls reach T3 (device-rpc.mts). */
+  device?: boolean;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
 }) {
   let route;
   try { route = environmentPath(url.pathname); } catch { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
   const isPreview = route.path === "/api/preview-stream/ws";
   if ((route.path !== "/ws" && !isPreview) || !(await authed(req).catch(() => false))) {
-    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    if (!socket.destroyed) socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     return socket.destroy();
   }
+  if (socket.destroyed) return;
   let environment: EnvironmentTarget;
   try { environment = await resolveEnvironment(route.environmentId); } catch (error) {
-    socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 502} Environment unavailable\r\nConnection: close\r\n\r\n`); return;
+    if (!socket.destroyed) socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 502} Environment unavailable\r\nConnection: close\r\n\r\n`);
+    return;
   }
+  if (socket.destroyed) return;
   if (isPreview) return proxyPreviewStream(req, socket, head, url, environment);
   chatWss.handleUpgrade(req, socket, head, (client) => {
     const target = new URL(environment.baseUrl.replace(/^http/, "ws") + "/ws");
@@ -140,7 +148,14 @@ export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buff
       for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES);
     });
     client.on("message", (data, isBinary) => {
-      const msg = isBinary ? data : data.toString();
+      let msg = isBinary ? data : data.toString();
+      if (device) {
+        const filtered = isBinary ? null : filterDeviceMessage(String(msg));
+        if (!filtered) return client.terminate();
+        for (const answer of filtered.refused) sendWithin(client, answer, MAX_CLIENT_BUFFERED_BYTES);
+        if (filtered.forward === null) return;
+        msg = filtered.forward;
+      }
       if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
       else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
     });

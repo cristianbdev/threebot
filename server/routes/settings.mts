@@ -1,6 +1,6 @@
 // Settings store + miscellaneous gateway settings/status/access/usage/telemetry/thread-meta/secret-reveal routes.
 import { promises as fs } from "node:fs";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type BetaSettings, type SavedSettings } from "../beta.mts";
 import { EXTERNAL_MEMORY_DEFAULTS, externalMemorySettings, type ExternalMemorySettings } from "../../shared/external-memory.mts";
@@ -70,6 +70,19 @@ export type GatewaySettings = {
   externalMemory: ExternalMemorySettings;
   [key: string]: unknown;
 };
+
+/**
+ * What a paired browser's panel gets: the settings its chats use. The others can hold an address with a key in it
+ * (external memory, the remote desktop), and so can one that is added later or was saved by hand.
+ */
+const PANEL_SETTINGS = [
+  "userName", "theme", "palette", "accent", "locale", "timezone", "themePreferences", "iosStatusBarStyle", "autoReview",
+  "chatPermissions", "rules", "sections", "defaultModel", "avatarDrawingModel", "beta", "codingWork", "starReminderDismissed",
+  "githubFeedback", "showToolActivity", "showChatLimits", "compactIdleChats",
+] as const satisfies readonly (keyof GatewaySettings)[];
+
+export const panelSettings = (settings: GatewaySettings) =>
+  Object.fromEntries(PANEL_SETTINGS.filter((name) => name in settings).map((name) => [name, settings[name]]));
 
 /** Settings → Machines → Where coding work runs, as stored: two machines by id, either may be empty. */
 export function codingWorkPatch(value: unknown): CodingWork | null {
@@ -411,7 +424,18 @@ export function createSettingsRoutes({
     return send(res, 200, await auth.accessStatus());
   });
 
+  // Password and exposure changes require a cookie session, never a paired-browser device credential.
+  const requireCookieSession = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    if (await auth.hasCookieSession(req)) return true;
+    send(res, 401, { error: "login required" }, { "cache-control": "no-store" });
+    return false;
+  };
+
+  const settingsFor = async (req: IncomingMessage, settings: GatewaySettings) =>
+    (await auth.hasCookieSession(req)) ? settings : panelSettings(settings);
+
   router.put("/api/access/password", async ({ req, res }) => {
+    if (!(await requireCookieSession(req, res))) return;
     const { password } = await readBody(req, 4096);
     await auth.remoteAccess.setPassword(password ?? null);
     // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
@@ -427,12 +451,14 @@ export function createSettingsRoutes({
   });
 
   router.post("/api/access/tailscale", async ({ req, res }) => {
+    if (!(await requireCookieSession(req, res))) return;
     const { on } = await readBody(req, 1024);
     if (on) await auth.remoteAccess.tailscaleOn(); else await auth.remoteAccess.tailscaleOff();
     return send(res, 200, await auth.accessStatus());
   });
 
   router.post("/api/access/tunnel", async ({ req, res }) => {
+    if (!(await requireCookieSession(req, res))) return;
     const { on } = await readBody(req, 1024);
     if (on) await auth.remoteAccess.tunnelOn(); else await auth.remoteAccess.tunnelOff();
     return send(res, 200, await auth.accessStatus());
@@ -508,12 +534,12 @@ export function createSettingsRoutes({
       await approvalRules.policyStore.pauseApprovalRules(current.rules.alwaysAsk, next.rules.alwaysAsk);
       await writeJson(settingsStore.settingsPath, next);
       await onAgentsMdChanged();
-      return send(res, 200, next);
+      return send(res, 200, await settingsFor(req, next));
     });
   });
 
-  router.get("/api/settings", async ({ res }) => {
-    return send(res, 200, await settingsStore.settingsOrDefaults(), { "cache-control": "private, no-cache" });
+  router.get("/api/settings", async ({ req, res }) => {
+    return send(res, 200, await settingsFor(req, await settingsStore.settingsOrDefaults()), { "cache-control": "private, no-cache" });
   });
 
   router.put("/api/settings", async ({ req, res }) => {

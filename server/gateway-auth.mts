@@ -3,10 +3,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, promises as fs, readFileSync } from "node:fs";
 import { TLSSocket } from "node:tls";
-import http, { type IncomingMessage } from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
+import { createBrowserDevices, DEVICE_HEADER, type DeviceVerifyStatus } from "./browser-devices.mts";
 import {
   createLoginLimiter,
   isDirectLocalRequest,
@@ -53,6 +54,8 @@ export interface GatewayAuthOptions {
   onSessionRotated?: () => void;
   /** One app session ended: close the event streams too, which aren't among the sockets kept here. */
   onSessionEnded?: () => void;
+  /** My Browser Labs switch: while false, device credentials are never accepted or reported. */
+  browserLabOn?: () => Promise<boolean>;
 }
 
 export async function createGatewayAuth({
@@ -65,11 +68,17 @@ export async function createGatewayAuth({
   env = process.env,
   onSessionRotated,
   onSessionEnded,
+  browserLabOn = async () => false,
 }: GatewayAuthOptions) {
   const secretPath = path.join(appDir, "session-secret");
   let sessionSecret = existsSync(secretPath) ? readFileSync(secretPath, "utf8").trim() : "";
   // An empty file is what a crash while writing it leaves behind, and anyone can sign with an empty secret.
   if (!sessionSecret) await writeTextAtomic(secretPath, sessionSecret = randomBytes(32).toString("hex"), 0o600);
+
+  // Paired-browser device credentials (Phase 2a, behind Settings -> Labs -> My Browser).
+  // Stored in its own 0600 file separate from browser-bridge's browser-devices.json and outside node-sync.
+  const browserDevices = createBrowserDevices({ file: path.join(appDir, "browser-embed-devices.json"), key: () => sessionSecret });
+  browserDevices.setOnRevoke((deviceId) => closeDeviceSockets(deviceId));
 
   function sign(value: string) {
     return createHmac("sha256", sessionSecret).update(value).digest("hex");
@@ -123,10 +132,20 @@ export async function createGatewayAuth({
       .catch((error) => console.error(`Couldn't save an ended app session: ${(error as Error).message}`));
   }
 
+  async function endPairedBrowsers() {
+    await browserDevices.revokeAll().catch((error) => console.warn("browser devices: couldn't save their removal:", (error as Error).message));
+    closeAllDeviceConnections();
+  }
+
   /** A new password signs everyone out: sessions from before it stop working. */
   async function rotateSessionSecret() {
     sessionSecret = randomBytes(32).toString("hex");
-    await writeTextAtomic(secretPath, sessionSecret, 0o600);
+    try {
+      await writeTextAtomic(secretPath, sessionSecret, 0o600);
+    } finally {
+      // The new secret already locks every paired browser out. This closes what they have open, whatever the disk does.
+      await endPairedBrowsers();
+    }
     onSessionRotated?.();
   }
 
@@ -151,6 +170,7 @@ export async function createGatewayAuth({
         // Linked machines share this secret. Working the new one out from the old one and the password keeps them the
         // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
         sessionSecret = await passwordKey(sessionSecret, envPassword ?? "");
+        // Paired browsers' keys are made with the old secret, so they stop working with it.
         await writeTextAtomic(secretPath, sessionSecret, 0o600);
       }
       await writeTextAtomic(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), 0o600);
@@ -161,7 +181,9 @@ export async function createGatewayAuth({
   }
 
   async function reloadSessionSecret() {
+    const before = sessionSecret;
     sessionSecret = (await fs.readFile(secretPath, "utf8")).trim();
+    if (sessionSecret !== before) await endPairedBrowsers();
     onSessionRotated?.();
   }
 
@@ -215,6 +237,60 @@ export async function createGatewayAuth({
   const upgraded = new Set<Socket>();
   function dropUpgraded(match: (socket: Socket) => boolean = () => true) {
     for (const socket of upgraded) if (match(socket)) socket.destroy();
+  }
+
+  // Upgraded sockets are tagged with the device id they authenticated with (gateway.mts),
+  // so revoking one browser drops only its own live WebSockets. Registered hooks (e.g. SSE)
+  // close their per-device transports the same way.
+  /** Requests a paired browser has open: a /t3/ answer can stream for minutes, and an upload can be held back. */
+  const deviceRequests = new Map<ServerResponse, string>();
+  function trackDeviceRequest(deviceId: string, res: ServerResponse) {
+    deviceRequests.set(res, deviceId);
+    res.once("close", () => deviceRequests.delete(res));
+  }
+  function dropDeviceRequests(deviceId?: string) {
+    for (const [res, id] of [...deviceRequests]) {
+      if (deviceId !== undefined && id !== deviceId) continue;
+      deviceRequests.delete(res);
+      res.socket?.destroy();
+    }
+  }
+  const deviceRevokeHooks = new Set<(deviceId: string) => void>();
+  const deviceCloseAllHooks = new Set<() => void>();
+  function closeDeviceSockets(deviceId: string) {
+    dropUpgraded((socket) => (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId === deviceId);
+    dropDeviceRequests(deviceId);
+    for (const hook of deviceRevokeHooks) hook(deviceId);
+  }
+  function closeAllDeviceConnections() {
+    dropUpgraded((socket) => Boolean((socket as Socket & { threebotDeviceId?: string }).threebotDeviceId));
+    dropDeviceRequests();
+    for (const hook of deviceCloseAllHooks) hook();
+  }
+  function onDeviceRevoked(hook: (deviceId: string) => void): void {
+    deviceRevokeHooks.add(hook);
+  }
+  function onAllDevicesClosed(hook: () => void): void {
+    deviceCloseAllHooks.add(hook);
+  }
+  /** Requests that open a live connection with a ticket, and whose it was. Each has its origin checked. */
+  const ticketed = new WeakMap<IncomingMessage, string>();
+  /** Once per upgrade, before anything asks who it is. An unknown ticket is no browser's. */
+  function redeemSocketTicket(req: IncomingMessage, ticket: string | null | undefined) {
+    if (ticket) ticketed.set(req, browserDevices.redeemSocketTicket(ticket) ?? "");
+  }
+  const verifyDevice = (req: IncomingMessage) => {
+    const id = req.headers[DEVICE_HEADER] ? undefined : ticketed.get(req);
+    return id === undefined ? browserDevices.verifyHeader(req.headers[DEVICE_HEADER]) : browserDevices.verifyId(id);
+  };
+  async function deviceIdFromRequest(req: IncomingMessage): Promise<string | null> {
+    if (!(await browserLabOn())) return null;
+    const { status, device } = verifyDevice(req);
+    return status === "valid" ? device!.id : null;
+  }
+  async function deviceStatusFromRequest(req: IncomingMessage): Promise<DeviceVerifyStatus | undefined> {
+    if (!(await browserLabOn())) return undefined;
+    return verifyDevice(req).status;
   }
 
   async function openTailnet(port: number, users: string[]) {
@@ -284,27 +360,47 @@ export async function createGatewayAuth({
 
   const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
 
-  async function authed(req: IncomingMessage) {
+  type RequestAuth = { kind: "cookie" } | { kind: "device"; deviceId: string } | { kind: "none" };
+
+  /** Single atomic auth decision shared by authed(), hasCookieSession(), and gateway routing (eliminates TOCTOU and precedence drift). */
+  async function authenticateRequest(req: IncomingMessage, allowDevice = true): Promise<RequestAuth> {
+    const checkDevice = async (): Promise<RequestAuth> => {
+      if (!allowDevice || !(await browserLabOn())) return { kind: "none" };
+      const { status, device } = verifyDevice(req);
+      return status === "valid" && device ? { kind: "device", deviceId: device.id } : { kind: "none" };
+    };
+    const jar = cookies(req);
+    const hasCookie = validSession(jar[COOKIE]);
+
     // A direct Wi-Fi client must always have a current password session, even during a settings change.
-    if (req.socket instanceof TLSSocket) return (await passwordRequired()) && validSession(cookies(req)[COOKIE]);
+    if (req.socket instanceof TLSSocket) {
+      if (!(await passwordRequired())) return { kind: "none" };
+      return hasCookie ? { kind: "cookie" } : await checkDevice();
+    }
     // Tailscale identity is the only way in on this port, and it counts nowhere else.
-    // It also requires a trusted host (no DNS rebinding), a verified local tailscaled peer
-    // with a non-self X-Forwarded-For, and—whenever a password is set—a valid session cookie.
     if (onTailnet(req, exposure)) {
-      if (!tailnetRequestAllowed(req)) return false;
-      if (await passwordRequired()) return validSession(cookies(req)[COOKIE]);
-      return true;
+      if (!tailnetRequestAllowed(req)) return { kind: "none" };
+      if (await passwordRequired()) return hasCookie ? { kind: "cookie" } : await checkDevice();
+      return { kind: "cookie" };
     }
     // Explicit THREEBOT_TRUST_LOCAL opt-in: only unproxied direct loopback requests with a loopback Host.
-    if (isTrustedLocalRequest(req, { env })) return true;
-    const jar = cookies(req);
+    if (isTrustedLocalRequest(req, { env })) return { kind: "cookie" };
     if (verifyAccess) {
       const accessToken = accessTokenFrom(req, jar);
-      if (accessToken && (await verifyAccess(accessToken))) return true;
+      if (accessToken && (await verifyAccess(accessToken))) return { kind: "cookie" };
     }
-    if (await passwordRequired()) return validSession(jar[COOKIE]);
+    if (await passwordRequired()) return hasCookie ? { kind: "cookie" } : await checkDevice();
     // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup.
-    return !verifyAccess && hostAllowed(req);
+    return !verifyAccess && hostAllowed(req) ? { kind: "cookie" } : { kind: "none" };
+  }
+
+  /** Session WITHOUT a device credential: exact same precedence as authed(), minus X-Threebot-Device. */
+  async function hasCookieSession(req: IncomingMessage): Promise<boolean> {
+    return (await authenticateRequest(req, false)).kind === "cookie";
+  }
+
+  async function authed(req: IncomingMessage): Promise<boolean> {
+    return (await authenticateRequest(req, true)).kind !== "none";
   }
 
   function canLogin(req: IncomingMessage): boolean {
@@ -352,6 +448,17 @@ export async function createGatewayAuth({
     publicPortClosed,
     upgraded,
     dropUpgraded,
+    browserDevices,
+    closeDeviceSockets,
+    closeAllDeviceConnections,
+    trackDeviceRequest,
+    onDeviceRevoked,
+    onAllDevicesClosed,
+    deviceIdFromRequest,
+    deviceStatusFromRequest,
+    redeemSocketTicket,
+    authenticateRequest,
+    hasCookieSession,
     openTailnet,
     closeTailnet,
     tailscale,

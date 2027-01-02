@@ -12,6 +12,7 @@ import path from "node:path";
 import { describe, it, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
+import { DEVICE_READS } from "./browser-devices.mts";
 import { tokenForBot } from "./bot-token.mts";
 import { createPushStore } from "./push.mts";
 import { createGatewaySecretMasker } from "./secret-mask.mts";
@@ -1552,6 +1553,199 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
       assert.equal(await status(gw.url, "/api/browser-bridge/ws", ORIGIN), 404);
     } finally {
       await done();
+    }
+  });
+
+  it("Phase 2a on the real gateway: Labs-off invariance, device allowlist, dynamic frame-ancestors, and live SSE/WS revocation", async () => {
+    // Minimal mock T3 WebSocket upstream so real /t3/ws upgrades succeed end-to-end.
+    const asked: string[] = [];
+    const t3Server = http.createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      // An answer that goes on for as long as the browser listens.
+      if (req.url!.startsWith("/api/assets/endless")) { res.writeHead(200, { "content-type": "text/plain" }); res.write("more"); return; }
+      res.writeHead(200);
+      res.end("{}");
+    });
+    const t3Wss = new WebSocketServer({ server: t3Server });
+    t3Wss.on("connection", (ws) => { ws.on("error", () => {}); ws.on("message", (data) => asked.push(String(data))); });
+    await new Promise<void>((resolve) => t3Server.listen(0, "127.0.0.1", resolve));
+    const t3Port = (t3Server.address() as AddressInfo).port;
+    const { gw, done } = await boot({ BOT_PASSWORD: "secret-password-1", THREEBOT_REMOTE_ONLY: "0", T3_URL: `http://127.0.0.1:${t3Port}`, T3_TOKEN: "test-t3-token" });
+    const openSse = (headers: Record<string, string>) => new Promise<{ req: http.ClientRequest; closed: Promise<void> }>((resolve, reject) => {
+      const target = new URL(`${gw.url}/api/events`);
+      const req = http.request({ host: target.hostname, port: target.port, path: target.pathname, method: "GET", headers }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`Expected 200 SSE, got ${res.statusCode}`));
+        }
+        const closed = new Promise<void>((fin) => { res.once("end", fin); res.once("close", fin); });
+        res.once("data", () => resolve({ req, closed }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+
+    try {
+      // Sign in with cookie session.
+      const loginRes = await fetch(`${gw.url}/api/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: gw.url },
+        body: JSON.stringify({ password: "secret-password-1" }),
+      });
+      assert.equal(loginRes.status, 200);
+      const cookie = loginRes.headers.get("set-cookie")!.split(";")[0]!;
+
+      // 1. Labs OFF: /api/session has no `device`, /api/browser-devices returns 404, GET / has no frame-ancestors CSP.
+      const sessOff = await (await fetch(`${gw.url}/api/session`)).json() as Record<string, unknown>;
+      assert.equal("device" in sessOff, false);
+      assert.equal((await fetch(`${gw.url}/api/browser-devices`, { headers: { cookie } })).status, 404);
+      const htmlOff = await fetch(`${gw.url}/`);
+      assert.equal(htmlOff.headers.get("content-security-policy"), null);
+
+      // 2. Turn Labs ON via PUT /api/settings.
+      const enableRes = await fetch(`${gw.url}/api/settings`, {
+        method: "PUT",
+        headers: { cookie, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ beta: { myBrowser: true }, userName: "Sam", desktop: { url: "https://desk.example.com/?password=hidden-1", howTo: "" }, savedByHand: "hidden-2" }),
+      });
+      assert.equal(enableRes.status, 200);
+
+      // Issue a paired-browser credential via cookie session.
+      const issueRes = await fetch(`${gw.url}/api/browser-devices`, {
+        method: "POST",
+        headers: { cookie, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ extensionOrigin: ORIGIN, label: "Real Gateway Browser" }),
+      });
+      assert.equal(issueRes.status, 200);
+      const { deviceId, credential } = await issueRes.json() as { deviceId: string; credential: string };
+      const devHeaders = { "x-threebot-device": credential };
+
+      // Dynamic frame-ancestors now names ORIGIN.
+      const htmlOn = await fetch(`${gw.url}/`);
+      assert.equal(htmlOn.headers.get("content-security-policy"), `frame-ancestors 'self' ${ORIGIN}`);
+
+      // Device credential works on /api/browser-devices/self & /api/settings GET, blocked on Vault & PUT /api/settings.
+      assert.equal((await fetch(`${gw.url}/api/browser-devices/self`, { headers: devHeaders })).status, 200);
+      const settingsSeen = async (headers: Record<string, string>, line?: string) => {
+        const answer = await fetch(`${gw.url}/api/settings${line ? "/always-ask" : ""}`, line
+          ? { method: "POST", headers: { ...headers, origin: gw.url, "content-type": "application/json" }, body: JSON.stringify({ line }) } : { headers });
+        assert.equal(answer.status, 200);
+        return await answer.text();
+      };
+      assert.match(await settingsSeen({ cookie }), /hidden-1.*hidden-2/);
+      for (const seen of [await settingsSeen(devHeaders), await settingsSeen(devHeaders, "Before sending money")]) {
+        assert.equal(JSON.parse(seen).userName, "Sam");
+        assert.doesNotMatch(seen, /hidden|externalMemory/, "the panel gets the settings its chats use, not addresses with keys in them");
+      }
+      // The Bot isn't there, so the owner gets 404. A paired browser doesn't get that far.
+      for (const path of ["/api/bots/scout/export", "/api/bots/scout/memory/notes"]) {
+        assert.equal((await fetch(gw.url + path, { headers: { cookie } })).status, 404, path);
+        assert.equal((await fetch(gw.url + path, { headers: devHeaders })).status, 401, path);
+      }
+      const unreal: string[] = [];
+      for (const path of DEVICE_READS) {
+        const stop = new AbortController();
+        const { status } = await fetch(gw.url + path, { headers: devHeaders, signal: stop.signal });
+        stop.abort();
+        if (status === 401 || status === 404) unreal.push(`${status} ${path}`);
+      }
+      assert.deepEqual(unreal, [], "every path on the list is a real route that a paired browser can read");
+      assert.equal((await fetch(`${gw.url}/api/vault/export.csv`, { headers: devHeaders })).status, 401);
+      assert.equal((await fetch(`${gw.url}/api/settings`, {
+        method: "PUT",
+        headers: { ...devHeaders, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ userName: "pwned" }),
+      })).status, 401);
+
+      // 3. Open a real SSE stream AND a real WebSocket (/t3/ws) with the device credential, then revoke -> both close immediately.
+      const openWs = (headers: Record<string, string>) => new Promise<{ ws: WebSocket; closed: Promise<void> }>((resolve, reject) => {
+        const ws = new WebSocket(`${gw.url.replace(/^http/, "ws")}/t3/ws`, { headers: { origin: gw.url, ...headers } });
+        const closed = new Promise<void>((fin) => ws.once("close", () => fin()));
+        ws.once("open", () => resolve({ ws, closed }));
+        ws.once("error", reject);
+      });
+      // The gateway's own T3 token opens all of T3 Code; a paired browser only gets what the chat asks for.
+      const before = asked.length;
+      for (const path of ["/t3/api/auth/pairing-token", "/t3/oauth/token", "/t3/api/orchestration/%2e%2e/auth/pairing-token", "/api/webhooks/routine-1"]) {
+        assert.equal((await fetch(gw.url + path, { method: "POST", headers: { ...devHeaders, origin: gw.url, "content-type": "application/json" }, body: "{}" })).status, 401, path);
+      }
+      const screen = new WebSocket(`${gw.url.replace(/^http/, "ws")}/t3/api/preview-stream/ws`, { headers: { origin: gw.url, ...devHeaders } });
+      assert.match(String(await new Promise((resolve) => screen.once("error", resolve))), /401/);
+      assert.deepEqual(asked.slice(before), [], "none of it reached T3 Code");
+
+      const sse1 = await openSse(devHeaders);
+      const ws1 = await openWs(devHeaders);
+      const answers: string[] = [];
+      ws1.ws.on("message", (data) => answers.push(String(data)));
+      ws1.ws.send(JSON.stringify({ _tag: "Request", id: "1", tag: "terminal.open", payload: {}, headers: [] }));
+      ws1.ws.send(JSON.stringify({ _tag: "Request", id: "2", tag: "server.getConfig", payload: {}, headers: [] }));
+      for (let i = 0; i < 100 && !(answers.length && asked.some((each) => each.includes("server.getConfig"))); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.match(answers[0]!, /"requestId":"1".*normal tab/);
+      assert.ok(!asked.some((each) => each.includes("terminal.open")));
+      const endless = await fetch(`${gw.url}/t3/api/assets/endless`, { headers: devHeaders });
+      const cut = endless.text().then(() => "ended", () => "cut");
+
+      // Chrome sends the key with requests only, so the panel's page asks for a ticket for each of the chat's sockets.
+      const ticket = async (headers: Record<string, string> = devHeaders) => {
+        const answer = await fetch(`${gw.url}/api/browser-devices/self/socket-ticket`, { method: "POST", headers: { ...headers, origin: gw.url } });
+        return answer.ok ? (await answer.json() as { ticket: string }).ticket : answer.status;
+      };
+      const withTicket = (value: unknown, path = "/t3/ws", origin = gw.url) => new Promise<{ closed: Promise<void> }>((resolve, reject) => {
+        const ws = new WebSocket(`${gw.url.replace(/^http/, "ws")}${path}?panel-ticket=${value}`, { headers: { origin } });
+        const closed = new Promise<void>((fin) => ws.once("close", () => fin()));
+        ws.once("open", () => resolve({ closed }));
+        ws.once("error", reject);
+      });
+      assert.equal(await ticket({ cookie }), 401, "a signed-in tab needs none");
+      const once = await ticket();
+      assert.equal((await fetch(`${gw.url}/api/settings?panel-ticket=${once}`)).status, 401, "it opens no page");
+      const byTicket = await withTicket(once);
+      for (const [value, path, origin, status] of [[once], ["made-up"], [""], [await ticket(), "/t3/api/preview-stream/ws"], [await ticket(), "/t3/ws", "https://elsewhere.example", 403]] as const) {
+        await assert.rejects(withTicket(value, path, origin), new RegExp(String(status ?? 401)), String(path ?? value));
+      }
+      const unused = await ticket();
+
+      const revokeRes = await fetch(`${gw.url}/api/browser-devices/${deviceId}`, {
+        method: "DELETE",
+        headers: { cookie, origin: gw.url },
+      });
+      assert.equal(revokeRes.status, 200);
+      await Promise.all([sse1.closed, ws1.closed, byTicket.closed]);
+      await assert.rejects(withTicket(unused), /401/, "a ticket of a removed browser");
+      assert.equal(await cut, "cut", "an answer still arriving stops too");
+      assert.equal((await fetch(`${gw.url}/api/settings`, { headers: devHeaders })).status, 401);
+
+      // The extension ends its own key when it is unpaired, from its own origin; nobody else's origin gets that far.
+      const own = await (await fetch(`${gw.url}/api/browser-devices`, {
+        method: "POST",
+        headers: { cookie, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ extensionOrigin: ORIGIN, label: "Unpairs itself" }),
+      })).json() as { credential: string };
+      const ownHeaders = { "x-threebot-device": own.credential, origin: ORIGIN };
+      assert.equal((await fetch(`${gw.url}/api/browser-devices/self`, { method: "DELETE", headers: { origin: ORIGIN } })).status, 401);
+      assert.equal((await fetch(`${gw.url}/api/browser-devices/self`, { method: "DELETE", headers: ownHeaders })).status, 200);
+      assert.equal((await fetch(`${gw.url}/api/settings`, { headers: ownHeaders })).status, 401);
+
+      // 4. Issue a second device, open real SSE + real WebSocket, turn Labs OFF -> both close immediately & CSP reverts to null.
+      const issue2 = await (await fetch(`${gw.url}/api/browser-devices`, {
+        method: "POST",
+        headers: { cookie, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ extensionOrigin: ORIGIN, label: "Second Browser" }),
+      })).json() as { deviceId: string; credential: string };
+      const sse2 = await openSse({ "x-threebot-device": issue2.credential });
+      const ws2 = await openWs({ "x-threebot-device": issue2.credential });
+      assert.equal((await fetch(`${gw.url}/api/settings`, {
+        method: "PUT",
+        headers: { cookie, origin: gw.url, "content-type": "application/json" },
+        body: JSON.stringify({ beta: { myBrowser: false } }),
+      })).status, 200);
+      await Promise.all([sse2.closed, ws2.closed]);
+      assert.equal((await fetch(`${gw.url}/`)).headers.get("content-security-policy"), null);
+      assert.equal((await fetch(`${gw.url}/api/settings`, { headers: { "x-threebot-device": issue2.credential } })).status, 401);
+    } finally {
+      await done();
+      t3Wss.close();
+      await new Promise<void>((resolve) => t3Server.close(() => resolve()));
     }
   });
 });
