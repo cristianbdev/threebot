@@ -10,6 +10,27 @@ import { createCompressionCache, encodeBody, isCompressible, pickEncoding } from
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/**
+ * Only Threebot itself and the *approved* extension origins may frame the app shell —
+ * never the bare `chrome-extension:` scheme on document navigations. Origins come from
+ * the paired-browser store, validated and deduplicated.
+ */
+export function frameAncestorsCsp(origins: readonly string[] = []): string {
+  const approved = [...new Set(origins.filter((o) => /^chrome-extension:\/\/[a-p]{32}$/.test(o)))];
+  return approved.length ? `frame-ancestors 'self' ${approved.join(" ")}` : "frame-ancestors 'self'";
+}
+
+/**
+ * The SW precaches the shell (headers included) at install; a per-origin CSP cached
+ * then would block a later-approved extension. Document navigations get the strict
+ * per-origin policy and SW shell fetches (`Sec-Fetch-Dest: empty`) get the cache-safe
+ * scheme-level policy.
+ */
+export function frameAncestorsCspForRequest(req: IncomingMessage, origins: readonly string[] = []): string {
+  if (req.headers["sec-fetch-dest"] === "empty") return "frame-ancestors 'self' chrome-extension:";
+  return frameAncestorsCsp(origins);
+}
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -161,6 +182,8 @@ export type StaticTransforms = {
   indexHtml?: (html: string) => string | Promise<string>;
   /** Rewrites sw.js before it is served, so a changed shell setting reaches an installed PWA. */
   serviceWorker?: (source: string) => string | Promise<string>;
+  /** Approved extension origins for dynamic frame-ancestors CSP; null when Labs is off (headers stay untouched). */
+  frameAncestors?: () => Promise<readonly string[] | null> | readonly string[] | null;
 };
 
 /** A last path segment with an extension: a file request, where the single-page app answers routes. */
@@ -203,6 +226,13 @@ export function createStaticServer(staticDir: string, transforms: StaticTransfor
       : ext === ".mp4"
         ? "public, max-age=86400"
         : "no-cache";
+    const framingOrigins = ext === ".html" && transforms.frameAncestors ? await transforms.frameAncestors() : null;
+    const htmlFramingHeaders = framingOrigins !== null
+      ? {
+          vary: "Accept-Encoding, Sec-Fetch-Dest",
+          "content-security-policy": frameAncestorsCspForRequest(req, framingOrigins),
+        }
+      : { vary: "Accept-Encoding" };
     // A transformed file is rebuilt per request: it is small, and its bytes decide what the PWA caches.
     const transform = file === indexFile ? transforms.indexHtml : file === workerFile ? transforms.serviceWorker : undefined;
     if (transform) {
@@ -214,7 +244,7 @@ export function createStaticServer(staticDir: string, transforms: StaticTransfor
       }
       const body = encoding === "identity" ? raw : await encodeBody(raw, encoding);
       res.writeHead(200, {
-        "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": cache, vary: "Accept-Encoding",
+        "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": cache, ...htmlFramingHeaders,
         ...(encoding === "identity" ? {} : { "content-encoding": encoding }), "content-length": body.length,
       });
       return res.end(req.method === "HEAD" ? undefined : body);
@@ -222,7 +252,7 @@ export function createStaticServer(staticDir: string, transforms: StaticTransfor
     // The bundle is text, and nothing between Tailscale and the browser compresses it.
     const compressible = isCompressible(ext, stat.size);
     const encoding = pickEncoding(req.headers["accept-encoding"], compressible);
-    const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": cache, vary: "Accept-Encoding" };
+    const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": cache, ...htmlFramingHeaders };
     if (encoding === "unacceptable") {
       res.writeHead(406, { vary: "Accept-Encoding", "cache-control": "no-store" });
       return res.end();

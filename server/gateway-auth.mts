@@ -7,6 +7,7 @@ import http, { type IncomingMessage } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
+import { createBrowserDevices, DEVICE_HEADER, type DeviceVerifyStatus } from "./browser-devices.mts";
 import {
   createLoginLimiter,
   isDirectLocalRequest,
@@ -53,6 +54,8 @@ export interface GatewayAuthOptions {
   onSessionRotated?: () => void;
   /** One app session ended: close the event streams too, which aren't among the sockets kept here. */
   onSessionEnded?: () => void;
+  /** My Browser Labs switch: while false, device credentials are never accepted or reported. */
+  browserLabOn?: () => Promise<boolean>;
 }
 
 export async function createGatewayAuth({
@@ -65,11 +68,17 @@ export async function createGatewayAuth({
   env = process.env,
   onSessionRotated,
   onSessionEnded,
+  browserLabOn = async () => false,
 }: GatewayAuthOptions) {
   const secretPath = path.join(appDir, "session-secret");
   let sessionSecret = existsSync(secretPath) ? readFileSync(secretPath, "utf8").trim() : "";
   // An empty file is what a crash while writing it leaves behind, and anyone can sign with an empty secret.
   if (!sessionSecret) await writeTextAtomic(secretPath, sessionSecret = randomBytes(32).toString("hex"), 0o600);
+
+  // Paired-browser device credentials (Phase 2a, behind Settings -> Labs -> My Browser).
+  // Stored in its own 0600 file separate from browser-bridge's browser-devices.json and outside node-sync.
+  const browserDevices = createBrowserDevices({ file: path.join(appDir, "browser-embed-devices.json") });
+  browserDevices.setOnRevoke((deviceId) => closeDeviceSockets(deviceId));
 
   function sign(value: string) {
     return createHmac("sha256", sessionSecret).update(value).digest("hex");
@@ -127,6 +136,8 @@ export async function createGatewayAuth({
   async function rotateSessionSecret() {
     sessionSecret = randomBytes(32).toString("hex");
     await writeTextAtomic(secretPath, sessionSecret, 0o600);
+    // Changing the password revokes every paired browser too (reloadSessionSecret does not).
+    await browserDevices.revokeAll();
     onSessionRotated?.();
   }
 
@@ -152,6 +163,7 @@ export async function createGatewayAuth({
         // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
         sessionSecret = await passwordKey(sessionSecret, envPassword ?? "");
         await writeTextAtomic(secretPath, sessionSecret, 0o600);
+        await browserDevices.revokeAll();
       }
       await writeTextAtomic(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), 0o600);
     } catch (error) {
@@ -215,6 +227,35 @@ export async function createGatewayAuth({
   const upgraded = new Set<Socket>();
   function dropUpgraded(match: (socket: Socket) => boolean = () => true) {
     for (const socket of upgraded) if (match(socket)) socket.destroy();
+  }
+
+  // Upgraded sockets are tagged with the device id they authenticated with (gateway.mts),
+  // so revoking one browser drops only its own live WebSockets. Registered hooks (e.g. SSE)
+  // close their per-device transports the same way.
+  const deviceRevokeHooks = new Set<(deviceId: string) => void>();
+  const deviceCloseAllHooks = new Set<() => void>();
+  function closeDeviceSockets(deviceId: string) {
+    dropUpgraded((socket) => (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId === deviceId);
+    for (const hook of deviceRevokeHooks) hook(deviceId);
+  }
+  function closeAllDeviceConnections() {
+    dropUpgraded((socket) => Boolean((socket as Socket & { threebotDeviceId?: string }).threebotDeviceId));
+    for (const hook of deviceCloseAllHooks) hook();
+  }
+  function onDeviceRevoked(hook: (deviceId: string) => void): void {
+    deviceRevokeHooks.add(hook);
+  }
+  function onAllDevicesClosed(hook: () => void): void {
+    deviceCloseAllHooks.add(hook);
+  }
+  async function deviceIdFromRequest(req: IncomingMessage): Promise<string | null> {
+    if (!(await browserLabOn())) return null;
+    const { status, device } = browserDevices.verifyHeader(req.headers[DEVICE_HEADER]);
+    return status === "valid" ? device!.id : null;
+  }
+  async function deviceStatusFromRequest(req: IncomingMessage): Promise<DeviceVerifyStatus | undefined> {
+    if (!(await browserLabOn())) return undefined;
+    return browserDevices.verifyHeader(req.headers[DEVICE_HEADER]).status;
   }
 
   async function openTailnet(port: number, users: string[]) {
@@ -284,15 +325,36 @@ export async function createGatewayAuth({
 
   const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
 
+  /** A valid session cookie OR (when My Browser Labs is on) a valid paired-browser device credential. */
+  async function hasSession(req: IncomingMessage): Promise<boolean> {
+    if (validSession(cookies(req)[COOKIE])) return true;
+    if (!(await browserLabOn())) return false;
+    return browserDevices.verifyHeader(req.headers[DEVICE_HEADER]).status === "valid";
+  }
+
+  /** Session WITHOUT a device credential: approving/revoking browsers and security-sensitive mutations are cookie-only. */
+  async function hasCookieSession(req: IncomingMessage): Promise<boolean> {
+    if (validSession(cookies(req)[COOKIE])) return true;
+    if (await passwordRequired()) return false;
+    if (onTailnet(req, exposure)) return tailnetRequestAllowed(req);
+    if (isTrustedLocalRequest(req, { env })) return true;
+    if (verifyAccess) {
+      const accessToken = accessTokenFrom(req, cookies(req));
+      return Boolean(accessToken && (await verifyAccess(accessToken)));
+    }
+    return hostAllowed(req);
+  }
+
   async function authed(req: IncomingMessage) {
     // A direct Wi-Fi client must always have a current password session, even during a settings change.
-    if (req.socket instanceof TLSSocket) return (await passwordRequired()) && validSession(cookies(req)[COOKIE]);
+    if (req.socket instanceof TLSSocket) return (await passwordRequired()) && (await hasSession(req));
     // Tailscale identity is the only way in on this port, and it counts nowhere else.
     // It also requires a trusted host (no DNS rebinding), a verified local tailscaled peer
-    // with a non-self X-Forwarded-For, and—whenever a password is set—a valid session cookie.
+    // with a non-self X-Forwarded-For, and—whenever a password is set—a valid session cookie
+    // (or paired-browser device credential when Labs is on).
     if (onTailnet(req, exposure)) {
       if (!tailnetRequestAllowed(req)) return false;
-      if (await passwordRequired()) return validSession(cookies(req)[COOKIE]);
+      if (await passwordRequired()) return await hasSession(req);
       return true;
     }
     // Explicit THREEBOT_TRUST_LOCAL opt-in: only unproxied direct loopback requests with a loopback Host.
@@ -302,7 +364,7 @@ export async function createGatewayAuth({
       const accessToken = accessTokenFrom(req, jar);
       if (accessToken && (await verifyAccess(accessToken))) return true;
     }
-    if (await passwordRequired()) return validSession(jar[COOKIE]);
+    if (await passwordRequired()) return await hasSession(req);
     // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup.
     return !verifyAccess && hostAllowed(req);
   }
@@ -352,6 +414,14 @@ export async function createGatewayAuth({
     publicPortClosed,
     upgraded,
     dropUpgraded,
+    browserDevices,
+    closeDeviceSockets,
+    closeAllDeviceConnections,
+    onDeviceRevoked,
+    onAllDevicesClosed,
+    deviceIdFromRequest,
+    deviceStatusFromRequest,
+    hasCookieSession,
     openTailnet,
     closeTailnet,
     tailscale,
