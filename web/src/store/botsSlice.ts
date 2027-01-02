@@ -226,6 +226,13 @@ export function quietRoutinePass(thread: ThreadShell, s: Pick<State, "quietRuns"
   if (thread.status === "failed" || thread.lastErrorClass) return false;
   if (s.quietRuns[thread.id] && s.quietRuns[thread.id] === thread.latestRunId) return true;
   const preview = s.previews[thread.id];
+  // An idle conversation that was compacted has nothing new either, but what came before it may still be unread.
+  if (preview?.compactedRunId && preview.compactedRunId === thread.latestRunId) {
+    const visited = Date.parse(thread.lastVisitedAt ?? "");
+    // "Mark as unread" puts the visit 1 ms before the end of the newest run.
+    if (Date.parse(thread.latestRunCompletedAt ?? "") - visited === 1) return false;
+    return preview.pass === true || visited >= Date.parse(preview.at ?? "");
+  }
   return preview?.role === "assistant" && preview.pass === true && !!preview.routine?.runId && preview.routine.runId === thread.latestRunId;
 }
 

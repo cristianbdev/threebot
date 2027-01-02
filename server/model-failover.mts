@@ -31,6 +31,7 @@ import {
   chooseFailover, classifyRunFailure, exhaustedInstances, GLOBAL_BACKUP_HOPS, MAX_FAILOVER_HOPS, modelKey, readFailoverModel, runHadSideEffects,
   type FailoverEvent, type FailoverModel, type FailoverReason, type RunFailure,
 } from "../shared/model-failover.mts";
+import { isIdleCompaction } from "../shared/idle-compaction.mts";
 import { parseProviderUsageLimits } from "../shared/usage.mts";
 import { isTimeoutError } from "../shared/t3-features.mts";
 import type { RoutineModelRef } from "../shared/routine-advanced.mts";
@@ -316,6 +317,8 @@ export function createModelFailover({
     const reason = classifyRunFailure(failureOf(projection, run, thread));
     // Not capacity: a user's stop, a refused permission, a bad request. Leave it exactly as T3 reported it.
     if (!reason) return;
+    // Compacting an idle conversation is no reason to move the Bot to another model.
+    if (isIdleCompaction((projection.messages ?? []).find((entry) => entry?.id === run.userMessageId))) return;
     if (projection.thread?.archivedAt || thread.archivedAt) return;
 
     // The first run of this turn: a continuation points back to the run it resumed, and a message this

@@ -83,6 +83,14 @@ test('the payload carries the turn, and recognizable secrets and control charact
   assert.match(payload.text, /^User: .+\n\nAssistant: /u);
 });
 
+test('compacting an idle conversation is not a turn to remember', () => {
+  const turns = collectRetainedTurns({
+    projection: { ...projection(), turnItems: [{ type: 'user_message', runId: 'run-1', text: '/compact', creationSource: 'server' }] } as RetainProjection,
+    bot: { slug: 'alpha', name: 'Alpha' }, config: externalMemoryBotConfig(undefined), threadId: 'thread-alpha', now: () => '2026-12-12T10:00:00.000Z',
+  });
+  assert.deepEqual(turns, []);
+});
+
 test('a turn longer than the budget keeps its newest messages and stays bounded', () => {
   const messages = Array.from({ length: 60 }, (_, index) => ({ role: 'user' as const, text: `${index}: ${'x'.repeat(2_000)}` }));
   const payload = buildRetainPayload({ bot: { slug: 'a', name: 'A' }, namespace: 'bot:a', threadId: 'thread-a', runId: 'run', occurredAt: '2026-12-12T10:00:00Z', messages });

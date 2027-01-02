@@ -213,6 +213,17 @@ test("a Bot turn that hits its usage limit continues on the backup model, once",
   } finally { await h.cleanup(); }
 });
 
+test("compacting an idle conversation never moves the Bot to another model", async () => {
+  const h = await harness();
+  try {
+    const failed = (creationSource: string): Projection => ({ thread: { modelSelection: CODEX, archivedAt: null }, runs: [failedRun(creationSource, 1, "m1")], turnItems: [errorItem(creationSource, { class: "usage_limit", message: "limit" })], messages: [{ id: "m1", text: "/compact", creationSource }], runtimeRequests: [] });
+    await h.fail("main", failed("server"));
+    assert.deepEqual([h.t3.dispatched.length, h.events.length], [0, 0]);
+    await h.fail("main", failed("web"));
+    assert.equal(h.t3.dispatched.length, 1, "one a person asked for still continues");
+  } finally { await h.cleanup(); }
+});
+
 test("a retry that completes is recorded as succeeded", async () => {
   const h = await harness();
   try {

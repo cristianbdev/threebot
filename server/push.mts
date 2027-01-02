@@ -742,6 +742,7 @@ type ShellThread = {
   archivedAt?: string | null;
   snoozedUntil?: string | null;
   lineage?: { rootThreadId?: string | null; parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean; workflowStep?: boolean } | null;
+  latestRunId?: string | null;
   latestRunStartedAt?: string | null;
   latestRunRequestedAt?: string | null;
   latestUserMessageAt?: string | null;
@@ -749,7 +750,7 @@ type ShellThread = {
 };
 
 /** The newest visible item of a thread, as the app's own preview reports it. */
-export type PushPreview = { role: string; text: string; at: string | null; routine?: { taskId: string; runId: string }; pass?: true; pendingCard?: { id: string; type: string }; pendingRequestIds?: string[] };
+export type PushPreview = { role: string; text: string; at: string | null; routine?: { taskId: string; runId: string }; pass?: true; compactedRunId?: string; pendingCard?: { id: string; type: string }; pendingRequestIds?: string[] };
 
 /** What became of a draft that no longer waits, in the words its card uses; null while it still does. */
 function draftOutcome({ state, content }: ReviewedAction) {
@@ -1120,6 +1121,8 @@ export function createPushNotifier({
     const value = preview && (kind === "waiting" ? await needsWaitingEvidence(thread) : await finishedPreviewWanted(thread, owner))
       ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null)
       : null;
+    // An idle conversation was compacted: nobody asked for it, and it says nothing new.
+    if (kind === "finished" && value?.compactedRunId && value.compactedRunId === thread.latestRunId) return;
     const routine = await routineFor(thread, value?.routine ?? null);
     // A run that ended on a T3 move or feedback card waits on the user, though T3's shell doesn't say so.
     const card = kind === "finished" ? value?.pendingCard ?? null : null;
@@ -1281,6 +1284,8 @@ export function createPushNotifier({
     }
     if (!wanted) return;
     const value = preview ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null) : null;
+    // Compacting an idle conversation failed, not the routine that ran before it.
+    if (value?.compactedRunId && value.compactedRunId === thread.latestRunId) return;
     const routine = await routineFor(thread, value?.routine ?? null);
     if (!routine || !routine.alerts.failed) return;
     await sendRoutine(routine, thread, "failed", value);

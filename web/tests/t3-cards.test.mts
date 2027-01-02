@@ -115,6 +115,7 @@ test("the transcript turns every T3 card and timeline item into an entry, and ke
     item("checkpoint", { id: "checkpoint", ordinal: 9, status: "completed", checkpointId: "c", scopeId: "s", files: [] }),
     item("reasoning", { id: "thinking", ordinal: 10, status: "completed", text: "hmm", streaming: false }),
     item("user_message", { id: "idle-compact", ordinal: 11, status: "completed", messageId: "m2", text: "/compact", attachments: [], createdBy: "server", idleCompaction: "beforeCacheExpires" }),
+    item("user_message", { id: "gateway-compact", ordinal: 11, status: "completed", messageId: "m4", text: "/compact", attachments: [], createdBy: "user", creationSource: "server" }),
     link({ ordinal: 12 }),
     handoff({ ordinal: 13 }),
     feedback({ ordinal: 14 }),

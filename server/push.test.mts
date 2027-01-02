@@ -708,6 +708,19 @@ test("an opted-in own-thread routine notifies finished, failed and waiting with 
   notifier.stop();
 });
 
+test("compacting an idle conversation sends no notice, and the next reply does", async () => {
+  const { notifier, finish } = await routineNotifier({
+    tasks: routineTasks,
+    records: { "task-chat": { alerts: { finished: true, failed: true } } },
+    preview: async () => ({ role: "assistant", text: "Booked for 8.", at: "2026-11-10T09:59:30.000Z", routine: { taskId: "task-chat", runId: "run-chat" }, compactedRunId: "run-compact" }),
+  });
+  assert.equal(await finish("main", "completed", { latestRunId: "run-compact" }), undefined);
+  assert.equal(await finish("main", "failed", { latestRunId: "run-compact" }), undefined, "nor does a compaction that failed");
+  assert.equal((await finish("main", "failed", { latestRunId: "run-next" })).kind, "failed");
+  assert.equal((await finish("main", "completed", { latestRunId: "run-next" })).body, "Booked for 8.");
+  notifier.stop();
+});
+
 test("a routine that ends in (pass) sends no notice, while a status line still reports", async () => {
   let replies: Record<string, string> = { main: "Nothing new in the inbox. (pass)", own: "(PASS)" };
   const { notifier, finish, wait } = await routineNotifier({

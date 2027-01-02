@@ -53,6 +53,15 @@ Within one run, each tool step repeats everything before it, so most of a long r
 - **Run routines in their own conversation.** With `freshSession`, each run starts from the instructions and a short progress note (`routine_progress_read`, 8 KB at most) instead of weeks of chat. Every run then sends little, and repeats the same few kilobytes.
 - **Skip the runs that would find nothing.** A **Zero-Token Gate Script** runs before each timed run and skips it without starting a model when nothing changed. A quiet run that does start can end with `(pass)` so it never notifies you ([Routines](routines.md#zero-token-gate-scripts)).
 
+### Long chats are summed up while you're away
+
+A Bot's chat never ends, so what it re-sends keeps growing. Once a Bot's main chat holds more than 200,000 tokens and has been quiet for a while, Threebot has T3 Code compact it: the Bot's own model writes a summary of the conversation, and your next message continues from that summary instead of the whole history. On Claude this happens a few minutes before the prompt cache ends, usually about an hour after the last reply. On Codex and Gemini it happens after 25 minutes.
+
+- **What you notice:** a **Context compacted** line in the chat, and the Bot showing as working for a minute or two. There is no notification, and a reply you haven't read stays unread.
+- **What you can lose:** a detail the summary leaves out. The Bot may ask you again about something from earlier, or need to look it up. Its memory, its files and every message you can scroll back to stay as they are.
+- **When it never happens:** while the Bot is working, waiting for your answer or has background work running, and in topics, side chats, rooms and routines with a conversation of their own. Bots on a paired machine are left alone too.
+- **Turning it off:** in T3 Code, set **Settings → Compact idle threads** to **Never**. That also stops T3 Code's own compaction of idle Claude threads. T3 Code versions without that setting never get a compaction from Threebot.
+
 The [public stats](https://threebot.dev/stats/) show daily tokens per AI lab across opted-in installs. Those totals count cached input as well, which is why they run far above output.
 
 ## FAQ

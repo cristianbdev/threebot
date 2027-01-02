@@ -89,6 +89,8 @@ export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMach
 
 /** The roster line for a conversation, which T3's shell stream leaves empty. */
 export type ThreadPreview = { kind: "text" | "attachment" | "question" | "sent"; role: "user" | "assistant"; text: string; at: string | null; routine?: { taskId: string; runId: string }; routineOrigin?: { taskId: string; runId: string }; remoteWork?: { kind: "active" } | { kind: "done"; at: string }; pass?: true;
+  /** The newest run, when it only compacted the idle conversation. */
+  compactedRunId?: string;
   /** A T3 move or feedback card (or a newer request) still waiting on the user in this thread. */
   pendingCard?: { id: string; type: string } };
 

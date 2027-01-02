@@ -13,6 +13,7 @@ import { canonicalHostPath, hostPathKey } from "./workspaceLinks";
 import { readImage, readImageStrips, type ReadImage } from "./readImages";
 import type { WorkflowView } from "./t3Extensions";
 import type { MessageKey } from "../../../shared/i18n/types.mts";
+import { isIdleCompaction } from "../../../shared/idle-compaction.mts";
 
 export { stableEntries };
 export type { ToolCallSummary };
@@ -271,8 +272,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "user_message": {
         turnPages.clear();
         if (answeredMessages.has(i.messageId)) break;
-        // T3 Code's own `/compact` before the prompt cache expires: its compaction item marks it.
-        if (typeof i.idleCompaction === "string") break;
+        // A `/compact` sent to an idle conversation: its compaction item marks it.
+        if (isIdleCompaction(i)) break;
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
         const switched = ctx.modelSwitches?.get(i.messageId);

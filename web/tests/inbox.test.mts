@@ -319,6 +319,24 @@ test('a routine ending in (pass) raises no in-app notification',async()=>{
  }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;}
 });
 
+test('compacting an idle conversation raises no notice and leaves a reply before it unread',async()=>{
+ const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
+ globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;
+ const compacted=(lastVisitedAt)=>({...thread,status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunId:'run-compact',latestRunStartedAt:'2026-01-02T00:30:00Z',latestRunCompletedAt:'2026-01-02T00:30:40.000Z',updatedAt:'2026-01-02T00:30:40Z',lastVisitedAt});
+ const preview={role:'assistant',kind:'text',text:'Booked for 8.',at:'2026-01-02T00:00:30Z',compactedRunId:'run-compact'};
+ useApp.setState({tasks:[],threads:{main:compacted(null)},selected:null,previews:{},quietRuns:{}});
+ api.threadPreviews=async()=>({main:preview});
+ try{
+  await completionNotification(compacted(null));
+  assert.deepEqual(notifications,[]);
+  const status=(lastVisitedAt)=>{useApp.setState({threads:{main:compacted(lastVisitedAt)},previews:{main:preview}});return botStatus(bot);};
+  assert.equal(status(null),'unread','the reply nobody has read yet');
+  assert.equal(status('2026-01-02T00:00:20Z'),'unread');
+  assert.equal(status('2026-01-02T00:05:00Z'),'idle','read before it was compacted');
+  assert.equal(status('2026-01-02T00:30:39.999Z'),'unread','marked as unread afterwards');
+ }finally{globalThis.Notification=previousNotification;api.threadPreviews=previousPreviews;useApp.setState({previews:{}});}
+});
+
 test('a routine status line ending in the word still raises a notice',async()=>{
  const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
  globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;

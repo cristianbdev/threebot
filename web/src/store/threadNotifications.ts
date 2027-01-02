@@ -421,6 +421,8 @@ export async function completionNotification(completed: ThreadShell) {
     cardWaits.set(completed.id, completed.latestRunId ?? null);
     return waitingNotification(withPendingCard(completed, card));
   }
+  // Only an idle conversation was compacted: nothing to announce.
+  if (preview?.compactedRunId && preview.compactedRunId === completed.latestRunId) return;
   if (routine) {
     // Record the quiet run before any alert switch: a muted routine still must not mark the Bot unread.
     const quiet = !failed && fresh && preview?.pass === true;
