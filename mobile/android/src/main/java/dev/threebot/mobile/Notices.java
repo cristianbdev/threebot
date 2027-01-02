@@ -100,7 +100,8 @@ final class Notices {
         if (Build.VERSION.SDK_INT < 30) return false;
         String key = notice.conversation(), name = notice.conversationName();
         boolean room = notice.room != null;
-        Icon face = picture == null ? null : Icon.createWithAdaptiveBitmap(adaptive(picture, Ui.color(context, R.color.surface)));
+        // Without a picture (an older gateway's push, offline) Android would leave the circle empty: the app's icon then.
+        Icon face = picture == null ? Icon.createWithResource(context, context.getApplicationInfo().icon) : Icon.createWithAdaptiveBitmap(adaptive(picture, Ui.color(context, R.color.surface)));
         // Not marked as a bot: Android doesn't treat a chat with only bots as a conversation, and hides its face.
         Person speaker = new Person.Builder()
             .setName(room && notice.speakerName != null ? notice.speakerName : name)
@@ -108,9 +109,8 @@ final class Notices {
         try {
             ShortcutInfo.Builder shortcut = new ShortcutInfo.Builder(context, key)
                 .setShortLabel(name).setLongLived(true).setLocusId(new LocusId(key)).setPerson(speaker)
-                .setIntent(new Intent(open).setData(Uri.fromParts("threebot-notice", key, null))
+                .setIcon(face).setIntent(new Intent(open).setData(Uri.fromParts("threebot-notice", key, null))
                     .putExtra(EXTRA_PATH, Notice.route(null, notice.room, notice.bot)));
-            if (face != null) shortcut.setIcon(face);
             context.getSystemService(ShortcutManager.class).pushDynamicShortcut(shortcut.build());
         } catch (RuntimeException refused) { return false; /* too many or too often: an ordinary notice then */ }
         Notification.MessagingStyle style = new Notification.MessagingStyle(new Person.Builder().setName(context.getString(R.string.notice_you)).build())
