@@ -47,16 +47,13 @@ function Option({ title, badge, text, items, topic }: { title: string; badge?: s
   </div>;
 }
 
-/** Every stable release carries the signed Android app under this name, so the link never changes. */
-const ANDROID_APK = "https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk";
-
 /** The Android app as another way in, with what it can't do yet. Left out inside that app. */
 function AndroidApp() {
   const t = useT();
   if (isAndroidWebView(navigator.userAgent)) return null;
   return <p className="mt-4 text-[12.5px] leading-5 text-muted">
     <span className="font-medium text-fg">{t("settings.mobile.androidApp")}</span> {t("settings.mobile.androidAppDesc")}{" "}
-    <GuideLink href={ANDROID_APK}>{t("settings.mobile.androidAppDownload")}</GuideLink> · <GuideLink href={OTHER_DOCS.androidApp}>{t("settings.mobile.androidAppGuide")}</GuideLink>
+    <GuideLink href={OTHER_DOCS.androidApp}>{t("settings.mobile.androidAppDownload")}</GuideLink>
   </p>;
 }
 

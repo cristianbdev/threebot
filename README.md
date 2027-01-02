@@ -77,7 +77,7 @@ Every Bot is a real T3 Code thread you can open and take over in T3 Code anytime
 
 ## Phone access
 
-Install Threebot as a web app on iPhone or Android for push alerts, approvals, and live browser control while your computer runs the agents. Enable Tailscale or a password-protected Cloudflare link in **Settings → Remote access**, or use your own domain with [Cloudflare Access](https://threebot.dev/docs/cloudflare-access/). A native Android app is in beta: [download Threebot.apk](https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk) on your phone. It has no push alerts, Google sign-in or sharing files from other apps yet ([guide](docs/mobile-android.md#6-native-android-app-beta)). A native [iPhone](docs/mobile-ios.md) app is in beta too.
+Install Threebot as a web app on iPhone or Android for push alerts, approvals, and live browser control while your computer runs the agents. Enable Tailscale or a password-protected Cloudflare link in **Settings → Remote access**, or use your own domain with [Cloudflare Access](https://threebot.dev/docs/cloudflare-access/). A native Android app is in beta: [download and install it](https://threebot.dev/docs/mobile-android/#download-and-install) on your phone. It has no push alerts, Google sign-in or sharing files from other apps yet. A native [iPhone](docs/mobile-ios.md) app is in beta too.
 
 ## Data and privacy
 

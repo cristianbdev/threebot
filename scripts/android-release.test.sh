@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the release's signing commands on a real unsigned APK with a throwaway key, then every way they must refuse.
 # Needs Java (keytool) and the network for the pinned build-tools. mobile.yml runs it after the APK build.
-#   scripts/android-release.test.sh <unsigned.apk> <version>
+#   scripts/android-release.test.sh <unsigned.apk> <version> [debug.apk]
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 unsigned="$1" version="$2"
@@ -55,7 +55,13 @@ refuses "not a readable APK" release check "$tools" "$work/cert" "$version"
 refuses "must be set" env -u ANDROID_KEYSTORE_BASE64 -u ANDROID_KEYSTORE_PASSWORD "$here/android-release.sh" sign "$tools" "$unsigned" "$work/none.apk"
 refuses "could not sign" signed_with "$work/alias.p12" "$password" "$work/none.apk"
 refuses "could not sign" env ANDROID_KEYSTORE_BASE64="$(base64 <"$work/ours.p12" | tr -d '\n')" ANDROID_KEYSTORE_PASSWORD=wrong RUNNER_TEMP="$work/tmp" "$here/android-release.sh" sign "$tools" "$unsigned" "$work/none.apk"
-if [ -n "${3:-}" ]; then refuses "expected dev.threebot.mobile $version" release check "$tools" "$3" "$version"; fi # the debug APK
+if [ -n "${3:-}" ]; then # the debug APK, by its own package name and then as if it had the release's
+  refuses "expected dev.threebot.mobile $version" release check "$tools" "$3" "$version"
+  mkdir -p "$work/renamed/android-16"
+  printf '#!/bin/sh\n"%s" "$@" | sed "1s/name=.dev.threebot.mobile[^ ]*/name='"'dev.threebot.mobile'"'/; 1s/versionName=[^ ]*/versionName='"'%s'"'/"\n' "$tools/android-16/aapt2" "$version" >"$work/renamed/android-16/aapt2"
+  chmod +x "$work/renamed/android-16/aapt2"
+  refuses "the APK is debuggable" release check "$work/renamed" "$3" "$version"
+fi
 [ ! -e "$work/none.apk" ] || { echo "FAIL: a refused run left an APK" >&2; exit 1; }
 [ -z "$(ls -A "$work/tmp")" ] || { echo "FAIL: key files were left behind: $(ls "$work/tmp")" >&2; exit 1; }
 echo "All Android release checks passed."

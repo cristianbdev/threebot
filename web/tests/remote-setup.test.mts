@@ -1042,10 +1042,9 @@ test("Get Threebot for mobile says what it needs, where to find it, what happens
   assert.equal(byText("a", "step-by-step guide")!.getAttribute("href"), REMOTE_DOCS.phone);
   assert.ok(document.querySelector('[data-help-topic="tailscale"]'));
   assert.ok(document.querySelector('[data-help-topic="cloudflareLink"]'));
-  // The Android app is offered with its permanent link, its guide and what it can't do yet.
+  // The Android app is offered with its install steps and what it can't do yet.
   assert.match(text, /Android app \(beta\):.*can't get push alerts, sign in with Google or take files shared from other apps yet/);
-  assert.equal(byText("a", "Download the APK")!.getAttribute("href"), "https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk");
-  assert.equal(byText("a", "Android guide")!.getAttribute("href"), OTHER_DOCS.androidApp);
+  assert.equal(byText("a", "Download and install")!.getAttribute("href"), OTHER_DOCS.androidApp);
 });
 
 test("MachinesPane and PairControl render structured peer diagnostics inline without raw private IPs", async () => {

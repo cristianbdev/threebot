@@ -120,13 +120,14 @@ test('the values the deploy writes into the English page reach every language', 
     [/https:\/\/nist\.al\/films\/media\/threebot-at-home\.mp4/g, '/welcome/img/film.mp4?v=5'],
     [/<b data-release-name>Threebot [^<]*<\/b>/, '<b data-release-name>Threebot 9.8.7</b>'],
     [/releases\/download\/v[0-9.]*\/Threebot-Setup-[0-9.]*\.exe/g, 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe'],
+    [/releases\/(latest\/download|download\/(android-)?v[0-9.]+)\/(Threebot\.apk|SHA256SUMS-android)/g, 'releases/latest/download/$3'],
     [/"softwareVersion": "[^"]*"/g, '"softwareVersion": "9.8.7"'],
     [/<small class="ver">v[0-9.]*<\/small>/g, '<small class="ver">v9.8.7</small>'],
     [/<span data-star-count>[^<]*<\/span>/g, '<span data-star-count>9.9K</span>'],
   ].reduce((html, [from, to]) => swap(html, from as RegExp, to as string), english);
   for (const { code } of LANDING_LOCALES) {
     const html = renderLandingPage(deployed, code);
-    for (const value of ['/welcome/img/film.mp4?v=5', '<b data-release-name>Threebot 9.8.7</b>', 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe', '"softwareVersion": "9.8.7"', '<small class="ver">v9.8.7</small>', '<span data-star-count>9.9K</span>']) {
+    for (const value of ['/welcome/img/film.mp4?v=5', '<b data-release-name>Threebot 9.8.7</b>', 'releases/download/v9.8.7/Threebot-Setup-9.8.7.exe', 'releases/latest/download/Threebot.apk', '"softwareVersion": "9.8.7"', '<small class="ver">v9.8.7</small>', '<span data-star-count>9.9K</span>']) {
       assert.equal(html.split(value).length, deployed.split(value).length, `${code} carries ${value}`);
     }
     assert.ok(!html.includes('threebot-at-home.mp4'), `${code}: the original film URL is gone`);

@@ -161,6 +161,8 @@ jobs:
       contents: read
     outputs:
       sha256: ${{ steps.build.outputs.sha256 }}
+      # Names this attempt's artifact, so signing never picks up one from an earlier attempt.
+      artifact: android-release-unsigned-apk-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -190,14 +192,15 @@ jobs:
           echo "sha256=$(sha256sum build/outputs/apk/release/Threebot-release-unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: android-release-unsigned-apk
+          name: android-release-unsigned-apk-${{ github.run_attempt }}
           path: mobile/android/build/outputs/apk/release/Threebot-release-unsigned.apk
           if-no-files-found: error
           retention-days: 7
 
   # Signs that APK and attaches it to the draft. Only scripts/android-release.sh, zipalign and apksigner from a
   # pinned download run here, and only the "Sign" step gets the key. The android-signing environment accepts
-  # stable vX.Y.Z tags only, so nightlies and branches can't reach it: keep it that way.
+  # stable vX.Y.Z tags only, so nightlies and branches can't reach it: keep it that way. Its tag patterns stop at
+  # 9.99.999, so the owner has to add one before a version goes past that.
   android-sign:
     needs: [release, android-build]
     runs-on: ubuntu-latest
@@ -216,9 +219,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA256: ${{ needs.android-build.outputs.sha256 }}
+          ARTIFACT: ${{ needs.android-build.outputs.artifact }}
         run: |
           mkdir "$RUNNER_TEMP/apk"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name android-release-unsigned-apk --dir "$RUNNER_TEMP/apk"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/apk"
           echo "$SHA256  $RUNNER_TEMP/apk/Threebot-release-unsigned.apk" | sha256sum --check --strict
           scripts/android-release.sh check "$RUNNER_TEMP/build-tools" "$RUNNER_TEMP/apk/Threebot-release-unsigned.apk" "${GITHUB_REF_NAME#v}"
       - name: Sign

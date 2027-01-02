@@ -70,9 +70,11 @@ jobs:
           sha256sum build/outputs/apk/debug/Threebot-debug.apk build/outputs/apk/release/Threebot-release-unsigned.apk
 
       # The release's signing commands with a throwaway key, and every case they must refuse.
+      # Only stable versions are signed, so there is nothing to test on a prerelease version.
       - name: Test release signing
         run: |
           VERSION="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          case "$VERSION" in *-*) echo "$VERSION is a prerelease: not signed."; exit 0 ;; esac
           scripts/android-release.test.sh mobile/android/build/outputs/apk/release/Threebot-release-unsigned.apk "$VERSION" mobile/android/build/outputs/apk/debug/Threebot-debug.apk
 
       - name: Upload Android Lint report on failure
