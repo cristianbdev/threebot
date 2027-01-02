@@ -110,7 +110,7 @@ export interface TailscalePeer {
 export interface TailscaleStatusJson {
   BackendState?: string;
   AuthURL?: string;
-  Self?: { DNSName?: string; UserID?: number; CapMap?: Record<string, unknown>; Tags?: string[] | null };
+  Self?: { DNSName?: string; UserID?: number | string; CapMap?: Record<string, unknown>; Tags?: string[] | null };
   User?: Record<string, { LoginName?: string }>;
   CertDomains?: string[];
   Peer?: Record<string, {
@@ -144,9 +144,11 @@ export function parseTailscalePeers(json: string | TailscaleStatusJson): Tailsca
   }
   return out;
 }
+/** Tailscale's user IDs are 64-bit, more than a JS number holds, and `User` is keyed by the exact digits. So keep those. */
+const exactUserId = (key: string, value: unknown, context?: { source?: string }) => key === "UserID" && typeof value === "number" ? context?.source ?? value : value;
 /** What `tailscale status --json` says, reduced to what the setup needs. */
 export function parseTailscaleStatus(json: string | TailscaleStatusJson) {
-  const s: TailscaleStatusJson = typeof json === "string" ? JSON.parse(json) : json;
+  const s: TailscaleStatusJson = typeof json === "string" ? JSON.parse(json, exactUserId) : json;
   const self: NonNullable<TailscaleStatusJson["Self"]> = s.Self ?? {};
   const state = s.BackendState ?? "Unknown";
   const caps = Object.keys(self.CapMap ?? {});

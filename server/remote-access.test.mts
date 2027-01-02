@@ -20,6 +20,10 @@ test("Tailscale's status becomes the few facts the setup needs", () => {
   assert.equal(out.needsLogin, true);
   assert.equal(out.authUrl, "https://login.tailscale.com/a/x");
   assert.equal(parseTailscaleStatus({ BackendState: "Running", Self: { CapMap: {} }, CertDomains: [] }).https, false);
+  // IDs past 2^53, where a JS number would name another user or none.
+  for (const id of ["12345678901234567", "72057594037927952"]) {
+    assert.equal(parseTailscaleStatus(`{"Self":{"UserID":${id}},"User":{"${id}":{"LoginName":"me@example.com"}}}`).login, "me@example.com");
+  }
 });
 
 test("TAILSCALE_SOCKET prepends --socket=<path> on every tailscale command when non-empty", async () => {

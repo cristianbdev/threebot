@@ -581,13 +581,15 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
   if (!state.installed) fail("Install Tailscale first: https://tailscale.com/download");
   if (!state.running) fail(state.authUrl ? `Sign in to Tailscale: ${state.authUrl}` : "Start Tailscale and sign in (`tailscale up`), then try again.");
   if (!state.https) fail("Turn on HTTPS certificates for your tailnet at https://login.tailscale.com/admin/dns, then try again.");
+  // Before anything is served: a failure past this point leaves a route that nothing answers.
+  if (!state.login || !state.dnsName) fail("Couldn't tell this machine's Tailscale user or address. Check `tailscale status`, then try again.");
   const port = saved?.port || portOf() + 1;
   const localUrl = `http://127.0.0.1:${port}`;
   const pick = pickServePort(await ts.serveConfig(), localUrl);
   if (!pick) fail("Every HTTPS port Threebot tries is already used by Tailscale Serve.");
   if (!pick.ours) await ts.serve(pick.port, localUrl);
-  await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users: [state.login!.toLowerCase()] } });
-  say(`Threebot on your tailnet: ${tailnetUrl(state.dnsName!, pick.port)} (only ${state.login})`);
+  await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users: [state.login.toLowerCase()] } });
+  say(`Threebot on your tailnet: ${tailnetUrl(state.dnsName, pick.port)} (only ${state.login})`);
   if (restart) await restartIfManaged();
 }
 
