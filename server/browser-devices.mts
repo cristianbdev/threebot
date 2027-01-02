@@ -13,7 +13,8 @@ import { safeEqual } from "./safe-equal.mts";
 export const DEVICE_HEADER = "x-threebot-device";
 export const DEVICE_TICKET_PARAM = "panel-ticket";
 const SOCKET_TICKET_MS = 30_000;
-const MAX_SOCKET_TICKETS = 256;
+/** Per browser: one asking for many can't use up another's. */
+const MAX_SOCKET_TICKETS = 64;
 export const DEVICE_ERROR_LOG_INTERVAL_MS = 60_000;
 export const MAX_BROWSER_DEVICES = 32;
 
@@ -58,7 +59,7 @@ export function publicDevice(record: BrowserDeviceRecord): PublicBrowserDevice {
   };
 }
 
-/** What a paired browser may read, besides the chat data matched below. The gateway's tests ask for each of these. */
+/** What a paired browser may read, besides the paths matched below. The gateway's tests ask for each of these. */
 export const DEVICE_READS: ReadonlySet<string> = new Set([
   "/api/events",
   "/api/browser-devices/self",
@@ -69,7 +70,24 @@ export const DEVICE_READS: ReadonlySet<string> = new Set([
   "/api/mcp",
   "/api/browser-bridge",
   "/api/t3/features",
+  "/api/bots",
+  "/api/rooms",
+  "/api/thread-meta",
+  "/api/catalog",
+  "/api/skills/shared",
+  "/api/usage/bots",
+  "/api/usage/dashboard",
+  "/api/voice/cloud",
 ]);
+
+/** One route each, never a whole folder: what is added under it later stays closed until someone lists it here. */
+const DEVICE_READ_PATTERNS = [
+  // A Bot, its pictures, its open tasks and which skills it has. Not its download, its memory or its routines' notes.
+  /^\/api\/bots\/[^/]+(\/(avatar\.png|avatar\/[^/]+|badge\.png|open-tasks|skills))?$/,
+  /^\/api\/rooms\/[^/]+$/,
+  // Which tool servers a Bot has, by name. Their addresses and keys are never in it.
+  /^\/api\/mcp\/projects\/[^/]+\/effective$/,
+];
 
 /**
  * Fail-closed path allowlist for requests authenticated ONLY via `X-Threebot-Device`.
@@ -82,16 +100,7 @@ export function isDeviceAllowedPath(method: string, pathname: string): boolean {
   if (pathname.startsWith("/t3/")) {
     try { return isDeviceT3Path(m, environmentPath(pathname).path); } catch { return false; }
   }
-  if (m === "GET" || m === "HEAD") {
-    if (DEVICE_READS.has(pathname)) return true;
-    // Which tool servers a Bot has, by name. Their addresses and keys are never in it.
-    if (/^\/api\/mcp\/projects\/[^/]+\/effective$/.test(pathname)) return true;
-    // Bots, rooms, themes, the catalog, docs, reactions, usage, shared skills and voice: what the chat shows.
-    if (/^\/api\/(bots|rooms|themes|catalog|docs|thread-meta|usage|skills|voice|read-aloud)(\/|$)/.test(pathname)) {
-      return true;
-    }
-    return false;
-  }
+  if (m === "GET" || m === "HEAD") return DEVICE_READS.has(pathname) || DEVICE_READ_PATTERNS.some((route) => route.test(pathname));
   // Unpairing in the extension ends the browser's own key.
   if (m === "DELETE") return pathname === "/api/browser-devices/self";
   // Interactive chat-only mutations allowed from inside the embedded Side Panel.
@@ -168,7 +177,12 @@ export function createBrowserDevices({
   /** For one WebSocket of a browser that has just shown its key. */
   function socketTicket(deviceId: string): string {
     const now = Date.now();
-    for (const [ticket, { until }] of tickets) if (until <= now || tickets.size >= MAX_SOCKET_TICKETS) tickets.delete(ticket);
+    const own: string[] = [];
+    for (const [ticket, saved] of tickets) {
+      if (saved.until <= now) tickets.delete(ticket);
+      else if (saved.deviceId === deviceId) own.push(ticket);
+    }
+    if (own.length >= MAX_SOCKET_TICKETS) tickets.delete(own[0]!);
     const ticket = randomBytes(24).toString("base64url");
     tickets.set(ticket, { deviceId, until: now + SOCKET_TICKET_MS });
     return ticket;

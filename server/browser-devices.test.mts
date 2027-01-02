@@ -180,6 +180,9 @@ describe("browser-devices store (Phase 2a)", () => {
     assert.equal(isDeviceAllowedPath("GET", "/api/browser-devices/self"), true);
     assert.equal(isDeviceAllowedPath("GET", "/api/settings"), true);
     assert.equal(isDeviceAllowedPath("GET", "/api/bots"), true);
+    for (const p of ["/api/bots/scout", "/api/bots/scout/avatar.png", `/api/bots/scout/avatar/${"a".repeat(64)}.webp`, "/api/bots/scout/badge.png", "/api/bots/scout/open-tasks", "/api/bots/scout/skills", "/api/rooms/r1"]) {
+      assert.equal(isDeviceAllowedPath("GET", p), true, p);
+    }
     assert.equal(isDeviceAllowedPath("GET", "/t3/api/orchestration/threads/t1/history"), true);
     assert.equal(isDeviceAllowedPath("GET", "/t3/environments/env-1/api/orchestration/threads/t1/history"), true);
     assert.equal(isDeviceAllowedPath("GET", "/t3/api/assets/signed/picture.png"), true);
@@ -229,6 +232,19 @@ describe("browser-devices store (Phase 2a)", () => {
       ["GET", "/api/t3/providers/auth/123/events"],
       ["POST", "/api/t3/guest-shares"],
       ["GET", "/api/access"],
+      // A Bot's files, and whatever is added under a path that is open.
+      ["GET", "/api/bots/scout/export"],
+      ["HEAD", "/api/bots/scout/export"],
+      ["GET", "/api/bots/scout/export/"],
+      ["GET", "/api/bots/scout/memory/notes"],
+      ["GET", "/api/bots/scout/memory/notes/plans.md"],
+      ["GET", "/api/bots/scout/routines/r1/progress"],
+      ["GET", "/api/bots/scout/anything-new"],
+      ["GET", "/api/rooms/r1/anything-new"],
+      ["GET", "/api/usage/accounts"],
+      ["GET", "/api/themes/openvsx/search"],
+      ["GET", "/t3/api/orchestration/snapshot"],
+      ["GET", "/t3/environments/env-1/api/orchestration/threads/t1"],
       // T3 Code's own sign-in and everything else its token opens.
       ["POST", "/t3/api/auth/pairing-token"],
       ["POST", "/t3/environments/env-1/api/auth/pairing-token"],
@@ -319,8 +335,13 @@ describe("paired browsers stay cut off", () => {
     assert.equal(store.redeemSocketTicket(late), null);
     // However many are asked for, only the newest are kept.
     const first = store.socketTicket(device.id);
-    for (let i = 0; i < 300; i++) store.socketTicket(device.id);
+    const { device: other } = await store.issue({ label: "B", extensionOrigin: EXT_B });
+    const theirs = store.socketTicket(other.id);
+    let newest = "";
+    for (let i = 0; i < 300; i++) newest = store.socketTicket(device.id);
     assert.equal(store.redeemSocketTicket(first), null);
+    assert.equal(store.redeemSocketTicket(newest), device.id);
+    assert.equal(store.redeemSocketTicket(theirs), other.id, "another browser's ticket still works");
     assert.equal(store.verifyId(device.id).status, "valid");
     await store.revoke(device.id);
     assert.equal(store.verifyId(device.id).status, "invalid");
@@ -365,6 +386,7 @@ describe("what a paired browser may ask T3 Code for", () => {
     assert.equal(isDeviceCall("projects.mutate", model), true, "the model picker in the chat");
     assert.equal(isDeviceCall("projects.mutate", { ...model, workspaceRoot: "/" }), false);
     assert.equal(isDeviceCall("projects.mutate", { type: "project.delete", commandId: "c", projectId: "p" }), false);
+    assert.equal(isDeviceCall("server.setHtmlPreviewTheme", { theme: {} }), false, "T3 Code's settings");
   });
 
   it("ends the connection on anything that isn't T3's protocol, and never passes on the original text", () => {

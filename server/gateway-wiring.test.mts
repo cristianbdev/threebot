@@ -1606,7 +1606,7 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
       const enableRes = await fetch(`${gw.url}/api/settings`, {
         method: "PUT",
         headers: { cookie, origin: gw.url, "content-type": "application/json" },
-        body: JSON.stringify({ beta: { myBrowser: true } }),
+        body: JSON.stringify({ beta: { myBrowser: true }, userName: "Sam", desktop: { url: "https://desk.example.com/?password=hidden-1", howTo: "" }, savedByHand: "hidden-2" }),
       });
       assert.equal(enableRes.status, 200);
 
@@ -1626,7 +1626,22 @@ describe("My Browser bridge on the real gateway (Labs)", () => {
 
       // Device credential works on /api/browser-devices/self & /api/settings GET, blocked on Vault & PUT /api/settings.
       assert.equal((await fetch(`${gw.url}/api/browser-devices/self`, { headers: devHeaders })).status, 200);
-      assert.equal((await fetch(`${gw.url}/api/settings`, { headers: devHeaders })).status, 200);
+      const settingsSeen = async (headers: Record<string, string>, line?: string) => {
+        const answer = await fetch(`${gw.url}/api/settings${line ? "/always-ask" : ""}`, line
+          ? { method: "POST", headers: { ...headers, origin: gw.url, "content-type": "application/json" }, body: JSON.stringify({ line }) } : { headers });
+        assert.equal(answer.status, 200);
+        return await answer.text();
+      };
+      assert.match(await settingsSeen({ cookie }), /hidden-1.*hidden-2/);
+      for (const seen of [await settingsSeen(devHeaders), await settingsSeen(devHeaders, "Before sending money")]) {
+        assert.equal(JSON.parse(seen).userName, "Sam");
+        assert.doesNotMatch(seen, /hidden|externalMemory/, "the panel gets the settings its chats use, not addresses with keys in them");
+      }
+      // The Bot isn't there, so the owner gets 404. A paired browser doesn't get that far.
+      for (const path of ["/api/bots/scout/export", "/api/bots/scout/memory/notes"]) {
+        assert.equal((await fetch(gw.url + path, { headers: { cookie } })).status, 404, path);
+        assert.equal((await fetch(gw.url + path, { headers: devHeaders })).status, 401, path);
+      }
       const unreal: string[] = [];
       for (const path of DEVICE_READS) {
         const stop = new AbortController();
