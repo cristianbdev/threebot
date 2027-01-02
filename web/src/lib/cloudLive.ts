@@ -4,6 +4,8 @@
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
 
+import { panelSocketQuery } from "./sidepanel";
+
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */
 export const MAX_LIVE_SECONDS = 5 * 60;
@@ -71,6 +73,8 @@ export async function startLiveDictation({ lang, onText, onError, onLimit, onEnd
   const noop: LiveDictation = { stop() {}, cancel() {}, active: false };
   if (signal?.aborted) return noop;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  const asked = panelSocketQuery();
+  const ticket = asked && await asked;
   if (signal?.aborted) {
     for (const track of stream.getTracks()) track.stop();
     return noop;
@@ -80,7 +84,7 @@ export async function startLiveDictation({ lang, onText, onError, onLimit, onEnd
   const source = context.createMediaStreamSource(stream);
   // ScriptProcessor is deprecated but runs everywhere without a separate worklet file; 4096 frames is ~85 ms.
   const processor = context.createScriptProcessor(4096, 1, 1);
-  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}`);
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}${ticket ? `&${ticket}` : ""}`);
   socket.binaryType = "arraybuffer";
   const transcript = liveTranscript();
   const early: ArrayBuffer[] = [];

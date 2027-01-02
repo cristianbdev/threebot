@@ -1,6 +1,8 @@
 // Browser client for T3 Code's WebSocket RPC (Effect RPC, JSON, protocol 2),
 // reached through the gateway at /t3/ws. See scripts/check-t3.mts for the live protocol check.
 
+import { panelSocketQuery } from "./sidepanel";
+
 type Pending = {
   resolve: (v: unknown) => void;
   reject: (e: unknown) => void;
@@ -59,11 +61,18 @@ export class T3Client {
     }
     this.openSocket();
   }
+  private asking = false;
   private openSocket() {
-    if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
+    if (this.asking || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
     this.setState("connecting");
+    const query = panelSocketQuery();
+    if (!query) return this.startSocket("");
+    this.asking = true;
+    void query.then((found) => { this.asking = false; this.startSocket(found && `?${found}`); });
+  }
+  private startSocket(query: string) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`);
+    const ws = new WebSocket(`${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws${query}`);
     this.ws = ws;
     // The gateway takes this socket before it has reached T3, and drops it again when T3 is stopped or turns it
     // away. So it only counts as open once T3 answers: the ping asks, and the hooks' requests don't wait for it.
