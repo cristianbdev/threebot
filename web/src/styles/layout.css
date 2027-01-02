@@ -255,8 +255,8 @@ input.settings-input { height: 34px; }
     flex-flow: column nowrap;
     align-items: flex-start;
   }
-  .settings-modal .settings-content .settings-card .settings-row > :first-child { flex-basis: auto; }
-  .settings-modal .settings-row > :is(.settings-input, .settings-select-wrap, .model-trigger),
+  .settings-modal .settings-content .settings-card .settings-row > :is(:first-child, .backup-model-actions) { flex-basis: auto; }
+  .settings-modal .settings-row > :is(.settings-input, .settings-select-wrap, .model-trigger, .backup-model-actions),
   .settings-modal .settings-row > .settings-select-wrap select { width: 100%; }
 }
 @media (pointer: coarse) {
