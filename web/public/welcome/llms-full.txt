@@ -900,7 +900,7 @@ The beta app opens your Threebot gateway in its own window, with the same Bots a
 
 ##### Download and Install
 
-1. On your phone, download [Threebot.apk](https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk). The link stays the same for every new version.
+1. On your phone, download [Threebot.apk](https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk).
 2. Open the file. When Android asks, allow **Install unknown apps** for the app you opened it from, then tap **Install**.
 3. Open **Threebot** and enter your gateway's `https://` address, the same one you use in Chrome.
 
