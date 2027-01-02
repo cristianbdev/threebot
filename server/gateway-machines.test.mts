@@ -273,6 +273,36 @@ test("a peer can say what was deleted, but only somebody signed in can have it d
   } finally { await gateway.stop(); }
 });
 
+test("My Browser turned off on one computer ends what a paired browser has open on the other", async (t) => {
+  const left = await start(await home(t), { THREEBOT_REMOTE_ONLY: "1" });
+  try {
+    const right = await start(await home(t), { THREEBOT_REMOTE_ONLY: "1", BOT_PASSWORD: "correct horse battery" });
+    try {
+      const post = async (route: string, body: unknown, cookie = "") => {
+        const response = await fetch(right.url + route, { method: route === "/api/settings" ? "PUT" : "POST", headers: { cookie, origin: right.url, "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) });
+        assert.equal(response.status, 200, route);
+        return response;
+      };
+      const signIn = async () => (await post("/api/login", { password: "correct horse battery" })).headers.get("set-cookie")!.split(";")[0]!;
+      const { code } = await left.request("/api/cluster/join-code", "POST");
+      await post("/api/cluster/join", { peerUrl: left.url, code }, await signIn());
+      // Joining takes over the other computer's sign-in secret, so everybody signs in again.
+      const cookie = await signIn();
+      await post("/api/settings", { beta: { myBrowser: true } }, cookie);
+      await eventually(async () => (await left.request("/api/settings")).beta.myBrowser === true);
+      const { credential } = await (await post("/api/browser-devices", { extensionOrigin: `chrome-extension://${"a".repeat(32)}`, label: "Paired" }, cookie)).json() as { credential: string };
+      const headers = { "x-threebot-device": credential, connection: "close" };
+      const events = await fetch(right.url + "/api/events", { headers });
+      assert.equal(events.status, 200);
+      const ended = events.text().then(() => true, () => true);
+
+      await left.request("/api/settings", "PUT", { beta: { myBrowser: false } });
+      assert.equal(await withTimeout(ended, 15_000, "The paired browser kept its connection"), true);
+      assert.equal((await fetch(right.url + "/api/settings", { headers })).status, 401);
+    } finally { await right.stop(); }
+  } finally { await left.stop(); }
+});
+
 test("a file deleted on one computer is asked about on the other, and goes to its trash or comes back as answered", async (t) => {
   const leftHome = await home(t), rightHome = await home(t);
   const library = (root: string) => path.join(root, "bots/ada/library");

@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { DEVICE_HEADER } from "./browser-devices.mts";
+import { filterDeviceMessage } from "./device-rpc.mts";
 import { environmentPath, type EnvironmentTarget } from "./environment-routes.mts";
 import { encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
 import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
@@ -114,8 +115,10 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
 /** Chats are text and shrink about 7×. Without context takeover, short messages go out as they are. */
 const chatWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true } });
 
-export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment }: {
+export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, device = false, resolveEnvironment }: {
   authed: (req: IncomingMessage) => Promise<boolean>;
+  /** A paired browser: only the chat's own calls reach T3 (device-rpc.mts). */
+  device?: boolean;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
 }) {
   let route;
@@ -145,7 +148,14 @@ export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buff
       for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES);
     });
     client.on("message", (data, isBinary) => {
-      const msg = isBinary ? data : data.toString();
+      let msg = isBinary ? data : data.toString();
+      if (device) {
+        const filtered = isBinary ? null : filterDeviceMessage(String(msg));
+        if (!filtered) return client.terminate();
+        for (const answer of filtered.refused) sendWithin(client, answer, MAX_CLIENT_BUFFERED_BYTES);
+        if (filtered.forward === null) return;
+        msg = filtered.forward;
+      }
       if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
       else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
     });

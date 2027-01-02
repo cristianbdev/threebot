@@ -3,7 +3,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, promises as fs, readFileSync } from "node:fs";
 import { TLSSocket } from "node:tls";
-import http, { type IncomingMessage } from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
@@ -77,7 +77,7 @@ export async function createGatewayAuth({
 
   // Paired-browser device credentials (Phase 2a, behind Settings -> Labs -> My Browser).
   // Stored in its own 0600 file separate from browser-bridge's browser-devices.json and outside node-sync.
-  const browserDevices = createBrowserDevices({ file: path.join(appDir, "browser-embed-devices.json") });
+  const browserDevices = createBrowserDevices({ file: path.join(appDir, "browser-embed-devices.json"), key: () => sessionSecret });
   browserDevices.setOnRevoke((deviceId) => closeDeviceSockets(deviceId));
 
   function sign(value: string) {
@@ -132,13 +132,20 @@ export async function createGatewayAuth({
       .catch((error) => console.error(`Couldn't save an ended app session: ${(error as Error).message}`));
   }
 
+  async function endPairedBrowsers() {
+    await browserDevices.revokeAll().catch((error) => console.warn("browser devices: couldn't save their removal:", (error as Error).message));
+    closeAllDeviceConnections();
+  }
+
   /** A new password signs everyone out: sessions from before it stop working. */
   async function rotateSessionSecret() {
     sessionSecret = randomBytes(32).toString("hex");
-    await writeTextAtomic(secretPath, sessionSecret, 0o600);
-    // Changing the password revokes every paired browser too (reloadSessionSecret does not).
-    // Even if persisting the device file fails, revokeAll cuts live connections in finally; never block session teardown.
-    await browserDevices.revokeAll().catch((error) => console.warn("browser devices: revokeAll failed after password change:", (error as Error).message));
+    try {
+      await writeTextAtomic(secretPath, sessionSecret, 0o600);
+    } finally {
+      // The new secret already locks every paired browser out. This closes what they have open, whatever the disk does.
+      await endPairedBrowsers();
+    }
     onSessionRotated?.();
   }
 
@@ -163,8 +170,8 @@ export async function createGatewayAuth({
         // Linked machines share this secret. Working the new one out from the old one and the password keeps them the
         // same once both have the new password. Nothing reads the secret yet, so there is nobody to tell.
         sessionSecret = await passwordKey(sessionSecret, envPassword ?? "");
+        // Paired browsers' keys are made with the old secret, so they stop working with it.
         await writeTextAtomic(secretPath, sessionSecret, 0o600);
-        await browserDevices.revokeAll();
       }
       await writeTextAtomic(lastPasswordPath, JSON.stringify(envPassword ? await hashPassword(envPassword) : null), 0o600);
     } catch (error) {
@@ -174,7 +181,9 @@ export async function createGatewayAuth({
   }
 
   async function reloadSessionSecret() {
+    const before = sessionSecret;
     sessionSecret = (await fs.readFile(secretPath, "utf8")).trim();
+    if (sessionSecret !== before) await endPairedBrowsers();
     onSessionRotated?.();
   }
 
@@ -233,14 +242,29 @@ export async function createGatewayAuth({
   // Upgraded sockets are tagged with the device id they authenticated with (gateway.mts),
   // so revoking one browser drops only its own live WebSockets. Registered hooks (e.g. SSE)
   // close their per-device transports the same way.
+  /** Requests a paired browser has open: a /t3/ answer can stream for minutes, and an upload can be held back. */
+  const deviceRequests = new Map<ServerResponse, string>();
+  function trackDeviceRequest(deviceId: string, res: ServerResponse) {
+    deviceRequests.set(res, deviceId);
+    res.once("close", () => deviceRequests.delete(res));
+  }
+  function dropDeviceRequests(deviceId?: string) {
+    for (const [res, id] of [...deviceRequests]) {
+      if (deviceId !== undefined && id !== deviceId) continue;
+      deviceRequests.delete(res);
+      res.socket?.destroy();
+    }
+  }
   const deviceRevokeHooks = new Set<(deviceId: string) => void>();
   const deviceCloseAllHooks = new Set<() => void>();
   function closeDeviceSockets(deviceId: string) {
     dropUpgraded((socket) => (socket as Socket & { threebotDeviceId?: string }).threebotDeviceId === deviceId);
+    dropDeviceRequests(deviceId);
     for (const hook of deviceRevokeHooks) hook(deviceId);
   }
   function closeAllDeviceConnections() {
     dropUpgraded((socket) => Boolean((socket as Socket & { threebotDeviceId?: string }).threebotDeviceId));
+    dropDeviceRequests();
     for (const hook of deviceCloseAllHooks) hook();
   }
   function onDeviceRevoked(hook: (deviceId: string) => void): void {
@@ -417,6 +441,7 @@ export async function createGatewayAuth({
     browserDevices,
     closeDeviceSockets,
     closeAllDeviceConnections,
+    trackDeviceRequest,
     onDeviceRevoked,
     onAllDevicesClosed,
     deviceIdFromRequest,
