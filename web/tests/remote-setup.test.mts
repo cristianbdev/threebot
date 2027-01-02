@@ -1043,7 +1043,7 @@ test("Get Threebot for mobile says what it needs, where to find it, what happens
   assert.ok(document.querySelector('[data-help-topic="tailscale"]'));
   assert.ok(document.querySelector('[data-help-topic="cloudflareLink"]'));
   // The Android app is offered with its install steps and what it can't do yet.
-  assert.match(text, /Android app \(beta\):.*can't get push alerts, sign in with Google or take files shared from other apps yet/);
+  assert.match(text, /Android app \(beta\):.*can't get push alerts or sign in with Google yet/);
   assert.equal(byText("a", "Download and install")!.getAttribute("href"), OTHER_DOCS.androidApp);
 });
 
