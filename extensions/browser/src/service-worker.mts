@@ -365,6 +365,8 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     redeemEmbedToken: (token) => embedAuth.redeemManualToken(token),
     shareTab: async (request) => {
       try {
+        await ready;
+        await leases.ready;
         const tab = await chrome.tabs.get(request.tabId);
         const policy = link.policy();
         const currentOrigin = URL.parse(tab.url ?? "")?.origin ?? "";

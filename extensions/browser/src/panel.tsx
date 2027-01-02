@@ -515,8 +515,11 @@ function Group({ group, tab, send, disabled = false }: { group: PanelState["grou
   );
 }
 
+const LAST_THEME_STORAGE_KEY = "lastEmbedTheme";
+
 export function Panel({ popup = false }: { popup?: boolean }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const embedOriginRef = useRef("");
   const { state, reconnecting, pairing, embedNotice, setEmbedNotice, send, clearError } = useWorker((res) => {
     if (!embedOriginRef.current || !iframeRef.current?.contentWindow) return;
@@ -533,8 +536,40 @@ export function Panel({ popup = false }: { popup?: boolean }) {
   const tab = useActiveTab(state);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [embedCtx, setEmbedCtx] = useState<ThreebotContext | null>(null);
+  const [cachedTheme, setCachedTheme] = useState<EmbedTheme | undefined>(undefined);
   const [iframeReady, setIframeReady] = useState(false);
   const botsId = useId(), groupsId = useId();
+
+  // Restore last synced Threebot theme immediately on panel mount to avoid light/dark flash.
+  useEffect(() => {
+    const area = (globalThis as { chrome?: typeof chrome }).chrome?.storage?.local;
+    if (!area?.get) return;
+    void area.get(LAST_THEME_STORAGE_KEY).then((data) => {
+      const saved = data[LAST_THEME_STORAGE_KEY] as EmbedTheme | undefined;
+      if (saved && typeof saved.dark === "boolean") setCachedTheme(saved);
+    }).catch(() => {});
+  }, []);
+
+  // Persist theme whenever Threebot publishes an updated theme context.
+  useEffect(() => {
+    if (!embedCtx?.theme) return;
+    setCachedTheme(embedCtx.theme);
+    const area = (globalThis as { chrome?: typeof chrome }).chrome?.storage?.local;
+    void area?.set({ [LAST_THEME_STORAGE_KEY]: embedCtx.theme }).catch(() => {});
+  }, [embedCtx?.theme]);
+
+  // Keyboard Escape closes the inline settings drawer and returns focus cleanly to the trigger button.
+  useEffect(() => {
+    if (!drawerOpen || state?.question) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setDrawerOpen(false);
+      settingsBtnRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, state?.question]);
 
   const embedOrigin = state?.embed?.paired ? state.embed.origin : "";
   embedOriginRef.current = embedOrigin;
@@ -713,13 +748,19 @@ export function Panel({ popup = false }: { popup?: boolean }) {
     </>
   );
 
+  const activeTheme = embedCtx?.theme ?? cachedTheme;
+  const mcpMissingBot = embedded && !activeGroup && !reconnecting && embedCtx?.bot && (embedCtx.mcp === "missing" || embedCtx.mcp === "disabled")
+    ? plain(embedCtx.bot.name)
+    : null;
+
   return (
-    <main className="shell" style={themeCssVars(embedCtx?.theme)}>
+    <main className="shell" style={themeCssVars(activeTheme)}>
       {showOnboarding ? (
         <header className="tb-strip">
           <div className="tb-strip-row">
             <span className="tb-onboarding-brand">Threebot Browser</span>
             <button
+              ref={settingsBtnRef}
               type="button"
               className={`tb-icon-btn ${drawerOpen ? "tb-icon-btn-active" : ""}`}
               aria-label="Settings"
@@ -755,6 +796,7 @@ export function Panel({ popup = false }: { popup?: boolean }) {
             )}
             {embedded && (
               <button
+                ref={settingsBtnRef}
                 type="button"
                 className={`tb-icon-btn ${drawerOpen ? "tb-icon-btn-active" : ""}`}
                 aria-label="Settings"
@@ -765,6 +807,11 @@ export function Panel({ popup = false }: { popup?: boolean }) {
               </button>
             )}
           </div>
+          {mcpMissingBot && (
+            <p className="tb-strip-subnote" role="status">
+              <bdi>{mcpMissingBot} doesn’t have My Browser enabled yet — enable it in Bot settings → Tools.</bdi>
+            </p>
+          )}
         </header>
       )}
 
