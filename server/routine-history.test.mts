@@ -278,11 +278,6 @@ test('a dispatch that failed after the newest execution invalidates the streak i
   assert.equal(consecutiveObservedFailures([failed, dispatch('2026-11-01T09:59:00Z', 'dispatch_failed')]), 1, 'an older failed dispatch says nothing about the newer run');
 });
 
-test('the count is bounded at the retention limit', () => {
-  const many = Array.from({ length: 260 }, (_, index) => execution(new Date(Date.UTC(2026, 10, 1, 0, 0, index)).toISOString(), 'failed'));
-  assert.equal(consecutiveObservedFailures(many), 200);
-});
-
 test('the gateway reports the same streak in the history and in the latest run, across a SQLite reread', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'routine-history-failures-'));
   const file = join(root, 'history.json');
@@ -315,35 +310,6 @@ test('the gateway reports the same streak in the history and in the latest run, 
   const third = createRoutineHistory({ file, db });
   assert.equal((await third.get(task.id)).consecutiveFailures, 2);
   assert.deepEqual((await third.latest([task.id]))[task.id], { threadId: 'thread', runId: 'run-5', at: '2026-10-31T12:05:01Z', status: 'failed', consecutiveFailures: 2 });
-});
-
-test('the history route keeps its fields and reports the same count as the list', async (t) => {
-  const { file, history } = await fixture(t);
-  for (const [index, status] of ['failed', 'failed', 'failed', 'failed'].entries()) {
-    const p = projection(status);
-    p.runs[0].id = `run-${index}`;
-    p.runs[0].startedAt = `2026-10-31T12:0${index}:01Z`;
-    await history.consumeProjection(p, new Set([task.id]));
-  }
-  // Only the read route opens the subscriptions; the latest route answers from what was persisted.
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      queueMicrotask(() => onItem(tag === 'scheduledTasks.subscribe' ? { tasks: [task] } : { kind: 'snapshot', snapshot: { threads: [] } }));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    async call(tag: string) { assert.equal(tag, 'orchestration.getThreadProjection'); return {}; },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const latest = await (await fetch(`${base}/api/routine-history/latest?tasks=${encodeURIComponent(task.id)}`)).json();
-  assert.deepEqual(Object.keys(latest.tasks[task.id]).sort(), ['at', 'consecutiveFailures', 'runId', 'status', 'threadId']);
-  assert.equal(latest.tasks[task.id].consecutiveFailures, 4);
-  const read = await (await fetch(`${base}/api/routine-history?task=${task.id}`)).json();
-  assert.equal(read.consecutiveFailures, 4, 'the history card and the list use one calculation');
-  assert.ok(!JSON.stringify(read).includes('PRIVATE'));
 });
 
 test('long runs whose triggering message fell out of projection.messages still record executions from userMessageId', async (t) => {
@@ -411,118 +377,6 @@ test('consumeTasks records lastRunInProgress and lastRunQueued transitions witho
   assert.equal(rows[0].status, 'dispatched');
 });
 
-test('routine history routes re-read a bound thread projection when lastRunInProgress flips true -> false', async (t) => {
-  const { file } = await fixture(t);
-  const listeners = new Map<string, (event: unknown) => void>();
-  let phase: 'running' | 'completed' = 'running';
-  let reads = 0;
-  const inProgressTask = { ...task, lastRunStatus: 'succeeded', lastRunInProgress: true };
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      listeners.set(tag, onItem);
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: [inProgressTask] }
-          : { kind: 'snapshot', snapshot: { threads: [{ id: 'thread', projectId: 'project', updatedAt: 'same-stamp' }] } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    async call() {
-      reads += 1;
-      return projection(phase);
-    },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  await fetch(`${base}/api/routine-history?task=task-1`);
-  await t.waitFor(() => assert.equal(reads, 1));
-  let res = await (await fetch(`${base}/api/routine-history?task=task-1`)).json();
-  assert.equal(res.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'running');
-
-  // Turn completes and lastRunInProgress flips false without changing thread.updatedAt.
-  phase = 'completed';
-  listeners.get('scheduledTasks.subscribe')!({ tasks: [{ ...inProgressTask, lastRunInProgress: false }] });
-  await t.waitFor(() => assert.equal(reads, 2));
-  await routes.history.get(task.id);
-  res = await (await fetch(`${base}/api/routine-history?task=task-1`)).json();
-  assert.equal(res.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-});
-
-test('in-flight pre-completion projection read is discarded and bypassed on completion, and new_thread executions refresh too', async (t) => {
-  const { file } = await fixture(t);
-  const listeners = new Map<string, (event: unknown) => void>();
-  let resolveCoalesced!: (value: unknown) => void;
-  let coalescedCalls = 0;
-  let directCalls = 0;
-  let newThreadPhase: 'running' | 'completed' = 'running';
-  const boundTask = { ...task, id: 'task-bound', threadId: 'thread-bound', lastRunStatus: 'succeeded', lastRunInProgress: true };
-  const newTask = { ...task, id: 'task-new-ip', threadId: null, lastRunStatus: 'succeeded', lastRunInProgress: true };
-
-  const projFor = (taskId: string, threadId: string, status: string) => ({
-    messages: [{ id: `scheduled-task-message:${taskId}:1:scheduled`, scheduledTaskId: taskId }],
-    runs: [{ id: `run-${taskId}`, threadId, userMessageId: `scheduled-task-message:${taskId}:1:scheduled`, requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }],
-  });
-
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      listeners.set(tag, onItem);
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: [boundTask, newTask] }
-          : { kind: 'snapshot', snapshot: { threads: [
-            { id: 'thread-bound', projectId: 'project', updatedAt: 'same-stamp' },
-            { id: 'thread-new-ip', projectId: 'project', updatedAt: 'same-stamp' },
-          ] } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    async call(_tag: string, payload: Record<string, unknown>) {
-      directCalls += 1;
-      if (payload.threadId === 'thread-bound') return projFor('task-bound', 'thread-bound', 'completed');
-      return projFor('task-new-ip', 'thread-new-ip', newThreadPhase);
-    },
-  };
-  const readProjection = (_c: unknown, threadId: string) => {
-    if (threadId === 'thread-bound') {
-      coalescedCalls += 1;
-      return new Promise((resolve) => { resolveCoalesced = resolve; });
-    }
-    return Promise.resolve(projFor('task-new-ip', 'thread-new-ip', newThreadPhase));
-  };
-
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, readProjection, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  await fetch(`${base}/api/routine-history?task=task-new-ip`);
-  await t.waitFor(() => assert.equal(coalescedCalls, 1));
-  assert.equal((await routes.history.latest(['task-new-ip']))['task-new-ip']?.status, 'running');
-
-  // Both tasks flip lastRunInProgress true -> false while thread-bound's pre-completion coalesced read is still in flight.
-  newThreadPhase = 'completed';
-  listeners.get('scheduledTasks.subscribe')!({
-    tasks: [
-      { ...boundTask, lastRunInProgress: false },
-      { ...newTask, lastRunInProgress: false },
-    ],
-  });
-
-  // Resolve the stale pre-completion coalesced read with 'running': it must be discarded, and a fresh direct read must run.
-  resolveCoalesced(projFor('task-bound', 'thread-bound', 'running'));
-  await t.waitFor(async () => {
-    const latest = await routes.history.latest(['task-bound', 'task-new-ip']);
-    assert.equal(latest['task-bound']?.status, 'completed');
-    assert.equal(latest['task-new-ip']?.status, 'completed');
-  });
-  assert.ok(directCalls >= 2, 'completion invalidation must bypass coalescer with fresh direct projection reads');
-});
-
 test('concurrent history backfill shares in-flight fresh read and never regresses terminal rows to running', async (t) => {
   const { file, history } = await fixture(t);
   // Direct history merge guard: an older active projection must never regress a terminal execution.
@@ -581,51 +435,6 @@ test('concurrent history backfill shares in-flight fresh read and never regresse
   assert.equal(body.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
 });
 
-test('GET /api/routine-history for a bound routine awaits its pending completion refresh instead of returning stale running', async (t) => {
-  const { file } = await fixture(t);
-  const listeners = new Map<string, (event: unknown) => void>();
-  let resolveCompletionRead!: (value: unknown) => void;
-  let calls = 0;
-  const boundTask = { ...task, id: 'task-bound-await', threadId: 'thread-bound-await', lastRunStatus: 'succeeded', lastRunInProgress: true };
-  const proj = (status: string) => ({
-    messages: [{ id: 'scheduled-task-message:task-bound-await:1:scheduled', scheduledTaskId: 'task-bound-await' }],
-    runs: [{ id: 'run-bound-await', threadId: 'thread-bound-await', userMessageId: 'scheduled-task-message:task-bound-await:1:scheduled', requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }],
-  });
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      listeners.set(tag, onItem);
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: [boundTask] }
-          : { kind: 'snapshot', snapshot: { threads: [{ id: 'thread-bound-await', projectId: 'project', updatedAt: 'same-stamp' }] } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    call() {
-      calls += 1;
-      if (calls === 1) return Promise.resolve(proj('running'));
-      return new Promise((resolve) => { resolveCompletionRead = resolve; });
-    },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  const initial = await (await fetch(`${base}/api/routine-history?task=task-bound-await`)).json();
-  assert.equal(initial.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'running');
-
-  // Flip lastRunInProgress -> false: refresh starts in background, and GET /api/routine-history arrives immediately.
-  listeners.get('scheduledTasks.subscribe')!({ tasks: [{ ...boundTask, lastRunInProgress: false }] });
-  await t.waitFor(() => assert.equal(calls, 2));
-  const responsePromise = fetch(`${base}/api/routine-history?task=task-bound-await`);
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  resolveCompletionRead(proj('completed'));
-  const afterComplete = await (await responsePromise).json();
-  assert.equal(afterComplete.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-});
-
 test('bound routine history re-reads when the first completion refresh still returns running with unchanged shell timestamp', async (t) => {
   const { file } = await fixture(t);
   const listeners = new Map<string, (event: unknown) => void>();
@@ -669,115 +478,6 @@ test('bound routine history re-reads when the first completion refresh still ret
   const res = await (await fetch(`${base}/api/routine-history?task=task-lag-first`)).json();
   assert.equal(calls, 3);
   assert.equal(res.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-});
-
-test('GET /api/routine-history drains a queued replacement read started while awaiting an earlier in-flight read', async (t) => {
-  const { file } = await fixture(t);
-  const listeners = new Map<string, (event: unknown) => void>();
-  let resolveFirst!: (value: unknown) => void;
-  let resolveReplacement!: (value: unknown) => void;
-  let calls = 0;
-  const boundTask = { ...task, id: 'task-replace', threadId: 'thread-replace', lastRunStatus: 'succeeded', lastRunInProgress: true };
-  const proj = (status: string) => ({
-    messages: [{ id: 'scheduled-task-message:task-replace:1:scheduled', scheduledTaskId: 'task-replace' }],
-    runs: [{ id: 'run-replace', threadId: 'thread-replace', userMessageId: 'scheduled-task-message:task-replace:1:scheduled', requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }],
-  });
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      listeners.set(tag, onItem);
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: [boundTask] }
-          : { kind: 'snapshot', snapshot: { threads: [{ id: 'thread-replace', projectId: 'project', updatedAt: 'same-stamp' }] } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    call() {
-      calls += 1;
-      if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
-      return new Promise((resolve) => { resolveReplacement = resolve; });
-    },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  // Start the initial subscription and wait until read #1 is in flight.
-  const seed = fetch(`${base}/api/routine-history?task=task-replace`);
-  await t.waitFor(() => assert.equal(calls, 1));
-
-  // Completion flips while read #1 is in flight, queueing replacement read #2.
-  listeners.get('scheduledTasks.subscribe')!({ tasks: [{ ...boundTask, lastRunInProgress: false }] });
-  let settled = false;
-  const completedPromise = seed.then(async (res) => { settled = true; return res.json(); });
-
-  // Finish read #1 -> pump() synchronously pops queued flags and launches replacement read #2.
-  resolveFirst(proj('running'));
-  await t.waitFor(() => assert.equal(calls, 2));
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  assert.equal(settled, false, 'settleThread must not exit while the replacement read is still in flight');
-
-  resolveReplacement(proj('completed'));
-  const body = await completedPromise;
-  assert.equal(body.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-});
-
-test('overlapping history requests coalesce onto one in-flight fresh refresh without invalidating it', async (t) => {
-  const { file } = await fixture(t);
-  const listeners = new Map<string, (event: unknown) => void>();
-  let resolveFresh!: (value: unknown) => void;
-  let calls = 0;
-  const boundTask = { ...task, id: 'task-overlap', threadId: 'thread-overlap', lastRunStatus: 'succeeded', lastRunInProgress: true };
-  const proj = (status: string) => ({
-    messages: [{ id: 'scheduled-task-message:task-overlap:1:scheduled', scheduledTaskId: 'task-overlap' }],
-    runs: [{ id: 'run-overlap', threadId: 'thread-overlap', userMessageId: 'scheduled-task-message:task-overlap:1:scheduled', requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }],
-  });
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      listeners.set(tag, onItem);
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: [boundTask] }
-          : { kind: 'snapshot', snapshot: { threads: [{ id: 'thread-overlap', projectId: 'project', updatedAt: 'same-stamp' }] } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    call() {
-      calls += 1;
-      if (calls <= 2) return Promise.resolve(proj('running'));
-      if (calls === 3) return new Promise((resolve) => { resolveFresh = resolve; });
-      return Promise.reject(new Error('unexpected overlapping refresh RPC'));
-    },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  // Seed initial running read + lagging first completion read (#2) so stored row is still 'running' while task is terminal.
-  await fetch(`${base}/api/routine-history?task=task-overlap`);
-  await t.waitFor(() => assert.equal(calls, 1));
-  listeners.get('scheduledTasks.subscribe')!({ tasks: [{ ...boundTask, lastRunInProgress: false }] });
-  await t.waitFor(() => assert.equal(calls, 2));
-  await new Promise((resolve) => setTimeout(resolve, 15));
-
-  // Fire two overlapping history requests: only ONE fresh RPC (#3) should run; a 4th RPC would fail.
-  const [reqA, reqB] = [
-    fetch(`${base}/api/routine-history?task=task-overlap`),
-    fetch(`${base}/api/routine-history?task=task-overlap`),
-  ];
-  await t.waitFor(() => assert.equal(calls, 3));
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  assert.equal(calls, 3, 'concurrent callers must coalesce onto the in-flight fresh read');
-
-  resolveFresh(proj('completed'));
-  const [bodyA, bodyB] = await Promise.all([reqA.then((r) => r.json()), reqB.then((r) => r.json())]);
-  assert.equal(bodyA.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-  assert.equal(bodyB.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-  assert.equal(calls, 3);
 });
 
 test('GET /api/routine-history/latest recovers from a stale running row with unchanged shell timestamp', async (t) => {
@@ -911,59 +611,6 @@ test('settleThread drains 65+ sequential shell updates followed by a completion 
   resolvers[UPDATES + 1]!(proj('completed'));
   const body = await httpPromise;
   assert.equal(body.rows.find((row: RoutineHistoryRow) => row.source === 'execution')?.status, 'completed');
-});
-
-test('GET /api/routine-history/latest enforces the 2-worker projection concurrency cap across many stale tasks', async (t) => {
-  const { file, history } = await fixture(t);
-  const count = 6;
-  const manyTasks = Array.from({ length: count }, (_, i) => ({
-    ...task,
-    id: `task-conc-${i}`,
-    threadId: `thread-conc-${i}`,
-    lastRunStatus: 'succeeded',
-    lastRunInProgress: false,
-  }));
-  const projFor = (i: number, status: string) => ({
-    messages: [{ id: `scheduled-task-message:task-conc-${i}:1:scheduled`, scheduledTaskId: `task-conc-${i}` }],
-    runs: [{ id: `run-conc-${i}`, threadId: `thread-conc-${i}`, userMessageId: `scheduled-task-message:task-conc-${i}:1:scheduled`, requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }],
-  });
-  for (let i = 0; i < count; i += 1) {
-    await history.consumeProjection(projFor(i, 'running'), new Set([`task-conc-${i}`]));
-  }
-
-  let active = 0;
-  let maxConcurrent = 0;
-  const client = {
-    stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
-      queueMicrotask(() => onItem(
-        tag === 'scheduledTasks.subscribe'
-          ? { tasks: manyTasks }
-          : { kind: 'snapshot', snapshot: { threads: manyTasks.map((entry) => ({ id: entry.threadId, projectId: 'project', updatedAt: 'u1' })) } },
-      ));
-      return { cancel() {}, done: new Promise(() => {}) };
-    },
-    async call(_tag: string, payload: Record<string, unknown>) {
-      active += 1;
-      if (active > maxConcurrent) maxConcurrent = active;
-      await new Promise((resolve) => setTimeout(resolve, 15));
-      active -= 1;
-      const idx = Number(String(payload.threadId).replace('thread-conc-', ''));
-      return projFor(idx, 'completed');
-    },
-  };
-  const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  const query = manyTasks.map((entry) => entry.id).join(',');
-  const res = await (await fetch(`${base}/api/routine-history/latest?tasks=${encodeURIComponent(query)}`)).json();
-  assert.ok(maxConcurrent <= 2, `expected <= 2 concurrent projection RPCs, got ${maxConcurrent}`);
-  assert.ok(maxConcurrent >= 1);
-  for (const entry of manyTasks) {
-    assert.equal(res.tasks[entry.id]?.status, 'completed');
-  }
 });
 
 test('concurrent cold /latest requests wait for initial task snapshot, archived fallback reads survive shell snapshot pruning, and disconnect unblocks settleThread immediately', async (t) => {

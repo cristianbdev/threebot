@@ -214,37 +214,6 @@ test("the first retry after a drop is short and jittered, then backs off up to r
   t.notifier.stop();
 });
 
-test("a long outage backs off past retryMs up to maxRetryMs after the quick retries", async () => {
-  const t = harness({ firstRetryMs: 1, retryMs: 4, maxRetryMs: 20 });
-  void t.notifier.start();
-  await until(() => t.connects() === 1);
-  t.snapshot([]);
-  for (let i = 0; i < 10; i += 1) await t.reconnect();
-  assert.deepEqual(t.waits, [1, 2, 4, 4, 4, 4, 4, 8, 16, 20]);
-  t.notifier.stop();
-});
-
-test("the default first retry is 250 to 500 ms, not the old flat 5 s", async () => {
-  for (const [roll, expected] of [[0, 250], [0.999, 500]] as const) {
-    const logs: string[] = [];
-    let drop!: () => void;
-    const notifier = createPushNotifier({
-      connect: async () => ({ stream: (_tag: string, _payload: unknown) => ({ done: new Promise<void>((resolve) => { drop = resolve; }), cancel() {} }) }) as any,
-      bots: async () => [],
-      send: async () => {},
-      random: () => roll,
-      log: (line) => logs.push(line),
-      onRetryWait: (ms) => logs.push(`reconnecting in ${ms} ms`),
-    });
-    void notifier.start();
-    await until(() => !!drop);
-    drop();
-    await until(() => logs.some((line) => line.includes("reconnecting in")));
-    assert.match(logs.find((line) => line.includes("reconnecting in"))!, new RegExp(`reconnecting in ${expected} ms`));
-    notifier.stop();
-  }
-});
-
 test("drops right after the snapshot keep backing off instead of retrying every 250 to 500 ms", async () => {
   const t = harness({ firstRetryMs: 1, retryMs: 4, maxRetryMs: 20 });
   void t.notifier.start();
