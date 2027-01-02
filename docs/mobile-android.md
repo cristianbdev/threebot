@@ -63,7 +63,7 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** The app can't receive push notifications, sign in with Google or take photos and files shared from other apps yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
+> **Beta status:** The app can't receive push notifications or sign in with Google yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
 
 ### Download and Install
 
@@ -87,12 +87,15 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 
 ### What the Native App Covers
 
-- **Connect once.** Enter your gateway address. The app checks that it is a Threebot gateway before saving it and accepts only `https://` addresses. If the gateway is offline or Tailscale is off, tap **Use this address anyway**.
+- **Connect once.** On your computer, open the account menu, choose **Get Threebot for mobile** and keep the QR code on screen. In the app, tap **Scan QR code**. The app asks for the camera only when you scan or take a photo. It reads the code on the phone itself and doesn't need Google services. It shows the address, asks before connecting, and checks that it is a Threebot gateway before saving it. You can also type the address. Only `https://` addresses work. If the gateway is offline or Tailscale is off, tap **Use this address anyway**.
+- **Scan with the phone's camera.** The code opens your gateway in the browser. Tap **Open in the Threebot app** there, and the app asks before it connects. Android opens a web address straight in an app only when the app was built for that address, which isn't possible for a gateway you host yourself.
+- **Local Wi-Fi codes.** The code in the Mac app under **Threebot → Pair iPhone → Local Wi-Fi** also works on Android. It carries the fingerprint of your Mac's certificate. The app then accepts only that certificate. Scan it inside the app; a link can't carry it. On Android 11 and older the phone may not find `.local` addresses, so use Tailscale there.
 - **Switch Bots.** Tap or swipe the slim handle on the right edge to open the Bot list. It uses your existing sign-in. Your main and pinned Bots come first, and search also finds hidden Bots. Long-press a Bot to share its link.
 - **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
-- **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. A link never switches you to a different gateway.
-- **Share text from other apps.** Share text or a link to **Threebot**, confirm the gateway, then pick a Bot in the usual share dialog. Nothing is sent until you tap **Send**. If the hand-off fails, the app offers **Copy text**.
-- **Attachments, voice and downloads.** **`+`** opens Android's file picker and camera, and photos taken this way stay out of your gallery. Voice input asks for microphone access the first time. Downloads from your gateway go to Android's Downloads.
+- **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. `threebot://connect?url=<address>` offers to connect to a gateway. A link never switches you to a different gateway without asking.
+- **Share from other apps.** Share text, links, photos, videos, audio, PDFs, Office documents, ZIPs and other files to **Threebot**, confirm the gateway, then pick a Bot in the usual share dialog. The limits match the Chrome app: up to **10 files, 100 MB per file**. Nothing is sent to a Bot until you tap **Send**. The app streams files to the page and keeps no copies of its own; the page's copies are removed when you close the dialog, or the next time Threebot opens. If handing over text fails, the app offers **Copy text**.
+- **Attachments, voice and downloads.** **`+`** opens Android's file picker and camera, and photos taken this way stay out of your gallery. Voice input asks for microphone access the first time. Downloads go to Android's Downloads, including files the page makes itself, such as an exported Bot or diagram. On Android 9 and older, files the page makes go to the app's own Downloads folder.
+- **Your language.** The Bot list, menus and messages use the language you chose in Threebot's settings. Until you connect, they use your phone's language.
 - **Stays inside Threebot.** Only your gateway and its sign-in pages open in the app. Other links open in their usual Android apps, and pages with an untrusted certificate are not loaded. The app reloads by itself when you are back online.
 
 ### What the Chrome WebAPK Still Covers (and Fallback)
@@ -100,8 +103,6 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 Keep the Chrome WebAPK installed next to the beta app. Both use the same gateway and Bots, and the WebAPK still handles the following.
 
 - **Push notifications.** The beta app cannot receive background notifications. **⋮ → Notifications** explains this and opens Chrome.
-- **Sharing photos, videos and files.** The beta app accepts shared text and links only. Use the WebAPK share target from [Section 4](#4-android-share-target-share-to-a-bot) for files.
-- **Files created in the page.** Some files the web app builds on the fly cannot be saved from the beta app, which asks you to open Threebot in your browser instead.
 - **Google sign-in.** Google and some other providers block sign-in inside apps like this one, for example behind Cloudflare Access. Use Tailscale, a Cloudflare Access one-time PIN or GitHub login, or switch to Chrome.
 - **Quick switch.** Tap **⋮ → Open in browser**, or **Open in browser** on the connection error screen, to open the same page in Chrome.
 

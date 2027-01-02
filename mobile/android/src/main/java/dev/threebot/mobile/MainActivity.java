@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
@@ -50,10 +51,12 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.net.http.SslCertificate;
 import android.net.http.SslError;
 import android.widget.Button;
 import android.widget.EditText;
@@ -69,29 +72,32 @@ import android.window.OnBackInvokedDispatcher;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Threebot for Android: the gateway's own web app in a WebView, with native parts only where the page
  * can't do the job — choosing the gateway, the Bot directory, back, failures, files, the microphone,
- * links that leave the app and text shared from other apps.
+ * links that leave the app and what other apps share.
  *
  * The page gets no JavaScript interface. The app reads the page's address and (after a load, a tap,
- * Back, resume or a light/dark change, never on an idle timer) its theme colour, loads
- * gateway URLs into it, and (only after the person shares text and confirms) posts one WebMessage to
- * the gateway's exact origin.
+ * Back, resume or a light/dark change, never on an idle timer) its theme colour and language, loads
+ * gateway URLs into it, and posts a WebMessage to the gateway's exact origin in two cases: after the
+ * person shares something and confirms, and to save a file the page made itself.
  */
 public final class MainActivity extends Activity {
-    private static final String PREFS = "threebot", KEY_GATEWAY = "gateway", STATE_URL = "url";
-    private static final int REQUEST_FILES = 1, REQUEST_CAMERA = 2, REQUEST_MIC = 3;
-    private static final long SHARE_TIMEOUT_MS = 10_000, SHARE_SETTLE_MS = 800;
+    private static final String PREFS = "threebot", KEY_GATEWAY = "gateway", KEY_LANGUAGE = "language", STATE_URL = "url";
+    private static final int REQUEST_FILES = 1, REQUEST_CAMERA = 2, REQUEST_MIC = 3, REQUEST_SCAN = 4, REQUEST_CAMERA_ACCESS = 5;
+    private static final long SHARE_TIMEOUT_MS = 10_000, FILE_TIMEOUT_MS = 60_000, SHARE_SETTLE_MS = 800;
     /** After something that may change the page's theme colour, read it a few times while the page settles. */
     private static final long[] THEME_READS_MS = {250, 1_000, 3_000};
+    /** The language counts only once the web app has drawn: its empty page says English until then. */
     private static final String THEME_SCRIPT =
-        "(function(){var m=document.querySelector('meta[name=\"theme-color\"]');return m?m.getAttribute('content'):null})()";
+        "(function(){var m=document.querySelector('meta[name=\"theme-color\"]'),r=document.getElementById('root');"
+        + "return [m?m.getAttribute('content'):null,r&&r.childElementCount?document.documentElement.lang:null]})()";
 
-    private final Handler main = new Handler(Looper.getMainLooper());
+    final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private final List<WebView> popups = new ArrayList<>();
     /** Downloads started this run, so Forget can stop the ones still fetching with the old session. */
@@ -103,7 +109,7 @@ public final class MainActivity extends Activity {
     private View handle, setup, failure;
     private BotSheet sheet;
     private UpdateNotice update;
-    private Gateway gateway;
+    private volatile Gateway gateway;
     private GatewayHttp http;
     private String userAgent;
 
@@ -121,11 +127,21 @@ public final class MainActivity extends Activity {
     private ShareState.Prompt shareDialogPrompt;
     private Runnable shareTimer, shareTimeout;
     private WebMessagePort sharePort;
+    /** The files the page may ask for right now; read on web view threads. */
+    private volatile SharedFiles handing;
+    private int shareReads;
+    private final List<PageSave> pageSaves = new ArrayList<>();
+    private Connector connector;
+    private AlertDialog connectDialog;
+    private Runnable cameraFallback;
     private long pageId;
     private OnBackInvokedCallback backCallback;
     private boolean backRegistered;
     private ConnectivityManager.NetworkCallback networkCallback;
     private int nightMode, lastError;
+    /** The native screens' words in the web app's language; null while the phone's language applies. */
+    private Resources words;
+    private String language;
 
     private final Runnable themeRead = () -> { if (resumed) readTheme(); };
 
@@ -134,6 +150,8 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+        language = Page.language(prefs().getString(KEY_LANGUAGE, null));
+        words = Language.resources(this, language);
         userAgent = WebSettings.getDefaultUserAgent(this) + " ThreebotAndroid/" + BuildConfig.VERSION_NAME;
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.color(this, R.color.background));
@@ -148,7 +166,7 @@ public final class MainActivity extends Activity {
         watchNetwork();
         io.execute(() -> CaptureProvider.prune(this));
 
-        gateway = Gateway.parse(prefs().getString(KEY_GATEWAY, null), BuildConfig.DEBUG);
+        gateway = Gateway.read(prefs().getString(KEY_GATEWAY, null), BuildConfig.DEBUG);
         if (gateway != null) {
             http = new GatewayHttp(gateway, userAgent);
             share.setGateway(gateway.origin);
@@ -157,12 +175,14 @@ public final class MainActivity extends Activity {
         if (saved == null) restore = handleIntent(getIntent());
         if (gateway == null) showSetup(false); else startWeb(restore);
         confirmShare();
+        if (saved == null) connectFromLink(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         String target = handleIntent(intent);
+        connectFromLink(intent);
         if (gateway == null) return;
         if (target != null) {
             hideSetup();
@@ -200,6 +220,8 @@ public final class MainActivity extends Activity {
         main.removeCallbacksAndMessages(null);
         cancelShareWork();
         dismissShareDialog();
+        if (connectDialog != null) connectDialog.dismiss();
+        for (PageSave save : new ArrayList<>(pageSaves)) save.cancel();
         share.forget();
         finishFiles(null);
         if (micRequest != null) { micRequest.deny(); micRequest = null; }
@@ -215,22 +237,40 @@ public final class MainActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        words = Language.resources(this, language);
         int night = config.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (night != nightMode) {
             // Light or dark changed without a restart (the page keeps its state): rebuild the native screens in the new colours.
             nightMode = night;
-            sheet.dismiss();
-            sheet = new BotSheet(this);
-            update.render();
-            if (setup != null) showSetup(gateway != null && web != null);
-            if (failure != null && web != null) showFailure(web.getUrl(), lastError);
+            rebuild();
             // The page follows prefers-color-scheme and sets its theme colour a moment later.
             watchTheme();
         }
         applyBars();
     }
 
-    /** A tap or key on the page may change its theme (Settings, a Bot's colour) or finish an in-page sign-in. */
+    /** Draws the native screens again after a change of colours or language. */
+    private void rebuild() {
+        sheet.dismiss();
+        sheet = new BotSheet(this);
+        update.render();
+        if (handle != null) handle.setContentDescription(getString(R.string.bots_handle));
+        if (setup != null) showSetup(gateway != null && web != null);
+        if (failure != null && web != null) showFailure(web.getUrl(), lastError);
+    }
+
+    @Override public Resources getResources() { return words != null ? words : super.getResources(); }
+
+    /** Follows the web app's language, or the phone's again when {@code tag} is null. */
+    private void setLanguage(String tag) {
+        if (Objects.equals(tag, language)) return;
+        language = tag;
+        words = Language.resources(this, tag);
+        prefs().edit().putString(KEY_LANGUAGE, tag).apply();
+        rebuild();
+    }
+
+    /** A tap or key on the page may change its theme or language (Settings, a Bot's colour) or finish an in-page sign-in. */
     @Override public void onUserInteraction() {
         super.onUserInteraction();
         watchTheme();
@@ -252,15 +292,28 @@ public final class MainActivity extends Activity {
         if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             String link = intent.getDataString();
+            if (Gateway.isConnectLink(link)) return null;
             if (gateway == null) { pendingLink = link; return null; }
             return gateway.appLink(link);
         }
-        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
-            String text = Page.sharedText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
-            if (text == null) toast(R.string.share_empty);
-            else receiveShare(text);
+        if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            String text = Page.sharedText(extraText(intent));
+            List<Uri> uris = SharedFiles.uris(intent, text != null);
+            if (!uris.isEmpty()) receiveFiles(text, uris);
+            else if (text == null) toast(R.string.share_empty);
+            else receiveShare(text, null);
         }
         return null;
+    }
+
+    /** SEND_MULTIPLE may carry a list of texts, and another app may put anything there. */
+    private static CharSequence extraText(Intent intent) {
+        try {
+            CharSequence one = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (one != null) return one;
+            List<CharSequence> many = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
+            return many == null ? null : String.join("\n", many);
+        } catch (RuntimeException malformed) { return null; }
     }
 
     // ---- Window: edge to edge, insets, keyboard, bar colours ----------------------------------------
@@ -332,16 +385,19 @@ public final class MainActivity extends Activity {
         if (web == null || gateway == null || !gateway.owns(web.getUrl())) return;
         WebView asked = web;
         asked.evaluateJavascript(THEME_SCRIPT, value -> {
-            if (asked != web) return;
-            Integer color = null;
-            try {
-                Object parsed = Json.parse(value);
-                if (parsed instanceof String) color = Page.themeColor((String) parsed);
-            } catch (IllegalArgumentException ignored) { }
+            if (asked != web || gateway == null || !gateway.owns(asked.getUrl())) return;
+            Object parsed;
+            try { parsed = Json.parse(value); } catch (IllegalArgumentException malformed) { return; }
+            if (!(parsed instanceof List) || ((List<?>) parsed).size() != 2) return;
+            Object css = ((List<?>) parsed).get(0), lang = ((List<?>) parsed).get(1);
+            Integer color = css instanceof String ? Page.themeColor((String) css) : null;
             if (color != null && !color.equals(pageColor)) {
                 pageColor = color;
                 applyBars();
             }
+            String shown = lang instanceof String ? Page.language((String) lang) : null;
+            // Never under an open Bot directory or someone typing an address; the next read catches up.
+            if (shown != null && setup == null && !sheet.showing()) setLanguage(shown);
         });
     }
 
@@ -380,6 +436,12 @@ public final class MainActivity extends Activity {
         message.setGravity(Gravity.CENTER);
         column.addView(message, wide(0, 20));
 
+        if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            Button scan = Ui.button(this, R.string.scan_qr, true);
+            scan.setOnClickListener(v -> startActivityForResult(new Intent(this, ScanActivity.class).putExtra(ScanActivity.LANGUAGE, language), REQUEST_SCAN));
+            column.addView(scan, wide(0, 20));
+        }
+
         EditText address = new EditText(this);
         address.setHint(R.string.setup_hint);
         address.setSingleLine(true);
@@ -391,8 +453,8 @@ public final class MainActivity extends Activity {
         address.setBackground(Ui.round(Ui.color(this, R.color.field), Ui.dp(this, 14)));
         address.setMinHeight(Ui.dp(this, 52));
         Ui.pad(address, this, 16, 10);
-        String previous = gateway != null ? gateway.display() : prefs().getString(KEY_GATEWAY, "");
-        if (previous != null) address.setText(previous.replaceFirst("^https://", "").replaceFirst("/$", ""));
+        Gateway previous = gateway != null ? gateway : Gateway.read(prefs().getString(KEY_GATEWAY, ""), BuildConfig.DEBUG);
+        if (previous != null) address.setText(previous.display());
         column.addView(address, wide(0, 8));
 
         TextView error = Ui.text(this, "", 14, R.color.error, false);
@@ -400,7 +462,7 @@ public final class MainActivity extends Activity {
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         column.addView(error, wide(0, 8));
 
-        Button connect = Ui.button(this, R.string.setup_connect, true);
+        Button connect = Ui.button(this, R.string.setup_connect, false);
         column.addView(connect, wide(8, 4));
         Button anyway = Ui.button(this, R.string.setup_anyway, false);
         anyway.setVisibility(View.GONE);
@@ -411,10 +473,12 @@ public final class MainActivity extends Activity {
             column.addView(cancel, wide(0, 0));
         }
 
-        Runnable check = () -> {
-            Gateway chosen = Gateway.parse(address.getText().toString(), BuildConfig.DEBUG);
+        Gateway[] last = {previous};
+        connector = chosen -> {
             anyway.setVisibility(View.GONE);
             if (chosen == null) { showError(error, getString(R.string.error_invalid)); return; }
+            last[0] = chosen;
+            address.setText(chosen.display());
             error.setVisibility(View.GONE);
             connect.setEnabled(false);
             connect.setText(R.string.setup_checking);
@@ -427,7 +491,9 @@ public final class MainActivity extends Activity {
                     if (setup != scroll) return;
                     connect.setEnabled(true);
                     connect.setText(R.string.setup_connect);
-                    if (answer == null) {
+                    if (answer == null && chosen.pin != null) {
+                        showError(error, getString(R.string.error_wifi, chosen.display()));
+                    } else if (answer == null) {
                         showError(error, getString(R.string.error_unreachable, chosen.display()));
                         anyway.setVisibility(View.VISIBLE);
                         anyway.setOnClickListener(v -> useGateway(chosen));
@@ -438,6 +504,12 @@ public final class MainActivity extends Activity {
                     }
                 });
             });
+        };
+        Runnable check = () -> {
+            String typed = address.getText().toString();
+            // The address a scanned code filled in keeps its certificate.
+            Gateway chosen = last[0] != null && last[0].display().equals(typed.trim()) ? last[0] : Gateway.read(typed, BuildConfig.DEBUG);
+            connector.connect(chosen);
         };
         connect.setOnClickListener(v -> check.run());
         address.setOnEditorActionListener((v, action, event) -> {
@@ -470,6 +542,7 @@ public final class MainActivity extends Activity {
         if (setup == null) return;
         stage.removeView(setup);
         setup = null;
+        connector = null;
         if (getCurrentFocus() != null) getSystemService(android.view.inputmethod.InputMethodManager.class)
             .hideSoftInputFromWindow(root.getWindowToken(), 0);
         applyBars();
@@ -484,8 +557,8 @@ public final class MainActivity extends Activity {
     }
 
     private void useGateway(Gateway chosen) {
-        prefs().edit().putString(KEY_GATEWAY, chosen.origin).apply();
-        boolean same = gateway != null && gateway.origin.equals(chosen.origin) && web != null;
+        prefs().edit().putString(KEY_GATEWAY, chosen.address()).apply();
+        boolean same = chosen.same(gateway) && web != null;
         String target = pendingLink != null ? chosen.appLink(pendingLink) : null;
         pendingLink = null;
         if (!same) {
@@ -499,6 +572,7 @@ public final class MainActivity extends Activity {
             share.setGateway(chosen.origin);
         }
         hideSetup();
+        if (!same) setLanguage(null);
         if (same) {
             if (target != null) load(target);
             else deliverShare();
@@ -506,6 +580,38 @@ public final class MainActivity extends Activity {
             startWeb(target);
         }
         confirmShare();
+    }
+
+    /** What the connect screen does with an address: check it, then save it. */
+    private interface Connector { void connect(Gateway chosen); }
+
+    /** A phone's own camera or the web page opened {@code threebot://connect}: another app's word, so it only asks. */
+    private void connectFromLink(Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+            || !Intent.ACTION_VIEW.equals(intent.getAction()) || !Gateway.isConnectLink(intent.getDataString())) return;
+        Gateway found = Gateway.connectLink(intent.getDataString());
+        if (found == null) toast(R.string.connect_bad_link);
+        // Already connected to it, perhaps with a paired certificate that a link can't carry.
+        else if (gateway == null || !found.origin.equals(gateway.origin)) askToConnect(found, true);
+    }
+
+    /** Names the computer, and the one it replaces, before anything is contacted or saved. */
+    private void askToConnect(Gateway found, boolean fromLink) {
+        if (connectDialog != null) connectDialog.dismiss();
+        StringBuilder message = new StringBuilder(found.display());
+        if (found.pin != null) message.append("\n\n").append(getString(R.string.connect_code, found.pinCode()));
+        if (gateway != null && !found.same(gateway)) message.append("\n\n").append(getString(R.string.connect_replaces, gateway.display()));
+        message.append("\n\n").append(getString(fromLink ? R.string.connect_from_link : R.string.connect_check));
+        connectDialog = new AlertDialog.Builder(this)
+            .setTitle(R.string.connect_title)
+            .setMessage(message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.setup_connect, (d, w) -> {
+                if (setup == null) showSetup(gateway != null && web != null);
+                connector.connect(found);
+            })
+            .setOnDismissListener(d -> { if (connectDialog == d) connectDialog = null; })
+            .show();
     }
 
     private void forgetGateway() {
@@ -529,6 +635,7 @@ public final class MainActivity extends Activity {
                 cancelShareWork();
                 dismissShareDialog();
                 share.forget();
+                setLanguage(null);
                 showSetup(false);
             })
             .show();
@@ -539,7 +646,7 @@ public final class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void startWeb(String url) {
         destroyWeb();
-        web = new WebView(this);
+        web = new WebView(Language.phone(this, super.getResources()));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -778,10 +885,12 @@ public final class MainActivity extends Activity {
 
     private void download(String url, String agent, String disposition, String mime, long length) {
         String scheme = Policy.scheme(url);
+        if (scheme.equals("blob")) { savePageFile(url); return; }
         boolean fetchable = scheme.equals("https") || scheme.equals("http");
         if (!fetchable) { toast(R.string.download_unsupported); return; }
         if (gateway == null || !gateway.owns(url)) { openExternal(url); return; }
         String name = URLUtil.guessFileName(url, disposition, mime);
+        if (gateway.pin != null) { downloadPinned(url, name, mime); return; }
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
             String cookie = CookieManager.getInstance().getCookie(url);
@@ -799,8 +908,46 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** A file the page built itself. Only the gateway's own page is asked, and only for an address of its own. */
+    private void savePageFile(String url) {
+        if (web == null || gateway == null || !gateway.owns(url.substring("blob:".length()))) { toast(R.string.download_unsupported); return; }
+        PageSave[] started = new PageSave[1];
+        started[0] = PageSave.start(this, web, gateway, url, name -> {
+            pageSaves.remove(started[0]);
+            saved(name, R.string.download_unsupported);
+        });
+        pageSaves.add(started[0]);
+    }
+
+    /** Android's download service can't know this computer's certificate, so the app fetches the file itself. */
+    private void downloadPinned(String url, String name, String mime) {
+        GatewayHttp client = http;
+        String path = url.substring(url.indexOf('/', url.indexOf("://") + 3));
+        String cookie = CookieManager.getInstance().getCookie(url);
+        Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show();
+        int run = Downloads.run();
+        // Its own thread, as it may take minutes, and the app's few are for the Bot list and sign-in checks.
+        new Thread(() -> {
+            Downloads out = null;
+            String done = null;
+            try {
+                out = Downloads.create(getApplicationContext(), run, name, mime);
+                if (client.copy(path, cookie, out)) { out.finish(); done = name; }
+            } catch (java.io.IOException | GatewayHttp.Failure failed) { /* reported below */ }
+            finally { if (out != null) out.discard(); }
+            String result = done;
+            if (!Downloads.stopped(run)) foreground(() -> saved(result, R.string.download_failed));
+        }, "download").start();
+    }
+
+    private void saved(String name, int failure) {
+        if (name == null) toast(failure);
+        else if (!destroyed) Toast.makeText(this, getString(R.string.download_saved, name), Toast.LENGTH_LONG).show();
+    }
+
     /** Stops this run's gateway downloads that haven't finished; finished files stay in Downloads. */
     private void stopDownloads() {
+        Downloads.stopAll();
         if (downloads.isEmpty()) return;
         long[] ids = new long[downloads.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = downloads.get(i);
@@ -823,14 +970,27 @@ public final class MainActivity extends Activity {
         finishFiles(null);
         fileCallback = callback;
         List<String> types = Page.mimeTypes(params.getAcceptTypes(), ext -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext));
-        if (params.isCaptureEnabled() && Page.imagesOnly(types) && startCamera()) return true;
+        boolean multiple = params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        if (params.isCaptureEnabled() && Page.imagesOnly(types)) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { if (startCamera()) return true; }
+            else {
+                // The app declares the camera for scanning, and Android then wants it allowed before the camera app may be opened too.
+                cameraFallback = () -> pickFiles(types, multiple);
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA_ACCESS);
+                return true;
+            }
+        }
+        return pickFiles(types, multiple);
+    }
+
+    private boolean pickFiles(List<String> types, boolean multiple) {
         Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
         if (types.size() == 1) pick.setType(types.get(0));
         else {
             pick.setType("*/*");
             if (!types.isEmpty()) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
         }
-        if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        if (multiple) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try {
             startActivityForResult(pick, REQUEST_FILES);
         } catch (ActivityNotFoundException none) {
@@ -884,6 +1044,11 @@ public final class MainActivity extends Activity {
             finishFiles(taken ? new Uri[]{captureUri} : null);
             captureUri = null;
             captureFile = null;
+        } else if (request == REQUEST_SCAN && data != null) {
+            Gateway found = Gateway.pairing(data.getStringExtra(ScanActivity.ADDRESS));
+            int problem = data.getIntExtra(ScanActivity.PROBLEM, 0);
+            if (result == RESULT_OK && found != null) askToConnect(found, false);
+            else if (problem != 0) Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -903,6 +1068,12 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == REQUEST_CAMERA_ACCESS && cameraFallback != null) {
+            Runnable fallback = cameraFallback;
+            cameraFallback = null;
+            if (fileCallback != null && !(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && startCamera())) fallback.run();
+            return;
+        }
         if (request != REQUEST_MIC || micRequest == null) return;
         PermissionRequest pending = micRequest;
         micRequest = null;
@@ -913,12 +1084,29 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ---- Text shared from other apps -----------------------------------------------------------------
+    // ---- Shared from other apps ----------------------------------------------------------------------
 
-    private void receiveShare(String text) {
+    private void receiveShare(String text, SharedFiles files) {
+        shareReads++;
         cancelShareWork();
         dismissShareDialog();
-        share.receive(text);
+        share.receive(text, files);
+    }
+
+    /** Names and sizes come from the sharing app, which may be slow, so they are asked for in the background. */
+    private void receiveFiles(String text, List<Uri> uris) {
+        int read = ++shareReads;
+        new Thread(() -> {
+            SharedFiles files = SharedFiles.describe(getApplicationContext(), uris);
+            foreground(() -> {
+                if (read != shareReads) return;
+                boolean some = files.sendable();
+                if (!some) toast(R.string.share_unreadable);
+                if (!some && text == null) return;
+                receiveShare(text, some ? files : null);
+                confirmShare();
+            });
+        }, "share").start();
     }
 
     private void advancePage() {
@@ -946,7 +1134,7 @@ public final class MainActivity extends Activity {
         shareDialogPrompt = prompt;
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle(R.string.share_title)
-            .setMessage(getString(R.string.share_message, gateway.display()) + "\n\n" + prompt.preview)
+            .setMessage(getString(prompt.files == null ? R.string.share_message : R.string.share_files_message, gateway.display()) + "\n\n" + prompt.preview)
             .setNegativeButton(android.R.string.cancel, (d, w) -> decline.run())
             .setOnCancelListener(d -> decline.run())
             .setPositiveButton(R.string.share_send, (d, w) -> {
@@ -985,6 +1173,7 @@ public final class MainActivity extends Activity {
             try { sharePort.close(); } catch (RuntimeException ignored) { }
             sharePort = null;
         }
+        handing = null;
     }
 
     private void cancelShareWork() {
@@ -1059,21 +1248,29 @@ public final class MainActivity extends Activity {
         cancelSharePost();
         WebMessagePort[] ports = web.createWebMessageChannel();
         WebMessagePort ours = ports[0];
-        Runnable timeout = () -> {
-            if (finishSharePost(handoff)) shareFailed(handoff.text, R.string.share_no_answer);
+        SharedFiles files = (SharedFiles) handoff.files;
+        long patience = files == null ? SHARE_TIMEOUT_MS : FILE_TIMEOUT_MS;
+        Runnable timeout = new Runnable() {
+            @Override public void run() {
+                // Large files take as long as they take, while the page is still reading them.
+                if (files != null && files.active(patience) && shareTimeout == this) main.postDelayed(this, patience);
+                else if (finishSharePost(handoff)) shareFailed(handoff, R.string.share_no_answer);
+            }
         };
         ours.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
             @Override public void onMessage(WebMessagePort port, WebMessage message) {
                 if (!finishSharePost(handoff)) return;
                 if (message != null && "ok".equals(message.getData())) toast(R.string.share_done);
-                else shareFailed(handoff.text, R.string.share_failed);
+                else shareFailed(handoff, files == null ? R.string.share_failed : R.string.share_files_failed);
             }
         }, main);
         sharePort = ours;
         shareTimeout = timeout;
+        handing = files;
+        if (files != null) toast(R.string.share_preparing);
         // Delivered only if the page is on the gateway's exact origin.
-        web.postWebMessage(new WebMessage(Page.shareMessage(handoff.text), new WebMessagePort[]{ports[1]}), Uri.parse(handoff.gateway));
-        main.postDelayed(timeout, SHARE_TIMEOUT_MS);
+        web.postWebMessage(new WebMessage(files == null ? Page.shareMessage(handoff.text) : files.message(handoff.text), new WebMessagePort[]{ports[1]}), Uri.parse(handoff.gateway));
+        main.postDelayed(timeout, patience);
     }
 
     private boolean finishSharePost(ShareState.Attempt handoff) {
@@ -1083,16 +1280,16 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    private void shareFailed(String text, int message) {
+    private void shareFailed(ShareState.Attempt handoff, int message) {
         if (destroyed || isFinishing()) return;
-        new AlertDialog.Builder(this)
-            .setMessage(message)
-            .setNegativeButton(android.R.string.cancel, null)
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setMessage(message);
+        if (handoff.text.isEmpty()) dialog.setPositiveButton(android.R.string.ok, null);
+        else dialog.setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.copy_text, (d, w) -> {
-                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Threebot", text));
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Threebot", handoff.text));
                 if (Build.VERSION.SDK_INT < 33) toast(R.string.copied);
-            })
-            .show();
+            });
+        dialog.show();
     }
 
     // ---- Used by the Bot directory -------------------------------------------------------------------
@@ -1147,7 +1344,7 @@ public final class MainActivity extends Activity {
     }
 
     private void toast(int message) {
-        if (!destroyed) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        if (!destroyed) Toast.makeText(this, getString(message), Toast.LENGTH_SHORT).show();
     }
 
     // ---- WebView callbacks ---------------------------------------------------------------------------
@@ -1165,6 +1362,12 @@ public final class MainActivity extends Activity {
             if (decision == Policy.Decision.ALLOW) return false;
             if (decision == Policy.Decision.EXTERNAL) openExternal(url);
             return true;
+        }
+
+        /** The page reading a shared file. These addresses are never asked of the gateway. */
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (!SharedFiles.isRoute(request.getUrl())) return null;
+            return SharedFiles.respond(getApplicationContext(), gateway, handing, request);
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
@@ -1207,7 +1410,13 @@ public final class MainActivity extends Activity {
 
         @SuppressLint("WebViewClientOnReceivedSslError")
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            // Never proceed past a certificate error.
+            // The paired computer's own certificate, whose digest was in the code on its screen.
+            if (view == web && gateway != null && gateway.pin != null && gateway.owns(error.getUrl())
+                && gateway.trusts(SslCertificate.saveState(error.getCertificate()).getByteArray("x509-certificate"))) {
+                handler.proceed();
+                return;
+            }
+            // Never proceed past any other certificate error.
             handler.cancel();
             if (view == web && gateway != null && (gateway.owns(error.getUrl()) || error.getUrl().equals(view.getUrl()))) {
                 showFailure(error.getUrl(), ERROR_FAILED_SSL_HANDSHAKE);
@@ -1252,7 +1461,7 @@ public final class MainActivity extends Activity {
         @SuppressLint("SetJavaScriptEnabled")
         @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message result) {
             if (view != web || !userGesture || gateway == null) return false;
-            WebView popup = new WebView(MainActivity.this);
+            WebView popup = new WebView(Language.phone(MainActivity.this, MainActivity.super.getResources()));
             popup.setWebViewClient(new WebViewClient() {
                 boolean decided;
 

@@ -21,6 +21,10 @@ uqr (https://github.com/unjs/uqr)
   Generates QR codes in the browser. Copyright (c) Project Nayuki and
   Copyright (c) 2023 Anthony Fu <https://github.com/antfu>, under the MIT license below.
 
+ZXing (https://github.com/zxing/zxing)
+  The Android app reads QR codes with the QR reader classes of ZXing core 3.5.4. Copyright the ZXing
+  authors, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
 Executor (https://executor.sh)
   Connected apps run through Executor when you set it up.
 

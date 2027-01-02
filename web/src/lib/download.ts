@@ -1,3 +1,5 @@
+import { rememberForNativeSave } from "./nativeDownload.ts";
+
 /** Build a filesystem-safe download filename from a human-readable title. */
 export function safeDownloadFilename(title: string, ext: string, fallback = "visual"): string {
   const slug = title
@@ -12,6 +14,8 @@ export function safeDownloadFilename(title: string, ext: string, fallback = "vis
 /** Trigger a browser download and release its temporary object URL. */
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
+  // The Android app saves it through nativeDownload.ts.
+  if (/\bThreebotAndroid\b/.test(navigator.userAgent)) rememberForNativeSave(url, blob, filename);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;

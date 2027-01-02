@@ -3,12 +3,14 @@ package dev.threebot.mobile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * The few requests the app makes itself; everything else is the page's job. No cookie store, no
@@ -91,18 +93,9 @@ final class GatewayHttp {
     }
 
     Response get(String path, String cookie, String accept) throws Failure {
-        String url = gateway.origin + path;
-        if (!path.startsWith("/") || !gateway.owns(url)) throw new Failure(Failure.Kind.NOT_THREEBOT, 0);
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setInstanceFollowRedirects(false);
-            connection.setUseCaches(false);
-            connection.setConnectTimeout(TIMEOUT_MS);
-            connection.setReadTimeout(TIMEOUT_MS);
-            connection.setRequestProperty("Accept", accept);
-            if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent);
-            if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
+            connection = open(path, cookie, accept);
             int status = connection.getResponseCode();
             String location = connection.getHeaderField("Location");
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
@@ -112,6 +105,38 @@ final class GatewayHttp {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    /** Streams a gateway file to {@code out}; false when the gateway answers with anything but the file. */
+    boolean copy(String path, String cookie, OutputStream out) throws IOException, Failure {
+        HttpURLConnection connection = open(path, cookie, "*/*");
+        try {
+            if (connection.getResponseCode() != 200) return false;
+            try (InputStream in = connection.getInputStream()) {
+                byte[] buffer = new byte[64 * 1024];
+                for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+            }
+            return true;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private HttpURLConnection open(String path, String cookie, String accept) throws IOException, Failure {
+        String url = gateway.origin + path;
+        if (!path.startsWith("/") || !gateway.owns(url)) throw new Failure(Failure.Kind.NOT_THREEBOT, 0);
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        if (gateway.pin != null && connection instanceof HttpsURLConnection) {
+            ((HttpsURLConnection) connection).setSSLSocketFactory(new PinnedTrust(gateway).sockets());
+        }
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(TIMEOUT_MS);
+        connection.setReadTimeout(TIMEOUT_MS);
+        connection.setRequestProperty("Accept", accept);
+        if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent);
+        if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
+        return connection;
     }
 
     private static byte[] read(InputStream stream) throws IOException {

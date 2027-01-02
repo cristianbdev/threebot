@@ -1,7 +1,8 @@
 import {
-  browserShareStorage, discardShare, MAX_SHARE_TEXT, shareBase, storeTextShare,
-  type ShareStorage,
+  browserShareStorage, clearShares, discardShare, MAX_SHARE_FILES, MAX_SHARE_TEXT, shareBase, storeNativeFileShare, storeTextShare,
+  type NativeSharedFile, type ShareFileReason, type SharePayload, type ShareStorage,
 } from "./shareTarget.ts";
+import { answerNativeSave, isNativeSave } from "./nativeDownload.ts";
 
 /**
  * Native Android share handoff over WebView.postWebMessage.
@@ -10,10 +11,19 @@ import {
  * transferred MessagePort to the exact gateway origin and expects `"ok"` or `"error"` back on that
  * port. Accepted text is written into the existing Web Share Target cache (shareTarget.ts) and
  * opened in the existing ShareDialog — never auto-sent, never placed in the URL, and never logged.
+ *
+ * Files come as `{ type: "threebot.share.files", text, files: [{ name, mimeType, size, path | reason }] }`.
+ * The app answers each `path` itself, inside its own web view, with that file's bytes. It is a type of its
+ * own so that a gateway from before it replies "error" instead of taking the text and dropping the files.
  */
 export const NATIVE_SHARE_TYPE = "threebot.share";
+export const NATIVE_FILE_SHARE_TYPE = "threebot.share.files";
+/** The sheet lists at most this many, as the service worker does; only MAX_SHARE_FILES are kept. */
+const MAX_LISTED_FILES = 20;
+const NATIVE_FILE_PATH = /^\/__threebot-native-share__\/[0-9a-f]{32}\/[0-9]$/;
 /** Raw JSON string ceiling: allows MAX_SHARE_TEXT characters even with full \uXXXX escaping. */
 export const MAX_NATIVE_SHARE_MESSAGE_CHARS = MAX_SHARE_TEXT * 6 + 1_024;
+const MAX_NATIVE_FILE_MESSAGE_CHARS = MAX_NATIVE_SHARE_MESSAGE_CHARS + MAX_LISTED_FILES * 2_048;
 /** Bounded wait while a cold-start boot() is still settling auth ("unknown" | "loading"). */
 export const NATIVE_SHARE_BOOT_WAIT_MS = 4_000;
 
@@ -84,6 +94,33 @@ export function parseNativeSharePayload(data: unknown): string | null {
   if (record.text.length > MAX_SHARE_TEXT) return null;
   const text = record.text.trim();
   return text.length > 0 ? text : null;
+}
+
+/** The file form of a share, or null. Names and types are the sharing app's, so they are clipped and never trusted as paths. */
+export function parseNativeFileShare(data: unknown): { text: string; files: NativeSharedFile[] } | null {
+  if (typeof data !== "string" || data.length > MAX_NATIVE_FILE_MESSAGE_CHARS) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(data); } catch { return null; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record.type !== NATIVE_FILE_SHARE_TYPE || typeof record.text !== "string" || record.text.length > MAX_SHARE_TEXT) return null;
+  if (!Array.isArray(record.files) || record.files.length === 0 || record.files.length > MAX_LISTED_FILES) return null;
+  const files: NativeSharedFile[] = [];
+  for (const [index, value] of record.files.entries()) {
+    if (!value || typeof value !== "object") return null;
+    const file = value as Record<string, unknown>;
+    if (typeof file.name !== "string" || typeof file.mimeType !== "string" || typeof file.size !== "number" || !Number.isFinite(file.size)) return null;
+    const path = typeof file.path === "string" && NATIVE_FILE_PATH.test(file.path) && index < MAX_SHARE_FILES ? file.path : null;
+    const reason: ShareFileReason = file.reason === "too-large" || file.reason === "too-many" ? file.reason : "unreadable";
+    files.push({
+      name: (file.name.split(/[\\/]/).pop() ?? "").slice(0, 200) || "file",
+      mimeType: file.mimeType.slice(0, 120) || "application/octet-stream",
+      size: Math.max(0, file.size),
+      path,
+      ...(path ? {} : { reason }),
+    });
+  }
+  return { text: record.text.trim(), files };
 }
 
 function isNativeShareEvent(event: MessageEvent, win: Window): boolean {
@@ -169,6 +206,10 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
 
   let disposed = false;
   let inFlight = false;
+  /** Set while shared files are being read, which may take minutes. */
+  let reading: { stop: AbortController; ended: Promise<void> } | null = null;
+  // Nothing is open yet, so a stored share is one the phone closed the app on. Only this listener stores any here.
+  void clearShares(getStorage()).catch(() => {});
   const cleanups = new Set<() => void>();
   const trackCleanup = (fn: () => void) => {
     cleanups.add(fn);
@@ -198,16 +239,23 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
   };
 
   const handleShare = async (rawData: unknown, port: ReplyPort) => {
+    // The app hands over one share at a time, so a new one means it gave up on the files still being read.
+    if (reading) {
+      reading.stop.abort();
+      await reading.ended;
+    }
     if (disposed || inFlight) {
       sendReply(port, "error");
       return;
     }
     const text = parseNativeSharePayload(rawData);
-    if (!text) {
+    const shared = text ? null : parseNativeFileShare(rawData);
+    if (!text && !shared) {
       sendReply(port, "error");
       return;
     }
     inFlight = true;
+    let finished = () => {};
     try {
       const auth = await waitForAuthSettled(store, win, bootWaitMs, trackCleanup);
       if (disposed || auth !== "ready") {
@@ -220,7 +268,15 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       }
       const storage = getStorage();
       const base = shareBase(win.location.href);
-      const payload = await storeTextShare(storage, base, text);
+      let payload: SharePayload | null = null;
+      if (text) payload = await storeTextShare(storage, base, text);
+      else if (shared && storage) {
+        const stop = new AbortController();
+        const untrack = trackCleanup(() => stop.abort());
+        reading = { stop, ended: new Promise((resolve) => { finished = resolve; }) };
+        try { payload = await storeNativeFileShare(storage, base, shared, stop.signal); } finally { untrack(); }
+        if (stop.signal.aborted && payload) { await discardShare(storage, base, payload.id).catch(() => {}); payload = null; }
+      }
       if (!payload || !storage) {
         sendReply(port, "error");
         return;
@@ -238,6 +294,8 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       sendReply(port, "error");
     } finally {
       inFlight = false;
+      reading = null;
+      finished();
     }
   };
 
@@ -251,7 +309,8 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       sendReply(port, "error");
       return;
     }
-    void handleShare(event.data, port);
+    if (isNativeSave(event.data)) void answerNativeSave(event.data, port, win);
+    else void handleShare(event.data, port);
   };
 
   win.addEventListener("message", onMessage);

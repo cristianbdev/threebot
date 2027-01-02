@@ -27,6 +27,7 @@ import { syncFromT3Preferences, type T3ThemeSettingsInput } from "../lib/t3Theme
 import { PALETTES } from "../lib/themes";
 import { useT } from "../i18n";
 import { Group, Row, Select } from "./SettingsParts";
+import { triggerBlobDownload } from "../lib/download";
 import { ThemeLibraryDialog } from "./ThemeLibraryDialog";
 import { Modal, Pill, Switch } from "./ui";
 
@@ -379,13 +380,7 @@ function ExportThemeDialog({ prefs, dark, onClose }: { prefs: ThemePreferences; 
   };
 
   const downloadJson = () => {
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(new Blob([json], { type: "application/json" }), fileName);
   };
 
   return (

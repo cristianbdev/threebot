@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner } from "./ui";
 import { refreshBots, select } from "../store";
+import { triggerBlobDownload } from "../lib/download";
 import type { Bot } from "../lib/types";
 import { useT, type TranslateFn } from "../i18n";
 
@@ -49,9 +50,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
     setBusy(true); setError("");
     try {
       if (!archive) throw new Error(t("bots.archive.reviewFirstError"));
-      const objectUrl = URL.createObjectURL(archive);
-      const link = document.createElement("a"); link.href = objectUrl; link.download = `${bot.slug}.zip`; link.click();
-      URL.revokeObjectURL(objectUrl);
+      triggerBlobDownload(archive, `${bot.slug}.zip`);
     } catch (e) { setError(e instanceof Error ? e.message : t("bots.archive.exportError")); }
     finally { setBusy(false); }
   };
