@@ -37,7 +37,7 @@ export const USAGE_LIMITS_MCP_TOOLS = [
     name: "usage_limits",
     title: "Read provider usage limits",
     description:
-      "The usage limits T3 Code reports for the connected provider accounts. Times are UTC; timeZone is the user's. A window whose resetsAt has passed has already reset. warnings means some limits could not be read. Read-only.",
+      "The usage limits T3 Code reports for the connected provider accounts. Times are UTC; timeZone is the user's. A window whose resetsAt has passed has already reset. warnings means some limits could not be read; some hub limits can be missing without one. Read-only.",
     inputSchema: {
       type: "object",
       properties: {

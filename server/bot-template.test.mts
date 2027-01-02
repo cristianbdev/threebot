@@ -98,12 +98,12 @@ test("Bots track multi-step work in open tasks so topic changes pause instead of
   assert.ok(!text.includes("open-tasks.json"), "AGENTS.md must not direct Bots to edit an open-tasks.json file");
   assert.match(text, /When the topic changes, before you answer check `open_tasks_list` and save the task you leave as `paused` with its last verified result and next step/);
   assert.match(text, /After the detour, resume or offer to continue `paused` tasks from `nextStep`, unless Sam cancelled, replaced or held them/);
-  assert.match(text, /Mark tasks `done` or `cancelled`; reopen one only when asked/);
+  assert.match(text, /Mark tasks `done` or `cancelled`; reopen one only when Sam asks/);
 });
 
 test("#654: a Bot knows which threads wake it, and names a failure it met twice instead of retrying for ever", () => {
   const text = render();
-  assert.match(text, /`t3_thread_launch` with `projectId` and `notifyOnCompletion: true` wakes you once, when that run ends; end your turn, never wait for it or read it\. A `t3_thread_send` after that wakes nobody: launch another, in its checkout \(`existing_worktree` if any\)\./);
+  assert.match(text, /`t3_thread_launch` with `projectId` and `notifyOnCompletion: true` wakes you once, when that run ends; end your turn, never wait for it or read it\. A `t3_thread_send` after that wakes nobody: launch another naming it, in its checkout \(`existing_worktree` if any\)\./);
   assert.match(text, /Finish what you're asked: fix what fails and go on\. The same failure twice is a blocker: name it/);
 });
 
