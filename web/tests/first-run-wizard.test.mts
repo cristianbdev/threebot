@@ -347,7 +347,7 @@ test("+ Add provider opens the same accounts list for the model picker", async (
   await act(async () => root.unmount());
 });
 
-test("while checking T3 Code the wizard still offers Not now and Escape so a hanging probe never traps the user (S4)", async () => {
+test("while checking T3 Code the wizard still offers Not now and Escape so a hanging probe never traps the user", async () => {
   const finished: Array<Bot | null> = [];
   const neverResolves = () => new Promise<boolean>(() => {});
   const root = await mount({ checkT3: neverResolves, onFinish: (bot: Bot | null) => finished.push(bot) });

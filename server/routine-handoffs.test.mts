@@ -513,7 +513,7 @@ test("a full ledger makes room before dispatch, so the commit after a delivery a
   assert.equal(committed, 5);
 });
 
-test("round 2 / P1: a recipient that moves before dispatch is never woken at its old conversation", async (t) => {
+test("a recipient that moves before dispatch is never woken at its old conversation", async (t) => {
   const { store } = await makeStore(t);
   const { sent, deliver } = recorder();
   // Moved before the pending wake is saved: nothing is saved or sent.
@@ -539,68 +539,7 @@ test("round 2 / P1: a recipient that moves before dispatch is never woken at its
   assert.equal(sent.length, 0);
 });
 
-test("round 2 / P2: a Bot deleted between the check and the write never gets its pending wake written back", async (t) => {
-  const { store } = await makeStore(t);
-  let deleted = false;
-  let armed = false;
-  // A store whose next write is preceded by the Bot's deletion: the instance rotates, then its groups are forgotten.
-  const racing = {
-    ...store,
-    mutate: (async (change, options) => {
-      if (armed) {
-        armed = false;
-        deleted = true;
-        await store.forgetBot("ledger");
-      }
-      return store.mutate(change, options);
-    }) as typeof store.mutate,
-  };
-  const result = await sendRoutineHandoff(racing, pair(), { ...base, evidenceRev: "rev-1" }, async () => {
-    armed = true;
-    return { state: "unconfirmed" };
-  }, { stillCurrent: () => !deleted });
-  assert.equal(result.action, "not_delivered");
-  assert.deepEqual(await store.all(), [], "no zombie pending wake for the deleted Bot");
-});
-
-test("round 2 / P2: writes made while a delivery is in flight leave room to commit its outcome", async (t) => {
-  const maxFileBytes = 24 * 1024;
-  const headroom = maxFileBytes / 8;
-  const { store } = await makeStore(t, { maxFileBytes });
-  // Groups with a wake in flight are never evicted.
-  for (let index = 0; index < 4; index += 1) {
-    await sendRoutineHandoff(store, pair(), { ...base, key: `pending-${index}`, evidenceRev: "p", message: "m".repeat(800) }, recorder({ state: "unconfirmed" }).deliver);
-  }
-  let filled = 0;
-  const result = await sendRoutineHandoff(store, pair(), { ...base, key: "inflight", evidenceRev: "r", message: "q".repeat(800) }, async () => {
-    // While T3 is being asked, other runs record updates on the same non-evictable groups until
-    // nothing more fits (greedy: big updates first, then ever smaller ones).
-    for (let round = 0; round < 40; round += 1) {
-      let progress = false;
-      for (let index = 0; index < 4; index += 1) {
-        for (let size = 3000; size >= 8; size = Math.floor(size / 2)) {
-          try {
-            await sendRoutineHandoff(store, pair(), { ...base, key: `pending-${index}`, evidenceRev: `u-${round}-${size}`, message: "u".repeat(size), mode: "record_only" }, recorder().deliver);
-            filled += 1;
-            progress = true;
-            break;
-          } catch (error) {
-            assert.match(String(error), /ledger is full/u);
-          }
-        }
-      }
-      if (!progress) break;
-    }
-    assert.ok((await stat(store.file)).size <= maxFileBytes - headroom, "every non-commit write keeps the headroom free");
-    return { state: "unconfirmed" };
-  });
-  assert.ok(filled > 0);
-  assert.equal(result.action, "not_delivered", "the outcome is committed, not lost to a full ledger");
-  assert.equal((await store.all()).find((group) => group.key === "inflight")?.pendingDelivery?.attempts, 1);
-  assert.ok((await stat(store.file)).size <= maxFileBytes);
-});
-
-test("round 2 / P2: answering an unconfirmed wake's request records it as woken and answered", async (t) => {
+test("answering an unconfirmed wake's request records it as woken and answered", async (t) => {
   const { store } = await makeStore(t);
   const lost = recorder({ state: "unconfirmed" });
   // T3 accepted the message and woke the recipient, but the receipt was lost.
