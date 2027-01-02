@@ -55,4 +55,29 @@ describe("overlay-sync", () => {
     assert.equal(sent.length, 3);
     assert.deepEqual(sent[2], { tabId: 10, msg: { type: "tb:overlay", state: null } });
   });
+
+  test("ARGUS-04: after MV3 SW restart, broadcaster still clears tabs persisted in chrome.storage.session", async () => {
+    const sessionStore = new Map<string, unknown>();
+    (globalThis as any).chrome = {
+      storage: {
+        session: {
+          get: async (key: string) => (sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {}),
+          set: async (items: Record<string, unknown>) => { for (const [k, v] of Object.entries(items)) sessionStore.set(k, v); },
+          remove: async (key: string) => { sessionStore.delete(key); },
+        },
+      },
+    };
+    const sent: Array<{ tabId: number; msg: OverlayMessage }> = [];
+    const b1 = createOverlayBroadcaster(async (tabId, msg) => { sent.push({ tabId, msg }); });
+    const s1 = buildOverlayState({ leaseId: "l1", botName: "Bolt", control: "bot" });
+    await b1.sync(new Map([[77, s1]]));
+    assert.equal(sent.length, 1);
+
+    // Simulate MV3 SW restart: new broadcaster instance sees tab 77 from session storage and clears it
+    const b2 = createOverlayBroadcaster(async (tabId, msg) => { sent.push({ tabId, msg }); });
+    await b2.sync(new Map());
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], { tabId: 77, msg: { type: "tb:overlay", state: null } });
+    assert.equal(sessionStore.size, 0);
+  });
 });

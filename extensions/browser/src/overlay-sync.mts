@@ -67,18 +67,43 @@ export function buildOverlayState(params: {
   };
 }
 
+const OVERLAY_TABS_KEY = "overlayTabs";
+
+function sessionArea(): chrome.storage.Area | undefined {
+  return (globalThis as { chrome?: typeof chrome }).chrome?.storage?.session;
+}
+
 export function createOverlayBroadcaster(
   sendMessage: (tabId: number, msg: OverlayMessage) => Promise<unknown> = (tabId, msg) =>
     Promise.resolve((globalThis as { chrome?: typeof chrome }).chrome?.tabs?.sendMessage?.(tabId, msg)).catch(() => {}),
 ) {
   const pushed = new Map<number, string>();
+  const ready = (sessionArea()?.get(OVERLAY_TABS_KEY) ?? Promise.resolve({})).then((data) => {
+    const ids = (data as Record<string, unknown>)[OVERLAY_TABS_KEY];
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        if (typeof id === "number" && !pushed.has(id)) pushed.set(id, "");
+      }
+    }
+  }).catch(() => {});
+
+  async function persist(): Promise<void> {
+    const area = sessionArea();
+    if (!area) return;
+    const ids = [...pushed.keys()];
+    if (ids.length) await area.set({ [OVERLAY_TABS_KEY]: ids }).catch(() => {});
+    else await area.remove(OVERLAY_TABS_KEY).catch(() => {});
+  }
 
   async function sync(tabStates: Map<number, OverlayState>): Promise<void> {
+    await ready;
     const tasks: Promise<unknown>[] = [];
-    // Clear tabs that are no longer controlled by any lease.
+    let membershipChanged = false;
+    // Clear tabs that are no longer controlled by any lease (even after an MV3 SW restart).
     for (const tabId of [...pushed.keys()]) {
       if (!tabStates.has(tabId)) {
         pushed.delete(tabId);
+        membershipChanged = true;
         tasks.push(sendMessage(tabId, { type: "tb:overlay", state: null }));
       }
     }
@@ -86,14 +111,16 @@ export function createOverlayBroadcaster(
     for (const [tabId, state] of tabStates) {
       const key = JSON.stringify(state);
       if (pushed.get(tabId) === key) continue;
+      if (!pushed.has(tabId)) membershipChanged = true;
       pushed.set(tabId, key);
       tasks.push(sendMessage(tabId, { type: "tb:overlay", state }));
     }
+    if (membershipChanged) tasks.push(persist());
     await Promise.all(tasks);
   }
 
   function forgetTab(tabId: number): void {
-    pushed.delete(tabId);
+    if (pushed.delete(tabId)) void persist();
   }
 
   return { sync, forgetTab };

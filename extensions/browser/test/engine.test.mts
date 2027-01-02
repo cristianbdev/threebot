@@ -34,9 +34,11 @@ test("the built worker names no Runtime method", () => {
     const script = fileURLToPath(new URL("../../../scripts/build-extension.mts", import.meta.url));
     const built = spawnSync(process.execPath, [script, "--out", out], { encoding: "utf8" });
     assert.equal(built.status, 0, built.stderr);
-    const code = readFileSync(path.join(out, "sw.js"), "utf8");
-    assert.doesNotMatch(code, /Runtime\./);
-    assert.doesNotMatch(code, /chrome\.scripting|chrome\.cookies/);
+    for (const bundle of ["sw.js", "overlay.js", "panel.js"]) {
+      const code = readFileSync(path.join(out, bundle), "utf8");
+      assert.doesNotMatch(code, /Runtime\./, `${bundle} must not name Runtime.*`);
+      assert.doesNotMatch(code, /chrome\.scripting|chrome\.cookies/, `${bundle} must not use scripting/cookies`);
+    }
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

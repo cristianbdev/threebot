@@ -34,16 +34,15 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
     }
     .tb-pill {
       position: fixed;
-      bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
+      top: 10px;
+      right: 14px;
       z-index: 2147483647;
       pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      max-width: calc(100vw - 24px);
-      padding: 6px 8px 6px 12px;
+      max-width: calc(100vw - 28px);
+      padding: 5px 8px 5px 12px;
       border-radius: 999px;
       background: rgba(12, 12, 15, 0.9);
       backdrop-filter: blur(12px);
@@ -118,8 +117,14 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
   function sendAction(action: OverlayAction) {
     if (!current) return;
     try {
-      void chrome.runtime.sendMessage({ type: "overlay:action", action, leaseId: current.leaseId });
-    } catch { /* extension reloaded */ }
+      void chrome.runtime.sendMessage({ type: "overlay:action", action, leaseId: current.leaseId }, (reply: unknown) => {
+        void (chrome.runtime as { lastError?: unknown }).lastError;
+        const ok = reply && typeof reply === "object" && (reply as { ok?: unknown }).ok === true;
+        if (!ok || action === "stop") unmount();
+      });
+    } catch {
+      unmount();
+    }
   }
 
   function unmount() {
@@ -151,8 +156,6 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
 
     const pill = document.createElement("div");
     pill.className = "tb-pill";
-    pill.setAttribute("role", "status");
-    pill.setAttribute("aria-live", "polite");
 
     dotEl = document.createElement("span");
     dotEl.className = "tb-dot";
@@ -161,6 +164,8 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
 
     labelEl = document.createElement("span");
     labelEl.className = "tb-label";
+    labelEl.setAttribute("role", "status");
+    labelEl.setAttribute("aria-live", "polite");
     pill.appendChild(labelEl);
 
     primaryBtn = document.createElement("button");
@@ -222,6 +227,7 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
   // Re-attach overlay automatically if the tab reloads while inside an active Bot group.
   try {
     void chrome.runtime.sendMessage({ type: "overlay:query" }, (reply: unknown) => {
+      void (chrome.runtime as { lastError?: unknown }).lastError;
       const state = reply && typeof reply === "object" && "active" in reply ? (reply as OverlayState) : null;
       if (state?.active) apply(state);
     });
