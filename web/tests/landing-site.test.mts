@@ -787,10 +787,10 @@ test('the README links the live stats and the top guides and comparisons', () =>
   const bar = readme.slice(0, readme.indexOf('![The ball looking over'));
   has(bar, /<a href="https:\/\/threebot\.dev\/stats\/">Live Stats<\/a>/, 'top link bar');
   has(bar, /<a href="https:\/\/threebot\.dev\/stats\/"><img src="https:\/\/img\.shields\.io\/badge\/[^"]*style=flat-square" alt="Open telemetry: live stats" \/><\/a>/, 'flat-square badge');
-  const guides = readme.slice(readme.indexOf('## Guides & comparisons'), readme.indexOf('## Find your way around'));
-  assert.ok(readme.indexOf('## Run it') < readme.indexOf('## Guides & comparisons'), 'right after Run it');
-  for (const url of ['https://threebot.dev/vs/openclaw/', 'https://threebot.dev/docs/existing-subscriptions/', 'https://threebot.dev/docs/multi-provider-fallback/', 'https://threebot.dev/docs/home-server-routines/', 'https://threebot.dev/docs/cloudflare-access/']) {
-    assert.ok(guides.includes(`](${url})`), `README guides list links ${url}`);
+  const docsSection = readme.slice(readme.indexOf('## Docs and comparisons'), readme.indexOf('## Credits and license'));
+  assert.ok(readme.indexOf('## Install') < readme.indexOf('## Docs and comparisons'), 'docs and comparisons follow Install');
+  for (const url of ['https://threebot.dev/vs/openclaw/', 'https://threebot.dev/vs/grok-bot/', 'https://threebot.dev/docs/existing-subscriptions/', 'https://threebot.dev/docs/multi-provider-fallback/', 'https://threebot.dev/docs/home-server-routines/', 'https://threebot.dev/docs/cloudflare-access/']) {
+    assert.ok(docsSection.includes(`](${url})`), `README docs section links ${url}`);
   }
 });
 

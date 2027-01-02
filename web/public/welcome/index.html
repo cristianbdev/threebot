@@ -20,6 +20,47 @@
 <link rel="alternate" hreflang="zh-CN" href="https://threebot.dev/zh-CN/" />
 <link rel="alternate" hreflang="ko" href="https://threebot.dev/ko/" />
 <link rel="alternate" hreflang="x-default" href="https://threebot.dev/" />
+<script>
+// threebot.dev/ opens in the visitor's language: the one they picked before, or else the browser's first that has a page.
+// Nowhere else, and never for someone coming from another page here, so English is always one click away. Crawlers stay.
+// window.name carries the referring site across the switch, for count.js, and is emptied on arrival (PRIVACY.md).
+(() => {
+  if (location.origin !== "https://threebot.dev" || top !== self) return;
+  const MARK = "threebot.switch:", arrived = window.name.startsWith(MARK);
+  if (arrived) {
+    try { window.threebotSwitched = JSON.parse(window.name.slice(MARK.length)); } catch { /* not ours */ }
+    window.name = "";
+  }
+  // Going Back to this page is asking for this page.
+  if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
+  if (arrived || location.pathname !== "/" || document.referrer.startsWith(`${location.origin}/`)) return;
+  if (/bot|crawl|spider|slurp|inspectiontool|mediapartners|facebookexternal|lighthouse/i.test(navigator.userAgent)) return;
+  const pages = [...document.querySelectorAll('link[rel="alternate"][hreflang]:not([hreflang="x-default"])')];
+  const base = (tag) => String(tag).toLowerCase().split("-")[0];
+  let picked = "";
+  try { picked = localStorage.getItem("threebot.lang"); } catch { /* storage is blocked */ }
+  const choice = pages.find((page) => page.hreflang === picked);
+  // The Chinese page is Simplified. Browsers set to Traditional often list a plain "zh" too, so their first Chinese tag decides.
+  const tags = navigator.languages ?? [], chinese = tags.find((tag) => base(tag) === "zh") ?? "";
+  const traditional = /-(?:hant|tw|hk|mo)\b/i.test(chinese) && !/-hans\b/i.test(chinese);
+  const wanted = choice ?? tags.filter((tag) => !traditional || base(tag) !== "zh").map((tag) => pages.find((page) => base(page.hreflang) === base(tag))).find(Boolean);
+  if (!wanted || wanted.hreflang === "en") return;
+  let from = "";
+  try { const site = new URL(document.referrer); from = `${site.protocol}//${site.host}`; } catch { /* a direct visit */ }
+  window.name = MARK + JSON.stringify({ from, auto: !choice });
+  // The next page counts this visit, and this one stays blank. If the next is stopped or too slow, this one takes over again.
+  window.threebotCount = () => {};
+  document.documentElement.style.visibility = "hidden";
+  setTimeout(() => {
+    stop();
+    window.name = "";
+    delete window.threebotCount;
+    document.documentElement.style.visibility = "";
+    document.head.append(Object.assign(document.createElement("script"), { src: "/welcome/img/count.js" }));
+  }, 4000);
+  location.replace(wanted.href + location.search + location.hash);
+})();
+</script>
 <link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
 <link rel="alternate" type="text/plain" title="LLM full text" href="https://threebot.dev/llms-full.txt" />
 <meta property="og:title" content="Threebot — Open-source, self-hosted personal AI agents on T3 Code" data-i18n-content="meta.ogTitle" />
@@ -211,10 +252,13 @@ button { font: inherit; color: inherit; }
 .langs { display: flex; flex-wrap: wrap; flex: 1 0 100%; gap: 6px 18px; margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--line); }
 .langs a { text-decoration: none; }
 .langs a[aria-current] { color: var(--fg); }
-.offer { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 32px); padding: 4px 4px 4px 6px; border-radius: 999px; background: var(--elev); box-shadow: 0 0 0 1px var(--line-3), 0 20px 50px -12px #000; font-size: 14.5px; white-space: nowrap; transform: translateX(-50%); }
-.offer a { padding: 8px 10px 8px 12px; text-decoration: underline; text-decoration-color: var(--ghost); text-underline-offset: 4px; }
-.offer button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
-.offer button:hover { background: #ffffff14; color: var(--fg); }
+.switched { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 6px 6px 6px 18px; border-radius: 26px; background: var(--elev); box-shadow: 0 0 0 1px var(--line-3), 0 20px 50px -12px #000; font-size: 14.5px; line-height: 1.35; transform: translateX(-50%); }
+.switched span { color: var(--muted); text-wrap: balance; }
+.switched a { flex: none; padding: 9px 16px; border-radius: 999px; background: var(--fg); color: var(--bg); font-weight: 500; white-space: nowrap; }
+.switched a:hover { opacity: .88; }
+.switched button { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.switched button:hover { background: #ffffff14; color: var(--fg); }
+@media (max-width: 480px) { .switched { gap: 8px; padding-left: 16px; font-size: 13.5px; } .switched a { padding: 9px 12px; } }
 
 /* Buttons */
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding-inline: 20px; border: 0; border-radius: 999px; background: var(--fg); color: #0b0a12; font-size: 15px; font-weight: 500; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: transform .25s var(--spring), background .2s, box-shadow .2s; }
@@ -1250,7 +1294,7 @@ footer span { max-width: 620px; }
           <div>
             <span class="eyebrow" data-i18n="pulse.eyebrow">06 · Open Telemetry</span>
             <h2 data-i18n="pulse.title">Real usage, in the open. <span class="dim">Every lab welcome.</span></h2>
-            <p data-i18n="pulse.text">Each day&rsquo;s split across AI labs and platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
+            <p data-i18n="pulse.text">Each day&rsquo;s split across AI labs and each month&rsquo;s across platforms, from self-hosted installs that opted in to anonymous usage stats. Threebot runs on every model family and OS, not one vendor&rsquo;s.</p>
           </div>
           <a class="btn ghost sm" href="https://threebot.dev/stats/" data-i18n="pulse.explore">Explore full stats &rarr;</a>
         </div>
@@ -1274,11 +1318,12 @@ footer span { max-width: 620px; }
         <div class="slop-context"><span data-context-left data-i18n="pulse.context.labs">Daily share of total tokens (input + output)</span><span class="mono" data-context-right></span></div>
         <div class="slop-body">
           <div class="slop-chart-wrap">
-            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab, operating system or CPU architecture. Use the left and right arrow keys to read each day." data-i18n-aria-label="pulse.chart"></svg>
+            <svg class="slop-svg" data-chart style="height:285px" tabindex="0" role="img" aria-label="Daily share per AI lab. Use the left and right arrow keys to read each day." data-i18n-aria-label="pulse.chart"></svg>
             <div class="slop-tt" data-tooltip hidden></div>
           </div>
           <div class="slop-rank-panel" data-ranks></div>
         </div>
+        <ul class="slop-months" data-month hidden></ul>
         <div class="pulse-optin">
           <span data-i18n="pulse.optin"><b>Off by default.</b> No prompts, no IP addresses, no accounts. Turn it on in <b>Settings &rarr; General &rarr; Privacy</b> to add your lab mix.</span>
           <a class="btn ghost sm" href="https://threebot.dev/stats/#payload" data-i18n="pulse.payload">Inspect the exact payload &rarr;</a>
@@ -1411,13 +1456,13 @@ footer span { max-width: 620px; }
   <span data-i18n="footer.credits">Screenshots use sample data. <a href="#film">At Home</a> by Jaime Nistal features <a href="https://www.youtube.com/watch?v=mimgWuGJKqE">“Out of My Mind” by Ye</a>.</span>
   <nav class="langs" aria-label="Language" data-i18n-aria-label="lang.label">
     <a href="https://threebot.dev/" aria-current="page" data-lang="en" hreflang="en" lang="en">English</a>
-    <a href="https://threebot.dev/es/" data-lang="es" hreflang="es" lang="es" data-offer="Lee esta página en español" data-close="Cerrar">Español</a>
-    <a href="https://threebot.dev/pt-BR/" data-lang="pt-BR" hreflang="pt-BR" lang="pt-BR" data-offer="Leia esta página em português" data-close="Fechar">Português (Brasil)</a>
-    <a href="https://threebot.dev/fr/" data-lang="fr" hreflang="fr" lang="fr" data-offer="Lire cette page en français" data-close="Fermer">Français</a>
-    <a href="https://threebot.dev/de/" data-lang="de" hreflang="de" lang="de" data-offer="Diese Seite auf Deutsch lesen" data-close="Schließen">Deutsch</a>
-    <a href="https://threebot.dev/ja/" data-lang="ja" hreflang="ja" lang="ja" data-offer="このページを日本語で読む" data-close="閉じる">日本語</a>
-    <a href="https://threebot.dev/zh-CN/" data-lang="zh-CN" hreflang="zh-CN" lang="zh-CN" data-offer="阅读简体中文版" data-close="关闭">简体中文</a>
-    <a href="https://threebot.dev/ko/" data-lang="ko" hreflang="ko" lang="ko" data-offer="이 페이지를 한국어로 보기" data-close="닫기">한국어</a>
+    <a href="https://threebot.dev/es/" data-lang="es" hreflang="es" lang="es">Español</a>
+    <a href="https://threebot.dev/pt-BR/" data-lang="pt-BR" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+    <a href="https://threebot.dev/fr/" data-lang="fr" hreflang="fr" lang="fr">Français</a>
+    <a href="https://threebot.dev/de/" data-lang="de" hreflang="de" lang="de">Deutsch</a>
+    <a href="https://threebot.dev/ja/" data-lang="ja" hreflang="ja" lang="ja">日本語</a>
+    <a href="https://threebot.dev/zh-CN/" data-lang="zh-CN" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+    <a href="https://threebot.dev/ko/" data-lang="ko" hreflang="ko" lang="ko">한국어</a>
   </nav>
 </footer>
 
@@ -1506,29 +1551,32 @@ footer span { max-width: 620px; }
   const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
   addEventListener("scroll", onScroll, { passive: true }); onScroll();
 
-  /* ---------- Languages: plain links in a <details>; this closes it, and offers the page in the visitor's language ---------- */
+  /* ---------- Languages: plain links in a <details>; this closes it, and remembers a choice ---------- */
   const langMenu = document.querySelector("[data-lang-menu]");
   document.addEventListener("click", (e) => { if (!langMenu.contains(e.target)) langMenu.open = false; });
   langMenu.addEventListener("keydown", (e) => { if (e.key === "Escape" && langMenu.open) { langMenu.open = false; langMenu.querySelector("summary").focus(); } });
   langMenu.addEventListener("focusout", (e) => { if (e.relatedTarget && !langMenu.contains(e.relatedTarget)) langMenu.open = false; });
-  // One line, on the English home page of threebot.dev only (a Threebot's own /welcome copy has no other languages beside
-  // it), when the browser prefers one of them. It never redirects, and nothing is stored (PRIVACY.md): closing it lasts
-  // for this view, and someone who came from another page here, say by picking English, isn't asked.
-  if (location.hostname === "threebot.dev" && /^\/(index\.html)?$/.test(location.pathname) && !document.referrer.startsWith(`${location.origin}/`)) {
-    const base = (tag) => String(tag).toLowerCase().split("-")[0];
-    const links = [...document.querySelectorAll(".langs [data-lang]")];
-    // The Chinese page is Simplified. Browsers set to Traditional often list a plain "zh" too, so their first Chinese tag decides.
-    const tags = navigator.languages ?? [], chinese = tags.find((tag) => base(tag) === "zh") ?? "";
-    const traditional = /-(?:hant|tw|hk|mo)\b/i.test(chinese) && !/-hans\b/i.test(chinese);
-    const wanted = tags.filter((tag) => !traditional || base(tag) !== "zh").map((tag) => links.find((link) => base(link.dataset.lang) === base(tag))).find(Boolean);
-    if (wanted?.dataset.offer) {
-      const offer = document.createElement("aside"), link = document.createElement("a"), close = document.createElement("button");
-      offer.className = "offer"; offer.lang = link.hreflang = wanted.lang; offer.setAttribute("aria-label", wanted.textContent);
-      link.href = wanted.href; link.textContent = wanted.dataset.offer;
-      close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", wanted.dataset.close);
-      close.addEventListener("click", () => offer.remove());
-      offer.append(link, close);
-      nav.before(offer);
+  if (location.hostname === "threebot.dev") {
+    // Picking a language, here or in the bar below, is remembered in this browser only (PRIVACY.md). The script in <head> reads it.
+    const pick = (e) => {
+      const choice = e.button !== 2 && e.target.closest?.("a[data-lang]")?.dataset.lang;
+      if (!choice) return;
+      try { localStorage.setItem("threebot.lang", choice); }
+      // With storage blocked, the page that opens in this tab is at least told not to switch.
+      catch { if (!e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) window.name = "threebot.switch:{}"; }
+    };
+    document.addEventListener("click", pick);
+    document.addEventListener("auxclick", pick); // the middle button
+    // Only after an automatic switch: say so, and offer the way back.
+    if (window.threebotSwitched?.auto) {
+      const bar = document.createElement("aside"), text = document.createElement("span"), back = document.createElement("a"), close = document.createElement("button");
+      bar.className = "switched"; bar.setAttribute("aria-label", tr("lang.label", "Language"));
+      text.textContent = tr("lang.switched", "Shown in your browser's language.");
+      back.href = `https://threebot.dev/${location.hash}`; back.dataset.lang = back.hreflang = "en"; back.textContent = tr("lang.back", "Back to English");
+      close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", tr("lang.close", "Close"));
+      close.addEventListener("click", () => bar.remove());
+      bar.append(text, back, close);
+      nav.before(bar);
     }
   }
 
@@ -1932,14 +1980,21 @@ footer span { max-width: 620px; }
   const view = { kind: "labs", range: 14, style: "area" };
   let data = S.clean(null);
   const draw = () => {
-    const labs = view.kind === "labs";
-    const rows = S.inRange(labs ? data.days : data.platformDays, view.range, data.latestDay).map((d) => ({ day: d.day, values: labs ? d.tokens : d[view.kind] }));
+    const labs = view.kind === "labs", month = root.querySelector("[data-month]");
+    // Platforms are one share per month, so they have no date range or chart style.
+    for (const el of root.querySelectorAll('.slop-body, .slop-sep, [data-tabs="range"], [data-tabs="style"]')) el.hidden = !labs;
+    month.hidden = labs;
+    if (!labs) {
+      const latest = data.platformMonths.at(-1);
+      root.querySelector("[data-context-left]").textContent = view.kind === "os" ? tr("pulse.context.os", "Share of opted-in installs by operating system, to the nearest 10%")
+        : tr("pulse.context.arch", "Share of opted-in installs by CPU architecture, to the nearest 10%");
+      root.querySelector("[data-context-right]").textContent = latest ? `${S.fmtMonth(latest.month)} · UTC` : "";
+      return S.drawMonth(month, data.platformMonths, view.kind);
+    }
     panel.update({
-      rows, style: view.style, metric: labs ? "tokens" : null, partialDay: data.partialDay,
-      series: labs ? S.LAB_SERIES : view.kind === "os" ? S.OS_SERIES : S.ARCH_SERIES,
-      context: (labs ? tr("pulse.context.labs", "Daily share of total tokens (input + output)")
-        : view.kind === "os" ? tr("pulse.context.os", "Daily share of opted-in installs by operating system")
-        : tr("pulse.context.arch", "Daily share of opted-in installs by CPU architecture")) + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
+      rows: S.inRange(data.days, view.range, data.latestDay).map((d) => ({ day: d.day, values: d.tokens })),
+      style: view.style, metric: "tokens", partialDay: data.partialDay, series: S.LAB_SERIES,
+      context: tr("pulse.context.labs", "Daily share of total tokens (input + output)") + (data.partialDay ? ` · ${tr("pulse.context.partial", "latest day still being counted")}` : ""),
     });
   };
   for (const tabs of root.querySelectorAll("[data-tabs]")) {

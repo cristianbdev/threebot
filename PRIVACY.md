@@ -57,7 +57,12 @@ To `https://stats.swk.tools`, a small collector in this repository ([`telemetry/
 
 ### What is published
 
-[threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`): per UTC day, tokens, output tokens and turns summed per AI lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and the share of installs on each operating system and CPU architecture, as percentages. It never shows install IDs, install counts, model ids or versions. Only complete UTC days are published, and a day that fewer than 3 installs reported usage for is left out. Within a published day, a lab's sum can come from a single install, but it never says which one, and no model id or version is shown.
+[threebot.dev/stats/](https://threebot.dev/stats/) shows aggregates built from the pings, refreshed every 4 hours (the same numbers are at `https://threebot.dev/stats/data.json`):
+
+- **AI labs:** for each UTC day of the last 90 on which at least 3 installs reported usage, tokens and output tokens summed per lab (Anthropic, OpenAI, Google, Z.ai, DeepSeek, and xAI with every other model), and turns per lab rounded up to the next 10.
+- **Platforms:** for each of the last 3 calendar months (UTC), the share of installs on macOS, Linux and Windows and on x64 and arm64, to the nearest 10%. Other systems are left out. A month is built from the days on which at least 3 installs on those systems reported, and appears only once it has ended and has at least 14 such days.
+
+It never shows install IDs, install counts, model ids or versions, and a day appears only once it has ended. The platform shares are rounded so that the number of installs can't be worked out from them. The daily totals are exact, so they still give a rough idea of how many people take part, and a missing day means that fewer than 3 installs reported usage. Within a published day, a lab's total can come from a single install, but it never says which one.
 
 ## My Browser (Labs, opt-in)
 
@@ -181,6 +186,9 @@ This is about the public website only, not the app. The app never loads it: a Th
 Pages on `https://threebot.dev` count visits in aggregate, with a small first-party script (`/welcome/img/count.js`). For each page load it sends one count, and at most one more for each of these actions: copying an install command, following a link from another page to the install steps on the home page, clicking an app download link, and clicking through to the GitHub repository.
 
 - **What is sent:** exactly `{"event", "page", "source"}`, each a value from a fixed list. `event` is `view`, `install_copy`, `install_link`, `download` or `github`. `page` is a group such as `home`, `docs`, `phone`, `mobile`, `routines`, `digest`, `hosting`, `compare`, `catalog`, `roadmap` or `other`. `source` is where the visit came from, worked out in your browser from the referring site or an allowlisted `utm_source`, such as `google`, `chatgpt`, `github`, `direct` or `other`.
-- **What is never sent:** cookies, IDs, the page address or query, the referring address, anything you type, or credentials. The request carries no referrer and nothing is stored in your browser, so two visits can't be linked.
+- **What is never sent:** cookies, IDs, the page address or query, the referring address, anything you type, or credentials. The request carries no referrer, and the counter stores nothing in your browser, so two visits can't be linked.
+- **Your language:** `https://threebot.dev/` opens in your browser's language when the site has it. That is decided in your browser, not from your IP address, and never sent.
+  - **What is stored:** only if you pick a language yourself, in the language menu or with the bar's English button, its code (such as `en` or `de`) is saved in your browser's local storage as `threebot.lang`, so the home page opens in it next time. It stays until you pick another or clear the site's data, and it is never sent.
+  - **During the switch:** the address of the site you came from (such as `https://www.google.com`) and whether the switch was automatic are kept in the tab's `window.name` for that one page load, so the visit is counted once, with its real `source`. The page that opens empties it as it loads; if that page doesn't open within a few seconds, the switch is called off and it is emptied then. If your browser blocks storage, a pick leaves an empty note there instead, which the home page you picked empties the same way.
 - **Where it goes:** a `POST` to `https://events.swk.tools/v1/count`, a counter run by the Threebot maintainer alongside `stats.swk.tools`, with its own separate database for these counts.
 - **Turned off** when your browser sends Do Not Track or Global Privacy Control, inside frames, and on any other address, including your own Threebot and local copies.

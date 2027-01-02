@@ -1,6 +1,6 @@
 // threebot.dev aggregate counter. See PRIVACY.md, "The threebot.dev website".
 // Counts a page view, a copied install command, a click to the install steps, a download click or a GitHub click as one anonymous
-// {event, page, source} triple. Nothing else leaves the browser: no cookies, no storage, no IDs, no URL,
+// {event, page, source} triple. Nothing else leaves the browser: no cookies, nothing stored, no IDs, no URL,
 // no query, no referrer, no credentials. It only runs on https://threebot.dev, so the copy of this page a
 // Threebot gateway serves at /welcome/ (and any dev or preview copy) never sends anything. Do Not Track and
 // Global Privacy Control turn it off.
@@ -115,7 +115,8 @@
   if (win.threebotCount || !enabled(win)) { win.threebotCount = win.threebotCount || (() => {}); return; }
 
   const page = pageOf(win.location.pathname);
-  const source = sourceOf(document.referrer, win.location.search, SITE_HOST);
+  // After threebot.dev/ switched to the visitor's language, the site that sent them there, which it handed over.
+  const source = sourceOf(win.threebotSwitched?.from ?? document.referrer, win.location.search, SITE_HOST);
   const sent = new Set();
 
   /** Send one event, at most once per page load. Never throws, never waits, never blocks navigation. */

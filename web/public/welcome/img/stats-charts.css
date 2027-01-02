@@ -34,11 +34,9 @@ svg.slop-svg text.slop-empty { font-size: 12.5px; }
 /* The ranked sidebar */
 .slop-rank-panel { min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
 .slop-rank-head { display: grid; grid-template-columns: minmax(0, 1fr) 62px 56px; gap: 8px; padding: 0 6px 9px; font-size: 11px; font-weight: 500; color: var(--faint); }
-.slop-rank-head.two-col { grid-template-columns: minmax(0, 1fr) 62px; }
 .slop-rank-head > :not(:first-child) { text-align: right; }
 .slop-ranks { display: flex; flex-direction: column; }
 .slop-rank { display: grid; grid-template-columns: 16px minmax(0, 1fr) 62px 56px; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .12s, opacity .15s; }
-.slop-rank.two-col { grid-template-columns: 16px minmax(0, 1fr) 62px; }
 .slop-rank:hover, .slop-rank.focused { background: #ffffff09; }
 .slop-rank.dimmed { opacity: .45; }
 .slop-rank:focus-visible { outline: 2px solid #A97EFE; outline-offset: -2px; border-radius: 6px; }
@@ -55,11 +53,23 @@ svg.slop-svg text.slop-empty { font-size: 12.5px; }
 .slop-rank-share small.dn { color: #df9477; }
 .slop-hint { margin-top: 10px; padding: 0 6px; font-size: 11px; color: var(--ghost); }
 
+/* The latest month's platform shares */
+.slop-months { display: grid; gap: 16px; margin: 0; padding: 10px 0 6px; list-style: none; }
+.slop-months li { display: grid; grid-template-columns: 220px minmax(0, 1fr) 46px; align-items: center; gap: 8px 18px; font-size: 14px; }
+.slop-month-name { display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 500; }
+.slop-month-bar { height: 22px; border-radius: 6px; background: #ffffff0a; overflow: hidden; }
+.slop-month-bar i { display: block; height: 100%; border-radius: 6px; opacity: .86; }
+.slop-months b { text-align: right; font: 500 14px/1 var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.slop-months .slop-month-empty { display: block; padding: 24px 0; text-align: center; font: 400 12.5px/1.4 var(--mono); color: var(--faint); }
+.slop-toolbar [hidden], .slop-body[hidden], .slop-months[hidden] { display: none; }
+
 @media (max-width: 880px) {
   .slop-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .slop-switch.right { margin-left: 0; }
 }
 @media (max-width: 560px) {
+  .slop-months li { grid-template-columns: minmax(0, 1fr) auto; }
+  .slop-month-bar { grid-row: 2; grid-column: 1 / -1; height: 14px; }
   .slop-toolbar { gap: 0 16px; }
   .slop-switch { gap: 14px; }
   .slop-switch button { font-size: 14px; }
