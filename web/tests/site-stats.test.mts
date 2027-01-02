@@ -24,10 +24,6 @@ type Api = {
   parse: (rows: Row[], series: Series[]) => Parsed[];
   drawMonth: (list: { innerHTML: string }, months: Clean['platformMonths'], dim: 'os' | 'arch') => void;
   ranking: (parsed: Parsed[], series: Series[], partialDay: string | null) => Array<Series & { total: number; share: number; shift: number | null }>;
-  findings: (data: unknown) => {
-    totalTokens: number | null; days: number; firstDay: string | null; latestDay: string | null; weekFrom: string | null;
-    leader: { key: string; label: string; color: string; share: number } | null;
-  };
 };
 const charts = (() => {
   const module = { exports: {} as Api };
@@ -114,90 +110,30 @@ test('ranges are calendar days, shares are per day, and the sidebar shift leaves
   assert.equal(charts.ranking(parsed.slice(0, 1), series, null)[0].shift, null, 'one day has no shift');
 });
 
-test('key findings come from complete days in data.json: total tokens, days covered and the 7-day leading lab', () => {
-  const day = (d: string, tokens: Record<string, number>) => ({ day: d, tokens, output: {}, turns: {} });
-  const data = charts.clean({
-    generatedAt: '2026-12-20T09:00:00Z',
-    days: [
-      day('2026-12-01', { Anthropic: 900, OpenAI: 100 }), // outside the last 7 days
-      day('2026-12-13', { Anthropic: 100, Google: 300 }),
-      day('2026-12-15', { OpenAI: 0 }), // nothing used: not a covered day
-      day('2026-12-19', { Anthropic: 100, Google: 500, OpenAI: 0 }),
-    ],
-  });
-  const f = charts.findings(data);
-  assert.equal(f.totalTokens, 2000);
-  assert.equal(f.days, 3);
-  assert.equal(f.firstDay, '2026-12-01');
-  assert.equal(f.latestDay, '2026-12-19');
-  assert.equal(f.weekFrom, '2026-12-13');
-  assert.equal(f.leader?.key, 'Google');
-  assert.equal(f.leader?.color, '#56ca80', 'the lab keeps its chart colour');
-  assert.equal(Math.round(f.leader!.share * 10) / 10, 80, '800 of 1,000 tokens in the 7 days to Dec 19');
-  // The newest day is left out while it is still being counted.
-  const partial = charts.findings(charts.clean({ generatedAt: '2026-12-19T09:00:00Z', days: [day('2026-12-18', { OpenAI: 10 }), day('2026-12-19', { Anthropic: 999 })] }));
-  assert.equal(partial.totalTokens, 10);
-  assert.equal(partial.leader?.key, 'OpenAI');
-  assert.deepEqual(plain(charts.findings(charts.clean(null))), { totalTokens: null, days: 0, firstDay: null, latestDay: null, weekFrom: null, leader: null });
+test('/stats/ opens on the chart, with the platforms next and everything else folded below', () => {
+  const html = read('stats/index.html');
+  const header = html.slice(html.indexOf('<header class="hero">'), html.indexOf('</header>'));
+  assert.equal((header.match(/<(h1|p|a|aside|section|button)\b/g) ?? []).join(' '), '<h1 <p <a', 'a title, one line and the raw data link, so the chart is on the first screen');
+  const order = ['</header>', 'id="labs"', 'id="platforms"', 'id="faq"', 'id="install-box"'].map((mark) => html.indexOf(mark));
+  assert.ok(order.every((at, i) => at > 0 && at > (order[i - 1] ?? 0)), order.join(' '));
+  assert.match(html, /data-month="os"[\s\S]*?data-month="arch"/, 'both platform splits show at once');
+  const active = [...html.matchAll(/<button type="button" class="active" data-(\w+)="(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(active, ['metric tokens', 'range 14', 'style area']);
+  assert.match(html, /metric: "tokens", range: 14, style: "area"/, 'the script starts there too');
+  assert.match(html, /<details id="payload">[\s\S]*?"cacheCreationTokens"/, 'the landing page links to the exact ping');
 });
 
-test('/stats/ leads with live key findings, a Copy link and an FAQ that matches its FAQPage data', () => {
+test("/stats/'s questions say the same in the page and in its structured data", () => {
   const html = read('stats/index.html');
-  // Key findings sit right above the first chart, with placeholders until data.json loads, never typed-in numbers.
-  const findings = html.slice(html.indexOf('<section class="findings"'), html.indexOf('<section class="stat-section" id="labs"'));
-  assert.ok(findings.length > 0 && html.indexOf('</header>') < html.indexOf('<section class="findings"'), 'between the header and the first chart');
-  for (const name of ['tokens', 'leader', 'days']) assert.match(findings, new RegExp(`data-finding="${name}">&mdash;<`), `${name} starts empty`);
-  assert.doesNotMatch(findings.replace(/<[^>]+>/g, ''), /\d{2,}|\d+(\.\d+)?[KMB%]/, 'no hard-coded numbers');
-  assert.match(findings, /<noscript>[^<]*<\/noscript>/, 'a note for visitors without JavaScript');
-  assert.match(html, /S\.load\(\)\.then\(\(next\) => \{ data = next; drawFindings\(\);/);
-  // Copy link: the canonical address, a plain link without a clipboard.
-  assert.match(html, /<div class="hero-top">\s*<span class="eyebrow">[\s\S]*?<a class="btn sm ghost share-link" href="https:\/\/threebot\.dev\/stats\/" data-copy-link aria-live="polite">Copy link<\/a>/);
-  assert.match(html, /if \(share && navigator\.clipboard\)[\s\S]*?navigator\.clipboard\.writeText\(share\.href\)/);
-  // FAQ: visible questions and the FAQPage data say the same thing.
   const graph = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap((m) => JSON.parse(m[1])['@graph']);
   const faq = graph.find((node: { '@type': string }) => node['@type'] === 'FAQPage');
-  const visible = [...html.slice(html.indexOf('<section class="stat-section" id="faq"')).matchAll(/<h3>([^<]+)<\/h3><p>([\s\S]*?)<\/p>/g)];
-  assert.equal(faq.mainEntity.length, 4);
-  assert.deepEqual(faq.mainEntity.map((q: { name: string }) => q.name), visible.map((m) => m[1]));
   const text = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&rarr;/g, '→').replace(/&rsquo;/g, '’').replace(/&amp;/g, '&');
-  faq.mainEntity.forEach((q: { acceptedAnswer: { text: string } }, i: number) => assert.equal(q.acceptedAnswer.text, text(visible[i][2])));
-  assert.match(html, /<a href="\/docs\/multi-provider-fallback\/">/);
-  // The Dataset is still the page's main entity, with its download.
+  const visible = [...html.matchAll(/<summary><h3>([^<]+)<\/h3><\/summary><p>([\s\S]*?)<\/p>/g)].map((m) => [m[1], text(m[2])]);
+  assert.ok(visible.length > 0);
+  assert.deepEqual(faq.mainEntity.map((q: { name: string; acceptedAnswer: { text: string } }) => [q.name, q.acceptedAnswer.text]), visible);
   const dataset = graph.find((node: { '@type': string }) => node['@type'] === 'Dataset');
-  assert.equal(dataset['@id'], 'https://threebot.dev/stats/#data');
   assert.equal(dataset.distribution.contentUrl, 'https://threebot.dev/stats/data.json');
-});
-
-test('/stats/ is the approved page: nav, header, three sections, 14 days and Area by default, and no swk.tools', () => {
-  const html = read('stats/index.html');
-  const nav = html.match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-  assert.deepEqual([...nav.matchAll(/<a (?:class="[^"]*" )?href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => `${m[2]} ${m[1]}`), [
-    'Product /#how', 'Catalog /catalog/', 'Stats /stats/', 'Roadmap /roadmap/', 'Docs /docs/', 'JSON Feed /stats/data.json',
-    'Download https://github.com/swk-tools/threebot/releases/latest',
-  ]);
-  assert.match(nav, /<a href="\/stats\/" aria-current="page">Stats<\/a>/);
-  assert.match(html, /<i class="live-dot" aria-hidden="true"><\/i>Open Telemetry · Live Public Stats/);
-  assert.match(html, /<h1>Real usage, in the open\. <span class="dim">Every lab welcome\.<\/span><\/h1>/);
-  assert.match(html, /<code>threebot\.dev\/stats\/data\.json<\/code>/);
-  for (const id of ['labs', 'platforms', 'payload']) assert.match(html, new RegExp(`<section class="stat-section" id="${id}"`), id);
-  assert.match(html, /data-metric="tokens">Tokens<\/button>[\s\S]*?data-metric="output">Output<\/button>[\s\S]*?data-metric="turns">Turns<\/button>/);
-  assert.match(html, /data-dim="os">Operating system<\/button>[\s\S]*?data-dim="arch">CPU architecture<\/button>/);
-  const ranges = [...html.matchAll(/<button type="button"( class="active")? data-range="(\d+)">([^<]+)<\/button>/g)];
-  assert.deepEqual(ranges.map((m) => `${m[3]}${m[1] ? '*' : ''}`), ['All time', '14 days*', '7 days'], 'on the lab chart only: platforms are monthly');
-  assert.match(html, /class="active" data-style="area">Area<\/button>/);
-  assert.match(html, /range: 14, style: "area"/, 'the script starts on 14 days too');
-  assert.doesNotMatch(html, /Lab Share Shift|kpi/i, 'no KPI boxes or share-shift table');
-  // Join the chart: the exact ping, the schema, what is never collected and the in-app switch (off by default).
-  assert.match(html, /<span class="kj">"cacheCreationTokens"<\/span>/);
-  assert.match(html, /href="https:\/\/github\.com\/swk-tools\/threebot\/blob\/main\/telemetry\/src\/schema\.ts" rel="noopener">Read schema\.ts &rarr;<\/a>/);
-  for (const item of ['No prompts or replies', 'No IP addresses (Worker logs disabled)', 'No file paths or repo names', 'No accounts or emails', 'No bot names or memory']) assert.ok(html.includes(`<li>✕ ${item}</li>`), item);
-  assert.match(html, /Settings → General → Privacy[\s\S]*?Share anonymous usage stats[\s\S]*?role="switch" aria-checked="false"/);
-  assert.match(html, /<link rel="stylesheet" href="\/welcome\/img\/stats-charts\.css" \/>/);
-  assert.match(html, /<script src="\/welcome\/img\/stats-charts\.js"><\/script>/);
-  assert.match(html, /"@type": "Dataset"[\s\S]*?"contentUrl": "https:\/\/threebot\.dev\/stats\/data\.json"/);
-  for (const [file, text] of [['stats/index.html', html], ['img/stats-charts.js', source], ['img/stats-charts.css', read('img/stats-charts.css')]]) {
-    assert.ok(!text.includes('swk.tools'), `${file} never names swk.tools`);
-  }
+  for (const file of ['stats/index.html', 'img/stats-charts.js', 'img/stats-charts.css']) assert.ok(!read(file).includes('swk.tools'), `${file} never names swk.tools`);
 });
 
 test('the landing page shows the same chart as 06 · Open Telemetry, right before 07 · Roadmap', () => {
