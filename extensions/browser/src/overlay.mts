@@ -64,7 +64,7 @@ import { OVERLAY_ATTR, type Aside, type OverlayAction, type OverlayMessage, type
       max-width: calc(100vw - 28px);
       padding: 5px 8px 5px 12px;
       border-radius: 999px;
-      background: rgba(12, 12, 15, 0.95);
+      background: #161619;
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
       color: #f5f5f7;
