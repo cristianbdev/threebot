@@ -1338,7 +1338,7 @@ public final class MainActivity extends Activity {
     }
 
     private void toast(int message) {
-        if (!destroyed) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        if (!destroyed) Toast.makeText(this, getString(message), Toast.LENGTH_SHORT).show();
     }
 
     // ---- WebView callbacks ---------------------------------------------------------------------------
