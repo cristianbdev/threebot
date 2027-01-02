@@ -507,7 +507,7 @@ img.pi { border-radius: 4px; }
 .iphone::after { right: calc(var(--w) * -.0215); top: 27%; height: 13%; background: #6f6c77; }
 .iscreen { container-type: inline-size; position: relative; aspect-ratio: 390 / 844; border-radius: calc(var(--w) * .132); background: #000; overflow: hidden; }
 .iscreen > img { display: block; width: 100%; height: 100%; }
-.iscreen > * { --pt: calc(100cqw / 390); }
+.iscreen > * { --pt: calc(var(--w) * .002341); } /* A 390th of the screen inside the frame. */
 .ibar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: calc(54 * var(--pt)); padding: calc(7 * var(--pt)) calc(30 * var(--pt)) 0 calc(50 * var(--pt)); color: #fff; font: 600 calc(17 * var(--pt))/1 -apple-system, system-ui, sans-serif; pointer-events: none; }
 .ibar svg { width: calc(78 * var(--pt)); height: calc(13 * var(--pt)); }
 .ibar::before { content: ""; position: absolute; left: 50%; top: calc(11 * var(--pt)); width: calc(125 * var(--pt)); height: calc(36 * var(--pt)); border-radius: 99px; translate: -50% 0;

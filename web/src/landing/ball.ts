@@ -104,7 +104,16 @@ function mount(element: HTMLElement) {
   if (finish === "fluffy" || finish === "glass") dressWhenSeen(face, shape, COLORS[color] ?? color, finish);
 }
 
+/** Lets go of faces the page script removed or replaced. */
+function sweep() {
+  for (let i = faces.length - 1; i >= 0; i--) {
+    const face = faces[i];
+    if (face.element.isConnected) continue;
+    face.character.destroy(); face.undress?.(); seen.unobserve(face.element); faces.splice(i, 1);
+  }
+}
 function mountAll(root: ParentNode = document) {
+  sweep();
   root.querySelectorAll<HTMLElement>("[data-live-ball], [data-bot]").forEach(mount);
 }
 
@@ -120,12 +129,8 @@ if (!still) {
   const frame = (now: number) => {
     const seconds = Math.min((now - last) / 1000, 0.05);
     last = now;
-    for (let i = faces.length - 1; i >= 0; i--) {
-      const face = faces[i];
-      // Faces the page script removed (the hero story restarts) are let go.
-      if (!face.element.isConnected) { face.character.destroy(); face.undress?.(); seen.unobserve(face.element); faces.splice(i, 1); continue; }
-      if (face.visible && !face.undress) face.character.step(seconds);
-    }
+    sweep();
+    for (const face of faces) if (face.visible && !face.undress) face.character.step(seconds);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

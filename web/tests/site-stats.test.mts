@@ -22,6 +22,8 @@ type Api = {
   clean: (raw: unknown) => Clean;
   inRange: <T extends { day: string }>(rows: T[], range: number, latestDay: string | null) => T[];
   parse: (rows: Row[], series: Series[]) => Parsed[];
+  fmtDay: (day: string) => string;
+  fmtVal: (value: number, metric: 'tokens' | 'turns') => string;
   drawMonth: (list: { innerHTML: string }, months: Clean['platformMonths'], dim: 'os' | 'arch') => void;
   ranking: (parsed: Parsed[], series: Series[], partialDay: string | null) => Array<Series & { total: number; share: number; shift: number | null }>;
 };
@@ -159,4 +161,11 @@ test('the bundled data.json is a valid, empty schema-1 aggregate, and the deploy
   // The public site lists it for search engines and agents.
   assert.ok(read('sitemap.xml').includes('<loc>https://threebot.dev/stats/</loc>'));
   for (const file of ['llms.txt', 'llms-full.txt']) assert.ok(read(file).includes('https://threebot.dev/stats/data.json'), file);
+});
+
+test('chart numbers and dates read the way the page shows them', () => {
+  const { fmtDay, fmtVal } = charts;
+  assert.equal(fmtDay('2026-03-09'), 'Mar 9');
+  assert.deepEqual([1234567, 12345678, 2.5e9, 4200].map((v) => fmtVal(v, 'tokens')), ['1.2M', '12M', '2.50B', '4K']);
+  assert.equal(fmtVal(12345, 'turns'), '12,345');
 });
