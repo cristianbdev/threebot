@@ -9,7 +9,7 @@ export function isDeviceT3Path(method: string, path: string): boolean {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD") {
     return path === "/.well-known/t3/environment" || path === "/api/voice/status"
-      || path.startsWith("/api/orchestration/") || path.startsWith("/api/assets/");
+      || /^\/api\/orchestration\/threads\/[^/]+\/history$/.test(path) || path.startsWith("/api/assets/");
   }
   if (m === "POST" && path === "/api/voice/transcribe") return true;
   return (m === "POST" || m === "PUT") && path.startsWith("/api/attachments/upload/");
@@ -45,7 +45,6 @@ const CALLS = new Set([
   "server.getConfig",
   "server.getSettings",
   "server.refreshProviders",
-  "server.setHtmlPreviewTheme",
   "subscribeDeviceState",
   "subscribePreviewEvents",
   "subscribeServerConfig",
