@@ -33,6 +33,14 @@
     "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src https: http://127.0.0.1:* http://localhost:*; connect-src wss: ws://127.0.0.1:* ws://localhost:* https: http://127.0.0.1:* http://localhost:*"
   },
   "background": { "service_worker": "sw.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["overlay.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
   "side_panel": { "default_path": "panel.html" },
   "action": { "default_title": "__MSG_name__", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },

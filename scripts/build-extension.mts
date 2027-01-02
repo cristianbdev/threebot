@@ -45,7 +45,11 @@ if (existsSync(out)) {
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const [input, file] of [[entry, "sw.js"], [path.join(source, "src", "panel.tsx"), "panel.js"]] as const) {
+for (const [input, file, format] of [
+  [entry, "sw.js", "esm"],
+  [path.join(source, "src", "panel.tsx"), "panel.js", "esm"],
+  [path.join(source, "src", "overlay.mts"), "overlay.js", "iife"],
+] as const) {
   const bundle = await rolldown({
     cwd: root, input, platform: "browser",
     // Its `paths` point at types, which only the type check wants.
@@ -53,7 +57,7 @@ for (const [input, file] of [[entry, "sw.js"], [path.join(source, "src", "panel.
     resolve: { modules: [path.join(root, "web", "node_modules"), "node_modules"] },
     transform: { define: { "process.env.NODE_ENV": '"production"' }, jsx: "react-jsx" },
   });
-  await bundle.write({ file: path.join(out, file), format: "esm", minify: false });
+  await bundle.write({ file: path.join(out, file), format, minify: false });
   await bundle.close();
 }
 for (const name of ["manifest.json", "panel.html", "panel.css", "icons", "_locales"]) cpSync(path.join(source, name), path.join(out, name), { recursive: true });

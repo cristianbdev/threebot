@@ -5,6 +5,7 @@ import { translate } from "./cdp.mts";
 import { createEmbedAuth } from "./embed-auth.mts";
 import { RETRY_ALARM, createGatewayLink, type CommandFrame, type LinkDeps } from "./gateway-link.mts";
 import { createLeases, sameBot, updatesFor } from "./leases.mts";
+import { buildOverlayState, createOverlayBroadcaster, type OverlayAction, type OverlayState } from "./overlay-sync.mts";
 import { createPanelHost } from "./panel-host.mts";
 import { createQuestions, type Surface } from "./questions.mts";
 import { createTabDriver } from "./tab-driver.mts";
@@ -253,6 +254,37 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     onBridgeCode: async (address, code) => { await link.pair(address, code); },
   });
 
+  const overlay = createOverlayBroadcaster();
+
+  function overlayForTab(tabId: number): OverlayState | null {
+    for (const lease of leases.all()) {
+      if (lease.tabs.some((tab) => tab.tabId === tabId)) {
+        const bot = leases.bot(lease.leaseId);
+        return buildOverlayState({
+          leaseId: lease.leaseId,
+          botName: bot?.name ?? "Bot",
+          control: lease.control,
+        });
+      }
+    }
+    return null;
+  }
+
+  async function syncOverlays(): Promise<void> {
+    await leases.ready;
+    const desired = new Map<number, OverlayState>();
+    for (const lease of leases.all()) {
+      const bot = leases.bot(lease.leaseId);
+      const state = buildOverlayState({
+        leaseId: lease.leaseId,
+        botName: bot?.name ?? "Bot",
+        control: lease.control,
+      });
+      for (const tab of lease.tabs) desired.set(tab.tabId, state);
+    }
+    await overlay.sync(desired);
+  }
+
   async function panelState(): Promise<PanelState> {
     const state = await load();
     await leases.ready;
@@ -274,6 +306,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       };
     }));
     const embed = await embedAuth.publicState();
+    void syncOverlays();
     return { connection, address: state.pairing?.address ?? embed?.address ?? null, embed, embedRefused: embedAuth.refused(), question: questions.current(), groups, bots: state.bots };
   }
 
@@ -421,7 +454,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     if (change.groupId !== undefined) syncNow();
     else if (change.url !== undefined) changed();
   });
-  chrome.tabs.onRemoved.addListener((tabId) => { driver.forget(tabId); syncNow(); });
+  chrome.tabs.onRemoved.addListener((tabId) => { driver.forget(tabId); overlay.forgetTab(tabId); syncNow(); });
   chrome.tabs.onReplaced.addListener((added, removed) => { driver.forget(removed); void leases.replaced(added, removed); });
   chrome.tabs.onAttached.addListener(syncNow);
   chrome.tabs.onDetached.addListener(syncNow);
@@ -429,6 +462,39 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   // Groups, control and the Bots allowed are all saved: whatever changes them shows in the panel.
   chrome.storage.onChanged.addListener(() => panel.changed());
   chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === RETRY_ALARM) void link.ensure(); });
+  chrome.runtime.onMessage?.addListener((raw, sender, sendResponse) => {
+    if (!raw || typeof raw !== "object") return false;
+    const msg = raw as { type?: unknown; action?: unknown; leaseId?: unknown };
+    const senderTabId = sender.tab?.id;
+    if (msg.type === "overlay:query") {
+      if (senderTabId === undefined) { sendResponse({ active: false }); return false; }
+      void leases.ready.then(() => sendResponse(overlayForTab(senderTabId) ?? { active: false }));
+      return true;
+    }
+    if (msg.type === "overlay:action") {
+      const action = msg.action as OverlayAction;
+      const leaseId = typeof msg.leaseId === "string" ? msg.leaseId : "";
+      if (senderTabId === undefined || !leaseId || !["takeOver", "handBack", "stop"].includes(action)) {
+        sendResponse({ ok: false });
+        return false;
+      }
+      void (async () => {
+        await ready;
+        await leases.ready;
+        const snap = leases.snapshot(leaseId);
+        // Only a tab that actually belongs to this lease may act on it from the in-page pill.
+        if (!snap || !snap.tabs.some((tab) => tab.tabId === senderTabId)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        await handle({ type: action, leaseId });
+        panel.changed();
+        sendResponse({ ok: true });
+      })().catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    return false;
+  });
   chrome.runtime.onMessageExternal?.addListener((message, sender, sendResponse) => {
     void embedAuth.handleExternalMessage(message, sender).then(sendResponse, () => sendResponse({ ok: false, error: "internal_error" }));
     return true;

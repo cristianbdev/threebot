@@ -14,7 +14,9 @@ declare namespace chrome {
     };
     function connect(info: { name: string }): Port;
     function getURL(path: string): string;
+    function sendMessage(message: unknown, callback?: (response?: unknown) => void): Promise<unknown> | void;
     const onConnect: Event<(port: Port) => void>;
+    const onMessage: Event<(message: unknown, sender: { id?: string; url?: string; origin?: string; tab?: { id?: number } }, sendResponse: (response?: unknown) => void) => boolean | void> | undefined;
     const onMessageExternal: Event<(message: unknown, sender: { id?: string; url?: string; origin?: string }, sendResponse: (response?: unknown) => void) => boolean | void> | undefined;
     function getManifest(): { version: string; version_name?: string };
     const onStartup: Event<() => void>;
@@ -51,6 +53,7 @@ declare namespace chrome {
     function group(options: { tabIds: number[]; groupId?: number; createProperties?: { windowId: number } }): Promise<number>;
     function ungroup(tabIds: number[]): Promise<void>;
     function move(tabId: number, to: { windowId: number; index: number }): Promise<Tab>;
+    function sendMessage(tabId: number, message: unknown): Promise<unknown>;
     const onCreated: Event<(tab: Tab) => void>;
     type Updated = (tabId: number, change: { url?: string; groupId?: number; status?: string }, tab: Tab) => void;
     const onUpdated: Event<Updated> & { removeListener(listener: Updated): void };
