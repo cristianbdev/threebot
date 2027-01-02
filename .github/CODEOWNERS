@@ -82,6 +82,8 @@
 /scripts/pack-release.mts           @n1stal
 /scripts/release-files.mts          @n1stal
 /scripts/release-notes.mts          @n1stal
+/scripts/android-release.sh         @n1stal
+/mobile/android/signing-cert.sha256 @n1stal
 /server/release.mts                 @n1stal
 /server/auto-update.mts             @n1stal
 /server/routes/updates.mts          @n1stal

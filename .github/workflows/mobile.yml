@@ -6,14 +6,18 @@ on:
       - "mobile/**"
       - "package.json"
       - "web/public/icon-maskable-512.png"
+      - "scripts/android-release*.sh"
       - ".github/workflows/mobile.yml"
+      - ".github/workflows/release.yml"
   push:
     branches: [main]
     paths:
       - "mobile/**"
       - "package.json"
       - "web/public/icon-maskable-512.png"
+      - "scripts/android-release*.sh"
       - ".github/workflows/mobile.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -60,10 +64,16 @@ jobs:
         working-directory: mobile/android
         run: |
           VERSION="$(python3 -c 'import json; print(json.load(open("../../package.json"))["version"])')"
-          echo "Building Threebot Android $VERSION (release APK stays unsigned for manual maintainer signing)"
+          echo "Building Threebot Android $VERSION (the release APK stays unsigned here; release.yml signs stable releases)"
           gradle coreTest testDebugUnitTest assembleDebug assembleRelease lintDebug --no-daemon --console=plain --stacktrace
           ls -lh build/outputs/apk/debug/Threebot-debug.apk build/outputs/apk/release/Threebot-release-unsigned.apk
           sha256sum build/outputs/apk/debug/Threebot-debug.apk build/outputs/apk/release/Threebot-release-unsigned.apk
+
+      # The release's signing commands with a throwaway key, and every case they must refuse.
+      - name: Test release signing
+        run: |
+          VERSION="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          scripts/android-release.test.sh mobile/android/build/outputs/apk/release/Threebot-release-unsigned.apk "$VERSION" mobile/android/build/outputs/apk/debug/Threebot-debug.apk
 
       - name: Upload Android Lint report on failure
         if: failure()
@@ -74,7 +84,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # Distinct artifacts: the unsigned release APK is signed manually by a maintainer outside the repo;
+      # Distinct artifacts: the unsigned release APK is for inspection (release.yml builds and signs its own);
       # the debug APK uses applicationIdSuffix .debug ("Threebot Dev") and allows loopback http for testing.
       - name: Upload unsigned Release APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

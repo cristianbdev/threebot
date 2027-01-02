@@ -6,6 +6,8 @@ plugins {
 
 def appVersion = new JsonSlurper().parse(file('../../package.json')).version
 def parts = appVersion.split('-')[0].tokenize('.').collect { it.toInteger() }
+// Keeps versionCode rising with every release. scripts/android-release.sh and Update.java use the same formula and limits.
+if (parts.size() != 3 || parts[0] > 99 || parts[1] > 999 || parts[2] > 9999) throw new GradleException("No versionCode for $appVersion")
 
 android {
     namespace = 'dev.threebot.mobile'
@@ -16,6 +18,8 @@ android {
         targetSdk = 36
         versionName = appVersion
         versionCode = parts[0] * 10000000 + parts[1] * 10000 + parts[2]
+        // The permanent signing certificate. Only copies signed with it look for updates on GitHub.
+        buildConfigField 'String', 'SIGNING_CERT', "\"${file('signing-cert.sha256').text.trim()}\""
     }
     buildTypes {
         debug {
@@ -34,8 +38,8 @@ android {
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('launcher').get().asFile)
 }
 
-// Reuse the same artwork as the web install. The release variant is unsigned until
-// the maintainer signs it with apksigner outside this project.
+// Reuse the same artwork as the web install. The release variant comes out unsigned: for a stable
+// release, .github/workflows/release.yml signs it in a separate job, away from Gradle.
 tasks.register('launcherIcon', Copy) {
     from('../../web/public') { include 'icon-maskable-512.png'; rename { 'threebot.png' } }
     into(layout.buildDirectory.dir('launcher/drawable-nodpi'))
@@ -44,7 +48,7 @@ tasks.named('preBuild').configure { dependsOn 'launcherIcon' }
 
 // Rules and contract tests on the plain JDK (no device, emulator or network): navigation policy,
 // gateway origin, /api/bots, the native HTTP client and page rules. Every build runs them first.
-def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'Page', 'ShareState']
+def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'Page', 'ShareState', 'Update']
 def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
     source = files(coreClasses.collect { "src/main/java/dev/threebot/mobile/${it}.java" }) + fileTree('tests') { include '**/*.java' }
     classpath = files()

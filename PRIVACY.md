@@ -85,6 +85,15 @@ To show logos, the Threebot gateway (not your browser) fetches a site's own icon
 
 Icons T3 Code finds itself come from T3 Code, which asks the MCP server it already signs in to and its site's favicon.
 
+## Android app update check
+
+The Android app from GitHub Releases asks GitHub whether a newer stable version is out. It asks when you open the app, at most once a day, and never before you have connected it to your Threebot.
+
+- **What is sent:** two plain `HEAD` requests to `https://github.com/swk-tools/threebot/releases/…/Threebot.apk` with the user agent `Threebot`. They carry no cookies, no ID, no Threebot address, no phone model and no installed version. Nothing goes to the Threebot project. As with any request, GitHub sees your IP address.
+- **What is kept:** on the phone, the time of the last check, the newest version seen and when you put the notice off.
+- **What happens next:** if there is a newer version, the app shows a small **Update available** bar. Tapping it opens the download in your browser. The app never downloads or installs anything by itself.
+- **Who doesn't ask:** copies installed by Google Play, debug builds and copies signed with another key.
+
 ## External memory (opt-in retain)
 
 **Off by default.** Nothing here runs until you choose a provider in a Bot's **Memory → External memory (Beta)** card, save it, look at the exact outgoing call under **Preview the outgoing call**, and only then turn on **Retain this Bot's completed turns** for that Bot. With no provider (`none`), the gateway opens no turn subscription, reads no conversation, and makes no network call. Settings → Privacy's usage stats are unrelated and stay independent.

@@ -1,6 +1,6 @@
 # Mobile Setup — Android
 
-Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. A native Android app is also in early beta for testers (see [Section 6](#6-native-android-app-beta)). For everyday use, start with the WebAPK below.
+Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It has no push notifications yet, so start with the WebAPK below for everyday use.
 
 New to using T3 Code from your phone? Start with [Use T3 Code from your phone](phone-access.md) for the short version and how to pick a link.
 
@@ -61,9 +61,29 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 ## 6. Native Android App (Beta)
 
-The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer. Most people should stay with the Chrome WebAPK from Section 1 and try the beta only to help test it.
+The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** There is no Google Play release and no ready-to-install public APK. You can install a debug build from CI or build the app yourself. Release builds come out unsigned, and Android will not install them until a maintainer signs them.
+> **Beta status:** The app can't receive push notifications, sign in with Google or take photos and files shared from other apps yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
+
+### Download and Install
+
+1. On your phone, download [Threebot.apk](https://github.com/swk-tools/threebot/releases/latest/download/Threebot.apk). This link always gives you the newest stable release.
+2. Open the file. When Android asks, allow **Install unknown apps** for the app you opened it from, then tap **Install**.
+3. Open **Threebot** and enter your gateway's `https://` address, the same one you use in Chrome.
+
+If the link answers **Not Found**, the newest release came out without the Android app. Get the APK from an earlier one on the [Releases page](https://github.com/swk-tools/threebot/releases), such as the [first beta](https://github.com/swk-tools/threebot/releases/tag/android-v0.1.71).
+
+#### Updates
+
+The app looks for a newer stable release on GitHub at most once a day, when you open it. If there is one, a small **Update available** bar shows above the page and in the **⋮** menu. Tap it to download the new APK in your browser, then open the file to install it over the old one. You keep your gateway and sign-in. The app never downloads or installs anything by itself, and [PRIVACY.md](https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#android-app-update-check) lists what the check sends.
+
+#### Check the Download
+
+Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.com/swk-tools/threebot/releases/latest/download/SHA256SUMS-android). Every copy is signed with the same certificate, and Android refuses an update signed with a different one. To check a file yourself, run `apksigner verify --print-certs Threebot.apk` from the Android build-tools. The certificate's SHA-256 must be:
+
+```text
+4e23881bedf212f2ad6358ea2f333bf95f4cb91a1ec7a128f632dce0e9c13629
+```
 
 ### What the Native App Covers
 
@@ -86,6 +106,8 @@ Keep the Chrome WebAPK installed next to the beta app. Both use the same gateway
 - **Quick switch.** Tap **⋮ → Open in browser**, or **Open in browser** on the connection error screen, to open the same page in Chrome.
 
 ### Build, Test, and Install from Source
+
+Most people should use the [download above](#download-and-install). These builds are for testing changes to the app.
 
 #### Install a Debug Build from CI
 
@@ -111,4 +133,4 @@ gradle assembleDebug assembleRelease lintDebug
 ```
 
 - **Debug APK** at `build/outputs/apk/debug/Threebot-debug.apk`. Install it on a USB-connected phone or an emulator with `adb install -r build/outputs/apk/debug/Threebot-debug.apk`. Debug builds also accept `http://127.0.0.1`, so after `adb reverse tcp:3780 tcp:3780` the app can reach a gateway running on your computer at `http://127.0.0.1:3780`.
-- **Unsigned Release APK** at `build/outputs/apk/release/Threebot-release-unsigned.apk`. It accepts only `https://` gateways and has to be signed before Android will install it.
+- **Unsigned Release APK** at `build/outputs/apk/release/Threebot-release-unsigned.apk`. It accepts only `https://` gateways and has to be signed before Android will install it. Stable releases are signed by the [Release workflow](https://github.com/swk-tools/threebot/blob/main/.github/workflows/release.yml) in a separate job that never runs Gradle. An APK you sign with your own key can't update the official app, and it doesn't look for updates.

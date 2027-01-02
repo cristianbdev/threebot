@@ -38,6 +38,7 @@ export const REMOTE_DOCS = {
 /** Every docs section a HelpTip or wizard step can point at, outside the remote-connections guide. */
 export const OTHER_DOCS = {
   phoneAccess: docsUrl("phone-access"),
+  androidApp: docsUrl("mobile-android", "6-native-android-app-beta"),
   cloudflareAccess: docsUrl("cloudflare-access"),
   vault: docsUrl("architecture", "vault"),
   gateScripts: docsUrl("routines", "zero-token-gate-scripts"),
