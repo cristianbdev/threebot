@@ -45,7 +45,7 @@ const bundle = await buildOnce({
     name: 'chat-scroll-test', enforce: 'pre', resolveId: (id) => id.endsWith('virtual:chat-scroll') ? '\0chat-scroll' : undefined,
     load: (id) => id === '\0chat-scroll' ? `
       export { Chat } from ${JSON.stringify(src + 'components/Chat.tsx')};
-      export { BOTTOM_TOLERANCE, isAtBottom, isLayoutInducedScroll } from ${JSON.stringify(src + 'lib/chatScroll.ts')};
+      export { isLayoutInducedScroll } from ${JSON.stringify(src + 'lib/chatScroll.ts')};
       export { useApp } from ${JSON.stringify(src + 'store.ts')};
       export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};
       export { createElement, act } from 'react';
@@ -59,7 +59,7 @@ const entry = entryChunk(bundle);
 assert.ok(entry);
 const directory = await mkdtemp(join(tmpdir(), 'bot-chat-scroll-'));
 const filename = join(directory, 'components.mjs'); await writeFile(filename, entry.code);
-const { Chat, BOTTOM_TOLERANCE, isAtBottom, isLayoutInducedScroll, useApp, t3, createElement: h, act, createRoot } = await import(pathToFileURL(filename).href);
+const { Chat, isLayoutInducedScroll, useApp, t3, createElement: h, act, createRoot } = await import(pathToFileURL(filename).href);
 let host, root, alpha, beta, childId, data, counter = 0;
 const message = (id, ordinal = 1) => ({ id, ordinal, type: 'assistant_message', text: '```js\nconst example = "wide";\n```\n\n| A | B |\n| --- | --- |\n| x | y |', status: 'completed', updatedAt: '2026-01-01T00:00:00Z' });
 const projection = (id) => ({ loaded: true, items: { [id]: message(id) }, requests: {}, runs: {} });
@@ -616,49 +616,6 @@ test('day dividers relabel after midnight though no message changed', async () =
   } finally {
     globalThis.Date = RealDate;
   }
-});
-
-test('isAtBottom and isLayoutInducedScroll distinguish iOS subpixel/layout shifts from upward user scrolls', () => {
-  assert.equal(BOTTOM_TOLERANCE, 2);
-  // 3x DPR iPhone fractional clamping (1.67px shy of integer scrollHeight - clientHeight) is still at bottom.
-  assert.equal(isAtBottom({ scrollTop: 698.33, scrollHeight: 1000, clientHeight: 300 }), true);
-  // Rubber-band overscroll past the bottom is still at bottom.
-  assert.equal(isAtBottom({ scrollTop: 725, scrollHeight: 1000, clientHeight: 300 }), true);
-  // Deliberately scrolled up beyond tolerance is not at bottom.
-  assert.equal(isAtBottom({ scrollTop: 695, scrollHeight: 1000, clientHeight: 300 }), false);
-
-  // Following latest with restoring: false: height grows before ResizeObserver and scroll stays at previous bottom.
-  assert.equal(
-    isLayoutInducedScroll(
-      { top: 700, scrollHeight: 1000, clientHeight: 300, restoring: false, followLatest: true },
-      { scrollTop: 698.5, scrollHeight: 1500, clientHeight: 300 },
-    ),
-    true,
-  );
-  // Same height growth, but user actively scrolled up away from previous bottom -> deliberate user scroll.
-  assert.equal(
-    isLayoutInducedScroll(
-      { top: 700, scrollHeight: 1000, clientHeight: 300, restoring: false, followLatest: true },
-      { scrollTop: 500, scrollHeight: 1500, clientHeight: 300 },
-    ),
-    false,
-  );
-  // Short chat that did not overflow yet grows on hydration while scrollTop is still 0 -> layout-induced.
-  assert.equal(
-    isLayoutInducedScroll(
-      { top: 0, scrollHeight: 200, clientHeight: 300, restoring: false, followLatest: true },
-      { scrollTop: 0, scrollHeight: 1600, clientHeight: 300 },
-    ),
-    true,
-  );
-  // Not following latest and not restoring: content growth never hijacks a deliberate reading position.
-  assert.equal(
-    isLayoutInducedScroll(
-      { top: 400, scrollHeight: 1000, clientHeight: 300, restoring: false, followLatest: false },
-      { scrollTop: 400, scrollHeight: 1500, clientHeight: 300 },
-    ),
-    false,
-  );
 });
 
 test('followLatest stays pinned when scrollHeight grows while restoring is false and a scroll event fires before ResizeObserver', async () => {

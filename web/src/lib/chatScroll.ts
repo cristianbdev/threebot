@@ -45,7 +45,7 @@ export const NEAR_LATEST = 160;
  * High-DPR iOS devices (e.g. 3x) round scrollHeight/clientHeight to integers while scrollTop
  * can be fractional or clamped up to ~1.5-2px short of scrollHeight - clientHeight.
  */
-export const BOTTOM_TOLERANCE = 2;
+const BOTTOM_TOLERANCE = 2;
 /** Post-resume settle delay matching appViewport.ts's 300ms iOS animation window plus buffer. */
 const RESUME_SETTLE_MS = 350;
 /** Fallback settle delay for smooth jump-to-latest when scrollend is absent or stops short. */
@@ -175,7 +175,7 @@ function pointerPoint(event?: SyntheticEvent | Event): { x: number; y: number } 
   return null;
 }
 
-export function isAtBottom(metrics: { scrollTop: number; scrollHeight: number; clientHeight: number }): boolean {
+function isAtBottom(metrics: { scrollTop: number; scrollHeight: number; clientHeight: number }): boolean {
   return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= BOTTOM_TOLERANCE;
 }
 
