@@ -101,6 +101,7 @@
     <string name="sign_in_continue">Im Browser fortfahren</string>
     <string name="sign_in_checking">Anmeldung läuft…</string>
     <string name="sign_in_here">Stattdessen hier anmelden</string>
+    <string name="sign_in_restart">Neu starten</string>
     <string name="sign_in_unfinished">Du bist noch nicht angemeldet. Wenn der Browser Threebot gezeigt hat, ohne nachzufragen, aktualisiere dein Gateway.</string>
     <string name="sign_in_expired">Das hat länger als 10 Minuten gedauert. Versuche es noch einmal.</string>
     <string name="sign_in_refused">%1$s hat die Anmeldung nicht angenommen. Wenn Cloudflare Access davor steht, schalte dort in den Einstellungen Binding cookie aus.</string>

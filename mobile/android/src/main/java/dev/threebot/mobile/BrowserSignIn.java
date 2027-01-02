@@ -32,8 +32,11 @@ final class BrowserSignIn {
     private final SharedPreferences pending;
     private View panel;
     private SignIn next;
-    private boolean required, left, checking;
+    /** {@code tried}: the browser was opened with {@code next}, so its page may still show that code. */
+    private boolean required, left, checking, tried;
     private String problem;
+    /** Counts answers and cancels: a check that ends after either changes nothing. */
+    private int attempt;
 
     BrowserSignIn(MainActivity activity, FrameLayout stage) {
         this.activity = activity;
@@ -50,19 +53,35 @@ final class BrowserSignIn {
     void show(boolean required) {
         if (!available(activity.gateway())) return;
         this.required = required;
+        if (checking) { render(); return; }
         left = false;
         problem = null;
-        renew();
+        next = underWay();
+        tried = next != null;
+        if (tried) render(); else renew();
     }
 
     private void renew() {
         try { next = SignIn.create(); } catch (GeneralSecurityException impossible) { return; }
+        tried = false;
         render();
     }
 
+    /** The sign-in the browser was opened for, while it can still be answered. Later than that its key is deleted. */
+    private SignIn underWay() {
+        Gateway gateway = activity.gateway();
+        SignIn asked = SignIn.restore(pending.getString(KEY, null));
+        if (asked != null && gateway != null && gateway.address().equals(pending.getString(GATEWAY, null)) && SignIn.alive(pending.getLong(STARTED, 0), System.currentTimeMillis())) return asked;
+        if (pending.contains(KEY)) pending.edit().clear().apply();
+        return null;
+    }
+
+    /** Ends it, whatever the browser still does: cancelled, done, or another gateway. */
     void hide() {
+        attempt++;
         next = null;
         checking = false;
+        pending.edit().clear().apply();
         remove();
     }
 
@@ -80,12 +99,6 @@ final class BrowserSignIn {
         if (panel == null || required) return false;
         hide();
         return true;
-    }
-
-    /** Another gateway, or none: a browser still open for the old one has nobody to answer to. */
-    void forget() {
-        pending.edit().clear().apply();
-        hide();
     }
 
     /** Draws it again in new colours or another language. */
@@ -119,6 +132,11 @@ final class BrowserSignIn {
         open.setEnabled(!checking);
         open.setOnClickListener(v -> start());
         column.addView(open, wide(8));
+        if (tried && !checking) {
+            Button again = Ui.button(activity, R.string.sign_in_restart, false);
+            again.setOnClickListener(v -> { pending.edit().clear().apply(); problem = null; renew(); });
+            column.addView(again, wide(0));
+        }
         if (required) {
             Button here = Ui.button(activity, R.string.sign_in_here, false);
             here.setOnClickListener(v -> { hide(); activity.signInHere(); });
@@ -151,7 +169,10 @@ final class BrowserSignIn {
     private void start() {
         Gateway gateway = activity.gateway();
         if (next == null || !available(gateway)) return;
-        pending.edit().putString(KEY, next.save()).putString(GATEWAY, gateway.address()).putLong(STARTED, System.currentTimeMillis()).apply();
+        // Again with the same code, as its page may still be open, until the code is too old.
+        if (tried && underWay() == null) { failed(activity.getString(R.string.sign_in_expired)); return; }
+        if (!tried) pending.edit().putString(KEY, next.save()).putString(GATEWAY, gateway.address()).putLong(STARTED, System.currentTimeMillis()).apply();
+        tried = true;
         Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(next.url(gateway)));
         // The phone's browser, never an app that claims the gateway's address.
         view.setSelector(new Intent(Intent.ACTION_VIEW, Uri.parse("https:")).addCategory(Intent.CATEGORY_BROWSABLE));
@@ -169,30 +190,34 @@ final class BrowserSignIn {
         }
     }
 
-    /** Back in the app without an answer: the next try gets a new key and code. */
+    /** Back in the app without an answer. The code stays: the browser's page may still be open, to compare or to finish. */
     void resumed() {
+        boolean alive = underWay() != null;
         if (!left || checking || panel == null) return;
         left = false;
+        if (!alive) { failed(activity.getString(R.string.sign_in_expired)); return; }
         problem = activity.getString(R.string.sign_in_unfinished);
-        renew();
+        render();
     }
 
     /**
-     * A {@code threebot://signed-in} link. Any app can send one, so a link that isn't the answer to the sign-in
-     * under way changes nothing and says nothing.
+     * What the browser sent. Any app can send something, so what isn't the answer to the sign-in under way changes
+     * nothing and says nothing.
      */
-    void receive(String link) {
+    void receive(String k, String d) {
         Gateway gateway = activity.gateway();
         SignIn asked = SignIn.restore(pending.getString(KEY, null));
         if (asked == null || !available(gateway) || !gateway.address().equals(pending.getString(GATEWAY, null))) return;
-        List<SignIn.Cookie> cookies = asked.open(link, gateway, System.currentTimeMillis());
+        List<SignIn.Cookie> cookies = asked.open(k, d, gateway, System.currentTimeMillis());
         if (cookies == null) return;
-        long age = System.currentTimeMillis() - pending.getLong(STARTED, 0);
+        boolean alive = SignIn.alive(pending.getLong(STARTED, 0), System.currentTimeMillis());
         pending.edit().clear().apply();
         left = false;
-        if (age < 0 || age > SignIn.LIFE_MS) { failed(activity.getString(R.string.sign_in_expired)); return; }
+        if (!alive) { failed(activity.getString(R.string.sign_in_expired)); return; }
+        int mine = ++attempt;
         checking = true;
         problem = null;
+        next = asked;
         render();
         GatewayHttp client = activity.http();
         activity.background(() -> {
@@ -200,8 +225,8 @@ final class BrowserSignIn {
             try { accepted = client.signedIn(SignIn.request(cookies)); } catch (GatewayHttp.Failure unreachable) { accepted = null; }
             Boolean result = accepted;
             activity.foreground(() -> {
+                if (mine != attempt) return;
                 checking = false;
-                if (!gateway.same(activity.gateway())) return;
                 if (result == null) failed(activity.getString(R.string.error_unreachable, gateway.display()));
                 else if (!result) failed(activity.getString(R.string.sign_in_refused, gateway.display()));
                 else {

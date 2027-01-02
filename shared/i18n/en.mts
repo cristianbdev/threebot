@@ -3320,6 +3320,7 @@ export const en = {
   "gateway.appSignIn.badLink": "This sign-in link doesn't work. Start again in the Threebot app.",
   "gateway.appSignIn.used": "This sign-in was already used. Start again in the Threebot app.",
   "gateway.appSignIn.noAccess": "You aren't signed in at this address. Open it the way you usually reach Threebot, then start again in the app.",
+  "gateway.appSignIn.otherBrowser": "Firefox can't open the app from this page. Choose Chrome as your phone's default browser, then start again in the Threebot app.",
   "gateway.appSignIn.failed": "That didn't work. Try again.",
   "gateway.room.deletedWithThreads": "{count, plural, one {Room and # thread deleted} other {Room and # threads deleted}}",
   "gateway.room.deletedPartialThreads": "Room deleted; {count, plural, one {# thread} other {# threads}} couldn't be removed.",

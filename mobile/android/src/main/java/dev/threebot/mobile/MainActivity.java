@@ -191,7 +191,7 @@ public final class MainActivity extends Activity {
         confirmShare();
         if (saved == null) {
             connectFromLink(getIntent());
-            signInFromLink(getIntent());
+            receiveSignIn(getIntent());
         }
     }
 
@@ -200,7 +200,7 @@ public final class MainActivity extends Activity {
         setIntent(intent);
         String target = handleIntent(intent);
         connectFromLink(intent);
-        signInFromLink(intent);
+        receiveSignIn(intent);
         if (gateway == null) return;
         if (target != null) {
             hideSetup();
@@ -322,7 +322,7 @@ public final class MainActivity extends Activity {
         }
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             String link = intent.getDataString();
-            if (Gateway.isConnectLink(link) || SignIn.isAnswer(link)) return null;
+            if (Gateway.isConnectLink(link)) return null;
             if (gateway == null) { pendingLink = link; return null; }
             return gateway.appLink(link);
         }
@@ -599,7 +599,7 @@ public final class MainActivity extends Activity {
             cancelShareWork();
             dismissShareDialog();
             gateway = chosen;
-            browserSignIn.forget();
+            browserSignIn.hide();
             signInHere = false;
             http = new GatewayHttp(chosen, userAgent);
             share.setGateway(chosen.origin);
@@ -668,7 +668,7 @@ public final class MainActivity extends Activity {
                 stopDownloads();
                 gateway = null;
                 http = null;
-                browserSignIn.forget();
+                browserSignIn.hide();
                 cancelShareWork();
                 dismissShareDialog();
                 share.forget();
@@ -692,9 +692,12 @@ public final class MainActivity extends Activity {
 
     // ---- Signing in through the browser --------------------------------------------------------------
 
-    private void signInFromLink(Intent intent) {
-        if (intent != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
-            && Intent.ACTION_VIEW.equals(intent.getAction()) && SignIn.isAnswer(intent.getDataString())) browserSignIn.receive(intent.getDataString());
+    /** The browser's answer. Any app can send this too, so what it holds is only text to check. */
+    private void receiveSignIn(Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 || !SignIn.ACTION.equals(intent.getAction())) return;
+        String k, d;
+        try { k = intent.getStringExtra("k"); d = intent.getStringExtra("d"); } catch (RuntimeException unreadable) { return; }
+        browserSignIn.receive(k, d);
     }
 
     /** The sign-in screen came or went. */
@@ -1434,13 +1437,13 @@ public final class MainActivity extends Activity {
             // A server redirect keeps the tap that started it.
             if (mainFrame && !request.isRedirect()) lastGesture = request.hasGesture();
             boolean gesture = request.hasGesture() || (request.isRedirect() && lastGesture);
-            if (mainFrame && Gateway.isSignIn(url) && !signingIn && !signInHere && BrowserSignIn.available(gateway)) {
+            if (mainFrame && Gateway.isSignIn(url) && !Gateway.isSignOut(url) && !signingIn && !signInHere && BrowserSignIn.available(gateway)) {
                 // Google refuses to work in here, so the browser comes first.
                 pageLoading = false;
                 browserSignIn.show(true);
                 return true;
             }
-            if (mainFrame && Gateway.isSignIn(url)) signingIn = true;
+            if (mainFrame && Gateway.isSignIn(url) && !Gateway.isSignOut(url)) signingIn = true;
             Policy.Decision decision = Policy.decide(gateway, url, mainFrame, false, gesture, signingIn);
             if (decision == Policy.Decision.ALLOW) return false;
             if (decision == Policy.Decision.EXTERNAL) openExternal(url);

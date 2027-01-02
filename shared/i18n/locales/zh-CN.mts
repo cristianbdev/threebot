@@ -3320,6 +3320,7 @@ export const catalog: MessageCatalog = {
   "gateway.appSignIn.badLink": "此登录链接无效。请在 Threebot 应用中重新开始。",
   "gateway.appSignIn.used": "此登录已使用过。请在 Threebot 应用中重新开始。",
   "gateway.appSignIn.noAccess": "你尚未在此地址登录。请用平时打开 Threebot 的方式打开它，然后在应用中重新开始。",
+  "gateway.appSignIn.otherBrowser": "Firefox 无法从此页面打开应用。请将 Chrome 设为手机的默认浏览器，然后在 Threebot 应用中重新开始。",
   "gateway.appSignIn.failed": "没有成功。请重试。",
   "gateway.room.deletedWithThreads": "{count, plural, other {已删除房间及 # 个线程}}",
   "gateway.room.deletedPartialThreads": "房间已删除，但有 {count, plural, other {# 个线程}}未能移除。",

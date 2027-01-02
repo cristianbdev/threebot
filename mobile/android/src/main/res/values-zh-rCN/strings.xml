@@ -101,6 +101,7 @@
     <string name="sign_in_continue">在浏览器中继续</string>
     <string name="sign_in_checking">正在登录…</string>
     <string name="sign_in_here">改为在这里登录</string>
+    <string name="sign_in_restart">重新开始</string>
     <string name="sign_in_unfinished">你还没有登录。如果浏览器直接显示了 Threebot 而没有让你继续，请更新网关。</string>
     <string name="sign_in_expired">已超过 10 分钟。请重试。</string>
     <string name="sign_in_refused">%1$s 未接受登录。如果它由 Cloudflare Access 保护，请在其设置中关闭 Binding cookie。</string>

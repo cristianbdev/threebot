@@ -2,7 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, generateKeyPairSync, hkdfSync, sign as signBytes } from "node:crypto";
 import http from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,9 +21,8 @@ function accessToken(claims: Record<string, unknown> = {}, key = signer.privateK
 }
 
 /** What the phone app does with the answer. */
-function openAsApp(app: ReturnType<typeof createECDH>, origin: string, query: string) {
-  const parts = new URLSearchParams(query);
-  const theirs = Buffer.from(parts.get("k")!, "base64url"), sealed = Buffer.from(parts.get("d")!, "base64url");
+function openAsApp(app: ReturnType<typeof createECDH>, origin: string, { k, d }: { k: string; d: string }) {
+  const theirs = Buffer.from(k, "base64url"), sealed = Buffer.from(d, "base64url");
   const info = Buffer.concat([Buffer.from(`threebot-app-sign-in-v1\0${origin}\0`), app.getPublicKey(), theirs]);
   const key = Buffer.from(hkdfSync("sha256", app.computeSecret(theirs), Buffer.alloc(0), info, 44));
   const decipher = createDecipheriv("aes-256-gcm", key.subarray(0, 32), key.subarray(32));
@@ -78,7 +77,9 @@ async function gateway(env: Record<string, string>, password: string, run: (g: {
   try { await run({ auth, dir, origin, ask, restart: start }); } finally { server.closeAllConnections(); server.close(); await rm(dir, { recursive: true, force: true }); }
 }
 const ACCESS = { CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: AUD, CF_ACCESS_EMAILS: EMAIL };
-const ANDROID = /^intent:\/\/signed-in\?(k=[\w-]{87}&d=[\w-]+)#Intent;scheme=threebot;package=dev\.threebot\.mobile;end$/;
+/** Nothing between "intent:" and "#": any address there could be returned to another app (see APPS). */
+const ANDROID = /^intent:#Intent;action=dev\.threebot\.mobile\.SIGNED_IN;package=dev\.threebot\.mobile;S\.k=([\w-]{87});S\.d=([\w-]+);end$/;
+const answerIn = (url: string) => { const found = ANDROID.exec(url); assert.ok(found, url); return { k: found[1], d: found[2] }; };
 
 test("a Cloudflare Access session reaches only the app that asked, encrypted", async () => {
   await gateway(ACCESS, "", async ({ ask, origin }) => {
@@ -99,16 +100,36 @@ test("a Cloudflare Access session reaches only the app that asked, encrypted", a
     assert.equal(answer.status, 200);
     assert.equal(answer.headers["cache-control"], "no-store");
     const { url } = JSON.parse(answer.body);
-    const query = ANDROID.exec(url)?.[1];
-    assert.ok(query, url);
+    const sealed = answerIn(url);
     assert.ok(!url.includes(token.split(".")[2]));
-    const opened = openAsApp(app, origin, query);
+    const opened = openAsApp(app, origin, sealed);
     assert.deepEqual(opened.cookies.map(({ name, value }) => [name, value]), [["CF_Authorization", token]]);
     assert.equal(opened.cookies[0].expires, JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).exp);
     // Another key, or another gateway's origin, opens nothing.
-    assert.throws(() => openAsApp(newApp().app, origin, query));
-    assert.throws(() => openAsApp(app, "https://other.example.com", query));
+    assert.throws(() => openAsApp(newApp().app, origin, sealed));
+    assert.throws(() => openAsApp(app, "https://other.example.com", sealed));
     assert.deepEqual(logged.filter((line) => line.includes(token) || line.includes(key)), []);
+  });
+});
+
+test("Firefox, which can't return to the app, is told so", async () => {
+  await gateway(ACCESS, "", async ({ ask }) => {
+    const page = (agent: string) => ask("GET", `/auth/app?app=android&key=${newApp().key}`, { "cf-access-jwt-assertion": accessToken(), "user-agent": agent });
+    const firefox = await page("Mozilla/5.0 (Android 16; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0");
+    assert.match(firefox.body, /Firefox can&#39;t open the app/);
+    assert.doesNotMatch(firefox.body, /<button|<script/);
+    assert.match((await page("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36")).body, /<button id="go"/);
+  });
+});
+
+test("signing out works when the disk can't keep it", async () => {
+  await gateway({}, PASSWORD, async ({ auth, dir, ask }) => {
+    const own = auth.makeAppSession({ headers: { cookie: `bot_session=${auth.makeSession()}` } } as http.IncomingMessage)!;
+    await mkdir(path.join(dir, "revoked-sessions.json"));
+    const out = await ask("GET", "/api/logout", { cookie: `bot_session=${own.value}` });
+    assert.equal(out.status, 200);
+    assert.match(String(out.headers["set-cookie"]), /^bot_session=;/);
+    assert.equal(auth.validSession(own.value), false);
   });
 });
 
@@ -157,8 +178,8 @@ test("with a password, the app gets its own session, which ends with the browser
     assert.equal((await ask("POST", "/auth/app", {}, { app: "android", key })).status, 401);
     const login = await ask("POST", "/api/login", {}, { password: PASSWORD });
     const own = login.headers["set-cookie"]!.map((cookie) => cookie.split(";")[0]).find((cookie) => cookie.startsWith("bot_session="))!;
-    const query = ANDROID.exec(JSON.parse((await ask("POST", "/auth/app", { cookie: own }, { app: "android", key })).body).url)![1];
-    const [cookie, ...rest] = openAsApp(app, origin, query).cookies;
+    const sealed = answerIn(JSON.parse((await ask("POST", "/auth/app", { cookie: own }, { app: "android", key })).body).url);
+    const [cookie, ...rest] = openAsApp(app, origin, sealed).cookies;
     assert.deepEqual([cookie.name, rest.length], ["bot_session", 0]);
     const ownValue = own.slice("bot_session=".length);
     assert.notEqual(cookie.value, ownValue);
@@ -187,7 +208,7 @@ test("a Threebot password behind Cloudflare Access it isn't set up for hands ove
   await gateway({}, PASSWORD, async ({ auth, ask, origin }) => {
     const { app, key } = newApp(), token = accessToken();
     const answer = await ask("POST", "/auth/app", { cookie: `bot_session=${auth.makeSession()}; CF_Authorization=${token}` }, { app: "android", key });
-    assert.deepEqual(openAsApp(app, origin, ANDROID.exec(JSON.parse(answer.body).url)![1]).cookies.map(({ name }) => name), ["CF_Authorization", "bot_session"]);
+    assert.deepEqual(openAsApp(app, origin, answerIn(JSON.parse(answer.body).url)).cookies.map(({ name }) => name), ["CF_Authorization", "bot_session"]);
   });
 });
 
@@ -197,14 +218,15 @@ test("the Android app's own test opens this answer", async () => {
   app.setPrivateKey(Buffer.alloc(32, 7));
   assert.equal(app.getPublicKey().toString("base64url"), VECTOR.key);
   assert.equal(appSignInCode(app.getPublicKey()), VECTOR.code);
-  assert.deepEqual(openAsApp(app, "https://bot.example.com", VECTOR.query), { v: 1, cookies: [{ name: "bot_session", value: `v1.4102444800000.${"0a".repeat(16)}.${"0b".repeat(32)}`, expires: 4102444800 }] });
+  assert.deepEqual(openAsApp(app, "https://bot.example.com", VECTOR), { v: 1, cookies: [{ name: "bot_session", value: `v1.4102444800000.${"0a".repeat(16)}.${"0b".repeat(32)}`, expires: 4102444800 }] });
   const java = await readFile(new URL("../mobile/android/tests/SignInTest.java", import.meta.url), "utf8");
   for (const value of Object.values(VECTOR)) assert.ok(java.includes(value), value);
   const again = sealForApp(app.getPublicKey(), "https://bot.example.com", { v: 1, cookies: [] });
-  assert.notEqual(again, sealForApp(app.getPublicKey(), "https://bot.example.com", { v: 1, cookies: [] }), "a new key pair every time");
+  assert.notEqual(again.k, sealForApp(app.getPublicKey(), "https://bot.example.com", { v: 1, cookies: [] }).k, "a new key pair every time");
 });
 const VECTOR = {
   "key": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
   "code": "G83-82X",
-  "query": "k=BP-PfyEb0TOOQxyj5QkmzrosBD6i51jy2532VkWsgLLkAi1ik3yYpahLzEYN4sp6hWeMucZWqHFA04wxbb9Brmg&d=8EwJ_ltX7HvsWRknYcP02d3AUvEwYUXpwFzEzXQ3l5vyCwrVeMNoGbwIEyvpy8FfMfH-ABkNqBpBSsiILs5Mw-0k4f7U2hdfujAiYL9VY3kguO-v4FRAhzLrYtJl2L8eJhm97bbWi9aYbYjo3BIApno-H0nLjB4ox5FKLGpZf2T5Rm4hDMa8SylZjgujKAbZUgUi_fQTnt4xQbm9H0xiRYy4ri-bWRw2ZQ8KzcWJ6SpdKDFZ8wrRuVwnkfpXbHtcgGNZpHXsw427b0-v"
+  "k": "BP-PfyEb0TOOQxyj5QkmzrosBD6i51jy2532VkWsgLLkAi1ik3yYpahLzEYN4sp6hWeMucZWqHFA04wxbb9Brmg",
+  "d": "8EwJ_ltX7HvsWRknYcP02d3AUvEwYUXpwFzEzXQ3l5vyCwrVeMNoGbwIEyvpy8FfMfH-ABkNqBpBSsiILs5Mw-0k4f7U2hdfujAiYL9VY3kguO-v4FRAhzLrYtJl2L8eJhm97bbWi9aYbYjo3BIApno-H0nLjB4ox5FKLGpZf2T5Rm4hDMa8SylZjgujKAbZUgUi_fQTnt4xQbm9H0xiRYy4ri-bWRw2ZQ8KzcWJ6SpdKDFZ8wrRuVwnkfpXbHtcgGNZpHXsw427b0-v"
 };

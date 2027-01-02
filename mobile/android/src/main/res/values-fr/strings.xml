@@ -101,7 +101,8 @@
     <string name="sign_in_continue">Continuer dans le navigateur</string>
     <string name="sign_in_checking">Connexion…</string>
     <string name="sign_in_here">Se connecter ici</string>
+    <string name="sign_in_restart">Recommencer</string>
     <string name="sign_in_unfinished">Vous n’êtes pas encore connecté. Si le navigateur a affiché Threebot sans vous demander de continuer, mettez à jour votre passerelle.</string>
     <string name="sign_in_expired">Cela a pris plus de 10 minutes. Réessayez.</string>
-    <string name="sign_in_refused">%1$s n’a pas accepté la connexion. S’il est protégé par Cloudflare Access, désactivez-y Binding cookie dans ses réglages.</string>
+    <string name="sign_in_refused">%1$s n’a pas accepté la connexion. S’il est protégé par Cloudflare Access, désactivez Binding cookie dans les réglages d’Access.</string>
 </resources>

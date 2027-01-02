@@ -51,6 +51,8 @@ export interface GatewayAuthOptions {
   secondaryProfile: boolean;
   env?: Readonly<Record<string, string | undefined>>;
   onSessionRotated?: () => void;
+  /** One app session ended: close the event streams too, which aren't among the sockets kept here. */
+  onSessionEnded?: () => void;
 }
 
 export async function createGatewayAuth({
@@ -62,6 +64,7 @@ export async function createGatewayAuth({
   secondaryProfile,
   env = process.env,
   onSessionRotated,
+  onSessionEnded,
 }: GatewayAuthOptions) {
   const secretPath = path.join(appDir, "session-secret");
   let sessionSecret = existsSync(secretPath) ? readFileSync(secretPath, "utf8").trim() : "";
@@ -114,7 +117,10 @@ export async function createGatewayAuth({
     revoked.set(id, Number(exp));
     // Its open connections were let in by it; the others come back by themselves.
     dropUpgraded();
-    await writeTextAtomic(revokedPath, JSON.stringify(Object.fromEntries(revoked)), 0o600);
+    onSessionEnded?.();
+    // Signing out goes on without the disk; the session then ends for good when it can be written, or expires.
+    await writeTextAtomic(revokedPath, JSON.stringify(Object.fromEntries(revoked)), 0o600)
+      .catch((error) => console.error(`Couldn't save an ended app session: ${(error as Error).message}`));
   }
 
   /** A new password signs everyone out: sessions from before it stop working. */

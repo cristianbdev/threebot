@@ -3320,6 +3320,7 @@ export const catalog: MessageCatalog = {
   "gateway.appSignIn.badLink": "Este link de login não funciona. Comece de novo no app Threebot.",
   "gateway.appSignIn.used": "Este login já foi usado. Comece de novo no app Threebot.",
   "gateway.appSignIn.noAccess": "Você não entrou neste endereço. Abra-o como costuma abrir o Threebot e comece de novo no app.",
+  "gateway.appSignIn.otherBrowser": "O Firefox não consegue abrir o app a partir desta página. Escolha o Chrome como navegador padrão do celular e comece de novo no app Threebot.",
   "gateway.appSignIn.failed": "Não funcionou. Tente de novo.",
   "gateway.room.deletedWithThreads": "{count, plural, zero {Sala e # threads excluídas} one {Sala e # thread excluídas} other {Sala e # threads excluídas}}",
   "gateway.room.deletedPartialThreads": "Sala excluída; não foi possível remover {count, plural, zero {# threads} one {# thread} other {# threads}}.",

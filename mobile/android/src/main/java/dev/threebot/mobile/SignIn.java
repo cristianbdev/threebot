@@ -21,7 +21,6 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
@@ -37,10 +36,12 @@ import javax.crypto.spec.SecretKeySpec;
 final class SignIn {
     /** How long the private key is kept, and so how long the person has to sign in. */
     static final long LIFE_MS = 10 * 60_000;
-    private static final int MAX_LINK = 64 * 1024, MAX_SAVED = 1024;
+    /** What the browser sends the app, with the answer in the extras {@code k} and {@code d}. Never an address: a browser may hand those to other apps. */
+    static final String ACTION = "dev.threebot.mobile.SIGNED_IN";
+    private static final int MAX_ANSWER = 64 * 1024, MAX_SAVED = 1024;
     private static final long MAX_AGE_S = 400L * 24 * 3600;
     private static final String LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    private static final Pattern ANSWER = Pattern.compile("^threebot://signed-in/?\\?k=([A-Za-z0-9_-]{87})&d=([A-Za-z0-9_-]+)$");
+    private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{87}"), SEALED = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern ACCESS = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
     private static final Pattern SESSION = Pattern.compile("v1\\.[0-9]{1,16}\\.[0-9a-f]{32}\\.[0-9a-f]{64}");
 
@@ -83,6 +84,8 @@ final class SignIn {
         } catch (GeneralSecurityException | IllegalArgumentException damaged) { return null; }
     }
 
+    static boolean alive(long startedMs, long nowMs) { return nowMs >= startedMs && nowMs - startedMs <= LIFE_MS; }
+
     String url(Gateway gateway) { return gateway.origin + "/auth/app?app=android&key=" + base64(pub); }
 
     /** What the gateway's page shows too. */
@@ -97,18 +100,14 @@ final class SignIn {
         } catch (GeneralSecurityException impossible) { throw new IllegalStateException(impossible); }
     }
 
-    static boolean isAnswer(String link) { return link != null && link.startsWith("threebot://signed-in"); }
-
     /**
-     * The cookies in a {@code threebot://signed-in} link, or null unless this gateway made it for this key. Any app
-     * can send such a link, so everything in it is checked, even after it decrypts.
+     * The cookies in an answer, or null unless this gateway made it for this key. Any app can send one, so
+     * everything in it is checked, even after it decrypts.
      */
-    List<Cookie> open(String link, Gateway gateway, long nowMs) {
-        if (link == null || link.length() > MAX_LINK) return null;
-        Matcher match = ANSWER.matcher(link);
-        if (!match.matches()) return null;
+    List<Cookie> open(String k, String d, Gateway gateway, long nowMs) {
+        if (k == null || d == null || d.length() > MAX_ANSWER || !KEY.matcher(k).matches() || !SEALED.matcher(d).matches()) return null;
         try {
-            byte[] theirs = Base64.getUrlDecoder().decode(match.group(1)), sealed = Base64.getUrlDecoder().decode(match.group(2));
+            byte[] theirs = Base64.getUrlDecoder().decode(k), sealed = Base64.getUrlDecoder().decode(d);
             byte[] keys = derive(theirs, gateway.origin);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keys, 0, 32, "AES"), new GCMParameterSpec(128, keys, 32, 12));

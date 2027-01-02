@@ -101,6 +101,7 @@
     <string name="sign_in_continue">Continuar no navegador</string>
     <string name="sign_in_checking">Entrando…</string>
     <string name="sign_in_here">Entrar por aqui</string>
+    <string name="sign_in_restart">Começar de novo</string>
     <string name="sign_in_unfinished">Você ainda não entrou. Se o navegador mostrou o Threebot sem pedir para continuar, atualize seu gateway.</string>
     <string name="sign_in_expired">Passaram mais de 10 minutos. Tente de novo.</string>
     <string name="sign_in_refused">%1$s não aceitou o login. Se ele é protegido pelo Cloudflare Access, desative Binding cookie nas configurações de lá.</string>

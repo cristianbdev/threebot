@@ -941,9 +941,10 @@ Google refuses to sign anyone in inside an app like this one. So when your gatew
 2. Sign in with Google there if it asks, and check that the page shows the same code.
 3. Tap **Continue**. You are back in the app, signed in.
 
-- **Didn't start it yourself?** If the page appears without you asking in the app, or the code is different, close it.
+- **Didn't start it yourself?** If the page appears without you asking in the app, or the code is different, close it. To get a new code, tap **Start again** in the app.
 - **When the session ends,** the app asks again. Your browser usually remembers you, so it takes three taps. How long a session lasts is the **Session Duration** you set in Cloudflare.
 - **One-time PIN or GitHub login.** These also work inside the app: tap **Sign in here instead**.
+- **Firefox.** It can't open the app from this page. Make Chrome your phone's default browser first.
 - **Password.** To use the password your browser has saved, open the Bot list and tap **⋮ → Sign in with your browser**.
 - **The gateway didn't accept the sign-in?** Turn off **Binding cookie** in the Access application's settings. It ties the session to one browser.
 - **Signing the app out.** **⋮ → Forget server** deletes the session from the phone. To end a Cloudflare session everywhere, for example after losing the phone, revoke it in Cloudflare **Zero Trust**, which signs out your other devices too.

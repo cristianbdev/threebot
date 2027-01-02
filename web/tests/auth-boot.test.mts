@@ -100,7 +100,10 @@ test('a session that ends while the app waits for live updates offers sign-in, a
   mock.timers.tick(1_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'out of reach');
   const redirect = new Response(null, { status: 200 }); Object.defineProperty(redirect, 'type', { value: 'opaqueredirect' });
   handler = async url => { if (url === '/api/session') return redirect; throw new TypeError('Failed to fetch'); };
-  mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), true);
+  localStorage.setItem('threebot.outbox.v2.sample', '[]');
+  mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'one answer may be a hiccup');
+  mock.timers.tick(4_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), true);
+  assert.equal(localStorage.getItem('threebot.outbox.v2.sample'), '[]', 'unsent messages wait for the sign-in');
  } finally { mock.timers.reset(); }
 });
 test('drafts proposed before the events channel opens, or while the app is away, reach Needs you', async () => {

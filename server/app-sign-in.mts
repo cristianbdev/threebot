@@ -22,12 +22,20 @@ const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /**
  * The apps that may be signed in, and the address that opens each. Never taken from the request: whoever could choose
- * it would receive the answer. Android delivers this one to the named package only, whatever other apps claim.
+ * it would receive the answer.
+ *
+ * Android delivers this one to the named package only. The answer is in the extras and there is no address (data URI),
+ * on purpose: an app can open this page in Chrome's Auth Tab and have Chrome return any address with a scheme it
+ * names, without a look at the package. With no address there is nothing to return.
  */
-const APPS: Readonly<Record<string, (query: string) => string>> = {
-  android: (query) => `intent://signed-in?${query}#Intent;scheme=threebot;package=dev.threebot.mobile;end`,
+const APPS: Readonly<Record<string, (answer: Answer) => string>> = {
+  android: ({ k, d }) => `intent:#Intent;action=dev.threebot.mobile.SIGNED_IN;package=dev.threebot.mobile;S.k=${k};S.d=${d};end`,
 };
+/** Firefox opens no app without an address. It gets told so instead of an answer that goes nowhere. */
+const cantReturn = (req: IncomingMessage) => /\b(Firefox|Focus|Klar)\//.test(req.headers["user-agent"] ?? "");
 
+/** The gateway's public key for this answer, and the encrypted session; both in base64url. */
+type Answer = { k: string; d: string };
 export type AppCookie = { name: "CF_Authorization" | "bot_session"; value: string; expires: number };
 
 /** The raw point, or null when it isn't one on the curve. */
@@ -48,14 +56,14 @@ export function appSignInCode(key: Buffer): string {
 }
 
 /** Encrypts to the app's key. The origin and both keys go into the derived key, so nothing opens it elsewhere. */
-export function sealForApp(key: Buffer, origin: string, message: unknown): string {
+export function sealForApp(key: Buffer, origin: string, message: unknown): Answer {
   const own = createECDH(CURVE);
   const ownKey = own.generateKeys();
   const info = Buffer.concat([Buffer.from(`threebot-app-sign-in-v1\0${origin}\0`), key, ownKey]);
   const derived = Buffer.from(hkdfSync("sha256", own.computeSecret(key), Buffer.alloc(0), info, 44));
   const cipher = createCipheriv("aes-256-gcm", derived.subarray(0, 32), derived.subarray(32));
   const sealed = Buffer.concat([cipher.update(JSON.stringify(message), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return `k=${ownKey.toString("base64url")}&d=${sealed.toString("base64url")}`;
+  return { k: ownKey.toString("base64url"), d: sealed.toString("base64url") };
 }
 
 function expiryOf(jwt: string): number {
@@ -155,6 +163,7 @@ export function createAppSignIn({ authed, canLogin, passwordRequired, cookies, v
     const say = (key: Parameters<typeof tr>[1], params?: Parameters<typeof tr>[2]) => escape(tr(locale, key, params));
     const key = readKey(url.searchParams.get("key")), app = url.searchParams.get("app") ?? "";
     if (!key || !Object.hasOwn(APPS, app)) return page(res, 400, locale, `<p>${say("gateway.appSignIn.badLink")}</p>`, null);
+    if (cantReturn(req)) return page(res, 200, locale, `<p>${say("gateway.appSignIn.otherBrowser")}</p>`, null);
     const signedIn = await authed(req);
     const words = { app, key: key.toString("base64url"), failed: tr(locale, "gateway.appSignIn.failed"), wrongPassword: tr(locale, "gateway.error.loginWrongPassword") };
     const error = `<p id="error" role="alert" hidden></p>`;

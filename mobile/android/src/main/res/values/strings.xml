@@ -102,6 +102,7 @@
     <string name="sign_in_continue">Continue in browser</string>
     <string name="sign_in_checking">Signing in…</string>
     <string name="sign_in_here">Sign in here instead</string>
+    <string name="sign_in_restart">Start again</string>
     <string name="sign_in_unfinished">You aren’t signed in yet. If your browser showed Threebot without asking you to continue, update your gateway.</string>
     <string name="sign_in_expired">That took more than 10 minutes. Try again.</string>
     <string name="sign_in_refused">%1$s didn’t accept the sign-in. If Cloudflare Access protects it, turn off Binding cookie in its settings there.</string>

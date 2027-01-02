@@ -15,17 +15,17 @@ public class SignInTest {
     // An answer the gateway really made, for the private key 0707…07. server/app-sign-in.test.mts holds the same values.
     private static final String KEY = "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM";
     private static final String CODE = "G83-82X";
-    private static final String QUERY = "k=BP-PfyEb0TOOQxyj5QkmzrosBD6i51jy2532VkWsgLLkAi1ik3yYpahLzEYN4sp6hWeMucZWqHFA04wxbb9Brmg&d=8EwJ_ltX7HvsWRknYcP02d3AUvEwYUXpwFzEzXQ3l5vyCwrVeMNoGbwIEyvpy8FfMfH-ABkNqBpBSsiILs5Mw-0k4f7U2hdfujAiYL9VY3kguO-v4FRAhzLrYtJl2L8eJhm97bbWi9aYbYjo3BIApno-H0nLjB4ox5FKLGpZf2T5Rm4hDMa8SylZjgujKAbZUgUi_fQTnt4xQbm9H0xiRYy4ri-bWRw2ZQ8KzcWJ6SpdKDFZ8wrRuVwnkfpXbHtcgGNZpHXsw427b0-v";
+    private static final String K = "BP-PfyEb0TOOQxyj5QkmzrosBD6i51jy2532VkWsgLLkAi1ik3yYpahLzEYN4sp6hWeMucZWqHFA04wxbb9Brmg";
+    private static final String D = "8EwJ_ltX7HvsWRknYcP02d3AUvEwYUXpwFzEzXQ3l5vyCwrVeMNoGbwIEyvpy8FfMfH-ABkNqBpBSsiILs5Mw-0k4f7U2hdfujAiYL9VY3kguO-v4FRAhzLrYtJl2L8eJhm97bbWi9aYbYjo3BIApno-H0nLjB4ox5FKLGpZf2T5Rm4hDMa8SylZjgujKAbZUgUi_fQTnt4xQbm9H0xiRYy4ri-bWRw2ZQ8KzcWJ6SpdKDFZ8wrRuVwnkfpXbHtcgGNZpHXsw427b0-v";
     private static final long NOW = 1_800_000_000_000L;
     private static final Gateway BOT = Gateway.read("https://bot.example.com", false);
 
     public static void main(String[] args) throws Exception {
         SignIn app = known();
-        String link = "threebot://signed-in?" + QUERY;
         assert app.url(BOT).equals("https://bot.example.com/auth/app?app=android&key=" + KEY);
         assert app.code().equals(CODE);
 
-        List<SignIn.Cookie> cookies = app.open(link, BOT, NOW);
+        List<SignIn.Cookie> cookies = app.open(K, D, BOT, NOW);
         assert cookies != null && cookies.size() == 1;
         SignIn.Cookie cookie = cookies.get(0);
         String value = "v1.4102444800000." + "0a".repeat(16) + "." + "0b".repeat(32);
@@ -35,28 +35,29 @@ public class SignInTest {
         assert !cookie.header(false, NOW).contains("Secure") && cookie.header(true, 5_000_000_000_000L).contains("Max-Age=0");
 
         // Saved while the browser is open, and back.
-        assert SignIn.restore(app.save()).open(link, BOT, NOW) != null;
+        assert SignIn.restore(app.save()).open(K, D, BOT, NOW) != null;
         for (String bad : new String[]{null, "", ".", "a.b", app.save() + ".x", app.save().substring(5), "x".repeat(5000)}) assert SignIn.restore(bad) == null : bad;
 
         // Another sign-in's key, another gateway, anything changed: nothing opens.
         SignIn other = SignIn.create();
-        assert other.open(link, BOT, NOW) == null && !other.code().equals(CODE) && !other.save().equals(SignIn.create().save());
-        for (String origin : new String[]{"https://evil.example.com", "https://bot.example.com:8443"}) assert app.open(link, Gateway.read(origin, false), NOW) == null;
-        for (int i = "threebot://signed-in?k=".length(); i < link.length() - 1; i += 7) {
-            char c = link.charAt(i) == 'A' ? 'B' : 'A';
-            assert app.open(link.substring(0, i) + c + link.substring(i + 1), BOT, NOW) == null : i;
+        assert other.open(K, D, BOT, NOW) == null && !other.code().equals(CODE) && !other.save().equals(SignIn.create().save());
+        for (String origin : new String[]{"https://evil.example.com", "https://bot.example.com:8443"}) assert app.open(K, D, Gateway.read(origin, false), NOW) == null;
+        for (int i = 0; i < D.length() - 1; i += 7) {
+            String changed = D.substring(0, i) + (D.charAt(i) == 'A' ? 'B' : 'A') + D.substring(i + 1);
+            assert app.open(K, changed, BOT, NOW) == null : i;
         }
-        for (String bad : new String[]{null, "", "threebot://signed-in", "threebot://signed-in?k=&d=", "threebot://open?" + QUERY, link + "#x", link + "&k=" + KEY,
-            "https://bot.example.com/?" + QUERY, "threebot://signed-in?k=" + KEY + "&d=AAAA", "threebot://signed-in?k=" + KEY + "&d=" + "A".repeat(70_000)}) {
-            assert app.open(bad, BOT, NOW) == null : bad;
-        }
+        for (String bad : new String[]{null, "", KEY, K + "A", K.substring(1), " " + K}) assert app.open(bad, D, BOT, NOW) == null : bad;
+        for (String bad : new String[]{null, "", "AAAA", D + "#x", D + "&k=" + KEY, D + "=", "A".repeat(70_000)}) assert app.open(K, bad, BOT, NOW) == null : bad;
         // A point off the curve could give away the private key.
         byte[] point = Base64.getUrlDecoder().decode(KEY);
         point[64] ^= 1;
-        assert app.open("threebot://signed-in?k=" + Base64.getUrlEncoder().withoutPadding().encodeToString(point) + "&d=" + QUERY.split("&d=")[1], BOT, NOW) == null;
-        assert SignIn.isAnswer(link) && !SignIn.isAnswer("threebot://open") && !SignIn.isAnswer(null);
-        // It selects nothing else in the app.
-        assert BOT.appLink(link) == null && !Gateway.isConnectLink(link);
+        assert app.open(Base64.getUrlEncoder().withoutPadding().encodeToString(point), D, BOT, NOW) == null;
+
+        // Ten minutes, and never from a clock that went back.
+        assert SignIn.alive(NOW, NOW) && SignIn.alive(NOW, NOW + SignIn.LIFE_MS) && !SignIn.alive(NOW, NOW + SignIn.LIFE_MS + 1) && !SignIn.alive(NOW, NOW - 1);
+        // Signing out of Cloudflare isn't a request to sign in.
+        assert Gateway.isSignOut("https://team.cloudflareaccess.com/cdn-cgi/access/logout?returnTo=x") && !Gateway.isSignOut("https://team.cloudflareaccess.com/cdn-cgi/access/login/bot.example.com?x=/cdn-cgi/access/logout");
+        assert !Gateway.isSignOut("https://evil.example/cdn-cgi/access/logout") && !Gateway.isSignOut(null);
         System.out.println("Browser sign-in key, answer and cookie checks passed.");
     }
 

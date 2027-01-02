@@ -37,7 +37,12 @@
                 <data android:scheme="threebot" />
                 <data android:host="open" />
                 <data android:host="connect" />
-                <data android:host="signed-in" />
+            </intent-filter>
+            <!-- The browser's answer to a sign-in. Without an address, which a browser could hand to another app. -->
+            <intent-filter tools:ignore="AppLinkUrlError">
+                <action android:name="dev.threebot.mobile.SIGNED_IN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
             </intent-filter>
             <!-- The same kinds of file as the web app's share target (web/public/manifest.webmanifest). -->
             <intent-filter>

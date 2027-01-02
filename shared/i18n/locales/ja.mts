@@ -3320,6 +3320,7 @@ export const catalog: MessageCatalog = {
   "gateway.appSignIn.badLink": "このサインインリンクは使えません。Threebot アプリからやり直してください。",
   "gateway.appSignIn.used": "このサインインはすでに使われています。Threebot アプリからやり直してください。",
   "gateway.appSignIn.noAccess": "このアドレスではサインインしていません。いつもの方法で Threebot を開いてから、アプリでやり直してください。",
+  "gateway.appSignIn.otherBrowser": "Firefox ではこのページからアプリを開けません。スマートフォンの既定のブラウザを Chrome にして、Threebot アプリからやり直してください。",
   "gateway.appSignIn.failed": "うまくいきませんでした。もう一度お試しください。",
   "gateway.room.deletedWithThreads": "{count, plural, other {ルームと # 件のスレッドを削除しました}}",
   "gateway.room.deletedPartialThreads": "ルームを削除しました（{count, plural, other {# 件のスレッド}}は削除できませんでした）。",

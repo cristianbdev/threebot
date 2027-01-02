@@ -341,6 +341,7 @@ const selfUpdating = installedRuntime() && process.env.THREEBOT_SERVICE === "1";
 const auth = await createGatewayAuth({
   appDir, dataRoot, localPort: cfg.port, envPassword: cfg.password, appUrl, secondaryProfile,
   onSessionRotated: () => { void secretMasker?.refresh().catch(() => {}); },
+  onSessionEnded: () => events.closeAll(),
 });
 
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
