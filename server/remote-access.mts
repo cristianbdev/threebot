@@ -110,7 +110,7 @@ export interface TailscalePeer {
 export interface TailscaleStatusJson {
   BackendState?: string;
   AuthURL?: string;
-  Self?: { DNSName?: string; UserID?: number; CapMap?: Record<string, unknown>; Tags?: string[] | null };
+  Self?: { DNSName?: string; UserID?: number | string; CapMap?: Record<string, unknown>; Tags?: string[] | null };
   User?: Record<string, { LoginName?: string }>;
   CertDomains?: string[];
   Peer?: Record<string, {
@@ -144,9 +144,11 @@ export function parseTailscalePeers(json: string | TailscaleStatusJson): Tailsca
   }
   return out;
 }
+/** Tailscale's user IDs are 64-bit, more than a JS number holds, and `User` is keyed by the exact digits. So keep those. */
+const exactUserId = (key: string, value: unknown, context?: { source?: string }) => key === "UserID" && typeof value === "number" ? context?.source ?? value : value;
 /** What `tailscale status --json` says, reduced to what the setup needs. */
 export function parseTailscaleStatus(json: string | TailscaleStatusJson) {
-  const s: TailscaleStatusJson = typeof json === "string" ? JSON.parse(json) : json;
+  const s: TailscaleStatusJson = typeof json === "string" ? JSON.parse(json, exactUserId) : json;
   const self: NonNullable<TailscaleStatusJson["Self"]> = s.Self ?? {};
   const state = s.BackendState ?? "Unknown";
   const caps = Object.keys(self.CapMap ?? {});
@@ -485,6 +487,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     if (!ts.running) throw Object.assign(new Error(ts.needsLogin ? "Sign in to Tailscale on this machine first." : "Start Tailscale on this machine first."), { status: 409, code: ts.needsLogin ? "needs-login" : "not-running" });
     if (!ts.https) throw Object.assign(new Error("Turn on HTTPS certificates for your tailnet first."), { status: 409, code: "https-off" });
     if (!ts.login) throw Object.assign(new Error("Couldn't tell which Tailscale user this machine belongs to."), { status: 409 });
+    if (!ts.dnsName) throw Object.assign(new Error("Couldn't tell this machine's Tailscale address."), { status: 409 });
     const port = tailnetPort();
     const localUrl = `http://127.0.0.1:${port}`;
     const pick = pickServePort(await tailscale.serveConfig(), localUrl);
@@ -492,8 +495,14 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     const users = [ts.login.toLowerCase()];
     await openTailnet(port, users);
     if (!pick.ours) await tailscale.serve(pick.port, localUrl);
-    await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users, dnsName: ts.dnsName ?? undefined } });
-    return { url: tailnetUrl(ts.dnsName!, pick.port) };
+    try {
+      await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users, dnsName: ts.dnsName } });
+    } catch (error) {
+      // Unsaved, nothing would know to remove it later.
+      if (!pick.ours) await tailscale.unserve(pick.port).catch(() => {});
+      throw error;
+    }
+    return { url: tailnetUrl(ts.dnsName, pick.port) };
   }
 
   /**
