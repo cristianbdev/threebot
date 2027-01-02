@@ -246,6 +246,7 @@ final class BotSheet {
         if (current != null) popup.getMenu().add(0, R.string.share_link, 0, R.string.share_link);
         popup.getMenu().add(0, R.string.reload, 1, R.string.reload);
         popup.getMenu().add(0, R.string.open_browser, 2, R.string.open_browser);
+        if (BrowserSignIn.available(activity.gateway())) popup.getMenu().add(0, R.string.sign_in_browser, 2, R.string.sign_in_browser);
         popup.getMenu().add(0, R.string.notifications, 3, R.string.notifications);
         popup.getMenu().add(0, R.string.change_server, 4, R.string.change_server);
         popup.getMenu().add(0, R.string.forget_server, 5, R.string.forget_server);

@@ -94,4 +94,15 @@
     <string name="share_files_failed">Threebot konnte diese Dateien nicht annehmen. Schließe offene Dialoge und teile sie erneut. Wenn es weiter fehlschlägt, aktualisiere dein Gateway.</string>
     <string name="share_unreadable">Diese Dateien können nicht geteilt werden. Jede darf höchstens 100 MB groß sein.</string>
     <string name="download_saved">%1$s wurde in Downloads gespeichert.</string>
+    <string name="sign_in_browser">Im Browser anmelden</string>
+    <string name="sign_in_title">Bei Threebot anmelden</string>
+    <string name="sign_in_message">%1$s öffnet sich in deinem Browser, wo die Anmeldung mit Google funktioniert. Danach kommst du hierher zurück.</string>
+    <string name="sign_in_code">Dein Browser zeigt diesen Code:</string>
+    <string name="sign_in_continue">Im Browser fortfahren</string>
+    <string name="sign_in_checking">Anmeldung läuft…</string>
+    <string name="sign_in_here">Stattdessen hier anmelden</string>
+    <string name="sign_in_restart">Neu starten</string>
+    <string name="sign_in_unfinished">Du bist noch nicht angemeldet. Wenn der Browser Threebot gezeigt hat, ohne nachzufragen, aktualisiere dein Gateway.</string>
+    <string name="sign_in_expired">Das hat länger als 10 Minuten gedauert. Versuche es noch einmal.</string>
+    <string name="sign_in_refused">%1$s hat die Anmeldung nicht angenommen. Wenn Cloudflare Access davor steht, schalte dort in den Einstellungen Binding cookie aus.</string>
 </resources>

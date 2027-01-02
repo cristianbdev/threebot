@@ -12,7 +12,7 @@ import { keepTasksOf, mergeTasks } from "../lib/remoteTasks";
 import { dispatchThread, environmentT3, t3, threadClient, threadTarget, uuid, type StreamHandle } from "../lib/t3";
 import type { Bot, Machine, ModelSelection, ProjectShell, ScheduledTask, Settings, SettingsPatch, ThreadPreview, ThreadShell } from "../lib/types";
 import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, type BotStatus, type State } from "./context";
-import { signedOut } from "./authSlice";
+import { sessionEnded } from "./authSlice";
 import { forgetThreadCopy } from "./threadsSlice";
 import { select } from "./uiSlice";
 
@@ -37,7 +37,7 @@ async function readBots(retry: boolean): Promise<void> {
   const [bots, historical] = await Promise.all([api.bots(deadline(GATEWAY_PATIENCE_MS)).catch(() => null), api.botIdentities(deadline(GATEWAY_PATIENCE_MS)).catch(() => null)]);
   if (!bots) {
     const session = await api.session().catch(() => null);
-    if (session && !session.authenticated) signedOut(session);
+    if (session && !session.authenticated) sessionEnded(session);
     // A single failed read can hide a whole burst. A newer read or edit already supersedes it.
     else if (retry && asked === botsAsked && !missedEvent) return readBots(false);
     return;

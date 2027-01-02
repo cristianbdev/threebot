@@ -89,8 +89,8 @@ def qrClasses = tasks.register('qrClasses', Jar) {
 dependencies { implementation files(qrClasses) }
 
 // Rules and contract tests on the plain JDK (no device, emulator or network): navigation policy,
-// gateway origin, /api/bots, the native HTTP client, page rules, QR codes, shared files and pushes. Every build runs them first.
-def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'PinnedTrust', 'Page', 'ShareState', 'ShareFile', 'QrReader', 'Update', 'Notice', 'PushRecord']
+// gateway origin, /api/bots, the native HTTP client, page rules, QR codes, shared files, pushes and signing in. Every build runs them first.
+def coreClasses = ['Gateway', 'Policy', 'Json', 'Bots', 'GatewayHttp', 'PinnedTrust', 'Page', 'ShareState', 'ShareFile', 'QrReader', 'Update', 'Notice', 'PushRecord', 'SignIn']
 def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
     source = files(coreClasses.collect { "src/main/java/dev/threebot/mobile/${it}.java" }) + fileTree('tests') { include '**/*.java' }
     classpath = files(qrClasses)
@@ -100,7 +100,7 @@ def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
     sourceCompatibility = '17'
     targetCompatibility = '17'
 }
-def coreTestRuns = ['GatewayTest', 'CoreTest', 'PairingTest', 'ShareFileTest', 'PushTest'].collect { name ->
+def coreTestRuns = ['GatewayTest', 'CoreTest', 'PairingTest', 'ShareFileTest', 'PushTest', 'SignInTest'].collect { name ->
     tasks.register("run${name}", JavaExec) {
         dependsOn compileCoreTests
         classpath = files(layout.buildDirectory.dir('coreTests'), qrClasses)

@@ -94,4 +94,15 @@
     <string name="share_files_failed">O Threebot não conseguiu receber estes arquivos. Feche as janelas abertas e compartilhe de novo. Se continuar falhando, atualize seu gateway.</string>
     <string name="share_unreadable">Não é possível compartilhar estes arquivos. Cada um pode ter até 100 MB.</string>
     <string name="download_saved">%1$s foi salvo em Downloads.</string>
+    <string name="sign_in_browser">Entrar pelo navegador</string>
+    <string name="sign_in_title">Entre no Threebot</string>
+    <string name="sign_in_message">%1$s abre no seu navegador, onde o login com Google funciona. Depois você volta para cá.</string>
+    <string name="sign_in_code">Seu navegador vai mostrar este código:</string>
+    <string name="sign_in_continue">Continuar no navegador</string>
+    <string name="sign_in_checking">Entrando…</string>
+    <string name="sign_in_here">Entrar por aqui</string>
+    <string name="sign_in_restart">Começar de novo</string>
+    <string name="sign_in_unfinished">Você ainda não entrou. Se o navegador mostrou o Threebot sem pedir para continuar, atualize seu gateway.</string>
+    <string name="sign_in_expired">Passaram mais de 10 minutos. Tente de novo.</string>
+    <string name="sign_in_refused">%1$s não aceitou o login. Se ele é protegido pelo Cloudflare Access, desative Binding cookie nas configurações de lá.</string>
 </resources>

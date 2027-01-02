@@ -94,4 +94,15 @@
     <string name="share_files_failed">Threebot이 이 파일을 받지 못했습니다. 열린 대화상자를 닫고 다시 공유하세요. 계속 실패하면 게이트웨이를 업데이트하세요.</string>
     <string name="share_unreadable">이 파일은 공유할 수 없습니다. 파일당 최대 100MB입니다.</string>
     <string name="download_saved">%1$s을(를) 다운로드에 저장했습니다.</string>
+    <string name="sign_in_browser">브라우저로 로그인</string>
+    <string name="sign_in_title">Threebot에 로그인</string>
+    <string name="sign_in_message">%1$s이(가) 브라우저에서 열립니다. 브라우저에서는 Google로 로그인할 수 있고, 그런 다음 여기로 돌아옵니다.</string>
+    <string name="sign_in_code">브라우저에 다음 코드가 표시됩니다:</string>
+    <string name="sign_in_continue">브라우저에서 계속</string>
+    <string name="sign_in_checking">로그인하는 중…</string>
+    <string name="sign_in_here">여기에서 로그인</string>
+    <string name="sign_in_restart">다시 시작</string>
+    <string name="sign_in_unfinished">아직 로그인하지 않았습니다. 브라우저에 계속할지 묻지 않고 Threebot이 표시되었다면 게이트웨이를 업데이트하세요.</string>
+    <string name="sign_in_expired">10분이 넘었습니다. 다시 시도하세요.</string>
+    <string name="sign_in_refused">%1$s에서 로그인을 받아들이지 않았습니다. Cloudflare Access로 보호한다면 그곳 설정에서 Binding cookie를 끄세요.</string>
 </resources>

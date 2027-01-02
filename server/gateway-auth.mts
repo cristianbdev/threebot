@@ -51,6 +51,8 @@ export interface GatewayAuthOptions {
   secondaryProfile: boolean;
   env?: Readonly<Record<string, string | undefined>>;
   onSessionRotated?: () => void;
+  /** One app session ended: close the event streams too, which aren't among the sockets kept here. */
+  onSessionEnded?: () => void;
 }
 
 export async function createGatewayAuth({
@@ -62,6 +64,7 @@ export async function createGatewayAuth({
   secondaryProfile,
   env = process.env,
   onSessionRotated,
+  onSessionEnded,
 }: GatewayAuthOptions) {
   const secretPath = path.join(appDir, "session-secret");
   let sessionSecret = existsSync(secretPath) ? readFileSync(secretPath, "utf8").trim() : "";
@@ -85,7 +88,39 @@ export async function createGatewayAuth({
     const sig = raw.slice(i + 1);
     const expected = sign(v);
     if (!safeEqual(sig, expected)) return false;
-    return Number(v.split(".")[1]) > Date.now();
+    const [, exp, id] = v.split(".");
+    return Number(exp) > Date.now() && !(id && revoked.has(id));
+  }
+
+  // Sessions handed to the phone app carry an id, so one can be ended without signing everyone out.
+  const revokedPath = path.join(appDir, "revoked-sessions.json");
+  const revoked = new Map<string, number>();
+  try {
+    for (const [id, exp] of Object.entries(JSON.parse(readFileSync(revokedPath, "utf8")) ?? {})) if (Number(exp) > Date.now()) revoked.set(id, Number(exp));
+  } catch { /* none yet */ }
+
+  /** A session for the phone app, ending with the browser's own. Null when this request has no password session. */
+  function makeAppSession(req: IncomingMessage) {
+    const own = cookies(req)[COOKIE];
+    if (!validSession(own)) return null;
+    const exp = Number(own.split(".")[1]);
+    const v = `v1.${exp}.${randomBytes(16).toString("hex")}`;
+    return { value: `${v}.${sign(v)}`, expires: Math.floor(exp / 1000) };
+  }
+
+  /** Ends the phone app's session this request carries. A browser's own has no id and isn't touched. */
+  async function revokeAppSession(req: IncomingMessage) {
+    const raw = cookies(req)[COOKIE];
+    const [, exp, id, sig] = raw?.split(".") ?? [];
+    if (!sig || !validSession(raw)) return;
+    for (const [old, until] of revoked) if (until <= Date.now()) revoked.delete(old);
+    revoked.set(id, Number(exp));
+    // Its open connections were let in by it; the others come back by themselves.
+    dropUpgraded();
+    onSessionEnded?.();
+    // Signing out goes on without the disk; the session then ends for good when it can be written, or expires.
+    await writeTextAtomic(revokedPath, JSON.stringify(Object.fromEntries(revoked)), 0o600)
+      .catch((error) => console.error(`Couldn't save an ended app session: ${(error as Error).message}`));
   }
 
   /** A new password signs everyone out: sessions from before it stop working. */
@@ -301,6 +336,8 @@ export async function createGatewayAuth({
     sign,
     makeSession,
     validSession,
+    makeAppSession,
+    revokeAppSession,
     sessionIdFromRequest,
     rotateSessionSecret,
     reloadSessionSecret,

@@ -141,6 +141,11 @@ final class Gateway {
         return null;
     }
 
+    /** Cloudflare's own sign-out page, which the app must not take for a request to sign in. */
+    static boolean isSignOut(String url) {
+        try { return isSignIn(url) && "/cdn-cgi/access/logout".equals(new URI(url).getPath()); } catch (URISyntaxException ignored) { return false; }
+    }
+
     static boolean isSignIn(String url) {
         try {
             URI uri = new URI(url);

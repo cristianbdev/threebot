@@ -31,7 +31,7 @@ import { landingPath } from "./exposure.mts";
 import { createFileSnapshots } from "./file-snapshots.mts";
 import { withFileLock } from "./file-lock.mts";
 import { writeInside } from "./fs-safe.mts";
-import { createGatewayAuth, isHttps } from "./gateway-auth.mts";
+import { cookies, createGatewayAuth, isHttps } from "./gateway-auth.mts";
 import { createGatewayCluster, createGatewayNodeSync } from "./gateway-cluster.mts";
 import { createStaticServer, readBody, readIfExists, readRaw, requireJson, send, sendBotImage, sendRequestError, writeJson } from "./gateway-http.mts";
 import { createGatewayMcpServices, createGatewayMonitors } from "./gateway-services.mts";
@@ -70,6 +70,7 @@ import { createFailoverStore, createModelFailover, createModelFailoverRoutes } f
 import { createExternalMemoryWorker } from "./external-memory.mts";
 import { createExternalMemoryRoutes } from "./routes/external-memory.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
+import { createAppSignIn } from "./app-sign-in.mts";
 import { createBotSkillsRoutes } from "./routes/bot-skills.mts";
 import { createBotRoutes } from "./routes/bots.mts";
 import { createCatalogRoutes } from "./routes/catalog.mts";
@@ -340,6 +341,7 @@ const selfUpdating = installedRuntime() && process.env.THREEBOT_SERVICE === "1";
 const auth = await createGatewayAuth({
   appDir, dataRoot, localPort: cfg.port, envPassword: cfg.password, appUrl, secondaryProfile,
   onSessionRotated: () => { void secretMasker?.refresh().catch(() => {}); },
+  onSessionEnded: () => events.closeAll(),
 });
 
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
@@ -686,8 +688,12 @@ const authRoutes = createAuthRoutes({
   cookieName: auth.cookieName, makeSession: auth.makeSession, sign: auth.sign,
   passwordRequired: auth.passwordRequired, passwordMatches: auth.passwordMatches,
   authed: auth.authed, canLogin: auth.canLogin, onTailnet: auth.isOnTailnet,
-  hasAccess: auth.hasAccess, readBody, send, isHttps,
+  hasAccess: auth.hasAccess, readBody, send, isHttps, revokeSession: auth.revokeAppSession,
   limiter: auth.loginLimiter, getLocale: settingsStore.resolveLocale,
+});
+const appSignIn = createAppSignIn({
+  authed: auth.authed, canLogin: auth.canLogin, passwordRequired: auth.passwordRequired, cookies, verifyAccess: auth.verifyAccess,
+  appSession: auth.makeAppSession, checkOrigin, readBody, requireJson, send, getLocale: settingsStore.resolveLocale,
 });
 const webhookRoutes = createWebhookRoutes({
   webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
@@ -1159,6 +1165,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 403, { error: "cross-site request refused" });
     }
     if (await authRoutes.handle(req, res, url)) return;
+    if (await appSignIn.handle(req, res, url)) return;
     if (await webhookRoutes.handle(req, res, url)) return;
     if (p === "/mcp/bot") return await botMcp(req, res);
     if (p === "/mcp/browser") {

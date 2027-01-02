@@ -86,8 +86,30 @@ test('a session that ends while the app is open offers sign-in', async () => {
  await render(); const events = sources.find(s => s.url === '/api/events'); assert.ok(events);
  const redirect = new Response(null, { status: 200 }); Object.defineProperty(redirect, 'type', { value: 'opaqueredirect' });
  handler = async url => { if (url === '/api/session') return redirect; throw new TypeError('Failed to fetch'); };
+ localStorage.setItem('threebot.outbox.v2.sample', '[]');
  await app.act(async () => { events.emit('bots'); await flush(); await flush(); });
  assert.ok([...document.querySelectorAll('a')].some(e => e.textContent.trim() === 'Sign in with Cloudflare'));
+ assert.equal(localStorage.getItem('threebot.outbox.v2.sample'), '[]', 'unsent messages wait for the sign-in');
+});
+test('a session that ends while the app waits for live updates offers sign-in, and a dropped connection does not', async () => {
+ await render(); const first = sources.find(s => s.url === '/api/events'); assert.ok(first); first.emit('hello');
+ const original = handler, asked = () => calls.filter(c => c.url === '/api/session').length, before = asked(), settle = () => app.act(async () => { await flush(); await flush(); });
+ const signIn = () => [...document.querySelectorAll('a')].some(e => e.textContent.trim() === 'Sign in with Cloudflare');
+ mock.timers.enable({ apis: ['setTimeout'] });
+ try {
+  first.onerror(); await settle(); assert.equal(asked(), before, 'a connection that worked says nothing about the session');
+  handler = async url => { if (url === '/api/session') throw new TypeError('Failed to fetch'); return original(url); };
+  mock.timers.tick(1_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'out of reach');
+  const redirect = new Response(null, { status: 200 }); Object.defineProperty(redirect, 'type', { value: 'opaqueredirect' });
+  handler = async url => { if (url === '/api/session') return redirect; throw new TypeError('Failed to fetch'); };
+  localStorage.setItem('threebot.outbox.v2.sample', '[]');
+  mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'one answer may be a hiccup');
+  const ended = handler; handler = original;
+  mock.timers.tick(4_000); sources.at(-1).emit('hello'); await settle(); await settle(); handler = ended; sources.at(-1).onerror(); await settle();
+  mock.timers.tick(1_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), false, 'a connection in between clears the doubt');
+  mock.timers.tick(2_000); sources.at(-1).onerror(); await settle(); assert.equal(signIn(), true);
+  assert.equal(localStorage.getItem('threebot.outbox.v2.sample'), '[]', 'unsent messages wait for the sign-in');
+ } finally { mock.timers.reset(); }
 });
 test('drafts proposed before the events channel opens, or while the app is away, reach Needs you', async () => {
  const original = handler, draft = id => ({ id, source: { threadId: 'main', environmentId: 'local' }, state: 'draft', to: 'Kit', createdAt: '2026-01-01T00:00:00Z' }); let drafts = [];

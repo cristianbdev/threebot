@@ -258,9 +258,31 @@ function openFromCopy(cachedBoot: CachedBoot) {
   set({ auth: "ready", offline: navigator.onLine === false });
 }
 
+let sessionDoubted = false;
+/**
+ * A session that ends while the app is open gets the sign-in screen, not "Reconnecting" for ever. It takes two
+ * answers in a row, as the gateway may have trouble checking one.
+ */
+async function confirmSession() {
+  if (get().auth !== "ready" || navigator.onLine === false) return;
+  const session = await api.session().catch(() => null);
+  if (!session || get().auth !== "ready") return;
+  const ended = !session.authenticated && sessionDoubted;
+  sessionDoubted = !session.authenticated;
+  if (ended) sessionEnded(session);
+}
+
+/** With the app open: only the screen changes, so unsent messages and the saved copy are there after the sign-in. */
+export function sessionEnded(session: { accessLogin: boolean; passwordRequired: boolean }) {
+  sessionDoubted = false;
+  set({ auth: signInScreen(session) });
+}
+
+const signInScreen = (session: { accessLogin: boolean; passwordRequired: boolean }) => session.accessLogin ? "access" : session.passwordRequired ? "password" : "error";
+
 export function signedOut(session: { accessLogin: boolean; passwordRequired: boolean }) {
   void forgetDeviceCopy();
-  set({ auth: session.accessLogin ? "access" : session.passwordRequired ? "password" : "error" });
+  set({ auth: signInScreen(session) });
 }
 
 export function applyServerConfig(cfg: any) {
@@ -406,12 +428,14 @@ function startRuntime() {
       notifyFeedbackChange(data);
     },
     onReconnect: () => {
+      sessionDoubted = false;
       void refreshBots();
       resyncRooms();
       void loadMachines();
       notifyMcpChange();
       notifyFeedbackChange({ action: "reconnect" });
     },
+    onRefused: () => void confirmSession(),
   });
   runtimeStarted = true;
 }

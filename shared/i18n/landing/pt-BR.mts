@@ -25,7 +25,7 @@ export const catalog: Readonly<Record<string, string>> = {
   "install.exe": "Baixar o Threebot para Windows <span>(.exe)</span>",
   "install.copy": "Copiar",
   "install.note.unix": "Instala o Node e o T3 Code automaticamente, se precisar, e abre o Threebot.",
-  "install.android": "Usa Android? <a>Baixe o app beta</a>. Ainda não tem login com Google.",
+  "install.android": "Usa Android? <a>Baixe o app beta</a>.",
   "film.tag": "Vídeo de lançamento · 0:36",
   "film.fallback": "Assistir a Threebot — At Home",
   "film.play": "Assistir a “At Home”<small>Cinco máquinas. Um celular.</small>",
