@@ -94,4 +94,14 @@
     <string name="share_files_failed">Threebot はこれらのファイルを受け取れませんでした。開いているダイアログを閉じて、もう一度共有してください。続く場合はゲートウェイを更新してください。</string>
     <string name="share_unreadable">これらのファイルは共有できません。1 ファイルあたり最大 100 MB です。</string>
     <string name="download_saved">%1$s をダウンロードに保存しました。</string>
+    <string name="sign_in_browser">ブラウザでサインイン</string>
+    <string name="sign_in_title">Threebot にサインイン</string>
+    <string name="sign_in_message">%1$s がブラウザで開きます。ブラウザでは Google でサインインでき、その後ここに戻ります。</string>
+    <string name="sign_in_code">ブラウザに次のコードが表示されます:</string>
+    <string name="sign_in_continue">ブラウザで続ける</string>
+    <string name="sign_in_checking">サインインしています…</string>
+    <string name="sign_in_here">ここでサインイン</string>
+    <string name="sign_in_unfinished">まだサインインしていません。確認なしにブラウザで Threebot が表示された場合は、ゲートウェイを更新してください。</string>
+    <string name="sign_in_expired">10 分以上かかりました。もう一度お試しください。</string>
+    <string name="sign_in_refused">%1$s はサインインを受け付けませんでした。Cloudflare Access で保護している場合は、そちらの設定で Binding cookie をオフにしてください。</string>
 </resources>

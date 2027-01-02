@@ -57,6 +57,16 @@ describe("static responses are compressed for clients that ask", () => {
   before(async () => { gateway = await startGateway(); });
   after(() => gateway?.stop());
 
+  test("the phone app's sign-in page is the gateway's own, never the web app", async () => {
+    const page = await request(gateway.port, "/auth/app?app=android&key=nope");
+    assert.equal(page.status, 400);
+    assert.match(page.body.toString(), /Start again in the Threebot app/);
+    // Behind the fixture's Cloudflare Access with no token and no password, nothing is handed over.
+    const key = "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM";
+    assert.equal((await request(gateway.port, `/auth/app?app=android&key=${key}`)).status, 401);
+    assert.equal((await request(gateway.port, "/auth/app", {}, "POST")).status, 403);
+  });
+
   test("brotli wins when the client accepts it, and the body still decodes byte for byte", async () => {
     const res = await request(gateway.port, "/assets/big.js", { "accept-encoding": "gzip, deflate, br" });
     assert.equal(res.status, 200);

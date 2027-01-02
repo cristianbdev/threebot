@@ -75,6 +75,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Threebot for Android: the gateway's own web app in a WebView, with native parts only where the page
@@ -112,11 +114,12 @@ public final class MainActivity extends Activity {
     private BotSheet sheet;
     private UpdateNotice update;
     private Push push;
+    private BrowserSignIn browserSignIn;
     private volatile Gateway gateway;
     private GatewayHttp http;
     private String userAgent;
 
-    private boolean destroyed, resumed, imeVisible, pageLoading, signingIn, lastGesture, offlineFailure;
+    private boolean destroyed, resumed, imeVisible, pageLoading, signingIn, signInHere, lastGesture, offlineFailure;
     private Integer pageColor;
     private ValueCallback<Uri[]> fileCallback;
     private Uri captureUri;
@@ -168,6 +171,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         edgeToEdge();
         update = new UpdateNotice(this, root, stage);
+        browserSignIn = new BrowserSignIn(this, stage);
         sheet = new BotSheet(this);
         nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (Build.VERSION.SDK_INT >= 33) backCallback = this::goBack;
@@ -185,7 +189,10 @@ public final class MainActivity extends Activity {
         if (saved == null) restore = handleIntent(getIntent());
         if (gateway == null) showSetup(false); else startWeb(restore);
         confirmShare();
-        if (saved == null) connectFromLink(getIntent());
+        if (saved == null) {
+            connectFromLink(getIntent());
+            signInFromLink(getIntent());
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -193,6 +200,7 @@ public final class MainActivity extends Activity {
         setIntent(intent);
         String target = handleIntent(intent);
         connectFromLink(intent);
+        signInFromLink(intent);
         if (gateway == null) return;
         if (target != null) {
             hideSetup();
@@ -209,6 +217,7 @@ public final class MainActivity extends Activity {
         deliverShare();
         if (gateway != null) update.refresh();
         push.resume();
+        browserSignIn.resumed();
     }
 
     @Override protected void onPause() {
@@ -268,6 +277,7 @@ public final class MainActivity extends Activity {
         sheet = new BotSheet(this);
         push.close();
         update.render();
+        browserSignIn.render();
         if (handle != null) handle.setContentDescription(getString(R.string.bots_handle));
         if (setup != null) showSetup(gateway != null && web != null);
         if (failure != null && web != null) showFailure(web.getUrl(), lastError);
@@ -312,7 +322,7 @@ public final class MainActivity extends Activity {
         }
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             String link = intent.getDataString();
-            if (Gateway.isConnectLink(link)) return null;
+            if (Gateway.isConnectLink(link) || SignIn.isAnswer(link)) return null;
             if (gateway == null) { pendingLink = link; return null; }
             return gateway.appLink(link);
         }
@@ -375,7 +385,7 @@ public final class MainActivity extends Activity {
     /** Paints behind the bars with the page's theme colour (or the app's), and picks light or dark bar icons. */
     @SuppressWarnings("deprecation")
     private void applyBars() {
-        int color = pageColor != null && web != null && setup == null && failure == null ? 0xff000000 | pageColor : Ui.color(this, R.color.background);
+        int color = pageColor != null && web != null && setup == null && failure == null && (browserSignIn == null || !browserSignIn.showing()) ? 0xff000000 | pageColor : Ui.color(this, R.color.background);
         root.setBackgroundColor(color);
         if (web != null) web.setBackgroundColor(color);
         boolean lightIcons = Page.isDark(color & 0xffffff);
@@ -589,6 +599,8 @@ public final class MainActivity extends Activity {
             cancelShareWork();
             dismissShareDialog();
             gateway = chosen;
+            browserSignIn.forget();
+            signInHere = false;
             http = new GatewayHttp(chosen, userAgent);
             share.setGateway(chosen.origin);
         }
@@ -643,8 +655,9 @@ public final class MainActivity extends Activity {
             .setMessage(R.string.forget_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.forget_confirm, (d, w) -> {
-                push.leave();
+                Future<?> silenced = push.leave();
                 prefs().edit().remove(KEY_GATEWAY).apply();
+                endSession(silenced);
                 // One gateway at a time: its session and stored data go with it.
                 CookieManager.getInstance().removeAllCookies(null);
                 CookieManager.getInstance().flush();
@@ -655,6 +668,7 @@ public final class MainActivity extends Activity {
                 stopDownloads();
                 gateway = null;
                 http = null;
+                browserSignIn.forget();
                 cancelShareWork();
                 dismissShareDialog();
                 share.forget();
@@ -662,6 +676,44 @@ public final class MainActivity extends Activity {
                 showSetup(false);
             })
             .show();
+    }
+
+    /** Ends this app's own session on the gateway too, if it has one. Best effort: the cookies are deleted either way. */
+    private void endSession(Future<?> silenced) {
+        GatewayHttp client = http;
+        String cookie = cookie("/api/logout");
+        if (client == null || cookie == null) return;
+        new Thread(() -> {
+            // Stopping the notifications still needs the session.
+            try { silenced.get(20, TimeUnit.SECONDS); } catch (Exception late) { /* the gateway drops them when a push bounces */ }
+            try { client.get("/api/logout", cookie, "application/json"); } catch (GatewayHttp.Failure offline) { /* it ends by itself */ }
+        }, "sign-out").start();
+    }
+
+    // ---- Signing in through the browser --------------------------------------------------------------
+
+    private void signInFromLink(Intent intent) {
+        if (intent != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+            && Intent.ACTION_VIEW.equals(intent.getAction()) && SignIn.isAnswer(intent.getDataString())) browserSignIn.receive(intent.getDataString());
+    }
+
+    /** The sign-in screen came or went. */
+    void panelChanged() {
+        if (browserSignIn.showing() && progress != null) progress.setVisibility(View.GONE);
+        applyBars();
+        updateHandle();
+        updateBack();
+    }
+
+    /** The provider's page inside the app after all: fine for a PIN or GitHub, refused by Google. */
+    void signInHere() {
+        signInHere = true;
+        load(gateway.origin + "/");
+    }
+
+    void signedIn() {
+        hideSetup();
+        load(web != null && gateway.owns(web.getUrl()) ? web.getUrl() : gateway.origin + "/");
     }
 
     // ---- The page ------------------------------------------------------------------------------------
@@ -744,9 +796,9 @@ public final class MainActivity extends Activity {
 
     /** The page moved, or a native screen covers it: the Bot directory's tab and the notifications follow. */
     private void updateHandle() {
-        push.page(gateway, web != null && setup == null && failure == null ? web.getUrl() : null);
+        push.page(gateway, web != null && setup == null && failure == null && !browserSignIn.showing() ? web.getUrl() : null);
         if (handle == null) return;
-        boolean show = web != null && setup == null && failure == null && !imeVisible && gateway != null && gateway.owns(web.getUrl());
+        boolean show = web != null && setup == null && failure == null && !browserSignIn.showing() && !imeVisible && gateway != null && gateway.owns(web.getUrl());
         handle.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -775,6 +827,7 @@ public final class MainActivity extends Activity {
 
     private boolean goBackNow() {
         if (setup != null && gateway != null && web != null) { cancelSetup(); return true; }
+        if (setup == null && browserSignIn.showing()) return browserSignIn.back();
         if (failure != null && web != null && web.canGoBack()) { hideFailure(); web.goBack(); return true; }
         if (web != null && setup == null && web.canGoBack()) { web.goBack(); return true; }
         return false;
@@ -792,7 +845,8 @@ public final class MainActivity extends Activity {
     /** Android 13+: claim Back only while the page or setup can use it, so the system's own back animation works otherwise. */
     private void updateBack() {
         if (Build.VERSION.SDK_INT < 33 || backCallback == null) return;
-        boolean want = (setup != null && gateway != null && web != null) || (web != null && setup == null && web.canGoBack());
+        boolean want = (setup != null && gateway != null && web != null)
+            || (setup == null && (browserSignIn.showing() ? browserSignIn.cancellable() : web != null && web.canGoBack()));
         if (want == backRegistered) return;
         if (want) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         else getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
@@ -936,10 +990,11 @@ public final class MainActivity extends Activity {
     /** A file the page built itself. Only the gateway's own page is asked, and only for an address of its own. */
     private void savePageFile(String url) {
         if (web == null || gateway == null || !gateway.owns(url.substring("blob:".length()))) { toast(R.string.download_unsupported); return; }
+        int run = Downloads.run();
         PageSave[] started = new PageSave[1];
         started[0] = PageSave.start(this, web, gateway, url, name -> {
             pageSaves.remove(started[0]);
-            saved(name, R.string.download_unsupported);
+            if (!Downloads.stopped(run)) saved(name, R.string.download_unsupported);
         });
         pageSaves.add(started[0]);
     }
@@ -1144,7 +1199,7 @@ public final class MainActivity extends Activity {
 
     private boolean pageReady() {
         return resumed && !destroyed && web != null && gateway != null && http != null
-            && setup == null && failure == null && !pageLoading
+            && setup == null && failure == null && !browserSignIn.showing() && !pageLoading
             && gateway.owns(web.getUrl());
     }
 
@@ -1349,6 +1404,7 @@ public final class MainActivity extends Activity {
         if (id == R.string.reload) retry();
         else if (id == R.string.update_available) update.open();
         else if (id == R.string.open_browser) openInBrowser();
+        else if (id == R.string.sign_in_browser) browserSignIn.show(false);
         else if (id == R.string.change_server) showSetup(true);
         else if (id == R.string.forget_server) forgetGateway();
         else if (id == R.string.notifications) push.show();
@@ -1377,6 +1433,12 @@ public final class MainActivity extends Activity {
             // A server redirect keeps the tap that started it.
             if (mainFrame && !request.isRedirect()) lastGesture = request.hasGesture();
             boolean gesture = request.hasGesture() || (request.isRedirect() && lastGesture);
+            if (mainFrame && Gateway.isSignIn(url) && !signingIn && !signInHere && BrowserSignIn.available(gateway)) {
+                // Google refuses to work in here, so the browser comes first.
+                pageLoading = false;
+                browserSignIn.show(true);
+                return true;
+            }
             if (mainFrame && Gateway.isSignIn(url)) signingIn = true;
             Policy.Decision decision = Policy.decide(gateway, url, mainFrame, false, gesture, signingIn);
             if (decision == Policy.Decision.ALLOW) return false;
@@ -1417,6 +1479,7 @@ public final class MainActivity extends Activity {
 
         @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
             if (view != web) return;
+            if (gateway.owns(url)) signInHere = false;
             updateHandle();
             updateBack();
             watchTheme();

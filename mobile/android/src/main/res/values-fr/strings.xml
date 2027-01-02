@@ -94,4 +94,14 @@
     <string name="share_files_failed">Threebot n’a pas pu recevoir ces fichiers. Fermez les fenêtres ouvertes et partagez-les à nouveau. Si cela persiste, mettez à jour votre passerelle.</string>
     <string name="share_unreadable">Ces fichiers ne peuvent pas être partagés. Chacun peut faire jusqu’à 100 Mo.</string>
     <string name="download_saved">%1$s enregistré dans Téléchargements.</string>
+    <string name="sign_in_browser">Se connecter avec le navigateur</string>
+    <string name="sign_in_title">Connectez-vous à Threebot</string>
+    <string name="sign_in_message">%1$s s’ouvre dans votre navigateur, où la connexion Google fonctionne. Vous revenez ensuite ici.</string>
+    <string name="sign_in_code">Votre navigateur affichera ce code :</string>
+    <string name="sign_in_continue">Continuer dans le navigateur</string>
+    <string name="sign_in_checking">Connexion…</string>
+    <string name="sign_in_here">Se connecter ici</string>
+    <string name="sign_in_unfinished">Vous n’êtes pas encore connecté. Si le navigateur a affiché Threebot sans vous demander de continuer, mettez à jour votre passerelle.</string>
+    <string name="sign_in_expired">Cela a pris plus de 10 minutes. Réessayez.</string>
+    <string name="sign_in_refused">%1$s n’a pas accepté la connexion. S’il est protégé par Cloudflare Access, désactivez-y Binding cookie dans ses réglages.</string>
 </resources>

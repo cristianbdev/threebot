@@ -37,6 +37,7 @@
                 <data android:scheme="threebot" />
                 <data android:host="open" />
                 <data android:host="connect" />
+                <data android:host="signed-in" />
             </intent-filter>
             <!-- The same kinds of file as the web app's share target (web/public/manifest.webmanifest). -->
             <intent-filter>

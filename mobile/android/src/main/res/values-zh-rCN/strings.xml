@@ -94,4 +94,14 @@
     <string name="share_files_failed">Threebot 无法接收这些文件。请关闭打开的对话框后重新分享。如果仍然失败，请更新网关。</string>
     <string name="share_unreadable">无法分享这些文件。每个文件最大 100 MB。</string>
     <string name="download_saved">已将 %1$s 保存到“下载”。</string>
+    <string name="sign_in_browser">用浏览器登录</string>
+    <string name="sign_in_title">登录 Threebot</string>
+    <string name="sign_in_message">%1$s 将在浏览器中打开，在那里可以用 Google 登录，然后返回这里。</string>
+    <string name="sign_in_code">浏览器会显示这个代码：</string>
+    <string name="sign_in_continue">在浏览器中继续</string>
+    <string name="sign_in_checking">正在登录…</string>
+    <string name="sign_in_here">改为在这里登录</string>
+    <string name="sign_in_unfinished">你还没有登录。如果浏览器直接显示了 Threebot 而没有让你继续，请更新网关。</string>
+    <string name="sign_in_expired">已超过 10 分钟。请重试。</string>
+    <string name="sign_in_refused">%1$s 未接受登录。如果它由 Cloudflare Access 保护，请在其设置中关闭 Binding cookie。</string>
 </resources>

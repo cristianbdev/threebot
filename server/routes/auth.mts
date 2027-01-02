@@ -25,6 +25,7 @@ export function createAuthRoutes({
   readBody,
   send,
   isHttps,
+  revokeSession,
   limiter = createLoginLimiter({ freeAttempts: 4 }),
   getLocale,
 }: {
@@ -40,6 +41,8 @@ export function createAuthRoutes({
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   send: SendFn;
   isHttps: (req: IncomingMessage) => boolean;
+  /** Ends the phone app's own session, which a cleared cookie alone would leave valid. */
+  revokeSession?: (req: IncomingMessage) => Promise<void>;
   /** Per-client exponential backoff login limiter (replaces hard 15-minute lockouts). */
   limiter?: LoginLimiter;
   /** Optional locale resolver for translated login errors (defaults to exact English strings). */
@@ -150,9 +153,10 @@ export function createAuthRoutes({
     return send(res, 200, { authenticated: await authed(req), passwordRequired: needsPassword, accessLogin });
   });
 
-  router.any("/api/logout", ({ req, res }) => {
+  router.any("/api/logout", async ({ req, res }) => {
     // The app signs out with a GET, which another site's image tag can send too.
     if (!["same-origin", "none"].includes(String(req.headers["sec-fetch-site"] ?? "none"))) return send(res, 403, { error: "bad origin" });
+    await revokeSession?.(req);
     return send(res, 200, { ok: true }, { "set-cookie": `${cookieName}=; Path=/; Max-Age=0` });
   });
 
