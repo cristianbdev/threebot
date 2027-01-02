@@ -13,7 +13,8 @@ on:
   # Every 4 hours, so the public stats at threebot.dev/stats/data.json stay fresh.
   schedule:
     - cron: "17 */4 * * *"
-  # Redeploy after each release so the page's fallback release version is the new one.
+  # Redeploy after each release so the page's fallback release version is the new one. A failed run counts too:
+  # a release is published even when its Android app failed, and this only reads what is published.
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event_name != 'workflow_run' || contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion)) &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
@@ -171,6 +172,21 @@ jobs:
           else
             echo "No star count found; keeping the fallback in the page."
           fi
+      # Every Android download on the site points at the newest release that has the app: the permanent "latest" link,
+      # unless the latest release came out without it. The very first beta is the fallback when GitHub can't be reached.
+      - name: Point the Android links at a release that has the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          from=latest/download
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name' 2>/dev/null | grep -qx "Threebot.apk"; then
+            tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft == false and any(.assets[]; .name == "Threebot.apk"))] | sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null)" || true
+            printf '%s' "$tag" | grep -Eq '^(android-)?v[0-9]+\.[0-9]+\.[0-9]+$' || tag=android-v0.1.71
+            from="download/$tag"
+          fi
+          echo "Android links use releases/$from"
+          grep -rlE 'releases/[A-Za-z0-9./-]+/(Threebot\.apk|SHA256SUMS-android)' _site --include='*.html' --include='*.txt' |
+            xargs -r sed -Ei "s#releases/(latest/download|download/(android-)?v[0-9.]+)/(Threebot\.apk|SHA256SUMS-android)#releases/$from/\3#g"
       # /ja/, /es/, /pt-BR/, /fr/, /de/, /zh-CN/ and /ko/, from the finished English page, so they carry the same release,
       # star count, installer and film. Keep this after every step that writes to _site/index.html.
       - name: Write the home page in the other languages

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type AccessState } from "../lib/api";
 import { mobileLink, type MobileLink } from "../lib/mobileLink";
-import { REMOTE_DOCS, type HelpTopicId } from "../lib/remoteSetup";
+import { isAndroidWebView } from "../lib/nativeShare";
+import { OTHER_DOCS, REMOTE_DOCS, type HelpTopicId } from "../lib/remoteSetup";
 import { openDialog, useApp } from "../store";
 import { HelpTip } from "./HelpTip";
 import { QrCode } from "./QrCode";
@@ -46,6 +47,16 @@ function Option({ title, badge, text, items, topic }: { title: string; badge?: s
   </div>;
 }
 
+/** The Android app as another way in, with what it can't do yet. Left out inside that app. */
+function AndroidApp() {
+  const t = useT();
+  if (isAndroidWebView(navigator.userAgent)) return null;
+  return <p className="mt-4 text-[12.5px] leading-5 text-muted">
+    <span className="font-medium text-fg">{t("settings.mobile.androidApp")}</span> {t("settings.mobile.androidAppDesc")}{" "}
+    <GuideLink href={OTHER_DOCS.androidApp}>{t("settings.mobile.androidAppDownload")}</GuideLink>
+  </p>;
+}
+
 function LinkView({ link }: { link: MobileLink }) {
   const t = useT();
   if (link.kind === "none") return <>
@@ -62,6 +73,7 @@ function LinkView({ link }: { link: MobileLink }) {
         [t("settings.mobile.guideNext"), t("settings.mobile.guideNextDesc")],
         [t("settings.mobile.guideIfFails"), <>{t("settings.mobile.guideIfFailsBefore")} <GuideLink href={REMOTE_DOCS.phone}>{t("settings.mobile.stepByStepGuide")}</GuideLink> {t("settings.mobile.guideIfFailsAfter")}</>],
       ]} />
+      <AndroidApp />
     </div>
     <div className="shrink-0 border-t border-line p-3">
       <Pill className="h-10 w-full" onClick={openRemoteAccess}>{t("settings.mobile.openRemoteAccess")}</Pill>
@@ -86,6 +98,7 @@ function LinkView({ link }: { link: MobileLink }) {
         [t("settings.mobile.guideIfNotOpen"), <>{t("settings.mobile.cloudflareIfNotOpenBefore")} <GuideLink href={REMOTE_DOCS.troubleshooting}>{t("settings.mobile.troubleshooting")}</GuideLink>{t("settings.mobile.sentenceEnd")}</>],
       ]} />
     </>}
+    <AndroidApp />
   </div>;
 }
 

@@ -20,7 +20,32 @@ public class CoreTest {
         http();
         page();
         shareState();
-        System.out.println("Policy, Bot directory, gateway HTTP, page and share state checks passed.");
+        update();
+        System.out.println("Policy, Bot directory, gateway HTTP, page, share state and update checks passed.");
+    }
+
+    static void update() {
+        String base = "https://github.com/swk-tools/threebot/releases/download/";
+        assert "0.1.72".equals(Update.version(base + "v0.1.72/Threebot.apk"));
+        assert Update.download("0.1.72").equals(base + "v0.1.72/Threebot.apk");
+        for (String other : Arrays.asList("", base + "v0.1.72/Other.apk", base + "android-v0.1.71/Threebot.apk", base + "v0.1.72-nightly.20270101.1/Threebot.apk",
+            base + "v0.1.72/Threebot.apk?x=1", base + "v00.1.72/Threebot.apk", base + "v0.1000.1/Threebot.apk", "http" + base.substring(5) + "v0.1.72/Threebot.apk",
+            "https://github.com/someone/threebot/releases/download/v0.1.72/Threebot.apk", "https://evil.example/" + base + "v0.1.72/Threebot.apk"))
+            assert Update.version(other) == null : other;
+        assert Update.version(null) == null;
+
+        // The same numbers as build.gradle, always rising from one release to the next.
+        assert Update.code("0.1.71") == 10071 && Update.code("1.0.0") == 10_000_000;
+        List<String> rising = Arrays.asList("0.1.71", "0.1.72", "0.1.9999", "0.2.0", "0.999.9999", "1.0.0", "99.999.9999");
+        for (int i = 1; i < rising.size(); i++) assert Update.code(rising.get(i)) > Update.code(rising.get(i - 1)) : rising.get(i);
+        assert Update.code("0.1.72-nightly.1") == -1 && Update.code(null) == -1 && Update.code("99999999999.0.0") == -1;
+        assert Update.newer("0.1.72", 10071) && !Update.newer("0.1.71", 10071) && !Update.newer("0.1.70", 10071) && !Update.newer(null, 10071);
+
+        long now = 1_800_000_000_000L, day = Update.DAY_MS;
+        assert Update.due(now, 0) && Update.due(now, now - day) && !Update.due(now, now - day + 1) && !Update.due(now, now);
+        assert Update.due(now, now + 1) : "the clock was moved back";
+        assert Update.snoozed(now, now + Update.SNOOZE_MS) && !Update.snoozed(now, now) && !Update.snoozed(now, 0);
+        assert !Update.snoozed(now, now + Update.SNOOZE_MS + 1) : "a clock that was moved back can't hide it for longer";
     }
 
     static void policy() {

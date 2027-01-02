@@ -61,7 +61,7 @@ if (runs('rest')) {
   run('node', ['--test', TEST_TIMEOUT, ...readdirSync(path.join(root, 'extensions', 'browser', 'test')).filter((name) => name.endsWith('.test.mts')).map((name) => `extensions/browser/test/${name}`)]);
 }
 // The script tests run beside the fixture's: on Windows the installer test takes two minutes, and `rest` is the longest job.
-if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, ...['fixture', 'verify-assets', 'release-notes', 'release-files', 'install'].map((name) => `scripts/${name}.test.mts`)]);
+if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, ...['fixture', 'verify-assets', 'release-notes', 'release-files', 'release-android', 'install'].map((name) => `scripts/${name}.test.mts`)]);
 if (runs('rest')) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests. The npm
   // shim for tsrs is a shell script on Windows, so run the entry file with this same Node instead.

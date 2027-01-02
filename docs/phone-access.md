@@ -33,7 +33,7 @@ Not sure whether you need remote access, machine linking or node sync? [Remote c
 ## Install it on your phone
 
 - **iPhone or iPad:** open the link in **Safari**, tap **Share → Add to Home Screen**, and open Threebot from the new icon. Push needs iOS 16.4 or later and the Home Screen app. Full guide: [Mobile Setup — iOS](mobile-ios.md).
-- **Android:** open the link in **Chrome**, tap **Install app** (or **⋮ → Add to Home screen → Install**). Threebot appears in the app drawer and the Share Sheet. Full guide: [Mobile Setup — Android](mobile-android.md).
+- **Android:** open the link in **Chrome**, tap **Install app** (or **⋮ → Add to Home screen → Install**). Threebot appears in the app drawer and the Share Sheet. Full guide: [Mobile Setup — Android](mobile-android.md). There is also a [native app in beta to download](mobile-android.md#download-and-install), without push notifications for now.
 
 ## What you can do from your phone
 

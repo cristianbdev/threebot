@@ -151,11 +151,113 @@ jobs:
           gh release upload "$env:GITHUB_REF_NAME" @assets "dist\windows\SHA256SUMS-windows" --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
 
+  # The Android APK in three parts, so Gradle and its plugins never run next to the signing key. This one
+  # builds the unsigned APK with no secrets, no write access and no shared cache. Stable versions only.
+  android-build:
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      # Names this attempt's artifact, so signing never picks up one from an earlier attempt.
+      artifact: android-release-unsigned-apk-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Android SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          gradle-version: "9.4.1"
+          cache-disabled: true
+      - name: Build the unsigned APK
+        id: build
+        working-directory: mobile/android
+        run: |
+          # Once more if the first try fails, for a dependency download that flaked.
+          gradle assembleRelease --no-daemon --console=plain || { sleep 20; gradle assembleRelease --no-daemon --console=plain --stacktrace; }
+          echo "sha256=$(sha256sum build/outputs/apk/release/Threebot-release-unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-release-unsigned-apk-${{ github.run_attempt }}
+          path: mobile/android/build/outputs/apk/release/Threebot-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs that APK and attaches it to the draft. Only scripts/android-release.sh, zipalign and apksigner from a
+  # pinned download run here, and only the "Sign" step gets the key. The android-signing environment accepts
+  # stable vX.Y.Z tags only, so nightlies and branches can't reach it: keep it that way. Its tag patterns stop at
+  # 9.99.999, so the owner has to add one before a version goes past that.
+  android-sign:
+    needs: [release, android-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: android-signing
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Download the pinned build-tools
+        run: scripts/android-release.sh tools "$RUNNER_TEMP/build-tools"
+      - name: Download and check the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.android-build.outputs.sha256 }}
+          ARTIFACT: ${{ needs.android-build.outputs.artifact }}
+        run: |
+          mkdir "$RUNNER_TEMP/apk"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/apk"
+          echo "$SHA256  $RUNNER_TEMP/apk/Threebot-release-unsigned.apk" | sha256sum --check --strict
+          scripts/android-release.sh check "$RUNNER_TEMP/build-tools" "$RUNNER_TEMP/apk/Threebot-release-unsigned.apk" "${GITHUB_REF_NAME#v}"
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: scripts/android-release.sh sign "$RUNNER_TEMP/build-tools" "$RUNNER_TEMP/apk/Threebot-release-unsigned.apk" "$RUNNER_TEMP/apk/Threebot.apk"
+      # The script deletes its copy itself; this covers a step that was killed.
+      - name: Delete the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/android-sign.*
+      - name: Verify the signed APK
+        run: |
+          scripts/android-release.sh verify "$RUNNER_TEMP/build-tools" "$RUNNER_TEMP/apk/Threebot.apk" "${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP/apk"
+          sha256sum Threebot.apk | tee SHA256SUMS-android
+      - name: Attach it to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" != true ]; then
+            echo "::error title=Android release::$GITHUB_REF_NAME is already published and releases are immutable, so the APK can't be added. It ships with the next release."
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/apk/Threebot.apk" "$RUNNER_TEMP/apk/SHA256SUMS-android" --clobber
+
   # Flip the draft to published once both Linux and Windows uploads succeed, compatible with
   # GitHub Immutable Releases (once published, missing Windows assets cannot be added later;
   # if Windows flakes, use "Re-run failed jobs" to attach them and publish the same draft).
+  # It waits for the Android jobs, but a failure there never holds the release back: the release
+  # goes out without an APK and the failed Android job still turns the run red.
   publish:
-    needs: [release, release-windows]
+    needs: [release, release-windows, android-build, android-sign]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release-windows.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -166,3 +268,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: Say so if there is no Android app
+        if: ${{ !contains(github.ref_name, '-') && needs.android-sign.result != 'success' }}
+        run: |
+          message="$GITHUB_REF_NAME was published without Threebot.apk, so releases/latest/download/Threebot.apk answers 404 until the next stable release. Fix the android-build or android-sign job before then."
+          echo "::error title=No Android app in this release::$message"
+          echo "### No Android app in this release" >> "$GITHUB_STEP_SUMMARY"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"

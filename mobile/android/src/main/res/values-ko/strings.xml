@@ -36,6 +36,8 @@
     <string name="share_link">링크 공유</string>
     <string name="notifications">알림</string>
     <string name="notifications_note">Android에서는 Threebot 알림이 이 앱이 아닌 웹 앱을 통해 표시됩니다. 알림을 받으려면 Chrome에서 Threebot을 열고 홈 화면에 설치한 다음 로그인하고 알림을 켜세요. 두 앱 모두 같은 Bot을 표시합니다.</string>
+    <string name="update_available">업데이트가 있습니다: Threebot %1$s</string>
+    <string name="update_later">나중에</string>
     <string name="about_version">Threebot %1$s</string>
     <string name="share_title">Threebot에 공유</string>
     <string name="share_message">이 텍스트를 %1$s(으)로 보낼까요?</string>
