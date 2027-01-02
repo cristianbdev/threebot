@@ -28,7 +28,7 @@ test("the extension speaks the app's languages, with the same texts and substitu
     assert.ok(messages.description!.message.length <= 132, `${name}: Chrome's limit for a description`);
   }
   // Every text the code or the manifest asks for, and none it doesn't.
-  const code = ["manifest.json", "src/panel.tsx", "src/types.mts"].map((file) => readFileSync(path.join(source, file), "utf8")).join("\n");
+  const code = ["manifest.json", "src/panel.tsx", "src/overlay.mts", "src/types.mts"].map((file) => readFileSync(path.join(source, file), "utf8")).join("\n");
   const used = Object.keys(english).filter((key) => code.includes(`__MSG_${key}__`) || code.includes(`"${key}"`));
   assert.deepEqual(used, Object.keys(english));
 });

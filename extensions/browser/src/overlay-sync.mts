@@ -14,7 +14,26 @@ export interface OverlayState {
   recording: boolean;
 }
 
-export type OverlayMessage = { type: "tb:overlay"; state: OverlayState | null };
+/**
+ * How the in-page controls step aside for the Bot. `through`: its click lands on the page under them. `unseen`: they
+ * are out of its picture, and a person's click still lands on them. `null`: as they were.
+ */
+export type Aside = "through" | "unseen" | null;
+
+export type OverlayMessage = { type: "tb:overlay"; state: OverlayState | null } | { type: "tb:aside"; how: Aside };
+
+/** Marks the element that holds the in-page controls, a child of <html>. */
+export const OVERLAY_ATTR = "data-threebot-overlay";
+
+/** Never waits long: a page that is busy, or has no controls, must not hold up a command. */
+export async function stepAside(tabId: number, how: Aside): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    chrome.tabs.sendMessage(tabId, { type: "tb:aside", how } satisfies OverlayMessage).catch(() => {}),
+    new Promise((resolve) => { timer = setTimeout(resolve, 300); }),
+  ]);
+  clearTimeout(timer);
+}
 
 const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const DEFAULT_ACCENT = "#3b82f6";

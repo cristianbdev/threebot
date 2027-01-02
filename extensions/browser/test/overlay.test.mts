@@ -48,7 +48,7 @@ describe("overlay-sync", () => {
     const s2 = buildOverlayState({ leaseId: "l1", botName: "Bolt", control: "human", color: "teal" });
     await broadcaster.sync(new Map([[10, s2]]));
     assert.equal(sent.length, 2);
-    assert.equal(sent[1]!.msg.state?.control, "human");
+    assert.deepEqual(sent[1]!.msg, { type: "tb:overlay", state: s2 });
 
     // Tab leaves lease -> clears overlay with state: null
     await broadcaster.sync(new Map());

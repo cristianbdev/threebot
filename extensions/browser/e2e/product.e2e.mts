@@ -105,7 +105,8 @@ test("E13: the zip pairs from its panel, asks there or in a window, and takes ov
   const popup = await page(`${url}#popup`);
   await popup.see("Ada wants to pay or buy on");
   await popup.picture("popup-question");
-  await popup.read(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  // After this has been answered: the key closes the window, and a closed one answers nothing.
+  await popup.read(`void setTimeout(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))`);
   popup.close();
   assert.equal(h.code(await acting), "refused_by_user");
   assert.equal(await h.inPage("/pay", "window.paid || 0"), 0);

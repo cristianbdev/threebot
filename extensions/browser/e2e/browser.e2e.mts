@@ -47,6 +47,8 @@ const pages: Pages = {
   "/words": () => WORDS.map(([, html], i) => `<div data-case=${i} style="margin:6px">${html}</div>`).join("") + `<script>
     for (const type of ["click", "keydown"]) document.addEventListener(type, () => { window.ran = (window.ran ?? 0) + 1; });</script>`,
   "/plain": () => `<button onclick="document.title='plain'">Plain</button>`,
+  // Where most sites keep their account menu, and where the in-page pill sits.
+  "/corner": () => `<button style="position:fixed;top:0;right:0;width:420px;height:60px;border:0;background:#f00;color:#f00" onclick="document.title='account'">Account</button>`,
 };
 
 let h: Harness;
@@ -390,4 +392,64 @@ test("E8: nor with a display scale of 2", async () => {
   } finally {
     await hidpi.close();
   }
+});
+
+test("the in-page pill never stands between a Bot and the page, and still works for the person", async () => {
+  const lease = await h.open(`${h.origins.a}/corner?pill`);
+  await until(() => h.inPage<boolean>("?pill", "!!document.querySelector('[data-threebot-overlay]')"), "the pill to show");
+
+  const page = await h.snapshot(lease);
+  assert.doesNotMatch(page, /Take over|Hand back|"Stop"|has control/, "the Bot isn't offered its own controls");
+  assert.equal(h.code(await h.act(lease, { type: "click", ref: h.ref(page, /button "Account"/) })), "ok");
+  assert.equal(await title("?pill"), "account");
+
+  // The whole corner is in the picture: 420 x 60, at whatever scale it was taken.
+  const shot = await h.ok({ op: "screenshot", lease });
+  const { red, all } = await h.sw<{ red: number; all: number }>(`(async () => { const base64 = ${JSON.stringify((shot.data as { base64: string }).base64)};
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))]));
+    return { red: await e2e.redPixels(base64), all: bitmap.width * bitmap.height }; })()`);
+  const view = await h.inPage<number>("?pill", "innerWidth * innerHeight");
+  assert.ok(red > 0.93 * (420 * 60 / view) * all, `${red} red pixels of about ${Math.round(420 * 60 / view * all)}`);
+
+  // Between commands a person's click lands on the pill, not on the page under it.
+  const target = (await h.targets()).find((entry) => entry.type === "page" && entry.url.includes("?pill"))!;
+  const person = await h.connectTo(target.webSocketDebuggerUrl);
+  try {
+    const find = (node: any, text: string): any => node.nodeName === "BUTTON" && (node.children ?? []).some((child: any) => child.nodeValue === text) ? node
+      : [...(node.children ?? []), ...(node.shadowRoots ?? [])].reduce((found: any, child: any) => found ?? find(child, text), null);
+    const button = (text: string) => until(async () => find((await person.send("DOM.getDocument", { depth: -1, pierce: true })).root, text), `the ${text} button`);
+    const press = async (text: string) => {
+      const { model } = await person.send("DOM.getBoxModel", { nodeId: (await button(text)).nodeId });
+      const at = { x: (model.content[0] + model.content[4]) / 2, y: (model.content[1] + model.content[5]) / 2, button: "left", clickCount: 1 };
+      await person.send("Input.dispatchMouseEvent", { ...at, type: "mousePressed" });
+      await person.send("Input.dispatchMouseEvent", { ...at, type: "mouseReleased" });
+    };
+    await h.inPage("?pill", "document.title = 'untouched'");
+    await press("Take over");
+    const control = () => h.sw<string>(`e2e.app.leases.snapshot(${JSON.stringify(lease)})?.control`);
+    await until(async () => await control() === "human", "the person to have control");
+    assert.equal(h.code(await h.act(lease, { type: "click", ref: h.ref(page, /button "Account"/) })), "human_in_control");
+    assert.equal(await title("?pill"), "untouched");
+
+    // The page can't take the controls away, nor have a person give the Bot control with a button they can't see.
+    await h.inPage("?pill", "document.querySelector('[data-threebot-overlay]').remove()");
+    await button("Hand back");
+    await h.inPage("?pill", "document.documentElement.style.opacity = '0.01'");
+    await sleep(500);
+    await press("Hand back");
+    await sleep(300);
+    assert.equal(await control(), "human");
+    await h.inPage("?pill", "document.documentElement.style.opacity = ''");
+    await sleep(500);
+
+    // Handed back with the keyboard, the focus stays on that button, which now says "Take over": the Bot's Enter isn't for it.
+    await press("Hand back");
+    await until(async () => h.code(await h.run({ op: "snapshot", lease })) === "ok", "the Bot to have control");
+    await person.send("DOM.focus", { nodeId: (await button("Take over")).nodeId });
+    // With the focus nowhere in the page, Enter asks the person first.
+    await h.sw("e2e.auto.action = true");
+    assert.equal(h.code(await h.act(lease, { type: "press", key: "Enter" })), "ok");
+    await sleep(300);
+    assert.equal(await control(), "bot");
+  } finally { person.close(); }
 });

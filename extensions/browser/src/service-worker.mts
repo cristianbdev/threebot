@@ -5,7 +5,7 @@ import { translate } from "./cdp.mts";
 import { createEmbedAuth } from "./embed-auth.mts";
 import { RETRY_ALARM, createGatewayLink, type CommandFrame, type LinkDeps } from "./gateway-link.mts";
 import { createLeases, sameBot, updatesFor } from "./leases.mts";
-import { buildOverlayState, createOverlayBroadcaster, type OverlayAction, type OverlayState } from "./overlay-sync.mts";
+import { buildOverlayState, createOverlayBroadcaster, stepAside, type OverlayAction, type OverlayState } from "./overlay-sync.mts";
 import { createPanelHost } from "./panel-host.mts";
 import { createQuestions, type Surface } from "./questions.mts";
 import { createTabDriver } from "./tab-driver.mts";
@@ -34,6 +34,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   const problems = new Map<string, { code: GroupProblem; tabId: number }>();
 
   const driver = createTabDriver({
+    stepAside,
     onCancel: (tabId) => void leases.ready.then(() => {
       const leaseId = leases.leaseOf(tabId);
       if (leaseId) return leases.end(leaseId, "debugger_cancelled", true);

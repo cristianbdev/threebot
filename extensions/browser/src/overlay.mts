@@ -1,8 +1,8 @@
 // In-page Bot activity overlay (Phase 3a): isolated-world content script with Closed Shadow DOM.
-// Dormant (0 DOM nodes) on normal tabs; mounts glowing viewport border + floating glass pill
+// Dormant (0 DOM nodes) on normal tabs; mounts glowing viewport border + floating pill
 // with Take over / Hand back and Stop controls ONLY when the service worker activates it for
 // a tab in an active Bot group. Zero innerHTML with dynamic values.
-import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync.mts";
+import { OVERLAY_ATTR, type Aside, type OverlayAction, type OverlayMessage, type OverlayState } from "./overlay-sync.mts";
 
 (() => {
   if ((globalThis as { __tbOverlayLoaded?: boolean }).__tbOverlayLoaded) return;
@@ -11,11 +11,31 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
   let host: HTMLDivElement | null = null;
   let shadow: ShadowRoot | null = null;
   let borderEl: HTMLDivElement | null = null;
+  let pillEl: HTMLDivElement | null = null;
   let dotEl: HTMLSpanElement | null = null;
   let labelEl: HTMLSpanElement | null = null;
   let primaryBtn: HTMLButtonElement | null = null;
   let stopBtn: HTMLButtonElement | null = null;
   let current: OverlayState | null = null;
+  let asideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Back by themselves if the worker stopped before saying so. Longer than a picture may take. */
+  const ASIDE_MS = 10_000;
+  /** Whether the person can see the first button: nothing over it, not see-through, not stretched. Any CSS filter on it, also on hover, counts as not seen. */
+  let seen = false;
+  let sight: IntersectionObserver | undefined;
+  let mountedAt = 0;
+  let remount: ReturnType<typeof setTimeout> | undefined;
+  /** At most this often, so a page that keeps removing the controls only keeps itself busy. */
+  const REMOUNT_MS = 500;
+
+  // The page shares the document: it may drop the controls with the rest of it, or remove them on purpose.
+  const guard = new MutationObserver(() => {
+    if (!current || host?.isConnected || remount !== undefined) return;
+    remount = setTimeout(() => {
+      remount = undefined;
+      apply(current);
+    }, Math.max(0, mountedAt + REMOUNT_MS - Date.now()));
+  });
 
   const STYLES = `
     :host { all: initial; }
@@ -44,9 +64,7 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
       max-width: calc(100vw - 28px);
       padding: 5px 8px 5px 12px;
       border-radius: 999px;
-      background: rgba(12, 12, 15, 0.9);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(12, 12, 15, 0.95);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
       color: #f5f5f7;
@@ -87,7 +105,7 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
       border-radius: 999px;
       font: 500 12px/18px inherit;
       cursor: pointer;
-      transition: filter 120ms ease, background 120ms ease;
+      transition: background 120ms ease;
     }
     .tb-btn:focus-visible {
       outline: 2px solid #60a5fa;
@@ -97,7 +115,7 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
       background: #f5f5f7;
       color: #0b0b0d;
     }
-    .tb-btn-primary:hover { filter: brightness(0.92); }
+    .tb-btn-primary:hover { background: #dedee3; }
     .tb-btn-stop {
       background: rgba(239, 68, 68, 0.22);
       color: #ff8a80;
@@ -127,22 +145,45 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
     }
   }
 
+  function unwatch() {
+    guard.disconnect();
+    sight?.disconnect();
+    seen = false;
+  }
+
   function unmount() {
     current = null;
+    clearTimeout(remount);
+    remount = undefined;
+    unwatch();
     host?.remove();
     host = null;
     shadow = null;
     borderEl = null;
+    pillEl = null;
     dotEl = null;
     labelEl = null;
     primaryBtn = null;
     stopBtn = null;
   }
 
+  function stepAside(how: Aside) {
+    clearTimeout(asideTimer);
+    if (!host || !shadow || !pillEl) return;
+    if (how === "through") (shadow.activeElement as HTMLElement | null)?.blur();
+    pillEl.inert = how === "through";
+    host.style.setProperty("opacity", how === "unseen" ? "0" : "1", "important");
+    if (how) asideTimer = setTimeout(() => stepAside(null), ASIDE_MS);
+  }
+
   function ensureMounted() {
     if (host && host.isConnected) return;
+    unwatch();
+    mountedAt = Date.now();
     host = document.createElement("div");
-    host.setAttribute("data-threebot-overlay", "1");
+    host.setAttribute(OVERLAY_ATTR, "1");
+    // The page's own rules for its elements stop here; `:host` alone would lose to them.
+    host.style.setProperty("all", "initial", "important");
     shadow = host.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
@@ -154,8 +195,10 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
     borderEl.setAttribute("aria-hidden", "true");
     shadow.appendChild(borderEl);
 
-    const pill = document.createElement("div");
+    const pill = pillEl = document.createElement("div");
     pill.className = "tb-pill";
+    // A click here leaves the page's focus where it was, and only a person's click counts.
+    pill.addEventListener("mousedown", (event) => event.preventDefault());
 
     dotEl = document.createElement("span");
     dotEl.className = "tb-dot";
@@ -171,21 +214,28 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
     primaryBtn = document.createElement("button");
     primaryBtn.type = "button";
     primaryBtn.className = "tb-btn tb-btn-primary";
-    primaryBtn.addEventListener("click", () => {
-      if (!current) return;
-      sendAction(current.control === "bot" ? "takeOver" : "handBack");
+    primaryBtn.addEventListener("click", (event) => {
+      if (!current || !event.isTrusted) return;
+      if (current.control === "bot") return sendAction("takeOver");
+      // Giving the Bot control needs a person who saw what they pressed. The side panel always can.
+      if (seen) sendAction("handBack");
     });
     pill.appendChild(primaryBtn);
 
     stopBtn = document.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "tb-btn tb-btn-stop";
-    stopBtn.textContent = "Stop";
-    stopBtn.addEventListener("click", () => sendAction("stop"));
+    stopBtn.textContent = chrome.i18n.getMessage("stop");
+    stopBtn.addEventListener("click", (event) => { if (event.isTrusted) sendAction("stop"); });
     pill.appendChild(stopBtn);
 
     shadow.appendChild(pill);
-    (document.documentElement || document.body)?.appendChild(host);
+    document.documentElement.appendChild(host);
+    guard.observe(document, { childList: true });
+    guard.observe(document.documentElement, { childList: true });
+    sight = new IntersectionObserver((entries) => { seen = (entries.at(-1) as { isVisible?: boolean } | undefined)?.isVisible === true; },
+      { threshold: 1, trackVisibility: true, delay: 100 } as IntersectionObserverInit);
+    sight.observe(primaryBtn);
   }
 
   function apply(state: OverlayState | null) {
@@ -208,19 +258,17 @@ import type { OverlayAction, OverlayMessage, OverlayState } from "./overlay-sync
         ? "tb-dot tb-human"
         : "tb-dot";
 
-    labelEl.textContent = state.recording
-      ? `${state.botName} · Recording`
-      : state.control === "human"
-        ? "You have control"
-        : `${state.botName} has control`;
-
-    primaryBtn.textContent = state.control === "bot" ? "Take over" : "Hand back";
+    labelEl.textContent = state.control === "human" ? chrome.i18n.getMessage("youControl") : chrome.i18n.getMessage("botControls", [state.botName]);
+    primaryBtn.textContent = chrome.i18n.getMessage(state.control === "bot" ? "takeOver" : "handBack");
   }
 
-  chrome.runtime.onMessage?.addListener((raw) => {
-    const msg = raw as Partial<OverlayMessage> | null;
-    if (msg && msg.type === "tb:overlay") {
-      apply(msg.state ?? null);
+  chrome.runtime.onMessage?.addListener((raw, _sender, sendResponse) => {
+    const msg = raw as OverlayMessage | null;
+    if (msg?.type === "tb:overlay") apply(msg.state ?? null);
+    else if (msg?.type === "tb:aside") {
+      stepAside(msg.how);
+      // Answered once it is so: the Bot's command waits for it.
+      sendResponse(true);
     }
   });
 

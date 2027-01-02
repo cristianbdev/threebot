@@ -2,6 +2,7 @@
 // which frames the Bot may not use and what an element is for.
 import { checkUrl, type UrlPolicy } from "../../../shared/browser-protocol.mts";
 import type { Target } from "./consequential.mts";
+import { OVERLAY_ATTR } from "./overlay-sync.mts";
 
 export const MAX_TEXT_CHARS = 40_000;
 
@@ -41,6 +42,12 @@ export function* ancestors(dom: Dom, id: number): Generator<DomNode> {
 }
 export const inside = (dom: Dom, id: number, ancestor: number): boolean => {
   for (const node of ancestors(dom, id)) if (node.id === ancestor) return true;
+  return false;
+};
+
+/** Whether a node is in the extension's own in-page controls: they are the person's, not something for the Bot to read or press. */
+export const inOverlay = (dom: Dom, id: number): boolean => {
+  for (const node of ancestors(dom, id)) if (OVERLAY_ATTR in node.attrs && node.parent !== null && dom.get(node.parent)?.name === "HTML") return true;
   return false;
 };
 
@@ -169,6 +176,7 @@ export function renderSnapshot(input: {
       const role = clean(node.role?.value, 40);
       const name = clean(node.name?.value, 160);
       const element = node.backendDOMNodeId === undefined ? undefined : dom.get(node.backendDOMNodeId);
+      if (element && inOverlay(dom, element.id)) return;
       const field = element ? sensitiveNode(dom, element.id, loaderId, memory) : null;
       const child = element?.childFrameId;
       let next = at;

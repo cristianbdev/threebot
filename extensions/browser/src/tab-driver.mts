@@ -3,15 +3,16 @@
 import { MAX_FRAME_BYTES, checkUrl, parseKey, type BrowserAction, type KeyPress, type PageData, type ScreenshotData } from "../../../shared/browser-protocol.mts";
 import { createCdp, translate, type Connection, type Dialog } from "./cdp.mts";
 import { classifyActivation, classifyKey, kindOfName, type ActionKind, type Target } from "./consequential.mts";
+import type { Aside } from "./overlay-sync.mts";
 import {
-  describeTarget, indexDom, inside, isSensitive, judgeFrames, labelsAround, renderSnapshot, sensitiveNode,
+  describeTarget, indexDom, inOverlay, inside, isSensitive, judgeFrames, labelsAround, renderSnapshot, sensitiveNode,
   type AxNode, type Dom, type Frame, type RawFrameTree, type Ref, type Shape,
 } from "./page-model.mts";
 import { Refusal, type Run } from "./types.mts";
 
 type Point = { x: number; y: number };
 type Quad = number[];
-type Page = { conn: Connection; root: string; frames: Map<string, Frame>; dom: Map<string | null, Dom> };
+type Page = { tabId: number; conn: Connection; root: string; frames: Map<string, Frame>; dom: Map<string | null, Dom> };
 /** An element of the page as it is now. */
 type Element = { sessionId: string | null; dom: Dom; id: number; frame: Frame };
 type TabState = { refs: Map<string, Ref>; memory: Set<string>; typedAt: number; refusedActions: Map<string, number>; restored?: Promise<void> };
@@ -47,9 +48,15 @@ const isMac = () => /Mac/i.test(globalThis.navigator?.platform ?? "");
 const writes = ({ key, modifiers }: KeyPress) => key === "Space" || key === "Backspace" || key === "Delete"
   || ([...key].length === 1 && !(/^a$/i.test(key) && modifiers.some((name) => name !== "Shift" && name !== "Alt")));
 
-export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => void }) {
+export function createTabDriver({ onCancel, stepAside = async () => {} }: {
+  onCancel: (tabId: number) => void;
+  /** Moves the person's in-page controls out of the Bot's way. */
+  stepAside?: (tabId: number, how: Aside) => Promise<void>;
+}) {
   const cdp = createCdp({ onCancel });
   const tabs = new Map<number, TabState>();
+  /** Tabs whose in-page controls are aside now. */
+  const asides = new Set<number>();
   // Refs are never reused, also after the worker restarts: an old one must not name a new element.
   let seq = (Math.floor(Date.now() / 1000) % 1_000_000) * 1000 + Math.floor(Math.random() * 900);
 
@@ -67,6 +74,18 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     await tab.restored;
     return tab.memory;
   }
+
+  // ---------- the person's in-page controls ----------
+
+  async function aside(tabId: number, how: "through" | "unseen") {
+    asides.add(tabId);
+    await stepAside(tabId, how);
+  }
+  async function back(tabId: number) {
+    if (asides.delete(tabId)) await stepAside(tabId, null);
+  }
+  /** While a question waits the person has their controls: that is when they want them most. */
+  const withControls = (tabId: number, run: Run): Run => ({ ...run, ask: async (question) => { await back(tabId); await run.ask(question); } });
 
   // ---------- reading the page ----------
 
@@ -103,7 +122,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     const known = memory.size;
     for (const tree of dom.values()) for (const node of tree.values()) if (isSensitive(node)) memory.add(`${node.frameId}:${frames.get(node.frameId)?.loaderId ?? ""}:${node.id}`);
     if (memory.size > known) await chrome.storage.session.set({ [memoryKey(tabId)]: [...memory] });
-    return { conn, root, frames, dom };
+    return { tabId, conn, root, frames, dom };
   }
 
   const sensitive = (tabId: number, page: Page, element: Element) =>
@@ -170,13 +189,17 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
   }
 
   /** The element that would get a pointer event at a point of the top viewport, through frames of any process. */
-  async function hitAt(page: Page, point: Point, sessionId: string | null = null): Promise<Element> {
+  async function hitAt(page: Page, point: Point, sessionId: string | null = null, cleared = false): Promise<Element> {
     const { cssVisualViewport: view } = await page.conn.send(sessionId, "Page.getLayoutMetrics");
     const hit = await page.conn.send(sessionId, "DOM.getNodeForLocation", { x: Math.round(point.x + view.pageX), y: Math.round(point.y + view.pageY), includeUserAgentShadowDOM: false })
       .catch((error) => { throw translate(error).code === "extension_iframe_blocked" ? error : new Refusal("obscured"); });
     const node = page.dom.get(sessionId)?.get(hit.backendNodeId);
     if (hit.frameId && page.frames.get(hit.frameId)?.blocked !== false) throw new Refusal("url_blocked");
     if (!node) throw new Refusal("obscured");
+    if (sessionId === null && !cleared && inOverlay(page.dom.get(null)!, node.id)) {
+      await aside(page.tabId, "through");
+      return hitAt(page, point, null, true);
+    }
     if (node.childFrameId) {
       const child = page.frames.get(node.childFrameId);
       // The click would go through the frame's element into whatever it shows.
@@ -293,7 +316,13 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
       }
       return null;
     };
-    return search(page.frames.get(page.root)!);
+    const found = await search(page.frames.get(page.root)!);
+    if (!found || found.sessionId !== null || !inOverlay(found.dom, found.id)) return found;
+    // The person left the focus on their own controls: a key must not press those.
+    await aside(page.tabId, "through");
+    const now = await search(page.frames.get(page.root)!);
+    if (now && now.sessionId === null && inOverlay(now.dom, now.id)) throw new Refusal("obscured", "The focus is on the user's own controls.");
+    return now;
   }
 
   async function focus(page: Page, target: Element) {
@@ -667,8 +696,11 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     for (let attempt = 0; attempt < 2; attempt++) {
       const before = await covered(tabId, run);
       const metrics = await before.page.conn.send(null, "Page.getLayoutMetrics");
-      run.guard();
-      const { data } = await before.page.conn.send(null, "Page.captureScreenshot", { format: "png" }, 8000);
+      await aside(tabId, "unseen");
+      const { data } = await (async () => {
+        run.guard();
+        return before.page.conn.send(null, "Page.captureScreenshot", { format: "png" }, 8000);
+      })().finally(() => back(tabId));
       const after = await covered(tabId, run);
       // Something moved or navigated while the picture was taken: it and the boxes can't be trusted.
       if (moved(before.page.frames, after.page.frames) || moved(after.page.frames, before.page.frames)
@@ -724,7 +756,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
       return during(run, command, async () => {
         const conn = await cdp.get(tabId).catch((error) => { if (action.type === "navigate") return null; throw error; });
         try {
-          await perform(tabId, action, run, command);
+          await perform(tabId, action, withControls(tabId, run), command).finally(() => back(tabId));
           if (action.type !== "navigate") await loaded(tabId);
           for (let done = 0; done < command.dialogs.length; done++) await command.dialogs[done];
         } finally {
@@ -746,6 +778,7 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
     },
     forget(tabId: number) {
       tabs.delete(tabId);
+      asides.delete(tabId);
       void chrome.storage.session.remove(memoryKey(tabId));
       void cdp.release(tabId);
     },
