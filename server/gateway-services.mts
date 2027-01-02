@@ -24,7 +24,6 @@ import { createRoutineProgressTools, ROUTINE_PROGRESS_TOOLS } from "./routine-pr
 import { hasT3Receipt, isT3Refusal } from "./reviewed-actions.mts";
 import { createExecutorProxyRoutes } from "./routes/executor-proxy.mts";
 import type { SettingsStore } from "./routes/settings.mts";
-import { readT3Settings } from "./t3-project-settings.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { aggregateTurnUsage, createTelemetry, detectInstallType, detectT3Version, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { withTimeout } from "./timeout.mts";
@@ -369,9 +368,10 @@ export function createGatewayMonitors({
 
   const idleCompaction = createIdleCompaction({
     mainThreadIds: async () => ((await botsByEnvironment()).get("local") ?? []).map((bot) => bot.mainThreadId),
-    threads: () => shellThreads(false),
+    mode: async () => (await settingsStore.settingsOrDefaults()).compactIdleChats,
+    threads: (fresh) => shellThreads(false, "local", { fresh }),
     projection: (threadId) => environmentPool.observeThreadProjection<IdleProjection>("local", threadId),
-    settings: () => readT3Settings((env, tag, payload) => environmentPool.call(env, tag, payload), "local"),
+    config: () => environmentPool.call("local", "server.getConfig", {}),
     dispatch: (command) => environmentPool.dispatch("local", command),
     log: (line) => console.log(line),
   });

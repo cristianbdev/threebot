@@ -1,7 +1,7 @@
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { api } from "../lib/api";
 import { botMainThreadKey, botScopedKey, isSettled } from "../lib/botThreads";
-import { pendingCardFor, withPendingCard } from "../lib/t3Cards";
+import { shellWithCard } from "../lib/t3Cards";
 import { rememberColor } from "../lib/recentColors";
 import { availableSections } from "../lib/sections";
 import { modelSelectionsEqual, type BotModelSyncEntry, type BotModelWriteResult } from "../lib/botModel";
@@ -205,10 +205,7 @@ export function botProject(bot: Bot, s = get()) {
 }
 
 export function mainThread(bot: Bot, s = get()) {
-  const key = botMainThreadKey(bot);
-  if (!key) return undefined;
-  const thread = s.threads[key];
-  return withPendingCard(thread, thread ? pendingCardFor(s, key) : null);
+  return shellWithCard(s, botMainThreadKey(bot));
 }
 
 export function botReferenceKey(bot: Bot) {

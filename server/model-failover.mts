@@ -56,7 +56,7 @@ type ShellThread = {
   lineage?: { parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean; workflowStep?: boolean } | null;
 };
 type ShellEvent = { kind?: string; snapshot?: { threads?: ShellThread[] | null } | null; thread?: ShellThread; threadId?: string; location?: string; resolvedRepositoryIdentityRoots?: unknown };
-type ProjectionRun = { id: string; status?: string | null; ordinal?: number; userMessageId?: string | null; modelSelection?: unknown; manualContinuationOfRunId?: string | null; requestedAt?: string | null };
+type ProjectionRun = { id: string; status?: string | null; ordinal?: number; userMessageId?: string | null; modelSelection?: unknown; manualContinuationOfRunId?: string | null; requestedAt?: string | null; startedAt?: string | null };
 type ProjectionItem = { runId?: string | null; type?: string | null; status?: string | null; failure?: unknown; text?: unknown; messageId?: string | null; attachments?: unknown };
 type ProjectionMessage = { id?: string; text?: unknown; attachments?: unknown; scheduledTaskId?: string | null };
 type Projection = {
@@ -193,6 +193,12 @@ function messageOf(projection: Projection, run: ProjectionRun): { text: string; 
 
 const latestRun = (runs: ProjectionRun[]) => [...runs].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0) || String(a.requestedAt ?? "").localeCompare(String(b.requestedAt ?? ""))).at(-1);
 
+/** The last run that ran, and the messages still waiting behind it. */
+function lastRunAndQueue(runs: ProjectionRun[]) {
+  const last = latestRun(runs.filter(({ status, startedAt }) => status !== "queued" && (status !== "cancelled" || startedAt)));
+  return { last, waiting: runs.filter(({ status }) => status === "queued").sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)) };
+}
+
 /**
  * Watches T3 and moves failed Bot turns and routine runs to their backup model. Idle until a run fails;
  * a thread no Bot owns, a side chat, a subagent and a user's own stop are never touched.
@@ -302,6 +308,43 @@ export function createModelFailover({
     }
   }
 
+  /**
+   * An idle compaction failed while a message waited behind it. T3 Code 0.1.11 and later keep that message back
+   * until someone resumes the queue, but nobody saw anything fail. So it goes on, on the same model. An account
+   * that is out of usage would refuse it, and T3 refuses to resume the queue there, so then the message first
+   * moves to the backup model, like any other turn.
+   */
+  async function sendOn(client: FailoverRpc, thread: ShellThread, projection: Projection, run: ProjectionRun, waiting: ProjectionRun[]) {
+    const owner = (await bots()).find((bot) => bot.mainThreadId === thread.id);
+    if (!owner) return;
+    const command = (fields: Record<string, unknown>) => client.call("orchestration.dispatchCommand", { commandId: randomUUID(), threadId: thread.id, ...fields }, 30_000);
+    const failure = failureOf(projection, run, thread);
+    const reason = classifyRunFailure(failure);
+    const failed = readFailoverModel(run.modelSelection) ?? readFailoverModel(projection.thread?.modelSelection);
+    if (reason === "usage_limit" && failed) {
+      const settings = await readConfig(client);
+      const { pick } = chooseFailover({ failed, reason, candidates: settings.backup ? [settings.backup] : [], tried: [modelKey(failed)], exhausted: settings.exhausted });
+      const state = await store.load();
+      for (const next of pick ? waiting : []) {
+        const message = messageOf(projection, next);
+        if (!message || !next.userMessageId || state.messages[next.userMessageId] || readFailoverModel(next.modelSelection)?.instanceId !== failed.instanceId) continue;
+        // Editing keeps the message where it is, with its files.
+        try { await command({ type: "queued-run.edit", runId: next.id, text: message.text, modelSelection: pick }); }
+        catch (error) { if (!refused(error)) throw error; log(`model failover: T3 refused to move a waiting message of ${thread.id}: ${(error as Error).message}`); continue; }
+        const originKey = `${thread.id}:${next.id}`;
+        state.origins[originKey] = { tried: [modelKey(failed), modelKey(pick!)], hops: 1, at: now().toISOString(), taskId: routineOf(projection, next) };
+        state.messages[next.userMessageId] = originKey;
+        await record({
+          id: randomUUID(), at: now().toISOString(), threadId: thread.id, taskId: routineOf(projection, next), bot: owner.slug, runId: next.id, reason,
+          error: failure?.message ? clip(maskText(failure.message), 240) : null, from: failed, to: pick, source: "backup", hop: 1, mode: "resend", outcome: "retried", result: "pending", retryMessageId: next.userMessageId,
+        });
+      }
+    }
+    try { await command({ type: "queue.resume" }); log(`model failover: sent on what waited behind a failed compaction of ${thread.id}`); }
+    // Out of usage without a backup, it waits in T3's queue, as it does behind any turn that hit the limit.
+    catch (error) { if (!refused(error)) throw error; log(`model failover: T3 keeps the queue of ${thread.id}: ${(error as Error).message}`); }
+  }
+
   /** One failed run: decide, and retry it on the next model when that is safe. */
   async function handle(thread: ShellThread) {
     const client = await rpc();
@@ -309,6 +352,9 @@ export function createModelFailover({
       .catch((error) => { if (isTransientT3Error(error)) throw error; return null; })) as Projection | null;
     if (!projection) return;
     const runs = projection.runs ?? [];
+    const idleCompaction = (entry: ProjectionRun) => isIdleCompaction((projection.messages ?? []).find((message) => message?.id === entry.userMessageId));
+    const { last, waiting } = lastRunAndQueue(runs);
+    if (last?.status === "failed" && waiting.length && idleCompaction(last)) return sendOn(client, thread, projection, last, waiting);
     const run = latestRun(runs);
     if (!run?.id || run.status !== "failed") return;
     const state = await store.load();
@@ -318,7 +364,7 @@ export function createModelFailover({
     // Not capacity: a user's stop, a refused permission, a bad request. Leave it exactly as T3 reported it.
     if (!reason) return;
     // Compacting an idle conversation is no reason to move the Bot to another model.
-    if (isIdleCompaction((projection.messages ?? []).find((entry) => entry?.id === run.userMessageId))) return;
+    if (idleCompaction(run)) return;
     if (projection.thread?.archivedAt || thread.archivedAt) return;
 
     // The first run of this turn: a continuation points back to the run it resumed, and a message this

@@ -9,3 +9,7 @@ export function isIdleCompaction(message: Message | null | undefined): boolean {
   if (typeof message?.idleCompaction === "string") return true;
   return typeof message?.text === "string" && message.text.trim().toLowerCase() === "/compact" && message.creationSource === "server";
 }
+
+/** Which Bots' long chats get one: none, the ones on Claude, or the ones on Antigravity too. */
+export type IdleCompactionMode = "off" | "claude" | "all";
+export const isIdleCompactionMode = (value: unknown): value is IdleCompactionMode => value === "off" || value === "claude" || value === "all";

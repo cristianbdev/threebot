@@ -1,4 +1,5 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import type { IdleCompactionMode } from "../../../shared/idle-compaction.mts";
 import type { IosStatusBarStyle } from "../../../shared/ios-status-bar.mts";
 import type { PeerDiagnostic } from "../../../shared/peer-diagnostics.mts";
 import type { BuiltinPaletteId } from "../../../shared/theme-preferences.mts";
@@ -128,6 +129,8 @@ export type Settings = {
   /** Settings → Appearance: show grouped tool/command activity rows in Bot chats (default false). */
   showToolActivity?: boolean;
   showChatLimits?: boolean;
+  /** Settings → Models: sum up a Bot's long chat once it has been idle for a while. */
+  compactIdleChats?: IdleCompactionMode;
   /** Settings → Appearance: `apple-mobile-web-app-status-bar-style` for the iPhone Home Screen app. */
   iosStatusBarStyle?: IosStatusBarStyle;
 };

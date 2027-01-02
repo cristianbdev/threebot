@@ -415,14 +415,14 @@ export async function completionNotification(completed: ThreadShell) {
   const fresh = preview?.role === "assistant" && preview.at && (!runStarted || preview.at >= runStarted);
   const current = get().threads[completed.id];
   if (current && current.latestRunId !== completed.latestRunId) return;
+  // Only an idle conversation was compacted: nothing to announce, and a card from before it was announced then.
+  if (preview?.compactedRunId && preview.compactedRunId === completed.latestRunId) return;
   // The run ended on a T3 move or feedback card: that waits on the user, as an approval would.
   const card = !failed ? pendingCardFor(get(), completed.id) ?? preview?.pendingCard ?? null : null;
   if (card && !current?.pendingRuntimeRequest) {
     cardWaits.set(completed.id, completed.latestRunId ?? null);
     return waitingNotification(withPendingCard(completed, card));
   }
-  // Only an idle conversation was compacted: nothing to announce.
-  if (preview?.compactedRunId && preview.compactedRunId === completed.latestRunId) return;
   if (routine) {
     // Record the quiet run before any alert switch: a muted routine still must not mark the Bot unread.
     const quiet = !failed && fresh && preview?.pass === true;

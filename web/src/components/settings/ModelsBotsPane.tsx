@@ -6,11 +6,12 @@ import { defaultModel, openDialog, openImportedBot, openSettingsPane, refreshBot
 import { Avatar } from "../Avatar";
 import { BotImportPreview } from "../BotArchive";
 import { ModelPicker } from "../ModelPicker";
-import { Group, Row } from "../SettingsParts";
+import { Group, Row, Select } from "../SettingsParts";
 import { Pill } from "../ui";
 import { TitleWithHelp } from "../HelpTip";
 import { SettingsSave } from "./SettingsContext";
 import type { ModelSelection, Settings } from "../../lib/types";
+import type { IdleCompactionMode } from "../../../../shared/idle-compaction.mts";
 
 const ImportWorkspaceDialog = lazy(() => import("../ImportWorkspaceDialog").then((module) => ({ default: module.ImportWorkspaceDialog })));
 
@@ -33,6 +34,10 @@ export function ModelRows({ s }: { s: Settings }) {
       <ModelPicker value={s.defaultModel ?? defaultModel()} onChange={(m) => save({ defaultModel: m })} />
     </Row>
     <BackupModelRow />
+    <Row title={t("settings.models.compactTitle")} desc={t("settings.models.compactDesc")}>
+      <Select<IdleCompactionMode> label={t("settings.models.compactTitle")} value={s.compactIdleChats ?? "claude"} onChange={(compactIdleChats) => save({ compactIdleChats })}
+        options={[["off", t("common.never")], ["claude", t("settings.models.compactClaude")], ["all", t("settings.models.compactAll")]]} />
+    </Row>
     <AvatarDrawingModelRow s={s} />
   </>;
 }
