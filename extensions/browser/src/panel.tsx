@@ -869,18 +869,16 @@ export function Panel({ popup = false }: { popup?: boolean }) {
         </div>
       )}
 
-      {state.groups.find((g) => g.recording) && (() => {
-        const recGroup = state.groups.find((g) => g.recording)!;
-        return (
-          <RecordingBar
-            bot={recGroup.bot}
-            leaseId={recGroup.leaseId}
-            startedAt={recGroup.recording!.startedAt}
-            disabled={reconnecting}
-            send={send}
-          />
-        );
-      })()}
+      {state.groups.filter((g) => g.recording).map((recGroup) => (
+        <RecordingBar
+          key={recGroup.recording!.recordingId}
+          bot={recGroup.bot}
+          leaseId={recGroup.leaseId}
+          startedAt={recGroup.recording!.startedAt}
+          disabled={reconnecting}
+          send={send}
+        />
+      ))}
 
       {embedded ? (
         <>

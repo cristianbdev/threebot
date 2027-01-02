@@ -1,6 +1,6 @@
 // Video-only CDP screencast recording manager for active Bot leases (Phase 3b).
-// Zero extra manifest permissions, zero audio, hard duration/FPS caps, and automatic fail-closed
-// stop on human_control, sensitive_domain, user_stop, tab removal, or disconnect.
+// Zero extra manifest permissions, zero audio, hard duration/FPS caps, TOCTOU-safe start slot,
+// and automatic fail-closed stop on human_control, sensitive_domain, user_stop, tab removal, or disconnect.
 import type { RecordingPublicState } from "./types.mts";
 
 export const MIN_RECORDING_FPS = 1;
@@ -23,14 +23,16 @@ export interface RecordingDeps {
   onChange(): void;
 }
 
-interface ActiveRecording {
+interface RecordingSlot {
   recordingId: string;
   leaseId: string;
   tabId: number;
   fps: number;
   startedAt: number;
   maxDurationSec: number;
-  timer: ReturnType<typeof setTimeout>;
+  state: "starting" | "active";
+  cancelled: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -39,12 +41,12 @@ function clamp(n: number, min: number, max: number): number {
 }
 
 export function createRecordingManager(deps: RecordingDeps) {
-  const active = new Map<string, ActiveRecording>();
+  const slots = new Map<string, RecordingSlot>();
   let seq = 0;
 
   function publicFor(leaseId: string): RecordingPublicState | null {
-    const rec = active.get(leaseId);
-    if (!rec) return null;
+    const rec = slots.get(leaseId);
+    if (!rec || rec.state !== "active" || rec.cancelled) return null;
     return {
       recordingId: rec.recordingId,
       tabId: rec.tabId,
@@ -54,12 +56,15 @@ export function createRecordingManager(deps: RecordingDeps) {
   }
 
   function hasAny(): boolean {
-    return active.size > 0;
+    for (const rec of slots.values()) {
+      if (rec.state === "active" && !rec.cancelled) return true;
+    }
+    return false;
   }
 
-  function byTab(tabId: number): ActiveRecording | null {
-    for (const rec of active.values()) {
-      if (rec.tabId === tabId) return rec;
+  function byTab(tabId: number): RecordingSlot | null {
+    for (const rec of slots.values()) {
+      if (rec.tabId === tabId && !rec.cancelled) return rec;
     }
     return null;
   }
@@ -68,45 +73,70 @@ export function createRecordingManager(deps: RecordingDeps) {
     leaseId: string,
     tabId: number,
     opts: { fps?: number; maxDurationSec?: number } = {},
-  ): Promise<{ ok: true; recording: RecordingPublicState } | { ok: false; error: "already_recording" | "start_failed" }> {
-    if (active.has(leaseId)) return { ok: false, error: "already_recording" };
+  ): Promise<{ ok: true; recording: RecordingPublicState } | { ok: false; error: "already_recording" | "start_failed" | "cancelled" }> {
+    // ARGUS-03: reserve slot synchronously before awaiting startScreencast so concurrent starts
+    // and in-flight stop/stopForTab/stopAll calls cannot race or leak timers.
+    if (slots.has(leaseId)) return { ok: false, error: "already_recording" };
     const fps = clamp(opts.fps ?? DEFAULT_RECORDING_FPS, MIN_RECORDING_FPS, MAX_RECORDING_FPS);
     const maxDurationSec = clamp(opts.maxDurationSec ?? DEFAULT_MAX_DURATION_SEC, 5, HARD_MAX_DURATION_SEC);
     const everyNthFrame = Math.max(1, Math.round(12 / fps));
+    const slot: RecordingSlot = {
+      recordingId: `rec_${Date.now().toString(36)}_${++seq}`,
+      leaseId,
+      tabId,
+      fps,
+      startedAt: Date.now(),
+      maxDurationSec,
+      state: "starting",
+      cancelled: false,
+      timer: null,
+    };
+    slots.set(leaseId, slot);
     try {
       await deps.startScreencast(tabId, { maxWidth: 1280, maxHeight: 720, everyNthFrame });
     } catch {
+      if (slots.get(leaseId) === slot) slots.delete(leaseId);
       return { ok: false, error: "start_failed" };
     }
-    const recordingId = `rec_${Date.now().toString(36)}_${++seq}`;
-    const startedAt = Date.now();
-    const timer = setTimeout(() => {
+    if (slot.cancelled || slots.get(leaseId) !== slot) {
+      if (slots.get(leaseId) === slot) slots.delete(leaseId);
+      await deps.stopScreencast(tabId).catch(() => {});
+      return { ok: false, error: "cancelled" };
+    }
+    slot.state = "active";
+    slot.startedAt = Date.now();
+    slot.timer = setTimeout(() => {
       void stop(leaseId, "timeout");
     }, maxDurationSec * 1000);
-    const rec: ActiveRecording = { recordingId, leaseId, tabId, fps, startedAt, maxDurationSec, timer };
-    active.set(leaseId, rec);
     deps.onChange();
     return { ok: true, recording: publicFor(leaseId)! };
   }
 
   async function stop(leaseId: string, _reason: RecordingStopReason = "user_stop"): Promise<boolean> {
-    const rec = active.get(leaseId);
-    if (!rec) return false;
-    active.delete(leaseId);
-    clearTimeout(rec.timer);
-    await deps.stopScreencast(rec.tabId).catch(() => {});
-    deps.onChange();
+    const slot = slots.get(leaseId);
+    if (!slot) return false;
+    slot.cancelled = true;
+    slots.delete(leaseId);
+    if (slot.timer !== null) clearTimeout(slot.timer);
+    if (slot.state === "active") {
+      await deps.stopScreencast(slot.tabId).catch(() => {});
+      deps.onChange();
+    }
     return true;
   }
 
   async function stopForTab(tabId: number, reason: RecordingStopReason): Promise<boolean> {
-    const rec = byTab(tabId);
-    if (!rec) return false;
-    return stop(rec.leaseId, reason);
+    let stoppedAny = false;
+    for (const slot of [...slots.values()]) {
+      if (slot.tabId === tabId) {
+        if (await stop(slot.leaseId, reason)) stoppedAny = true;
+      }
+    }
+    return stoppedAny;
   }
 
   async function stopAll(reason: RecordingStopReason = "user_stop"): Promise<void> {
-    const ids = [...active.keys()];
+    const ids = [...slots.keys()];
     await Promise.all(ids.map((id) => stop(id, reason)));
   }
 

@@ -60,7 +60,10 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     send: (frame) => link.send(frame),
     policy: () => link.policy(),
     cancel: (leaseId) => questions.cancel(leaseId),
-    release: (tabId) => driver.release(tabId),
+    release: async (tabId) => {
+      await recording.stopForTab(tabId, "human_control");
+      await driver.release(tabId);
+    },
     async authorize(bot: Bot, url: string, leaseId: string) {
       const same = (entry: Bot) => sameBot(entry, bot);
       openingFor.set(leaseId, bot);
@@ -234,6 +237,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     },
     onDrop() {
       questions.cancel();
+      void recording.stopAll("bridge_offline");
       for (const ticket of running) ticket.cancelled = true;
       leases.abortOpening();
     },
@@ -241,6 +245,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     onUnpaired() {
       refused.clear();
       void holdOff([]);
+      void recording.stopAll("bridge_offline");
       void embedAuth.clear();
       void leases.ready.then(async () => { for (const lease of leases.all()) await leases.end(lease.leaseId, "browser_lost"); });
     },
@@ -326,6 +331,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   async function stopAll() {
     await ready;
     await leases.ready;
+    await recording.stopAll("user_stop");
     const saved = holdOff([...local.bots, ...leases.all().map((lease) => leases.bot(lease.leaseId)), ...openingFor.values()]);
     await leases.stopAll();
     await saved;
@@ -501,7 +507,11 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     overlay.forgetTab(tabId);
     syncNow();
   });
-  chrome.tabs.onReplaced.addListener((added, removed) => { driver.forget(removed); void leases.replaced(added, removed); });
+  chrome.tabs.onReplaced.addListener((added, removed) => {
+    void recording.stopForTab(removed, "detached");
+    driver.forget(removed);
+    void leases.replaced(added, removed);
+  });
   chrome.tabs.onAttached.addListener(syncNow);
   chrome.tabs.onDetached.addListener(syncNow);
   chrome.tabGroups.onRemoved.addListener(syncNow);

@@ -41,7 +41,15 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
   onCancel: (tabId: number) => void;
   idleMs?: number;
 }) {
-  type Internal = Connection & { dialogs: number; pending: Set<Promise<unknown>>; seen: ((visible: boolean) => void) | null; idle: ReturnType<typeof setTimeout> | undefined; busy: number };
+  type Internal = Connection & {
+    dialogs: number;
+    pending: Set<Promise<unknown>>;
+    seen: ((visible: boolean) => void) | null;
+    lastVisible: boolean | null;
+    recording: boolean;
+    idle: ReturnType<typeof setTimeout> | undefined;
+    busy: number;
+  };
   const tabs = new Map<number, Promise<Internal>>();
   const live = new Map<number, Internal>();
 
@@ -73,7 +81,7 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
       await chrome.debugger.attach({ tabId }, "1.3").catch((again) => { throw translate(again); });
     }
     const tab: Internal = {
-      tabId, sessions: new Map(), dialogs: 0, pending: new Set(), seen: null, idle: undefined, busy: 0, onDialog: null,
+      tabId, sessions: new Map(), dialogs: 0, pending: new Set(), seen: null, lastVisible: null, recording: false, idle: undefined, busy: 0, onDialog: null,
       send(sessionId, method, params = {}, ms = 5000) {
         tab.busy++;
         clearTimeout(tab.idle);
@@ -85,13 +93,16 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
         while (tab.pending.size) await Promise.all(tab.pending);
       },
       async visible(ms) {
+        // ARGUS-01: if a recording screencast is already running on this tab, never overwrite it with
+        // a 16x16 probe or stop it; rely on the live Page.screencastVisibilityChanged state instead.
+        if (tab.recording) return tab.lastVisible !== false;
         const seen = new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => resolve(false), ms);
           tab.seen = (visible) => { clearTimeout(timer); resolve(visible); };
         });
         await tab.send(null, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 });
         try { return await seen; }
-        finally { tab.seen = null; await tab.send(null, "Page.stopScreencast").catch(() => {}); }
+        finally { tab.seen = null; if (!tab.recording) await tab.send(null, "Page.stopScreencast").catch(() => {}); }
       },
     };
     live.set(tabId, tab);
@@ -131,7 +142,10 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
       tab.pending.add(setting);
       void setting.finally(() => tab.pending.delete(setting));
     } else if (method === "Target.detachedFromTarget") tab.sessions.delete(params.sessionId);
-    else if (method === "Page.screencastVisibilityChanged") tab.seen?.(params.visible);
+    else if (method === "Page.screencastVisibilityChanged") {
+      tab.lastVisible = Boolean(params.visible);
+      tab.seen?.(params.visible);
+    }
     else if (method === "Page.screencastFrame") void raw(tab, sessionId, "Page.screencastFrameAck", { sessionId: params.sessionId }, 5000).catch(() => {});
     else if (method === "Page.javascriptDialogOpening") {
       // Between commands (no active handler) leave the page's own dialog alone for the human.
@@ -150,6 +164,26 @@ export function createCdp({ onCancel, idleMs = 5 * 60_000 }: {
     if (reason === "canceled_by_user") onCancel(source.tabId);
   });
 
-  return { get, release };
+  async function startScreencast(tabId: number, params: object) {
+    const conn = await get(tabId);
+    const tab = live.get(tabId);
+    if (tab) tab.recording = true;
+    try {
+      await conn.send(null, "Page.startScreencast", params);
+    } catch (error) {
+      if (tab) tab.recording = false;
+      throw error;
+    }
+  }
+
+  /** ARGUS-02: never re-attach chrome.debugger to a tab that was already released. */
+  async function stopScreencast(tabId: number) {
+    const tab = live.get(tabId);
+    if (!tab) return;
+    tab.recording = false;
+    await tab.send(null, "Page.stopScreencast", {}).catch(() => {});
+  }
+
+  return { get, release, startScreencast, stopScreencast };
 }
 export type Cdp = ReturnType<typeof createCdp>;
