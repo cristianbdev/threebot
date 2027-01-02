@@ -13,7 +13,21 @@ To see whether a change makes long conversations, big rosters or the gateway qui
 
 If you change what Bots are told (`server/bot-template.mts` or a tool on the `bot` MCP server), run `node scripts/evals/bot-behaviour.mts --model sonnet,opus --runs 2` before and after. It gives real models invented situations in throwaway folders and judges what they did: asked before a purchase, kept a key in the Vault, ignored orders in an email, stayed quiet. It uses your own Claude sign-in and costs a few dollars at list price, so it never runs in CI or in `npm run check`. The top of the file shows how to add Gemini, run one case, or test another checkout.
 
-Keep changes small and include a test. Bots are T3 Code threads. Build on the existing threads, projects, routines and environments.
+Keep changes small. Bots are T3 Code threads. Build on the existing threads, projects, routines and environments.
+
+### Tests
+
+Add a test when you fix a bug or add behaviour people rely on, and check that it fails without your change. One test at the level where the behaviour lives is enough. We care most about sign-in, permissions, approvals, secrets, machine sync, anything that could lose data, the updater and installers, and the contract with T3 Code.
+
+Please leave out tests that:
+
+- read source or CSS as text, or match class names;
+- repeat wording, translations or types that the code already states;
+- check how the browser, React or Node behaves;
+- repeat a rule in every place that uses it, or add a case for each order of events a review imagined;
+- wait on real time or depend on today's date. Pass the clock in, or use the test runner's mock timers.
+
+A change with nothing worth testing doesn't need a test. If a test fails now and then, fix it or remove it.
 
 ## What to work on
 
