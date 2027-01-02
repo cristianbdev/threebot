@@ -372,12 +372,13 @@ test("ChatBanners failover picker offers inline Retry that recovers without resu
   const retryBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Retry")!;
   assert.ok(retryBtn, "inline Retry button shown on picker chunk failure");
 
-  await act(async () => { retryBtn.click(); });
+  await act(async () => { retryBtn.focus(); retryBtn.click(); });
   await settle();
 
   assert.equal(failoverCalls, 1, "Retry remounts picker without resubmitting failover");
   assert.equal(pickerLoads, 2, "picker chunk was retried");
   assert.ok(container.querySelector(".model-trigger"), "ModelPicker rendered after inline retry");
+  assert.equal(document.activeElement, container.querySelector(".model-trigger"), "focus moves from Retry to the picker");
 });
 
 test("saved tool activity falls back to messages when offline and loads tool rows on reconnect", async () => {
