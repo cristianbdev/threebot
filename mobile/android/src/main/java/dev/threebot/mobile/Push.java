@@ -111,7 +111,7 @@ final class Push {
     void resume() {
         front = true;
         retries = 0;
-        sync();
+        check();
         main.removeCallbacks(tick);
         main.postDelayed(tick, REPORT_MS);
         look();
@@ -167,6 +167,7 @@ final class Push {
         if (open == null) return;
         close();
         sheet = new PushSheet(open.activity(), this);
+        check();
         sheet.show();
     }
 
@@ -222,6 +223,10 @@ final class Push {
     /** Try again, from the start. */
     void again() {
         retries = 0;
+        synchronized (this) {
+            PushRecord record = record();
+            if (record != null) keep(record.trusted());
+        }
         setStatus(Status.CHECKING, "");
         sync();
     }
@@ -275,6 +280,12 @@ final class Push {
 
     // ---- Registering ---------------------------------------------------------------------------------
 
+    /** Sync, without saying "on" from before until the gateway has said it again. */
+    private void check() {
+        if (status == Status.ON) setStatus(Status.CHECKING, "");
+        sync();
+    }
+
     void sync() {
         main.removeCallbacks(retry);
         work.execute(this::syncNow);
@@ -323,10 +334,22 @@ final class Push {
             }, ASK_MS);
             return;
         }
-        if (record == null || !record.fits(gateway, support.key)) {
-            PushRecord next = PushRecord.start(UUID.randomUUID().toString(), gateway, support.key);
+        if (record == null || record.spent(support)) {
+            PushRecord next;
             synchronized (this) {
                 if (!still(gateway, null, record)) { sync(); return; }
+                // As it is now: a push may have arrived on it, or been dropped, while the gateway answered.
+                record = record();
+                long now = System.currentTimeMillis(), wait = record == null ? 0 : record.rest(now);
+                if (wait != 0) {
+                    // New registrations keep getting lost. Say so, and try again later or when asked.
+                    setStatus(Status.FAILED, "");
+                    main.removeCallbacks(retry);
+                    if (wait != PushRecord.STOP && front) main.postDelayed(retry, wait);
+                    return;
+                }
+                String instance = UUID.randomUUID().toString();
+                next = record == null ? PushRecord.start(instance, gateway, support.key, now) : record.next(instance, support.key, now);
                 SharedPreferences.Editor edit = prefs().edit().putString(KEY_RECORD, next.save());
                 if (record != null) edit.putStringSet(KEY_LEFT, with(record));
                 edit.commit();
@@ -355,11 +378,16 @@ final class Push {
             && Objects.equals(record == null ? null : record.instance, held == null ? null : held.instance);
     }
 
-    /** It works, unless the person left in the meantime. */
+    /** The gateway holds it, so it works, unless the person left in the meantime. */
     private synchronized void on(PushRecord record) {
-        PushRecord held = record();
-        if (held != null && held.instance.equals(record.instance)) setStatus(Status.ON, "");
+        PushRecord now = record();
+        if (now == null || now.gone || !now.instance.equals(record.instance) || !Objects.equals(now.endpoint, record.endpoint)) return;
+        if (!now.held) keep(now.accepted());
+        setStatus(Status.ON, "");
     }
+
+    /** Hold the lock. */
+    private void keep(PushRecord record) { prefs().edit().putString(KEY_RECORD, record.save()).commit(); }
 
     private void register(PushRecord record, String distributor) {
         confirmed = record.instance;
@@ -437,10 +465,10 @@ final class Push {
             PushRecord record, next;
             synchronized (this) {
                 record = record();
-                if (record == null || !record.instance.equals(instance)) return;
+                if (record == null || record.gone || !record.instance.equals(instance)) return;
                 if (url.equals(record.endpoint) && p256dh.equals(record.p256dh) && auth.equals(record.auth)) return;
                 next = record.at(url, p256dh, auth);
-                prefs().edit().putString(KEY_RECORD, next.save()).commit();
+                keep(next);
             }
             upload(next, record.endpoint);
             retireLeft();
@@ -462,8 +490,7 @@ final class Push {
             synchronized (this) {
                 PushRecord record = record();
                 if (record == null || !record.instance.equals(instance)) return;
-                // Remembered, so the gateway is told too: not every push service answers "gone" for it.
-                prefs().edit().remove(KEY_RECORD).putStringSet(KEY_LEFT, with(record)).commit();
+                keep(record.dropped());
             }
             syncNow();
         });
@@ -473,7 +500,7 @@ final class Push {
     void updated() {
         work.execute(() -> {
             PushRecord record = record();
-            String distributor = record == null ? null : distributor();
+            String distributor = record == null || record.gone ? null : distributor();
             if (distributor != null) register(record, distributor);
         });
     }
@@ -485,6 +512,11 @@ final class Push {
         if (record == null || gateway == null || !record.instance.equals(instance) || !record.gateway.same(gateway)) {
             work.execute(this::retireLeft);
             return;
+        }
+        if (record.lost > 0) synchronized (this) {
+            // A push got through: this registration is good.
+            PushRecord now = record();
+            if (now != null && now.instance.equals(instance)) keep(now.trusted());
         }
         Notice notice = Notice.parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
         if (notice == null) return;
@@ -517,7 +549,10 @@ final class Push {
     private void tick() {
         if (!front) return;
         main.postDelayed(tick, REPORT_MS);
-        if (status == Status.SIGNED_OUT) sync(); else look();
+        // While a chat is open, look() notices that the gateway no longer holds this phone. Otherwise ask.
+        boolean unseen = status == Status.ON && (view.key() == null || sheet != null && sheet.showing());
+        if (unseen || status == Status.SIGNED_OUT || status == Status.UNREACHABLE) sync();
+        look();
     }
 
     /** Tells the gateway what is on screen (or that nothing is), so it holds back a push about it. */

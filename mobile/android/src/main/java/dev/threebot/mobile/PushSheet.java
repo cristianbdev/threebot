@@ -85,8 +85,9 @@ final class PushSheet {
         render();
         push.listen(render);
         dialog.show();
-        push.sync();
     }
+
+    boolean showing() { return dialog.isShowing(); }
 
     void dismiss() { if (dialog.isShowing()) dialog.dismiss(); }
 
@@ -101,7 +102,8 @@ final class PushSheet {
         settings.setVisibility(on ? View.VISIBLE : View.GONE);
         note.setText(push.restricted() ? activity.getString(R.string.push_restricted) : activity.getString(R.string.push_chrome));
         note.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on) said(null);
+        // Kept while checking: a test that failed because the registration was gone leads to a new one.
+        if (!on && status != Push.Status.CHECKING) said(null);
         main.setVisibility(status == Push.Status.CHECKING ? View.GONE : View.VISIBLE);
         if (on) {
             main.setText(R.string.push_test);

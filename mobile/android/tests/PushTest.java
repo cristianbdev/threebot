@@ -19,6 +19,7 @@ public class PushTest {
         routes();
         views();
         records();
+        lost();
         media();
         posts();
         System.out.println("Push notice, link, presence and registration checks passed.");
@@ -76,16 +77,16 @@ public class PushTest {
 
     static void records() {
         Gateway a = Gateway.parse("https://a.example", false), b = Gateway.parse("https://b.example", false);
-        PushRecord start = PushRecord.start("i1", a, KEY);
+        PushRecord start = PushRecord.start("i1", a, KEY, 5);
         assert !start.ready() && !PushRecord.load(start.save()).ready();
         PushRecord ready = PushRecord.load(start.at("https://fcm.googleapis.com/fcm/send/x:\"y", "pub", "auth").save());
         assert ready.ready() && ready.instance.equals("i1") && ready.endpoint.equals("https://fcm.googleapis.com/fcm/send/x:\"y") && ready.auth.equals("auth");
-        assert ready.fits(a, KEY) && !ready.fits(a, "B" + "b".repeat(86)) && !ready.fits(b, KEY);
+        assert ready.gateway.same(a) && !ready.gateway.same(b) && ready.made == 5 && ready.lost == 0 && !ready.held && !ready.gone;
         // A computer paired over Wi-Fi keeps its certificate, so its pushes are set up over the same trust as its page.
         Gateway paired = Gateway.pairing("https://mac.local:3788/#threebot-pin=" + "ab".repeat(32));
-        PushRecord local = PushRecord.load(PushRecord.start("i2", paired, KEY).save());
-        assert local.gateway.pin.equals("ab".repeat(32)) && local.origin.equals("https://mac.local:3788") && local.fits(paired, KEY);
-        assert !local.fits(Gateway.parse("https://mac.local:3788", false), KEY) && !local.fits(Gateway.pairing("https://mac.local:3788/#threebot-pin=" + "cd".repeat(32)), KEY);
+        PushRecord local = PushRecord.load(PushRecord.start("i2", paired, KEY, 5).save());
+        assert local.gateway.pin.equals("ab".repeat(32)) && local.origin.equals("https://mac.local:3788") && local.gateway.same(paired);
+        assert !local.gateway.same(Gateway.parse("https://mac.local:3788", false)) && !local.gateway.same(Gateway.pairing("https://mac.local:3788/#threebot-pin=" + "cd".repeat(32)));
         Map<?, ?> body = (Map<?, ?>) Json.parse(ready.subscription("https://old.example/1"));
         assert body.get("replaces").equals("https://old.example/1") && ((Map<?, ?>) ((Map<?, ?>) body.get("subscription")).get("keys")).get("p256dh").equals("pub");
         assert !((Map<?, ?>) Json.parse(ready.subscription(null))).containsKey("replaces");
@@ -99,6 +100,39 @@ public class PushTest {
         assert PushRecord.testProblem("{\"sent\":0,\"removed\":1,\"error\":\"410 gone\"}").equals("410 gone");
         assert PushRecord.testProblem("{\"sent\":0}").isEmpty() && PushRecord.testProblem("oops").isEmpty();
     }
+
+    /** When a registration is given up for a new one, and how often. */
+    static void lost() {
+        PushRecord.Support has = says(KEY, ",\"registered\":true"), hasNot = says(KEY, ",\"registered\":false"), silent = says(KEY, ""), other = says("B" + "b".repeat(86), ",\"registered\":true");
+        long minute = 60_000, day = 24 * 60 * minute, t = 1_700_000_000_000L;
+        PushRecord start = PushRecord.start("i1", Gateway.parse("https://a.example", false), KEY, t), fresh = start.at("https://push.example/1", "pub", "auth");
+        // Not sent yet, or the gateway never answered: the same endpoint goes again.
+        assert !start.spent(hasNot) && !fresh.spent(hasNot) && !fresh.spent(has);
+        // The gateway had it and let go of it. Sending it again would bring a dead endpoint back.
+        PushRecord held = PushRecord.load(fresh.accepted().save());
+        assert held.held && held.spent(hasNot) && !held.spent(has) && !held.spent(silent) : "an older gateway that doesn't say isn't one that lost it";
+        // Another key needs another registration, whatever the gateway holds. So does one the push service dropped.
+        assert held.spent(other) && fresh.spent(other) && start.spent(other) && PushRecord.load(fresh.dropped().save()).spent(has) && start.dropped().spent(has);
+        // Google moved the endpoint: the gateway hasn't seen the new one.
+        assert !held.at("https://push.example/2", "pub", "auth").spent(hasNot);
+
+        // The first is replaced at once, then it slows down, and stops after three that were lost too.
+        assert held.rest(t) == 0;
+        PushRecord second = PushRecord.load(held.next("i2", KEY, t).save());
+        assert second.instance.equals("i2") && !second.ready() && !second.held && !second.gone && second.lost == 1 && second.made == t;
+        assert second.rest(t) == minute && second.rest(t + minute - 1) == 1 && second.rest(t + minute) == 0;
+        PushRecord third = second.next("i3", KEY, t), fourth = third.next("i4", KEY, t);
+        assert third.rest(t) == 10 * minute && third.rest(t + 10 * minute) == 0;
+        assert fourth.rest(t) == PushRecord.STOP && fourth.rest(t + day - 1) == PushRecord.STOP && fourth.rest(t + day) == 0;
+        // After that one a day, not three in a row again.
+        assert fourth.next("i5", KEY, t + day).rest(t + day) == PushRecord.STOP;
+        // A push that arrived, or "Try again", starts the count over. So does a clock moved back.
+        assert fourth.trusted().rest(t) == 0 && PushRecord.load(fourth.trusted().save()).lost == 0 && fourth.rest(t - 1) == 0;
+        // What was dropped stays dropped when the person tries again.
+        assert fourth.dropped().trusted().spent(has);
+    }
+
+    private static PushRecord.Support says(String key, String more) { return PushRecord.Support.parse("{\"publicKey\":\"" + key + "\"" + more + "}"); }
 
     /** A Bot's message can show a picture from any address, also the gateway's sign-out. */
     static void media() {
