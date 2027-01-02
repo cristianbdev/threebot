@@ -919,6 +919,8 @@ If the link answers **Not Found**, the newest release came out without the Andro
 
 The app looks for a newer stable release on GitHub at most once a day, when you open it. If there is one, a small **Update available** bar shows above the page and in the **⋮** menu. Tap it to download the new APK in your browser, then open the file to install it over the old one. You keep your gateway and sign-in. The app never downloads or installs anything by itself, and [PRIVACY.md](https://github.com/swk-tools/threebot/blob/main/PRIVACY.md#android-app-update-check) lists what the check sends.
 
+The first beta, 0.1.71, can't look for updates. There, Threebot's own page shows the bar with a **Download** button, once your gateway is up to date and a newer app is out.
+
 ###### Check the Download
 
 Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.com/swk-tools/threebot/releases/latest/download/SHA256SUMS-android). Every copy is signed with the same certificate, and Android refuses an update signed with a different one. To check a file yourself, run `apksigner verify --print-certs Threebot.apk` from the Android build-tools. The certificate's SHA-256 must be:
