@@ -1,5 +1,5 @@
 // threebot.dev's public stats: the shared chart module (web/public/welcome/img/stats-charts.js), the /stats/ page,
-// the landing page's #pulse section, the bundled data.json and the deploy step that refreshes it. The module's
+// the landing page's link to it, the bundled data.json and the deploy step that refreshes it. The module's
 // data handling runs in a VM; nothing is fetched or drawn.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -22,6 +22,8 @@ type Api = {
   clean: (raw: unknown) => Clean;
   inRange: <T extends { day: string }>(rows: T[], range: number, latestDay: string | null) => T[];
   parse: (rows: Row[], series: Series[]) => Parsed[];
+  fmtDay: (day: string) => string;
+  fmtVal: (value: number, metric: 'tokens' | 'turns') => string;
   drawMonth: (list: { innerHTML: string }, months: Clean['platformMonths'], dim: 'os' | 'arch') => void;
   ranking: (parsed: Parsed[], series: Series[], partialDay: string | null) => Array<Series & { total: number; share: number; shift: number | null }>;
 };
@@ -136,23 +138,11 @@ test("/stats/'s questions say the same in the page and in its structured data", 
   for (const file of ['stats/index.html', 'img/stats-charts.js', 'img/stats-charts.css']) assert.ok(!read(file).includes('swk.tools'), `${file} never names swk.tools`);
 });
 
-test('the landing page shows the same chart as 06 · Open Telemetry, right before 07 · Roadmap', () => {
+test('the landing page links the stats page and loads none of its charts', () => {
   const html = read('index.html');
-  const pulse = html.slice(html.indexOf('<section class="sec" id="pulse">'), html.indexOf('<section class="sec" id="roadmap">'));
-  assert.ok(pulse.length > 0 && html.indexOf('id="pulse"') < html.indexOf('id="roadmap"'), '#pulse comes right before #roadmap');
-  assert.ok(html.indexOf('id="compare"') < html.indexOf('id="pulse"'));
-  assert.match(pulse, /<span class="eyebrow">06 · Open Telemetry<\/span>/);
-  assert.match(html, /<span class="eyebrow">07 · Roadmap<\/span>/);
-  assert.doesNotMatch(html, /06 · Roadmap/);
-  assert.match(pulse, /data-view="labs">AI Labs<\/button>[\s\S]*?data-view="os">OS<\/button>[\s\S]*?data-view="arch">Architecture<\/button>/);
-  const ranges = [...pulse.matchAll(/<button type="button"( class="active")? data-range="(\d+)">([^<]+)<\/button>/g)];
-  assert.deepEqual(ranges.map((m) => `${m[3]}${m[1] ? '*' : ''}`), ['30 days', '14 days*', '7 days']);
-  assert.match(pulse, /class="active" data-style="area">Area<\/button>/);
-  assert.match(pulse, /href="https:\/\/threebot\.dev\/stats\/">Explore full stats &rarr;<\/a>/);
-  assert.match(pulse, /<b>Off by default\.<\/b>[\s\S]*?href="https:\/\/threebot\.dev\/stats\/#payload"/);
-  assert.match(html, /const view = \{ kind: "labs", range: 14, style: "area" \}/);
-  assert.match(html, /<a href="https:\/\/threebot\.dev\/stats\/">Stats<\/a>/, 'nav');
-  assert.ok(!pulse.includes('swk.tools'));
+  assert.match(html, /<nav[\s\S]*?<a href="https:\/\/threebot\.dev\/stats\/"[^>]*>Stats<\/a>[\s\S]*?<\/nav>/, 'nav');
+  assert.match(html, /<p class="vs-links[^"]*"[\s\S]*?href="https:\/\/threebot\.dev\/stats\/"[\s\S]*?<\/p>/);
+  assert.doesNotMatch(html, /stats-charts\.(?:js|css)/);
 });
 
 test('the bundled data.json is a valid, empty schema-1 aggregate, and the deploy refreshes it every 4 hours', () => {
@@ -171,4 +161,11 @@ test('the bundled data.json is a valid, empty schema-1 aggregate, and the deploy
   // The public site lists it for search engines and agents.
   assert.ok(read('sitemap.xml').includes('<loc>https://threebot.dev/stats/</loc>'));
   for (const file of ['llms.txt', 'llms-full.txt']) assert.ok(read(file).includes('https://threebot.dev/stats/data.json'), file);
+});
+
+test('chart numbers and dates read the way the page shows them', () => {
+  const { fmtDay, fmtVal } = charts;
+  assert.equal(fmtDay('2026-03-09'), 'Mar 9');
+  assert.deepEqual([1234567, 12345678, 2.5e9, 4200].map((v) => fmtVal(v, 'tokens')), ['1.2M', '12M', '2.50B', '4K']);
+  assert.equal(fmtVal(12345, 'turns'), '12,345');
 });

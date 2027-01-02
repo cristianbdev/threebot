@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedCodexApproval, seedFirstRun, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_MODEL, LANDING_SAMPLES, fixtureReleases, hubNativeLimits, hubUsageSources, landingData, seedActivity, seedAvatars, seedCodexApproval, seedFirstRun, seedInteractions, seedLatestT3, seedTopics, seedThreadGroupPeer, seedWork, seedMcp, validateScenario, FIXTURE_SPEECH_MAX_BODY, THREAD_GROUPS_OFF } from './fixture-scenarios.mts';
 import type { ThreadGroupPeer, FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -118,12 +118,14 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,
     workspaceRoot: landing ? `/Users/sam/Threebot/${bot.slug}` : path.join(root, 'bots', bot.slug), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP }));
   const makeThread = (slug: string, child = false): FixtureThread => ({ id: `thread-${slug}${child ? '-child' : ''}`,
-    projectId: `project-${slug}`, title: child ? (landing?.child.title ?? 'Sample child review') : samples.find((bot) => bot.slug === slug)!.name,
+    projectId: `project-${slug}`, title: child ? 'Sample child review' : samples.find((bot) => bot.slug === slug)!.name,
     status: 'idle', activeRunId: null, latestRunId: null, modelSelection: MODEL, runtimeMode: 'auto',
     pendingRuntimeRequest: null, latestVisibleMessage: null, latestRunCompletedAt: STAMP, latestUserMessageAt: STAMP,
     lineage: { parentThreadId: child ? `thread-${slug}` : null, relationshipToParent: child ? 'subagent' : null, rootThreadId: `thread-${slug}` },
     archivedAt: null, settledOverride: null, settledAt: null, unsettledAt: null, snoozedUntil: null, autoSettleDisabledAt: null, lastVisitedAt: STAMP, createdAt: STAMP, updatedAt: STAMP });
-  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
+  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' || landing ? [] : [makeThread('alpha', true)])];
+  for (const extra of landing?.threads ?? []) threads.push({ ...makeThread(landing!.parent), id: `thread-${extra.slug}`, title: extra.title, createdBy: extra.subagent ? 'agent' : 'user', status: 'completed',
+    lineage: extra.subagent ? { parentThreadId: `thread-${landing!.parent}`, relationshipToParent: 'subagent', rootThreadId: `thread-${landing!.parent}` } : { parentThreadId: null, relationshipToParent: null, rootThreadId: `thread-${extra.slug}` } });
   if (groupPeer) {
     const peer = seedThreadGroupPeer(groupPeer, makeThread('alpha'), MODEL, path.join(root, 'peers', groupPeer.environmentId));
     projects.splice(0, projects.length, ...peer.projects);
@@ -219,7 +221,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       const lastAssistant = entries.filter((entry) => entry.type === 'assistant_message').map((entry) => entry.at).sort().at(-1);
       const last = times.at(-1) ?? STAMP;
       const created = new Date(Date.parse(last) - 30 * 86400000).toISOString();
-      Object.assign(thread, { createdAt: created, updatedAt: last, latestUserMessageAt: lastUser ?? created, latestRunCompletedAt: lastAssistant ?? created,
+      Object.assign(thread, { createdAt: created, updatedAt: last, latestUserMessageAt: lastUser ?? created, latestUserAuthoredMessageAt: lastUser ?? null, latestRunCompletedAt: lastAssistant ?? created,
         lastVisitedAt: landing.unread.includes(slug) ? created : new Date(Date.parse(last) + 1000).toISOString() });
     }
     var landingInteractions: FixtureInteractions = { requests, inspect: () => ({ fixtureOnly: true, scenario: 'landing', liveDelivery: false }), armFailure: () => false, respond: () => null };
@@ -269,7 +271,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: STAMP, startedAt: STAMP, completedAt: null,
     remoteChild: { environmentId: link.environmentId, threadId: task.threadId, label: link.label, title: task.title },
   })));
-  const serverConfig = () => ({ providers: providerOverride ?? firstRun?.providers ?? [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : hub ? { usageLimits: hubNativeLimits() } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: settings() });
+  const serverConfig = () => ({ providers: providerOverride ?? firstRun?.providers ?? [landing ? { instanceId: 'fixture', driver: 'claudeAgent', displayName: 'Claude', enabled: true, status: 'ready', models: [{ ...LANDING_MODEL, isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : hub ? { usageLimits: hubNativeLimits() } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: settings() });
   const settings = () => ({ providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }], ...(threadGroupsEnabled === undefined ? {} : { threadGroupsEnabled }), ...(firstRun ? { providerInstances: firstRun.providerInstances } : {}) });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
