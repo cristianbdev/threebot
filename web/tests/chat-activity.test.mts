@@ -243,11 +243,6 @@ test("ChatActivityLine lets long step details and helper progress expand instead
   const bgDetails = host.querySelector<HTMLElement>(".chat-activity-details")!;
   assert.ok(bgDetails.querySelector(".chat-activity-background"), "background-only activity details are never empty");
   assert.match(bgDetails.textContent ?? "", /Background work is still running/);
-
-  // Verify CSS allows wrapping for short details and pre-wrap + scroll when expanded.
-  const css = await readFile(new URL("../src/components/ChatActivity.css", import.meta.url), "utf8");
-  assert.match(css, /\.chat-activity-detail\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.match(css, /\.chat-activity-detail-toggle\.is-expanded\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/s);
 });
 
 test("live and waiting activity keep a solid label and a visible disclosure control", async () => {

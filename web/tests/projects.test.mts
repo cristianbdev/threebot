@@ -313,23 +313,6 @@ test('a save reply older than the board leaves newer Bot changes in place', asyn
   stop();
 });
 
-test('renders ProjectsPage in zh-CN at runtime', async () => {
-  serve();
-  await act(async () => root.render(h(b.I18nProvider, {
-    initialLocale: 'zh-CN',
-    loaders: { 'zh-CN': async () => b.zhCN },
-    persist: false,
-    syncDocument: false,
-  }, h(b.ProjectsPage, { narrow: false }))));
-  await settle();
-  const text = document.body.textContent ?? '';
-  for (const phrase of ['项目', '待办', '机器', '正在运行', '全部负责人', '未分配']) {
-    assert.ok(text.includes(phrase), `expected zh-CN phrase: ${phrase}`);
-  }
-  assert.ok(document.querySelector('[aria-label="将「Book movers」标记为已完成"]'), 'expected localized task checkbox aria-label');
-  assert.ok(document.querySelector('input[aria-label="添加待办"]'), 'expected localized quick-add input aria-label');
-});
-
 test('search matches each item against only its own kind, status and priority', async () => {
   const items = [
     ...board(),

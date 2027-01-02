@@ -329,6 +329,10 @@ test("WCAG 3:1 graphicColorOn contrast solver handles hex, rgb, hsl, oklch, and 
     const tokens = readActiveHtmlRenderTheme(document);
     const accentRatio = contrastRatioCss(tokens.accent, tokens.background) ?? 0;
     assert.ok(accentRatio >= 3.0, `${palette} (${dark ? "dark" : "light"}) accent contrast ${accentRatio} >= 3`);
+    for (const surface of [tokens.background, tokens.surface, tokens.elevated]) {
+      const ratio = contrastRatioCss(tokens.mutedForeground, surface) ?? 0;
+      assert.ok(ratio >= 4.5, `${palette} (${dark ? "dark" : "light"}) muted text on ${surface}: ${ratio} >= 4.5`);
+    }
     assert.equal(tokens.charts.length, 6);
     assert.equal(new Set(tokens.charts).size, 6, `${palette} charts are 6 distinct colors`);
     for (const c of tokens.charts) {
@@ -733,7 +737,7 @@ test("HtmlRenderDialog supports zoom reflow math (width / zoom), 1144px + Wide t
   assert.equal(closedCount, 1);
 });
 
-test("prefix-only CSP injection defeats quoted-attribute '>' and '<!-->' HTML5 parser bypasses (B1)", () => {
+test("prefix-only CSP injection defeats quoted-attribute '>' and '<!-->' HTML5 parser bypasses", () => {
   const theme = readActiveHtmlRenderTheme(document);
   const attacks = [
     '<html data-x="><img src=https://evil.example/a.png><script src=https://evil.example/a.js></script><body>hi</body></html>',
@@ -764,7 +768,7 @@ test("prefix-only CSP injection defeats quoted-attribute '>' and '<!-->' HTML5 p
   }
 });
 
-test("renderHtmlToPngBlob sanitizes in an inert document and strips external URLs before serialization (S2)", async () => {
+test("renderHtmlToPngBlob sanitizes in an inert document and strips external URLs before serialization", async () => {
   const theme = readActiveHtmlRenderTheme(document);
   const capturedBlobs: string[] = [];
   const origCreateObjectURL = URL.createObjectURL;
@@ -2314,7 +2318,7 @@ test("workspace HTML pages get the same link bridge without widening their sandb
   assert.ok(download.includes(`content="${HTML_RENDER_CSP}"`));
 });
 
-test("review hardening: expired pointercancel ages out on pointerup, inert JSON scripts do not trigger hasT3, and prompt stays locked until unmount", async () => {
+test("expired pointercancel ages out on pointerup, inert JSON scripts do not trigger hasT3, and prompt stays locked until unmount", async () => {
   // 1. Expired (>60s) pointercancel entry must NOT suppress outside activation on a later pointerup.
   skipQuietPeriod();
   const frame = document.createElement("iframe");

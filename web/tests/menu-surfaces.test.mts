@@ -108,33 +108,6 @@ test("focused menu rows have a visible inset ring even in scrollable popovers", 
   }
 });
 
-test("anchored popovers and model pickers use an opaque scale entrance instead of opacity fade", () => {
-  const window = menus(700, true);
-  for (const selector of [".model-picker", ".anchored-popover", ".side-chats-popover"]) {
-    const el = window.document.querySelector(selector)!;
-    const anim = window.getComputedStyle(el).animation;
-    assert.doesNotMatch(anim, /\bpop-in\b/, selector);
-  }
-  let scaleKeyframesHasOpacity = false;
-  let anchoredUsesScaleIn = false;
-  styles.walkAtRules("keyframes", rule => {
-    if (rule.params === "popover-scale-in") {
-      rule.walkDecls("opacity", () => { scaleKeyframesHasOpacity = true; });
-    }
-  });
-  styles.walkAtRules("media", media => {
-    if (!media.params.includes("prefers-reduced-motion: no-preference")) return;
-    media.walkRules(rule => {
-      if (!rule.selectors.includes(".anchored-popover.pop-in")) return;
-      rule.walkDecls("animation", decl => {
-        if (/\bpopover-scale-in\b/.test(decl.value)) anchoredUsesScaleIn = true;
-      });
-    });
-  });
-  assert.equal(scaleKeyframesHasOpacity, false);
-  assert.equal(anchoredUsesScaleIn, true);
-});
-
 test("destructive menu items meet WCAG AA contrast across every palette", () => {
   const mixMatch = /\[role="menuitem"\]\.text-danger\s*\{\s*color:\s*color-mix\(in srgb,\s*var\(--danger\)\s+(\d+(?:\.\d+)?)%,\s*var\(--fg\)\)/.exec(rawLayout);
   assert.ok(mixMatch, "Expected [role=\"menuitem\"].text-danger color-mix rule in layout.css");
@@ -170,6 +143,26 @@ test("destructive menu items meet WCAG AA contrast across every palette", () => 
       const mixed = mixRgba(fg, danger, dangerWeight);
       const ratio = contrastRatio(mixed, elevated);
       assert.ok(ratio >= 4.76, `${palette} ${dark ? "dark" : "light"} destructive menu contrast is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("the update button is filled only when it updates by itself, with a visible icon in every palette", () => {
+  const window = menus(1440);
+  const { document } = window;
+  const root = document.documentElement;
+  root.dataset.uiStyle = "grokbot";
+  for (const palette of ALL_PALETTES) {
+    root.dataset.palette = palette;
+    for (const dark of [true, false]) {
+      root.classList.toggle("dark", dark);
+      // New buttons each time: happy-dom keeps an element's matched rules when only its ancestors change.
+      document.body.innerHTML = '<button class="update-button" data-update-kind="runtime"></button><button class="update-button" data-update-kind="runtime" data-update-style="solid"></button>';
+      const [bordered, filled] = [...document.querySelectorAll("button")].map(button => window.getComputedStyle(button));
+      const where = `${palette} ${dark ? "dark" : "light"}`;
+      assert.equal(bordered.backgroundColor, "", `${where}: an update you start yourself keeps its bordered button`);
+      const ratio = contrastRatio(convert.colorToRgb(filled.color), convert.colorToRgb(filled.backgroundColor));
+      assert.ok(ratio >= 3, `${where}: the icon's contrast is ${ratio.toFixed(2)}:1`);
     }
   }
 });

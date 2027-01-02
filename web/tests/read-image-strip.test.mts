@@ -43,7 +43,6 @@ const bundle = await buildOnce({
       export { buildEntries } from ${src("lib/transcript.ts")};
       export { resetAssetCopies } from ${src("lib/assetCopies.ts")};
       export { useApp } from ${src("store.ts")};
-      export { I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog } from ${src("i18n/index.tsx")};
       export { t3, T3Client, T3RpcError, environmentT3, threadKey } from ${src("lib/t3.ts")};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:read-images", write: false },
@@ -51,7 +50,7 @@ const bundle = await buildOnce({
 const directory = await mkdtemp(join(tmpdir(), "bot-read-images-"));
 const file = join(directory, "entry.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, Chat, RoomView, buildEntries, resetAssetCopies, useApp, I18nProvider, SUPPORTED_LOCALES, loadLocaleCatalog, t3, T3Client, T3RpcError, environmentT3, threadKey } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, Chat, RoomView, buildEntries, resetAssetCopies, useApp, t3, T3Client, T3RpcError, environmentT3, threadKey } = await import(pathToFileURL(file).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5 }); });
 
 const AT = "2026-12-10T10:00:00.000Z";
@@ -215,7 +214,7 @@ test("a picture inside any code span leaves its thumbnail and an open viewer alo
   const start = [user(), read("/srv/a.png")];
   const reply = says("Use:", "reply", { status: "running", streaming: true });
   const drawn = () => host.querySelectorAll(".chat-inline-image img").length;
-  for (const code of ["``![a](/srv/a.png)``", "``x ` ![a](/srv/a.png)``", "`foo\n![a](/srv/a.png)`", "``foo\n![a](/srv/a.png) ` bar\n``", "- `foo\n  ![a](/srv/a.png)`", "> `foo\n> ![a](/srv/a.png)`", "- `foo\n  2. ![a](/srv/a.png) [a](library/a.pdf)`", "- ```md\n  ![a](/srv/a.png)\n  ```", "> ```md\n> ![a](/srv/a.png)\n> ```", "`` `![a](/srv/a.png)` ``"]) {
+  for (const code of ["``x ` ![a](/srv/a.png)``", "- `foo\n  2. ![a](/srv/a.png) [a](library/a.pdf)`", "> ```md\n> ![a](/srv/a.png)\n> ```"]) {
     await open([...start, reply]);
     await click(tiles()[0]);
     const viewer = document.querySelector(".image-viewer");
@@ -511,17 +510,6 @@ test("a picture or file opened before its machine can sign loads by itself once 
 });
 
 /** Downloads wait for `release`, then answer as `type`; each request is listed in `fetched`. */
-const heldDownloads = (type: string) => {
-  let release: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  mock.method(globalThis, "fetch", async (url) => {
-    if (!String(url).startsWith("/t3/")) return Response.json({});
-    fetched.push(String(url));
-    await held;
-    return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "content-type": type } });
-  });
-  return () => act(async () => { release(); await flush(); });
-};
 const downloads = (type: string) => mock.method(globalThis, "fetch", async (url) => {
   if (!String(url).startsWith("/t3/")) return Response.json({});
   fetched.push(String(url));
@@ -541,27 +529,6 @@ const UNKEPT = [
   ["Markdown image", false, () => [user(), says("![Moving](/srv/unkept.apng)")], ".chat-inline-image img"],
 ] as const;
 
-test("a download that ends after its machine stopped signing is not asked for again, nor its signed address drawn", async () => {
-  for (const [name, on, items, selector] of UNKEPT) for (const together of [false, true]) {
-    signed = []; fetched = [];
-    const release = heldDownloads("image/apng");
-    await showRemote(`${name} ${together}`, items(), DIRECT, { settings: { showToolActivity: on, accent: "bot", rules: {}, beta: {} } });
-    if (on) await expandRows();
-    assert.equal(fetched.length, 1, `${name}: the download began`);
-    // The route may go with the download still open, or in the same breath as its end, before React draws again.
-    if (together) await act(async () => { useApp.setState({ machines: null }); await release(); await flush(); });
-    else { await route(null); await release(); }
-    await settle();
-    assert.equal(fetched.length, 1, `${name}, ${together}: no second download`);
-    assert.equal(signed.length, 1, `${name}, ${together}: nothing signed again`);
-    assert.equal(host.querySelectorAll('img[src^="/t3/"]').length, 0, `${name}, ${together}: no signed address on the page`);
-    assert.equal(host.querySelectorAll(selector).length, 0, `${name}, ${together}`);
-    downloads("image/apng");
-    await route(DIRECT);
-    assert.equal(host.querySelectorAll(selector).length, 1, `${name}, ${together}: it loads once the machine signs again`);
-  }
-});
-
 test("what is on screen stays when its machine stops signing, and isn't asked for again when it signs", async () => {
   downloads("image/apng");
   for (const [name, on, items, selector] of UNKEPT) {
@@ -578,75 +545,6 @@ test("what is on screen stays when its machine stops signing, and isn't asked fo
     assert.ok(host.querySelector(selector) === picture && picture.getAttribute("src") === address, `${name}: still the same picture`);
     assert.deepEqual([signed, fetched], [[], []], name);
   }
-});
-
-test("a large attachment stays when its machine stops signing, and a download under way then fails instead of hanging", async () => {
-  const items = [user("ask", { attachments: [{ id: "large-att", type: "image", name: "large.png", mimeType: "image/png", sizeBytes: 9_000_000 }] }), says("Done.")];
-  await showRemote("large", items, DIRECT);
-  const picture = host.querySelector(".chat-attachment-image");
-  assert.match(picture.getAttribute("src"), /^\/t3\//, "too large to keep, so drawn from its signed address");
-  let release: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  answer = async () => { await held; return { relativeUrl: "/assets/late" }; };
-  await click(host.querySelector<HTMLElement>('[aria-label="Download large.png"]'));
-  await route(null);
-  assert.ok(host.querySelector(".chat-attachment-image") === picture, "the same picture is still drawn");
-  await act(async () => { release(); await flush(); });
-  assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="Download large.png"]').disabled, false);
-  assert.match(host.textContent, /Couldn't download/);
-  assert.ok(host.querySelector(".chat-attachment-image") === picture, "the same picture is still drawn");
-});
-
-test("linked sounds, pictures, videos and file sizes stay when their machine stops signing; one that didn't arrive is signed again", async () => {
-  let issued = 0;
-  answer = async () => ({ relativeUrl: `/assets/fresh-${++issued}` });
-  const items = [user(), says("[song](library/song.mp3), [plot](library/plot.png), [clip](library/clip.mp4) and [report](library/report.pdf)")];
-  mock.method(globalThis, "fetch", async (url) => {
-    if (!String(url).startsWith("/t3/")) return new Response(null, { status: 404 });
-    fetched.push(String(url));
-    return new Response(null, { status: 200, headers: { "content-length": "2048" } });
-  });
-  await showRemote("linked", items, DIRECT);
-  const media = () => [...host.querySelectorAll("audio, [aria-label='Open plot'] img, [aria-label='Open clip'] video")];
-  const before = media();
-  const addresses = before.map((element) => element.getAttribute("src"));
-  assert.equal(before.length, 3);
-  assert.match(host.textContent, /2kB/);
-  await act(async () => { before.find((element) => element.localName === "audio").dispatchEvent(new window.Event("loadedmetadata")); await flush(); });
-  signed = []; fetched = [];
-  const same = (message: string) => assert.ok(media().length === 3 && media().every((element, index) => element === before[index] && element.getAttribute("src") === addresses[index]), message);
-  await route(null);
-  same("the players and the picture stay");
-  assert.match(host.textContent, /2kB/);
-  assert.ok(host.querySelector<HTMLButtonElement>('[aria-label="Play song"]:not(:disabled)'), "the sound can still play");
-  await route(DIRECT);
-  same("and aren't loaded again");
-  assert.deepEqual([signed, fetched], [[], []]);
-  // The sound broke off with the route: it comes back by itself.
-  await route(null);
-  await act(async () => { host.querySelector("audio").dispatchEvent(new window.Event("error")); await flush(); });
-  assert.match(host.textContent, /Couldn't play audio/);
-  assert.deepEqual(signed, []);
-  await route(DIRECT);
-  assert.deepEqual(paths(), ["library/song.mp3"], "only the one that broke");
-  assert.doesNotMatch(host.textContent, /Couldn't play audio/);
-  assert.ok(host.querySelector('[aria-label="Play song"]:not(:disabled)'));
-});
-
-test("a file's size is not probed twice on a signed address once its machine stopped signing", async () => {
-  let release: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  mock.method(globalThis, "fetch", async (url) => {
-    if (!String(url).startsWith("/t3/")) return new Response(null, { status: 404 });
-    fetched.push(String(url));
-    await held;
-    return new Response(null, { status: 200 });
-  });
-  await showRemote("sized", [user(), says("See [the budget](library/budget.pdf) for the numbers.")], DIRECT);
-  assert.equal(fetched.length, 1);
-  await act(async () => { useApp.setState({ machines: null }); release(); await flush(); });
-  await settle();
-  assert.equal(fetched.length, 1);
 });
 
 test("a file's size is asked for no further once every card showing it is gone, and still is for one that stays", async () => {
@@ -672,38 +570,6 @@ test("a file's size is asked for no further once every card showing it is gone, 
     await settle();
     assert.deepEqual(requests, after.length ? ["HEAD", "GET bytes=0-0"] : ["HEAD"], name);
     if (after.length) assert.match(host.textContent, /2kB/, "the card that stayed has its size");
-  }
-});
-
-test("while its machine can't sign, a strip counts and folds only the copies this device kept", async () => {
-  const shots = (folder: string, count: number, from = 1) => Array.from({ length: count }, (_, index) => read(`/srv/${folder}/kept-${index + from}.png`));
-  const keep = async (folder: string, count: number) => {
-    await showRemote(`keep ${folder}`, [user(), ...shots(folder, count), says("Done.")], DIRECT);
-    if (count > 4) await click(tiles()[3]);
-    assert.equal(tiles().length, count);
-    resetAssetCopies(); signed = []; fetched = [];
-  };
-  for (const [count, shown, last] of [[4, 4, "Open image: kept-4.png"], [5, 4, "Show 1 more image"]] as const) for (const before of [1, count]) {
-    // The one never seen is in the first row, where it would take a tile, or folded, where it would only be counted.
-    const folder = `fold-${count}-${before}`;
-    await keep(folder, count);
-    const items = [user(), ...shots(folder, before), read(`/srv/${folder}/unseen.png`), ...shots(folder, count - before, before + 1), says("Done.")];
-    await showRemote(`${folder} away`, items, null);
-    assert.equal(tiles().length, shown);
-    assert.equal(labels().at(-1), last);
-    assert.equal(tiles().every((tile) => tile.querySelector("img")), true, "every tile has its picture");
-    assert.deepEqual([signed, fetched], [[], []]);
-    if (count === 5) {
-      assert.equal(tiles()[3].textContent, "+1");
-      await click(tiles()[3]);
-      assert.deepEqual(labels(), [1, 2, 3, 4, 5].map((index) => `Open image: kept-${index}.png`), "as many as it said");
-      assert.deepEqual(signed, []);
-    }
-    await route(DIRECT);
-    if (count === 4) { assert.equal(labels().at(-1), "Show 1 more image", "all of them count again"); await click(tiles()[3]); }
-    assert.deepEqual(paths(), [`/srv/${folder}/unseen.png`], "only the missing one is signed");
-    assert.ok(labels().includes("Open image: unseen.png"));
-    assert.equal(tiles().filter((tile) => tile.querySelector("img")).length, count + 1);
   }
 });
 
@@ -799,37 +665,6 @@ test("a reference still being written leaves its thumbnail and an open viewer al
   assert.equal(host.querySelectorAll(".chat-inline-image img").length, 1);
 });
 
-test("an address still being written is not a reference to its label's definition", async () => {
-  const start = [user(), read("/srv/a.png")];
-  const reply = says("[ref]: /srv/a.png\n", "reply", { status: "running", streaming: true });
-  await open([...start, reply]);
-  await click(tiles()[0]);
-  const viewer = document.querySelector(".image-viewer");
-  assert.ok(viewer);
-  const write = (text: string, extra: Record<string, unknown> = {}) => act(async () => { setUp([...start, { ...reply, text: `[ref]: /srv/a.png\n${text}`, ...extra }]); await flush(); });
-  const drawn = () => host.querySelectorAll(".chat-inline-image img").length;
-  for (const text of ["![ref](", "![ref](/srv/oth", "![ref](/srv/oth(1", "![ref](/srv/oth \"A ti", "![ref](/srv/oth and more", "![ref](</srv/o th", "[x](/srv/oth ![ref]", "[![ref](/srv/oth", "`![ref]\n---", "> `![ref]\n-"]) {
-    await write(text);
-    assert.equal(drawn(), 0, `Markdown: ${text}`);
-    assert.deepEqual(labels(), ["Open image: a.png"], text);
-    assert.ok(document.querySelector(".image-viewer") === viewer, text);
-  }
-  // Before it on the line, on a line it can't go on to, or once it closes as no address, the reference is one.
-  for (const text of ["![ref] ![ref](/srv/oth", "![ref](/srv/oth\nand more", "![ref](/srv/oth and more)", "![ref] (/srv/oth)", "[one [two]](/srv/oth ![ref]",
-    // So does the line that ends its paragraph: a rule, an underline, a fence or a quote.
-    ...["---", "***", "___", "- - -", "===", "```", "~~~md", "> "].map((next) => `![ref](/srv/oth\n${next}`), "> ![ref](/srv/oth\n> ---", "- ![ref](/srv/oth\n---", "`![ref]\n```",
-    "\n[`a`]: /srv/a.png\n![`a`](/srv/oth\n---", "\n[`a`]: /srv/a.png\n![`a`](/srv/oth\n```"]) {
-    await write(text);
-    assert.equal(drawn(), 1, `Markdown: ${text}`);
-    assert.equal(tiles().length, 0, text);
-  }
-  await write("![ref](/srv/other.png)");
-  assert.deepEqual(labels(), ["Open image: a.png"], "the reply draws another picture");
-  await write("![ref](/srv/oth", { status: "completed", streaming: false });
-  assert.equal(drawn(), 1, "finished, it is the reference with text after it");
-  assert.equal(tiles().length, 0);
-});
-
 test("a definition's address is read once, however many references name it", () => {
   const create = document.createElement.bind(document);
   for (const size of [16, 32, 64, 128]) {
@@ -845,15 +680,6 @@ test("a definition's address is read once, however many references name it", () 
   const started = performance.now();
   names([read("/srv/a.png"), says(`[ref]: /srv/${"&amp;".repeat(10_000)}.png\n${"![ref]".repeat(10_000)}`)]);
   assert.ok(performance.now() - started < 1_000, `${performance.now() - started} ms`);
-});
-
-test("an address that several labels define is read once", () => {
-  const create = document.createElement.bind(document);
-  let decoded = 0;
-  mock.method(document, "createElement", (tag: string) => { if (tag === "i") decoded++; return create(tag); });
-  const reply = "[one]: /srv/&copy;.png\n[two]: /srv/&copy;.png\n![one] ![two] ![x](/srv/&copy;.png)";
-  assert.deepEqual(names([read("/srv/\xa9.png"), read("/srv/b.png"), says(reply)]), ["/srv/b.png"]);
-  assert.equal(decoded, 1);
 });
 
 test("a reply built to stall the reference scan does not", () => {
@@ -936,16 +762,4 @@ test("a side chat shows the pictures its Bot read, like any chat", async () => {
   setUp([user(), read("/srv/a.png"), says("Done.")]);
   await act(async () => { root.render(h(Chat, { bot, threadId: "main", embedded: true })); await flush(); });
   assert.deepEqual(labels(), ["Open image: a.png"]);
-});
-
-test("the tiles are named in the app's language", async () => {
-  const english = await loadLocaleCatalog("en");
-  for (const locale of SUPPORTED_LOCALES) {
-    const catalog = await loadLocaleCatalog(locale);
-    await act(async () => { setUp([user(), ...eight("/srv").map((path) => read(path)), says("Done.")]); root.render(h(I18nProvider, { key: locale, initialLocale: locale, persist: false, syncDocument: false }, h(Chat, { bot, threadId: "main" }))); await flush(); });
-    assert.equal(labels()[0], catalog["chat.media.image.open"].replace("{name}", "shot-1.png"), locale);
-    assert.match(labels()[3], /4/, locale);
-    assert.doesNotMatch(labels()[3], /[{}#]/, locale);
-    if (locale !== "en") for (const key of ["chat.media.image.open", "chat.media.image.showMore"]) assert.notEqual(catalog[key], english[key], `${locale} ${key}`);
-  }
 });

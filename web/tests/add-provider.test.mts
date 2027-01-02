@@ -6,7 +6,7 @@ import { after, beforeEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, holdTimers } from "./support.mts";
 
 // "+ Add provider" against T3 Code 0.1.15's instance-based sign-in, through a gateway that answers with
 // synthetic sessions: the chosen account is the one started, each interaction (credentials, terminal,
@@ -213,11 +213,12 @@ test("a pasted one-time code (callbackKind \"code\") is a masked input sent as c
   } finally { await act(async () => root.unmount()); }
 });
 
-test("a pasted code never lingers: cleared on submit, a rejected submit shows fixed text, and a new step or cancel starts empty", async () => {
+test("a pasted code never lingers: cleared on submit, a rejected submit shows fixed text, and a new step or cancel starts empty", async (t) => {
   const COMPLETE = "/api/t3/providers/auth/auth-1/complete";
   const CANCEL = "/api/t3/providers/auth/auth-1/cancel";
   const oauth = (extra: Record<string, unknown>) => ({ kind: "oauth", authorizationUrl: "https://claude.example.test/oauth", pasteCallback: true, consent: false, auto: true, ...extra });
-  const poll = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 2200)); await flush(); });
+  const timers = holdTimers(t);
+  const poll = () => act(async () => { timers.fire(); await flush(); });
   script[START] = [
     { body: { supported: true, session: session("waiting", oauth({ callbackKind: "code", interactionId: "b1" })) } },
     { body: { supported: true, session: session("waiting", oauth({ callbackKind: "code", interactionId: "b1" })) } },
@@ -286,7 +287,8 @@ test("a paste for a step T3 has replaced (409) shows the new step at once, empty
   } finally { await act(async () => root.unmount()); }
 });
 
-test("a late read after a 409 can't undo a newer finished sign-in", async () => {
+test("a late read after a 409 can't undo a newer finished sign-in", async (t) => {
+  const timers = holdTimers(t);
   const COMPLETE = "/api/t3/providers/auth/auth-1/complete";
   const GET = "/api/t3/providers/auth/auth-1";
   const oauth = (extra: Record<string, unknown>) => ({ kind: "oauth", authorizationUrl: "https://claude.example.test/oauth", pasteCallback: true, consent: false, auto: true, ...extra });
@@ -302,7 +304,7 @@ test("a late read after a 409 can't undo a newer finished sign-in", async () => 
     await submit(input("Paste the code"));
     // Meanwhile the live updates finish the sign-in.
     current = session("signed-in", { kind: "done", account: null }, { updatedAt: 3 });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2200)); await flush(); });
+    await act(async () => { timers.fire(); await flush(); });
     assert.match(document.querySelector('[data-provider="codex"]')!.textContent!, /Connected/);
     await act(async () => { release(); await flush(); });
     assert.match(document.querySelector('[data-provider="codex"]')!.textContent!, /Connected/, "still connected after the late read");
@@ -310,7 +312,8 @@ test("a late read after a 409 can't undo a newer finished sign-in", async () => 
   } finally { await act(async () => root.unmount()); }
 });
 
-test("a late failed read after a 409 can't undo a newer finished sign-in either", async () => {
+test("a late failed read after a 409 can't undo a newer finished sign-in either", async (t) => {
+  const timers = holdTimers(t);
   const COMPLETE = "/api/t3/providers/auth/auth-1/complete";
   const GET = "/api/t3/providers/auth/auth-1";
   const oauth = (extra: Record<string, unknown>) => ({ kind: "oauth", authorizationUrl: "https://claude.example.test/oauth", pasteCallback: true, consent: false, auto: true, ...extra });
@@ -324,7 +327,7 @@ test("a late failed read after a 409 can't undo a newer finished sign-in either"
     await type(input("Paste the code"), "Zq81x#st4te");
     await submit(input("Paste the code"));
     current = session("signed-in", { kind: "done", account: null }, { updatedAt: 3 });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2200)); await flush(); });
+    await act(async () => { timers.fire(); await flush(); });
     const card = () => document.querySelector('[data-provider="codex"]')!;
     assert.match(card().textContent!, /Connected/);
     await act(async () => { release(); await flush(); });
@@ -334,7 +337,8 @@ test("a late failed read after a 409 can't undo a newer finished sign-in either"
   } finally { await act(async () => root.unmount()); }
 });
 
-test("a late failed read after a 409 can't hide the new step the live updates brought", async () => {
+test("a late failed read after a 409 can't hide the new step the live updates brought", async (t) => {
+  const timers = holdTimers(t);
   const COMPLETE = "/api/t3/providers/auth/auth-1/complete";
   const GET = "/api/t3/providers/auth/auth-1";
   const oauth = (extra: Record<string, unknown>) => ({ kind: "oauth", authorizationUrl: "https://claude.example.test/oauth", pasteCallback: true, consent: false, auto: true, ...extra });
@@ -349,7 +353,7 @@ test("a late failed read after a 409 can't hide the new step the live updates br
     await submit(input("Paste the code"));
     // The live updates bring the replacement step (same session, still waiting).
     current = session("waiting", oauth({ callbackKind: "url", interactionId: "u1" }), { updatedAt: 2 });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2200)); await flush(); });
+    await act(async () => { timers.fire(); await flush(); });
     assert.equal(input("Address the sign-in page ended on").value, "");
     await act(async () => { release(); await flush(); });
     const card = document.querySelector('[data-provider="codex"]')!;
@@ -359,7 +363,8 @@ test("a late failed read after a 409 can't hide the new step the live updates br
   } finally { await act(async () => root.unmount()); }
 });
 
-test("an identical update while a submit is open doesn't hide that submit's failure", async () => {
+test("an identical update while a submit is open doesn't hide that submit's failure", async (t) => {
+  const timers = holdTimers(t);
   const COMPLETE = "/api/t3/providers/auth/auth-1/complete";
   const oauth = (extra: Record<string, unknown>) => ({ kind: "oauth", authorizationUrl: "https://claude.example.test/oauth", pasteCallback: true, consent: false, auto: true, ...extra });
   script[START] = [{ body: { supported: true, session: session("waiting", oauth({ callbackKind: "code", interactionId: "b1" })) } }];
@@ -370,7 +375,7 @@ test("an identical update while a submit is open doesn't hide that submit's fail
     script[COMPLETE] = [{ status: 400, body: { error: "Invalid code" }, gate: new Promise<void>((resolve) => { release = resolve; }) }];
     await type(input("Paste the code"), "Zq81x#st4te");
     await submit(input("Paste the code"));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2200)); await flush(); }); // a poll repeats the same step
+    await act(async () => { timers.fire(); await flush(); }); // a poll repeats the same step
     await act(async () => { release(); await flush(); });
     assert.equal(document.querySelector("[role=alert]")?.textContent, "That didn't work. Check the code and try again.");
   } finally { await act(async () => root.unmount()); }

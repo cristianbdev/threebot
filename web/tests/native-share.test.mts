@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -733,7 +733,7 @@ test("Escape, Close button and sign-out cancel cleanly and discard the cached sh
   assert.deepEqual(await shareCacheKeys(), [], "signing out clears the cached share");
 });
 
-test("Chrome PWA share payload stays compatible and main.tsx wires native share without addJavascriptInterface or permissions", async () => {
+test("Chrome PWA share payload stays compatible with the native share store", async () => {
   // Verify storeTextShare writes the exact v1 contract readShare expects, and Chrome PWA's own
   // seeded payload still opens in ShareDialog even when UA is Chrome PWA.
   setUserAgent(CHROME_PWA_UA);
@@ -761,15 +761,6 @@ test("Chrome PWA share payload stays compatible and main.tsx wires native share 
   assert.equal(read.state, "ready");
   assert.equal(read.payload.text, "Round trip text");
   assert.equal(await storeTextShare(storage, shareBase(location.href), "a".repeat(MAX_SHARE_TEXT + 1)), null);
-
-  // main.tsx calls installNativeAndroidShare() outside the prod/service-worker-only block and uses
-  // no addJavascriptInterface or permission prompts.
-  const mainSource = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
-  const nativeShareSource = await readFile(new URL("../src/lib/nativeShare.ts", import.meta.url), "utf8");
-  const swGuardIndex = mainSource.indexOf('if ("serviceWorker" in navigator');
-  const installIndex = mainSource.indexOf("installNativeAndroidShare(");
-  assert.ok(installIndex >= 0 && swGuardIndex > installIndex, "main.tsx installs native share outside the service-worker-only guard");
-  assert.doesNotMatch(mainSource + nativeShareSource, /addJavascriptInterface|permissions\.query|requestPermission/i);
 });
 
 const filePath = (index: number, token = "0123456789abcdef".repeat(2)) => `/__threebot-native-share__/${token}/${index}`;

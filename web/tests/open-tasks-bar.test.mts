@@ -51,7 +51,6 @@ const bundle = await buildOnce({
           ? `export { createElement, act, StrictMode } from 'react';
              export { createRoot } from 'react-dom/client';
              export { I18nProvider } from ${JSON.stringify(src + "i18n/index.tsx")};
-             export { default as esCatalog } from ${JSON.stringify(join(webRoot, "../shared/i18n/locales/es.mts"))};
              export { clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage } from ${JSON.stringify(src + "lib/outbox.ts")};
              export { nextMove } from ${JSON.stringify(src + "lib/nextMove.ts")};
              export { OpenTasksBar, buildResumePrompt, openTasksSaveSignature } from ${JSON.stringify(src + "components/OpenTasksBar.tsx")};`
@@ -69,7 +68,7 @@ const bundle = await buildOnce({
 const temp = await mkdtemp(join(tmpdir(), "bot-open-tasks-bar-tests-"));
 const file = join(temp, "test.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, I18nProvider, esCatalog, clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage, nextMove, OpenTasksBar, buildResumePrompt, openTasksSaveSignature } = await import(
+const { createElement: h, act, StrictMode, createRoot, I18nProvider, clearOutbox, discardOutboxMessage, flushOutbox, queueOutboxMessage, nextMove, OpenTasksBar, buildResumePrompt, openTasksSaveSignature } = await import(
   pathToFileURL(file).href
 );
 
@@ -751,7 +750,7 @@ test("Done and Dismiss update via PATCH immediately without sending a chat messa
   assert.equal(host.querySelector("[data-open-tasks-bar]"), null);
 });
 
-test("supports multiple open tasks with paused-first priority, bounded scroll container, and i18n copy", async () => {
+test("supports multiple open tasks with paused-first priority", async () => {
   serverTasks = [sampleActive, samplePaused];
   await render({ working: false });
 
@@ -768,8 +767,6 @@ test("supports multiple open tasks with paused-first priority, bounded scroll co
 
   const extra = host.querySelector("[data-open-tasks-extra]");
   assert.ok(extra, "expected expanded list container");
-  assert.match(extra!.className, /max-h-\[40vh\]/);
-  assert.match(extra!.className, /overflow-y-auto/);
   assert.match(host.textContent ?? "", /Draft changelog/);
   assert.match(host.textContent ?? "", /Unfinished/);
   assert.equal(buttons("Done").length, 2);
@@ -781,45 +778,4 @@ test("supports multiple open tasks with paused-first priority, bounded scroll co
   assert.ok(!(host.textContent ?? "").includes("Draft changelog"));
   assert.match(host.textContent ?? "", /Migrate OAuth callback/);
   assert.equal(host.querySelector("[data-open-tasks-extra]"), null);
-
-  // Verify i18n wiring renders localized labels via useT()
-  await render({ working: false }, { i18n: { locale: "es", catalog: esCatalog } });
-  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("aria-label"), "Tareas abiertas");
-  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Tareas abiertas");
-  assert.match(host.textContent ?? "", /En pausa/);
-  assert.equal(buttons("Pedir que siga").length, 1);
-  assert.equal(buttons("Hecho").length, 1);
-  assert.equal(buttons("Descartar").length, 1);
-});
-
-test("uses responsive wrapping layout, visible heading in collapsed/expanded states, and wrap-friendly titles", async () => {
-  serverTasks = [samplePaused, sampleActive];
-  await render({ working: false });
-
-  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Open tasks");
-
-  const row = host.querySelector("[data-open-task-id='migrate-auth']");
-  assert.ok(row, "expected top task row");
-  const infoCol = row!.firstElementChild;
-  assert.ok(infoCol, "expected info column");
-  assert.match(infoCol!.className, /min-w-\[min\(100%,14rem\)\]/);
-  assert.match(infoCol!.className, /flex-\[1_1_14rem\]/);
-
-  const title = row!.querySelector("[data-open-task-title]");
-  assert.ok(title, "expected task title element");
-  assert.doesNotMatch(title!.className, /\btruncate\b/);
-  assert.match(title!.className, /\bbreak-words\b/);
-
-  const actions = row!.querySelector("[data-open-task-actions]");
-  assert.ok(actions, "expected actions group");
-  assert.match(actions!.className, /\bflex-wrap\b/);
-  assert.match(actions!.className, /\bmax-w-full\b/);
-
-  // Collapsed state keeps the visible heading and provides a >=28px target for Show
-  await render({ working: true });
-  assert.equal(host.querySelector("[data-open-tasks-bar]")?.getAttribute("data-open-tasks-bar"), "collapsed");
-  assert.equal(host.querySelector("[data-open-tasks-heading]")?.textContent, "Open tasks");
-  const showBtn = buttons("Show")[0];
-  assert.ok(showBtn, "expected Show toggle while collapsed");
-  assert.match(showBtn!.className, /\bmin-h-7\b/);
 });

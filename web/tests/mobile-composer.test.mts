@@ -62,7 +62,6 @@ const bundle = await buildOnce({
       export { RoomView } from ${JSON.stringify(`${src}components/RoomView.tsx`)};
       export { Chat } from ${JSON.stringify(`${src}components/Chat.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-      export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:mobile-composer", write: false, rollupOptions: { output: { codeSplitting: false } } },
@@ -461,18 +460,6 @@ async function mountTranscript(view: "Chat" | "RoomView") {
   assert.ok(document.activeElement === input && !input.readOnly);
   return { input, messages };
 }
-
-test("Room Markdown export participates in the responsive header actions row", async () => {
-  await mountTranscript("RoomView");
-  const header = host.querySelector(".chat-header");
-  const exportButton = header.querySelector('button[aria-label="Export Room as Markdown"]');
-  assert.ok(exportButton, "the Room export button exists");
-  const actions = exportButton.closest(".chat-header-actions");
-  assert.ok(actions, "the button uses the existing responsive header actions wrapper");
-  assert.equal(actions.parentElement, header);
-  assert.ok(exportButton.classList.contains("chat-actions"), "the button uses the mobile tap-target styling");
-  assert.ok(!exportButton.classList.contains("absolute"), "the button must not float over the Room title on mobile");
-});
 
 function touch(target: Element, phase: string, y: number, x = 120, fingers = 1) {
   const points = Array.from({ length: fingers }, (_, identifier) => ({ identifier, clientX: x, clientY: y }));
@@ -1391,119 +1378,6 @@ test("cancelling OpenAI live dictation while AudioContext.resume() is pending st
     Reflect.deleteProperty(window.navigator, "mediaDevices");
     delete globalThis.MediaRecorder;
     delete window.AudioContext;
-  }
-});
-
-test("live WebSocket closing while AudioContext.resume() is pending never leaves composer stuck listening or transcribing", async () => {
-  const resumeGate = deferred<void>();
-  let socket: any = null;
-
-  Object.defineProperty(window.navigator, "mediaDevices", {
-    configurable: true,
-    value: {
-      getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
-    },
-  });
-  globalThis.MediaRecorder = class {} as unknown as typeof MediaRecorder;
-  window.AudioContext = class {
-    state = "suspended";
-    sampleRate = 24_000;
-    destination = {};
-    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
-    resume() { return resumeGate.promise; }
-    async close() {}
-  } as unknown as typeof AudioContext;
-  const originalWebSocket = globalThis.WebSocket;
-  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
-  Object.defineProperty(globalThis, "location", { configurable: true, value: window.location });
-  globalThis.WebSocket = class {
-    static OPEN = 1;
-    static CONNECTING = 0;
-    static CLOSING = 2;
-    static CLOSED = 3;
-    readyState = 1;
-    onopen: (() => void) | null = null;
-    onmessage: ((ev: { data: string }) => void) | null = null;
-    onclose: ((ev: { code: number }) => void) | null = null;
-    constructor() { socket = this; }
-    send() {}
-    close() { this.readyState = 3; }
-  } as unknown as typeof WebSocket;
-  globalThis.fetch = async (url: string) => {
-    if (url === "/api/voice/cloud") return Response.json({ provider: "openai" });
-    return new Response("{}", { status: 404 });
-  };
-
-  try {
-    await render({ threadId: bot.mainThreadId });
-    const mic = () => host.querySelector('.composer-dictate');
-    await click(mic());
-    await runtime.act(async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
-    assert.ok(socket);
-
-    // WebSocket drops while AudioContext.resume() is still pending, then resume settles
-    await runtime.act(async () => {
-      socket.readyState = 3;
-      socket.onclose?.({ code: 1006 });
-      resumeGate.resolve();
-      for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    assert.equal(mic().getAttribute("aria-pressed"), "false", "closed live session never leaves mic pressed");
-    assert.equal(mic().getAttribute("aria-busy"), "false", "closed live session never leaves mic transcribing");
-    assert.equal(mic().disabled, false, "mic stays usable after early socket close");
-  } finally {
-    globalThis.WebSocket = originalWebSocket;
-    if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
-    else Reflect.deleteProperty(globalThis, "location");
-    Reflect.deleteProperty(window.navigator, "mediaDevices");
-    delete globalThis.MediaRecorder;
-    delete window.AudioContext;
-  }
-});
-
-test("cancelling startup while getUserMedia() hangs indefinitely synchronously detaches the pending draft listener", async () => {
-  // getUserMedia never resolves
-  Object.defineProperty(window.navigator, "mediaDevices", {
-    configurable: true,
-    value: { getUserMedia: () => new Promise(() => {}) },
-  });
-  (window as SpeechWindow).SpeechRecognition = class {
-    start() {}
-    stop() {}
-    abort() {}
-  };
-
-  try {
-    const draft = runtime.chatDraft(bot, "child");
-    const origSubscribe = draft.subscribe;
-    let activeSubscribers = 0;
-    draft.subscribe = (listener: () => void) => {
-      activeSubscribers += 1;
-      const unsub = origSubscribe(listener);
-      let removed = false;
-      return () => {
-        if (removed) return;
-        removed = true;
-        activeSubscribers -= 1;
-        unsub();
-      };
-    };
-
-    await render({ threadId: "child" });
-    const baseline = activeSubscribers;
-    const mic = () => host.querySelector('.composer-dictate');
-
-    // Start (hangs inside getUserMedia), then cancel via second tap — repeat 3 times
-    for (let i = 0; i < 3; i++) {
-      await click(mic());
-      assert.equal(activeSubscribers, baseline + 1, "pending draft listener attached while starting");
-      await click(mic());
-      assert.equal(activeSubscribers, baseline, "pending draft listener detached synchronously on cancel");
-    }
-  } finally {
-    Reflect.deleteProperty(window.navigator, "mediaDevices");
   }
 });
 

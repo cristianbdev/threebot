@@ -32,7 +32,7 @@ const READ_FAILED = "Couldn't read usage limits from T3 Code right now. Try agai
 export const USAGE_LIMITS_MCP_INSTRUCTIONS =
   "Also T3 Code's live provider usage limits (usage_limits, read-only): percent used, percent remaining and reset times for Claude, Codex, Antigravity and other connected accounts. Use it instead of provider CLIs or websites.";
 
-export const USAGE_LIMITS_MCP_TOOLS = [
+const USAGE_LIMITS_MCP_TOOLS = [
   {
     name: "usage_limits",
     title: "Read provider usage limits",

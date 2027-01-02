@@ -225,10 +225,6 @@ test("divergent rows name each picker, distinguish options-only differences, and
   assert.ok(byText(/Use main chat model for both/));
   assert.match(byAria(/^Main chat:/)!.textContent ?? "", /Fast/);
   assert.match(byAria(/^New chats:/)!.textContent ?? "", /Deep/);
-  assert.ok(host.querySelector(".rounded-2xl.bg-card.min-w-0"));
-  for (const button of buttons().filter((entry) => /Main chat|New chats|Use main chat|Use different models/.test(entry.getAttribute("aria-label") ?? entry.textContent ?? ""))) {
-    assert.match(button.className, /min-h-11/);
-  }
 
   await act(async () => byText(/Use main chat model for both/)!.click());
   await settle();

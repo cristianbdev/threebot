@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { DOMParser } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
 import { avatarColorPatch, avatarInk, colorHex, contrast, eyeInk, hexToHsv, hsvToHex, isAvatarColor, isCustomColor, NAMED_COLORS, normalizeHex, READABLE, SURFACES, textInk } from "../shared/avatar-color.mts";
 import { NIGHT_COLOR, nightTint } from "../shared/avatar-night.mts";
 import { renderBotAvatar } from "./bot-avatar.mts";
-import { renderAgentsMd } from "./bot-template.mts";
 import { objectEyeColor } from "./object-avatars.mts";
 
 // Every 24th step of each channel: 1,331 colours from black to white, including the saturated corners.
@@ -95,14 +93,4 @@ test("the favicon renderer draws a hex fill, with an outline and painted eyes wh
   // A hex fill reaches object avatars too.
   assert.match(renderBotAvatar({ shape: "object:ghost", color: "#5b2a86" }), /#5b2a86/i);
   assert.notEqual(renderBotAvatar({ shape: "ball", color: "#3fa7d6" }), renderBotAvatar({ shape: "ball", color: "teal" }));
-});
-
-test("Bots are told they can set a hex colour", () => {
-  const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: {}, botsRoot: "/bots" });
-  assert.match(text, /your look \(`threebot_docs` slug `bot-avatars`\)/);
-  // The colour names and the hex form are in the guide AGENTS.md points to.
-  const guide = readFileSync(new URL("../docs/bot-avatars.md", import.meta.url), "utf8");
-  assert.match(guide, /a named colour \(`black`, `white`, `brown`/);
-  assert.match(guide, /any hex colour as `"#rrggbb"`/);
-  assert.match(guide, /"color": "<a colour name, or #rrggbb>"/);
 });

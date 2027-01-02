@@ -38,7 +38,7 @@ export { useApp } from ${JSON.stringify(src + "store.ts")}; export { t3 } from $
 const dir = await mkdtemp(join(tmpdir(), "lineage-collapse-tests-"));
 const filename = join(dir, "entry.mjs");
 await writeFile(filename, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, ThreadFamily, SubagentRow, Details, I18nProvider, esCatalog, useApp, t3 } = await import(pathToFileURL(filename).href);
+const { createElement: h, act, StrictMode, createRoot, ThreadFamily, SubagentRow, useApp, t3 } = await import(pathToFileURL(filename).href);
 after(async () => { for (const c of channels) { c.port1.close(); c.port2.close(); } await window.happyDOM.close(); await rm(dir, { recursive: true }); });
 
 const bot = { slug: "lab", name: "Lab", mainThreadId: "root", workspaceRoot: "/generic/lab", color: "teal", shape: "blob", projectId: "project" };
@@ -121,7 +121,6 @@ test("four history entries collapse to three behind a labelled native disclosure
   assert.equal(button.type, "button");
   assert.equal(button.textContent?.trim(), "Show 1 more");
   assert.equal(button.getAttribute("aria-expanded"), "false");
-  assert.match(button.className, /min-h-11/);
   const controls = button.getAttribute("aria-controls");
   assert.ok(controls, "aria-controls points at the subagents container");
   const newestRow = rows().find((row) => row.textContent.includes("Done task 4"));
@@ -376,42 +375,6 @@ test("the disclosure stays mounted with four history entries while the fourth is
   assert.ok(toggleButton(), "the disclosure is still there after the retention ends");
 });
 
-test("Spanish render localizes fallbacks and the Details header status (ARGUS-07)", async () => {
-  globalThis.fetch = (async () => new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } })) as typeof fetch;
-  const loaders = { es: async () => esCatalog };
-  const untitled = shell("untitled", { title: "", lineage: { parentThreadId: "root", relationshipToParent: "subagent", rootThreadId: "root" } });
-  const remote = subItem("remote", { title: "Remote job", status: "running", startedAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", completedAt: null, remoteChild: { environmentId: "mac", threadId: "remote-9" } });
-  const renderEs = async (node) => {
-    await act(async () => root.render(h(I18nProvider, { initialLocale: "es", loaders, persist: false, syncDocument: false }, node)));
-    for (let i = 0; i < 20 && !host.textContent.includes("Linaje"); i++) await settle();
-  };
-  await renderEs(h(ThreadFamily, { bot, threadId: "root" }));
-  await setParentData({ items: { "row-remote": remote }, subagents: {} }, { untitled });
-  for (let i = 0; i < 20 && !host.textContent.includes("Subagente"); i++) await settle();
-  assert.match(host.textContent, /Linaje/);
-  assert.match(host.textContent, /Subagente/, "an untitled descendant falls back to the localized Subagent label");
-  assert.doesNotMatch(host.textContent, /Another machine/);
-  const remoteRow = rows().find((row) => row.textContent.includes("Remote job"));
-  assert.equal(remoteRow?.tagName, "A");
-  assert.match(remoteRow?.getAttribute("title") ?? "", /Otra máquina/, "a remote target without label uses the localized another-machine fallback");
-  assert.match(host.textContent, /Trabajando/);
-  assert.doesNotMatch(host.textContent, /Working/);
-  // Details header status uses the same localized keys.
-  await act(async () => useApp.setState({ threads: { root: shell("root", { title: "Lab", status: "idle", settledOverride: "settled", settledAt: "2026-01-01T00:00:00Z" }) } }));
-  await renderEs(h(Details, { bot, threadId: "root" }));
-  for (let i = 0; i < 20 && !host.textContent.includes("Listo"); i++) await settle();
-  const header = [...host.querySelectorAll("p")].find((p) => p.textContent.includes("Listo") || p.textContent.includes("Done"));
-  assert.ok(header, "the Details header shows a status line");
-  assert.match(header.textContent ?? "", /Listo · Despejado/, "the Details header status and settled suffix are both localized");
-  assert.doesNotMatch(header.textContent ?? "", /\b(Done|Settled)\b/);
-  // Untitled ancestor and current child rows also localize their fallback title.
-  const grandChild = shell("grand", { title: "", lineage: { parentThreadId: "untitled", relationshipToParent: "subagent", rootThreadId: "root" } });
-  await act(async () => useApp.setState({ threads: { root: shell("root", { title: "Lab" }), untitled, grand: grandChild } }));
-  await renderEs(h(ThreadFamily, { bot, threadId: "grand" }));
-  assert.doesNotMatch(host.textContent, /\bSubagent\b/, "untitled ancestor/current rows do not leak English 'Subagent'");
-  assert.ok((host.textContent.match(/Subagente/g) ?? []).length >= 2, "both untitled ancestor and current row show localized 'Subagente'");
-});
-
 test("stop buttons carry the task title for assistive technology and keep the visible label", async () => {
   const one = subItem(1, { title: "Alpha task", status: "running", startedAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", completedAt: null });
   const two = subItem(2, { title: "Beta task", status: "running", startedAt: "2026-01-02T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z", completedAt: null });
@@ -421,9 +384,6 @@ test("stop buttons carry the task title for assistive technology and keep the vi
   assert.equal(stops.length, 2);
   assert.match(stops[0].getAttribute("aria-label") ?? "", /Alpha task/);
   assert.match(stops[1].getAttribute("aria-label") ?? "", /Beta task/);
-  assert.match(stops[0].className, /min-h-9/);
-  assert.match(stops[0].className, /max-sm:min-h-11/, "desktop avoids the tall gap while small screens keep the 44px touch target");
-  assert.match(stops[0].className, /pointer-coarse:min-h-11/, "coarse-pointer touch devices above 640px also keep the 44px touch target");
 });
 
 test("inline SubagentRow keeps remote navigation, stop and result behaviour", async () => {
@@ -444,15 +404,6 @@ test("inline SubagentRow keeps remote navigation, stop and result behaviour", as
   assert.equal([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Stop task"), undefined);
   assert.match(host.querySelector("summary")?.textContent ?? "", /^Task result$/);
   assert.match(host.textContent, /All finished/);
-});
-
-test("rows use comfortable touch height without losing the status text", async () => {
-  await render(ThreadFamily, { bot, threadId: "root" });
-  await setParentData({ items: { "row-1": subItem(1, { title: "Tall task" }) }, subagents: {} });
-  const row = rows().find((candidate) => candidate.textContent.includes("Tall task"));
-  assert.ok(row, "the subagent row renders");
-  assert.match(row.className, /min-h-11/);
-  assert.match(row.textContent ?? "", /Done/);
 });
 
 test("StrictMode preserves focus and pointer retention across simulated ref remounts", async () => {

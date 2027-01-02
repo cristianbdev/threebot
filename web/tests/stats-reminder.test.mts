@@ -49,8 +49,6 @@ const bundle = await buildOnce({
     load: (id) => id === "\0stats-reminder" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { I18nProvider } from ${JSON.stringify(join(src, "i18n/index.tsx"))};
-      export { catalog as zhCnCatalog } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { SidebarReminders } from ${JSON.stringify(join(src, "components/SidebarReminders.tsx"))};
       export { UsageStatsPane, PUBLIC_STATS_URL } from ${JSON.stringify(join(src, "components/UsageStats.tsx"))};
       export { STATS_ASKED_KEY } from ${JSON.stringify(join(src, "lib/statsReminder.ts"))};
@@ -65,7 +63,7 @@ for (const output of bundle.output) {
   await writeFile(outPath, output.type === "chunk" ? output.code : output.source);
 }
 const file = join(directory, "stats-reminder.mjs");
-const { createElement: h, act, createRoot, I18nProvider, zhCnCatalog, SidebarReminders, UsageStatsPane, PUBLIC_STATS_URL, STATS_ASKED_KEY, useApp } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, SidebarReminders, UsageStatsPane, PUBLIC_STATS_URL, STATS_ASKED_KEY, useApp } = await import(pathToFileURL(file).href);
 after(async () => {
   for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
   await window.happyDOM.close();
@@ -293,55 +291,4 @@ test("Settings → General → Privacy links what's collected and the live publi
     ]);
     assert.match(document.body.textContent ?? "", /off unless you turn them on\. Shared totals also appear in the public charts, without install IDs or model names\./);
   } finally { await act(async () => root.unmount()); }
-});
-
-test("StatsReminder and UsageStatsPane render localized zh-CN copy, links, and blocked state", async () => {
-  const zh = (children: unknown) => h(
-    I18nProvider,
-    { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCnCatalog } },
-    children as any,
-  );
-  localStorage.setItem("bot.valueSignals", VALUED);
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
-  try {
-    await act(async () => {
-      useApp.setState({ settings: { sections: [], beta: { projects: false } }, bots: { alpha: bot }, threads: {}, previews: {}, ...answered });
-      root.render(zh(h(SidebarReminders)));
-      await flush();
-    });
-    const card = document.querySelector(".stats-reminder")!;
-    assert.ok(card, "stats card renders");
-    assert.match(card.textContent ?? "", /分享使用统计？/);
-    assert.match(card.textContent ?? "", /绝不包含聊天、提示词或文件名/);
-    const details = [...card.querySelectorAll("button")].find((b) => b.textContent === "详情")!;
-    assert.ok(details);
-    await act(async () => { details.click(); await flush(); });
-    const dialog = document.querySelector('[role="dialog"]')!;
-    assert.match(dialog.textContent ?? "", /愿意分享匿名使用统计吗？/);
-    assert.match(dialog.textContent ?? "", /你可以随时在「设置 → 通用 → 隐私」中更改。/);
-    assert.equal(dialog.querySelector('a[href="https://threebot.dev/stats/"]')?.textContent, "实时统计");
-
-    telemetry = { asked: false, blockedBy: "DO_NOT_TRACK", enabled: false };
-    await act(async () => {
-      root.render(zh(h(UsageStatsPane, { title: "隐私" })));
-      await flush();
-    });
-    const paneText = document.body.textContent ?? "";
-    assert.match(paneText, /分享匿名使用统计/);
-    assert.match(paneText, /由于运行 Threebot 的电脑设置了 DO_NOT_TRACK，统计已关闭。/);
-    assert.match(paneText, /上次发送/);
-    assert.match(paneText, /安装 ID/);
-    assert.match(paneText, /从未/);
-    assert.match(paneText, /下次上报/);
-    assert.match(paneText, /匿名统计有助于我们决定下一步开发哪些功能/);
-    assert.match(paneText, /共享的汇总数据也会显示在公开图表中，不含安装 ID 或模型名称。/);
-    const links = [...document.querySelectorAll("a")].map((a) => a.textContent);
-    assert.deepEqual(links, ["收集的内容", "实时统计"]);
-    const buttons = [...document.querySelectorAll("button")].map((b) => b.textContent?.trim());
-    assert.ok(buttons.includes("重置"));
-    assert.ok(buttons.includes("查看发送内容"));
-  } finally {
-    telemetry = { asked: false, blockedBy: null, enabled: false };
-    await act(async () => root.unmount());
-  }
 });

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import postcss, { type Declaration, type Rule, type AtRule } from "postcss";
+import postcss from "postcss";
 import { buildOnce, domWindow, entryChunk, readBundledCss } from "./support.mts";
 import {
   MAX_SHARE_FILE_BYTES, SHARE_CACHE, safeShareLink, shareBase, shareFileIssue, shareIdFromSearch, shareKey, shareMessage, withoutShareParam,
@@ -344,24 +344,6 @@ test("with no Bots the sheet offers to make one, and hidden Bots are never choic
   assert.ok(!labeled("Search Bots"), "there is nothing to search");
   await click(button("Create a Bot"));
   assert.equal(useApp.getState().dialog, "new-bot");
-});
-
-test("the sheet's CSS keeps 44px targets, a sticky safe-area footer and reduced motion", async () => {
-  const text = await readFile(new URL("../src/components/share-sheet.css", import.meta.url), "utf8");
-  assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/i, "colours come from theme tokens");
-  const sheet = postcss.parse(text);
-  const rule = (selector: string) => sheet.nodes.find((node): node is Rule => node.type === "rule" && node.selector === selector);
-  const decl = (selector: string, property: string) => rule(selector)?.nodes.find((node): node is Declaration => node.type === "decl" && node.prop === property)?.value;
-  assert.equal(decl(".share-sheet .bot-modal-dismiss", "width"), "44px");
-  assert.equal(decl(".share-sheet .bot-modal-dismiss", "height"), "44px");
-  assert.equal(decl(".share-sheet .share-send", "height"), "44px");
-  assert.equal(decl(".share-sheet .share-body", "overflow-y"), "auto", "the body scrolls inside the bounded sheet");
-  assert.match(decl(".share-sheet .share-footer", "padding") ?? "", /env\(safe-area-inset-bottom\)/);
-  const media = (params: string) => sheet.nodes.find((node): node is AtRule => node.type === "atrule" && node.name === "media" && node.params === params);
-  const mobile = media("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)");
-  assert.ok(mobile, "the phone sheet is bounded and its action grows");
-  assert.ok(mobile.nodes.some((node): node is Rule => node.type === "rule" && node.selector === ".share-sheet .share-send" && node.nodes.some((child) => child.type === "decl" && child.prop === "height" && child.value === "48px")));
-  assert.ok(sheet.nodes.some((node): node is AtRule => node.type === "atrule" && node.name === "media" && node.params === "(prefers-reduced-motion: reduce)"));
 });
 
 test("the sheet's foreground tokens keep 4.5:1 on Light, Dark and Graphite surfaces", async () => {

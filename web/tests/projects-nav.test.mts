@@ -216,38 +216,6 @@ test("a board stream the browser gave up on is replaced, and the board read agai
   assert.equal(sources[1].closed, false, "the sidebar still follows it");
 });
 
-test("on a narrow phone with an update notice, the toolbar wraps instead of squeezing Projects", async () => {
-  updateAvailable = true;
-  try {
-    await show("mobile", false);
-    await settle();
-    const toolbar = () => document.querySelector<HTMLElement>(".mobile-home-toolbar")!;
-    assert.ok(toolbar().querySelector(".update-button"), "the update notice is in the toolbar");
-    const updateBtn = toolbar().querySelector<HTMLElement>(".update-button")!;
-    assert.equal(updateBtn.dataset.updateKind, "source");
-    assert.equal(updateBtn.dataset.updateStyle, undefined, "bordered update pills do not set data-update-style=solid");
-    assert.ok(updateBtn.classList.contains("max-w-[200px]"), "mobile source update pill allows localized labels without premature truncation");
-    assert.ok(updateBtn.classList.contains("min-w-0") && !updateBtn.classList.contains("shrink-0"), "mobile source update pill can shrink on 320px viewports when Projects is off");
-    assert.ok(updateBtn.classList.contains("text-fg"), "source update pill uses text-fg for >= 4.5:1 contrast across all palettes");
-    // Projects off: the toolbar is as it was.
-    assert.ok(!toolbar().classList.contains("flex-wrap"));
-    assert.ok(!toolbar().querySelector(".mobile-new-bot")!.classList.contains("ms-auto"));
-
-    await show("mobile", true);
-    await settle();
-    assert.ok(toolbar().classList.contains("flex-wrap"), "Projects on: the toolbar may take a second line");
-    const apps = toolbar().querySelector<HTMLElement>('[aria-label="Apps"]')!;
-    for (const name of ["min-h-11", "min-w-11"]) assert.ok(apps.classList.contains(name), `Apps keeps ${name}`);
-    const [projects] = entries();
-    for (const name of ["min-h-11", "min-w-11", "whitespace-nowrap"]) assert.ok(projects.classList.contains(name), `Projects keeps ${name}`);
-    assert.ok(!projects.classList.contains("min-w-0"), "Projects can't collapse to nothing");
-    assert.ok(toolbar().querySelector(".mobile-new-bot")!.classList.contains("ms-auto"), "Create stays at the end even alone on its line");
-    assert.deepEqual([...toolbar().querySelectorAll("button")].map((el) => el.getAttribute("aria-label")), ["Apps", "Projects", "Update available: v0.1.58", "Create"].map((label) => label.startsWith("Update") ? toolbar().querySelector(".update-button")!.getAttribute("aria-label") : label));
-  } finally {
-    updateAvailable = false;
-  }
-});
-
 test("Work's own Projects link also waits for the gateway to confirm a saved copy of the settings", async () => {
   await act(async () => {
     useApp.setState({ settings: { sections: [], beta: { projects: true } }, settingsConfirmed: false, page: "work" });

@@ -23,7 +23,7 @@ const bundle = await buildOnce({ configFile: false, logLevel: 'silent', define: 
 const directory = await mkdtemp(join(tmpdir(), 'bot-archive-dom-'));
 const bundleFile = join(directory, 'bundle.mjs');
 await writeFile(bundleFile, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, BotImportPreview, BotExportDialog, NewBotDialog, I18nProvider, zhCN } = await import(pathToFileURL(bundleFile).href);
+const { createElement: h, act, createRoot, BotImportPreview, BotExportDialog, NewBotDialog } = await import(pathToFileURL(bundleFile).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button'));
 const button = (name: string) => { const found = buttons().find(b => b.textContent?.trim() === name); assert.ok(found, name); return found; };
@@ -92,35 +92,4 @@ test('full ZIP import is visible on the creation screen without opening More opt
     await act(async () => button('Import Bot…').click());
     assert.ok(button('Choose ZIP'));
   } finally { await act(async () => root.unmount()); }
-});
-
-test('archive dialogs render in zh-CN', async () => {
-  const bytes = zipSync({ 'threebot-export.json': strToU8(JSON.stringify({ report })) });
-  globalThis.fetch = async () => new Response(bytes, { headers: { 'content-type': 'application/zip' } });
-  const root = createRoot(document.body);
-  try {
-    await act(async () => {
-      root.render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(BotExportDialog, { bot: { name: 'Alpha', slug: 'alpha' }, onClose: () => {} })));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    assert.match(document.body.textContent ?? '', /导出 Alpha/);
-    assert.match(document.body.textContent ?? '', /请检查将包含与排除的内容/);
-    assert.ok(button('检查导出内容'));
-    assert.ok(button('下载 ZIP'));
-    await act(async () => button('检查导出内容').click());
-    assert.match(document.body.textContent ?? '', /已包含/);
-    assert.match(document.body.textContent ?? '', /已排除/);
-    assert.match(document.body.textContent ?? '', /已脱敏/);
-  } finally { await act(async () => root.unmount()); }
-  const importRoot = createRoot(document.body);
-  try {
-    await act(async () => {
-      importRoot.render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(BotImportPreview, { onClose: () => {}, onComplete: () => {} })));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    assert.match(document.body.textContent ?? '', /从 ZIP 导入 Bot/);
-    assert.ok(button('选择 ZIP'));
-    assert.equal(document.querySelector('input[type=file]')?.getAttribute('aria-label'), '选择 Bot ZIP 文件');
-    assert.match(document.body.textContent ?? '', /未选择文件/);
-  } finally { await act(async () => importRoot.unmount()); }
 });

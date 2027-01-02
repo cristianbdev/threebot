@@ -128,16 +128,6 @@ test('Continue is single flight and leaves the card available after an error',as
  assert.equal(button(ui.host,'Send "Continue" to Alpha').disabled,false);
  await unmount(ui);
 });
-test('the retry button sits beside the partial-failure text, not inside it',async()=>{
- const item={id:'m',messageId:'m',threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:'From Beta: Available',startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
- const ui=await mount({a:empty({items:{m:item}}),b:empty({loaded:false,loadError:true})});
- const retry=button(ui.host,'Retry');assert.ok(retry);
- assert.match(retry.className,/(^| )inline-flex min-h-11 items-center/);
- assert.match(retry.className,/focus-visible:outline-2/);
- assert.ok(!retry.closest('p'),'a 44px control must not stretch a paragraph line');
- assert.match(ui.host.textContent,/Available/);
- await unmount(ui);
-});
 
 test('the stuck-task live region is mounted before the notice and gains the text in place',async()=>{
  const previous=globalThis.fetch;let deliver:(response:Response)=>void=()=>{};

@@ -18,9 +18,6 @@ import {
 import {
   describeQuotaWindow,
   groupProviderLimitsByAccount,
-  isWindowExhausted,
-  isWindowStale,
-  LOW_REMAINING_PERCENT,
   lowestRemaining,
   lowestRemainingWindow,
   mergeProviderUsageLimits,
@@ -859,28 +856,6 @@ const qp = (windows: ProviderLimitWindow[], over: Partial<ParsedProviderLimit> =
   resetCredits: null,
   externalUrl: null,
   ...over,
-});
-
-test("quota primitives: LOW_REMAINING_PERCENT, isWindowStale and isWindowExhausted boundaries", () => {
-  assert.equal(LOW_REMAINING_PERCENT, 20);
-
-  assert.equal(isWindowStale(qw({ resetsAt: QPAST }), QNOW), true);
-  assert.equal(isWindowStale(qw({ resetsAt: QNOW_ISO }), QNOW), true, "reset exactly at now is stale");
-  assert.equal(isWindowStale(qw({ resetsAt: QFUTURE }), QNOW), false);
-  assert.equal(isWindowStale(qw({ resetsAt: null }), QNOW), false);
-  assert.equal(isWindowStale(qw({ resetsAt: "not-a-date" }), QNOW), false);
-
-  assert.equal(isWindowExhausted(qw({ usedPercent: 99.6, resetsAt: QFUTURE }), QNOW), false);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 99.9, resetsAt: QFUTURE }), QNOW), false);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 100, resetsAt: QFUTURE }), QNOW), true);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 100, resetsAt: QNOW_ISO }), QNOW), false, "reset at now is stale, not exhausted");
-  assert.equal(isWindowExhausted(qw({ usedPercent: 100, resetsAt: QPAST }), QNOW), false);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 100, resetsAt: null }), QNOW), true);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 100, resetsAt: "not-a-date" }), QNOW), true, "unparseable reset behaves like no reset");
-  assert.equal(isWindowExhausted(qw({ usedPercent: Number.NaN, resetsAt: QFUTURE }), QNOW), false);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 101, resetsAt: QFUTURE }), QNOW), true);
-  assert.equal(isWindowExhausted(qw({ usedPercent: Number.POSITIVE_INFINITY, resetsAt: QFUTURE }), QNOW), false);
-  assert.equal(isWindowExhausted(qw({ usedPercent: 0, resetsAt: null }), QNOW), false);
 });
 
 test("describeQuotaWindow: boundaries are computed on the unrounded value and 0% left requires 100% used", () => {

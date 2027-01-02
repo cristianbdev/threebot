@@ -165,15 +165,15 @@ test("shared persistent streams dedupe push notifier and routine history and cle
   });
 
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const initialRes = await fetch(`${base}/api/routine-history?task=task-1`);
+  // The answer waits for the backfill read of the seeded shell snapshot, so let that read finish first.
+  const initial = fetch(`${base}/api/routine-history?task=task-1`);
+  await t.waitFor(() => assert.equal(projectionResolvers.length, 1));
+  projectionResolvers.shift()!();
+  const initialRes = await initial;
   assert.equal(initialRes.status, 200);
   assert.equal(fake.byTag("scheduledTasks.subscribe").length, 1, "routine history must share the active task stream");
   assert.equal(fake.byTag("orchestration.subscribeShell").length, 1, "routine history must share the active shell stream");
 
-  // Drain the initial backfill read started when routine history received the seeded shell snapshot.
-  await t.waitFor(() => assert.equal(projectionResolvers.length, 1));
-  projectionResolvers.shift()!();
-  await new Promise((resolve) => setTimeout(resolve, 10));
   fake.calls.length = 0;
 
   // Now emit ONE thread.updated completion: BOTH push notifier (preview) and routine history (pump)

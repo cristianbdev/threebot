@@ -60,7 +60,7 @@ beforeEach(() => {
 
 const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-test("transcript ignores _meta.ui from non-MCP tools and never lets output JSON override the MCP server (B2)", () => {
+test("transcript ignores _meta.ui from non-MCP tools and never lets output JSON override the MCP server", () => {
   const ctx = { bot: { slug: "test", name: "Test", workspaceRoot: "/tmp/test" }, botsByThread: new Map(), requests: {}, threadId: "t1" };
 
   // Non-MCP tool returning attacker-controlled JSON must NOT produce an mcp-app widget
@@ -94,7 +94,7 @@ test("transcript ignores _meta.ui from non-MCP tools and never lets output JSON 
   assert.equal(widget.server, "docs", "server must be derived from mcp__docs__ tool prefix, never overridden by output JSON");
 });
 
-test("McpAppWidget renders only when mcpApps === 'supported', enforces strict CSP and drops allow-forms (B2)", async () => {
+test("McpAppWidget renders only when mcpApps === 'supported', enforces strict CSP and drops allow-forms", async () => {
   const mountWidget = async () => {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);

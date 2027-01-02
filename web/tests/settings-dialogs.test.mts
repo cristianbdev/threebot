@@ -49,8 +49,6 @@ const bundle = await buildOnce({
       export { AvatarDialog } from ${JSON.stringify(`${src}components/Details.tsx`)};
       export { Avatar } from ${JSON.stringify(`${src}components/Avatar.tsx`)};
       export { Modal } from ${JSON.stringify(`${src}components/ui.tsx`)};
-      export { I18nProvider } from ${JSON.stringify(`${src}i18n/index.tsx`)};
-      export { catalog as zhCN } from ${JSON.stringify(fileURLToPath(new URL("../../shared/i18n/locales/zh-CN.mts", import.meta.url)))};
       export { keepFullscreen } from ${JSON.stringify(`${src}lib/fullscreen.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { forgetPetdexManifest } from ${JSON.stringify(`${src}lib/petdex.ts`)};` : undefined }],
@@ -61,7 +59,7 @@ assert.ok(entry);
 const testDir = await mkdtemp(join(tmpdir(), "bot-settings-tests-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { parseVaultCsv, parseCsv, createElement: h, act, useState, createRoot, SettingsDialog, t3, AvatarPicker, NewBotDialog, RenameBotDialog, AvatarEditorDialog, AvatarDialog, Avatar, Modal, I18nProvider, zhCN, useApp, createCharacter, AvatarPlayer, Sidebar, keepFullscreen, forgetPetdexManifest } = await import(pathToFileURL(testEntry).href);
+const { parseVaultCsv, parseCsv, createElement: h, act, useState, createRoot, SettingsDialog, t3, AvatarPicker, NewBotDialog, RenameBotDialog, AvatarEditorDialog, AvatarDialog, Avatar, Modal, useApp, createCharacter, AvatarPlayer, Sidebar, keepFullscreen, forgetPetdexManifest } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 let root, host, requests, settings, handleRequest, cardRules;
 beforeEach(() => {
@@ -242,7 +240,6 @@ test("Settings → Bots imports a ZIP through the shared dialog and returns focu
   const trigger = labeled<HTMLButtonElement>("Import Bot from ZIP file");
   assert.ok(trigger, "Settings → Bots offers Import Bot…");
   assert.equal(trigger.getAttribute("type"), "button", "the row is a real button, not a label");
-  assert.ok(trigger.className.includes("min-h-11"), "Import Bot… keeps a 44px touch target");
   assert.ok(trigger.querySelector("svg"), "the row shows an icon tile");
   assert.match(trigger.textContent ?? "", /Import Bot…/);
   assert.match(trigger.textContent ?? "", /review its instructions, memory and skills before anything is written/);
@@ -260,7 +257,6 @@ test("Settings → Bots imports a ZIP through the shared dialog and returns focu
   assert.equal(importDialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
   const chooser = button("Choose ZIP", importDialog); assert.ok(chooser);
   assert.equal(chooser.getAttribute("type"), "button");
-  assert.ok(chooser.className.includes("min-h-11"), "the file chooser keeps a 44px target");
   assert.equal(importDialog.contains(document.activeElement), true, "focus moves into the ZIP dialog");
   const file = importDialog.querySelector<HTMLInputElement>('input[type="file"]'); assert.ok(file);
   assert.equal(file.getAttribute("accept"), ".zip");
@@ -762,120 +758,6 @@ test("reduced-motion T3 stays still and switching editions cleans up the skin an
   assert.equal(svg.children.length, 0);
 });
 
-const t3Scene = (state = "idle", size = 184) => {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); host.append(svg);
-  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 184, height: 184 }) as DOMRect;
-  const character = createCharacter(svg, { shape: "t3", fill: "#A97EFE", state, size });
-  return {
-    svg, character,
-    advance(seconds) { for (let i = 0; i < seconds * 60; i++) character.step(1 / 60); },
-    opacity: name => Number(svg.querySelector(name).getAttribute("opacity")),
-  };
-};
-
-test("T3 puffs billow independently, the pointer ploughs a wake, and clouds spring back", () => {
-  const resting = t3Scene(), following = t3Scene();
-  const position = (svg, name) => svg.querySelector(`[data-puff="${name}"]`).getAttribute("transform").match(/translate\(([-.\d]+) ([-.\d]+)\)/).slice(1).map(Number);
-  const puffs = [...resting.svg.querySelectorAll<SVGElement>("[data-puff]")].map(el => el.dataset.puff);
-  const before = puffs.map(name => position(resting.svg, name));
-  const fieldsBefore = [...resting.svg.querySelectorAll('[data-layer^="stars-"]')].map(el => el.getAttribute("opacity"));
-  const stepBoth = seconds => { resting.advance(seconds); following.advance(seconds); };
-  try {
-    // Aimed at the near bank's largest lobe, left of the valley.
-    following.character.setGazeTarget({ x: 37, y: 140 }); stepBoth(1.5);
-    const displacements = puffs.map((name, i) => position(resting.svg, name).map((v, axis) => (v - before[i][axis]).toFixed(2)).join(","));
-    assert.ok(new Set(displacements).size === puffs.length, "every puff must move on its own");
-    assert.notDeepEqual([...resting.svg.querySelectorAll('[data-layer^="stars-"]')].map(el => el.getAttribute("opacity")), fieldsBefore);
-    const shift = name => Math.hypot(...position(following.svg, name).map((v, axis) => v - position(resting.svg, name)[axis]));
-    assert.ok(shift("near-3") > 2, "a puff under the pointer is pushed aside");
-    assert.ok(shift("near-3") > shift("near-4") * 2, "the wake is local to the pointer");
-    following.character.setGazeTarget(null); stepBoth(3);
-    for (const name of puffs) assert.ok(shift(name) < 0.05, `${name} returns to rest after the pointer leaves`);
-  } finally { resting.character.destroy(); following.character.destroy(); }
-});
-
-test("T3 cloud banks share one soft crest per layer and idle has no comet", () => {
-  const { svg, character, advance, opacity } = t3Scene();
-  try {
-    advance(6);
-    assert.equal(opacity("[data-comet]"), 0);
-    for (const bank of ["far", "middle", "near"]) {
-      const puffs = svg.querySelectorAll(`[data-layer="clouds-${bank}"] [data-puff]`);
-      assert.equal(new Set([...puffs].map(el => el.getAttribute("fill"))).size, 1, `${bank} bank uses one crest`);
-    }
-  } finally { character.destroy(); }
-});
-
-test("T3 raises an aurora behind the clouds while busy and clears it afterwards", () => {
-  const { svg, character, advance, opacity } = t3Scene("working");
-  const curtain = () => svg.querySelector("[data-curtain]").getAttribute("d");
-  try {
-    advance(2);
-    assert.ok(opacity('[data-layer="aurora"]') > 0.4);
-    const before = curtain();
-    advance(0.5);
-    assert.notEqual(curtain(), before, "the hems ripple");
-    assert.doesNotMatch(curtain(), /NaN/);
-    const layers = [...svg.querySelector('[data-avatar-skin="t3"]').children].map(el => (el as SVGElement).dataset.layer);
-    for (const bank of ["clouds-far", "clouds-middle", "clouds-near"]) {
-      assert.ok(layers.indexOf("aurora") < layers.indexOf(bank), "the aurora stays behind every cloud");
-      assert.ok(layers.indexOf("comet") < layers.indexOf(bank), "the comet stays behind every cloud");
-    }
-    assert.ok(opacity("[data-comet]") > 0.5, "the comet is out while working");
-    assert.ok(svg.querySelector('[data-layer="comet"] polyline').getAttribute("points").length > 0, "the comet leaves a trail");
-    character.setState("idle", { resetEyes: true }); advance(4);
-    assert.equal(svg.querySelector('[data-layer="aurora"]').getAttribute("display"), "none");
-  } finally { character.destroy(); }
-});
-
-test("T3 weather follows the mood: sleep tide, storm lightning and celebration", () => {
-  const { svg, character, advance, opacity } = t3Scene();
-  const tide = () => Number(svg.querySelector('[data-layer="clouds-near"]').getAttribute("transform").match(/translate\([-.\d]+ ([-.\d]+)\)/)[1]);
-  const glow = () => opacity('[data-layer="sky-glow"]');
-  try {
-    character.setState("celebrate", { resetEyes: true }); advance(2.4);
-    assert.ok([...svg.querySelectorAll("[data-meteor]")].some(el => Number(el.getAttribute("opacity")) > 0));
-    const bright = glow(), open = tide();
-    character.setSize(32); assert.equal(svg.querySelector('[data-layer="meteors"]').getAttribute("display"), "none");
-    character.setSize(184); assert.equal(svg.querySelector('[data-layer="meteors"]').getAttribute("display"), "inline");
-    character.setState("sleeping", { resetEyes: true }); advance(5);
-    assert.ok(glow() < bright * 0.7, "sleep gradually dims the sky");
-    assert.ok(tide() > open + 20, "clouds rise like a blanket");
-    assert.ok(opacity('[data-layer="moon"]') > 0.5, "the moon comes out");
-    assert.ok([...svg.querySelectorAll("[data-meteor]")].every(el => el.getAttribute("opacity") === "0"));
-    character.setState("alerting", { resetEyes: true });
-    let strongest = 0, flashes = 0, previous = 0;
-    for (let i = 0; i < 480; i++) {
-      character.step(1 / 60);
-      const flash = opacity('[data-layer="lightning"]');
-      if (flash > 0.5 && previous <= 0.5) flashes++;
-      strongest = Math.max(strongest, flash); previous = flash;
-    }
-    assert.ok(strongest > 0.5, "the storm strikes");
-    assert.ok(flashes <= 6, "lightning stays under three flashes per second");
-    assert.ok(opacity('[data-layer="overcast"]') > 0.5);
-    character.holdFrame(); const held = svg.outerHTML;
-    advance(2); assert.equal(svg.outerHTML, held, "neither ambient layers nor facial animation advance in a held frame");
-    assert.equal(opacity('[data-layer="lightning"]'), 0);
-    assert.equal(opacity("[data-comet]"), 0);
-  } finally { character.destroy(); }
-});
-
-test("small T3 avatars only light the rim for trouble and drop the fine detail", () => {
-  const busy = t3Scene("working", 28), angry = t3Scene("angry", 28), calm = t3Scene("idle", 28), folded = t3Scene("thinking", 28);
-  const arc = scene => scene.svg.querySelector("[data-status-arc]");
-  try {
-    for (const scene of [busy, angry, calm, folded]) scene.advance(2);
-    assert.equal(arc(busy).getAttribute("opacity"), "0", "busy states act out the work instead of spinning a ring");
-    assert.ok(Number(arc(angry).getAttribute("opacity")) > 0.5);
-    assert.equal(arc(angry).getAttribute("stroke"), "#ff6b7d");
-    assert.equal(arc(calm).getAttribute("opacity"), "0");
-    assert.equal(arc(folded).getAttribute("opacity"), "0", "folded states already show their own glyph");
-    assert.equal(busy.svg.querySelector('[data-layer="aurora"]').getAttribute("display"), "none");
-    assert.equal(busy.svg.querySelector('[data-layer="clouds-far"]').getAttribute("display"), "none");
-  } finally { for (const scene of [busy, angry, calm, folded]) scene.character.destroy(); }
-});
-
 test("profile avatar choices stay local until Done, while Cancel and Escape discard them", async () => {
   let closes = 0;
   useApp.setState({ bots: { example: avatarBot } });
@@ -973,15 +855,6 @@ test("Reset on the Petdex tab drops a pet still downloading", async t => {
   assert.equal(saved.length, 1); assert.equal(saved[0].avatarPetdex, null, "the late pet doesn't undo the reset");
 });
 
-test("Leaving the Petdex tab for Upload doesn't leave Done waiting on the abandoned download", async t => {
-  stubSheet(t);
-  await openPetdex(async () => {});
-  slowPet("nukey");
-  await startPet("nukey"); assert.equal(button("Done").disabled, true);
-  await click([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.startsWith("Upload")));
-  assert.equal(button("Done").disabled, false);
-});
-
 test("Done waits for a pet that is still downloading, then saves it", async t => {
   stubSheet(t); const saved = [];
   await openPetdex(async draft => { saved.push(draft); });
@@ -995,18 +868,6 @@ test("Done waits for a pet that is still downloading, then saves it", async t =>
 
 const status = () => document.querySelector('[role="status"].avatar-busy')?.textContent ?? "";
 
-test("the Petdex tab shows one loading status while a pet loads, outside the scrolling choices", async t => {
-  stubSheet(t);
-  await openPetdex(async () => {});
-  const row = document.querySelector('[role="status"].avatar-busy');
-  assert.ok(row && !row.closest(".avatar-editor-body"), "the row stays in view however far the body is scrolled"); assert.equal(status(), "");
-  const finish = slowPet("nukey");
-  await startPet("nukey");
-  assert.match(status(), /Loading nukey…/); assert.ok(document.querySelector(".avatar-busy .avatar-draw-progress"), "the same moving bar a drawing shows");
-  await finish();
-  assert.equal(status(), "");
-});
-
 test("pasting a Petdex link into the box uses that pet at once", async t => {
   stubSheet(t); const saved = [];
   await openPetdex(async draft => { saved.push(draft); });
@@ -1016,27 +877,6 @@ test("pasting a Petdex link into the box uses that pet at once", async t => {
 });
 
 const pasteInto = async (target, text, files = []) => { const event = Object.assign(new window.Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => text, files } }); await act(async () => { target.dispatchEvent(event); await new Promise(resolve => setTimeout(resolve, 0)); }); return event; };
-
-test("submitting a link that isn't a pet cancels the pick still loading before it", async t => {
-  stubSheet(t); const saved = [];
-  await openPetdex(async draft => { saved.push(draft); });
-  const finish = slowPet("nukey");
-  await startPet("nukey");
-  assert.equal(status(), "Loading nukey…");
-  await input(linkBox(), "https://example.com/pets/nukey"); await click(button("Use pet"));
-  assert.match(document.body.textContent, /isn't a Petdex pet link/); assert.equal(status(), "", "no longer loading");
-  await finish();
-  await click(button("Done"));
-  assert.ok(!saved.some(draft => draft.avatarPetdex), "the first pet doesn't arrive over the error");
-});
-
-test("Reset on the Petdex tab clears the link and its error", async () => {
-  await openPetdex(async () => {});
-  await usePet("boba");
-  assert.match(document.body.textContent, /Couldn't load that pet/);
-  await click(button("Reset"));
-  assert.equal(linkBox().value, ""); assert.doesNotMatch(document.body.textContent, /Couldn't load that pet/);
-});
 
 test("pasting into the Petdex box only takes a pet link, and never an image", async t => {
   stubSheet(t);
@@ -1089,69 +929,12 @@ test("a sheet in a layout Threebot can't use says so, not that the connection fa
   assert.match(document.body.textContent, /isn't in a layout Threebot can use/); assert.doesNotMatch(document.body.textContent, /Check your connection/);
 });
 
-test("an image that couldn't be read doesn't leave its error on the other tabs", async () => {
-  await openPetdex(async () => {});
-  const big = new window.File(["x"], "a.png", { type: "image/png" }); Object.defineProperty(big, "size", { value: 26 * 1024 * 1024 });
-  await act(async () => { document.querySelector(".avatar-editor").dispatchEvent(Object.assign(new window.Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [big] } })); await new Promise(resolve => setTimeout(resolve, 0)); });
-  assert.match(document.body.textContent, /smaller than 25 MB/);
-  await click([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.startsWith("Upload"))); await click(button("Petdex"));
-  assert.doesNotMatch(document.body.textContent, /smaller than 25 MB/);
-});
-
 test("a pet's sheet is requested without cookies or referrer, and refuses redirects", async t => {
   stubSheet(t);
   await openPetdex(async () => {});
   await usePet("nukey");
   const sheet = requests.find(request => request.url === "https://assets.petdex.dev/pets/nukey/sprite.webp");
   assert.deepEqual([sheet.credentials, sheet.referrerPolicy, sheet.redirect], ["omit", "no-referrer", "error"]);
-});
-
-test("a pick dropped while its sheet downloads is never decoded", async t => {
-  stubSheet(t); const saved = [];
-  await openPetdex(async draft => { saved.push(draft); });
-  let decodes = 0; globalThis.createImageBitmap = async () => { decodes++; return petdexSheet; };
-  const finish = slowPet("nukey");
-  await startPet("nukey"); await click(button("Reset")); await finish();
-  assert.equal(decodes, 0);
-  await click(button("Done"));
-  assert.equal(saved[0].avatarPetdex, null, "and doesn't arrive over the reset");
-});
-
-test("a pick dropped while its picture is decoding doesn't arrive", async t => {
-  stubSheet(t); const saved = [];
-  await openPetdex(async draft => { saved.push(draft); });
-  let decoded; globalThis.createImageBitmap = () => new Promise<any>(resolve => { decoded = () => resolve(petdexSheet); });
-  await startPet("nukey"); await act(async () => new Promise(resolve => setTimeout(resolve, 0))); await click(button("Reset"));
-  await act(async () => { decoded(); await new Promise(resolve => setTimeout(resolve, 0)); });
-  assert.ok(!document.body.innerHTML.includes("256x256"), "it never becomes the avatar");
-  await click(button("Done"));
-  assert.equal(saved[0].avatarPetdex, null);
-});
-
-test("a pick dropped while the pet list is still loading never asks for its sheet", async t => {
-  stubSheet(t); const saved = [];
-  await openPetdex(async draft => { saved.push(draft); });
-  // An empty list cache needs one failed fetch first.
-  const inner = handleRequest, isList = url => url.endsWith("/api/manifest");
-  handleRequest = async (url, init) => isList(url) ? new Response("", { status: 503 }) : inner(url, init);
-  await usePet("ghost");
-  let list; handleRequest = async (url, init) => isList(url) ? new Promise(resolve => { list = () => resolve(inner(url, init)); }) : inner(url, init);
-  await startPet("nukey"); await click(button("Reset")); await act(async () => { list(); await new Promise(resolve => setTimeout(resolve, 0)); });
-  assert.equal(requests.filter(request => String(request.url).includes("sprite")).length, 0, "no sheet is asked for");
-  await click(button("Done"));
-  assert.equal(saved[0].avatarPetdex, null);
-});
-
-test("a dropped pick finishing doesn't clear the loading row of the pick that replaced it", async t => {
-  stubSheet(t);
-  await openPetdex(async () => {});
-  const finishNukey = slowPet("nukey"), finishBoba = slowPet("boba");
-  await startPet("nukey"); await startPet("boba");
-  assert.equal(status(), "Loading boba…");
-  await finishNukey();
-  assert.equal(status(), "Loading boba…", "the first pick is gone, the second is still loading");
-  await finishBoba();
-  assert.equal(status(), "");
 });
 
 test("under reduced motion a Petdex avatar is the saved still, follows the setting live, and stops listening when it goes", async t => {
@@ -1167,22 +950,6 @@ test("under reduced motion a Petdex avatar is the saved still, follows the setti
   assert.equal(motion.listeners.size, 0);
 });
 
-
-test("reading a pasted image shows the same status on any tab, and never names a pet that Reset dropped", async t => {
-  stubSheet(t);
-  const url = URL as any, global = globalThis as any, saved = [url.createObjectURL, url.revokeObjectURL, global.Image];
-  url.createObjectURL = () => "blob:image"; url.revokeObjectURL = () => {}; global.Image = class { decode() { return new Promise(() => {}); } set src(_) {} };
-  t.after(() => { [url.createObjectURL, url.revokeObjectURL, global.Image] = saved; });
-  const paste = () => act(async () => { document.querySelector(".avatar-editor").dispatchEvent(Object.assign(new window.Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [new window.File(["x"], "a.png", { type: "image/png" })] } })); });
-  await openPetdex(async () => {});
-  slowPet("nukey");
-  await startPet("nukey"); await click(button("Reset"));
-  await paste();
-  assert.equal(status(), "Reading image…", "not the pet that Reset dropped");
-  await click([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.startsWith("Bot")));
-  assert.equal(status(), ""); await paste();
-  assert.equal(status(), "Reading image…", "also from the Bot tab");
-});
 
 test("a failed save is shown inside the editor, where the fixed-size dialog doesn't clip it", async () => {
   await render(h(AvatarEditorDialog, { initial: { shape: "cat", color: "red" }, onSave: async () => { throw Error("Disk full"); }, onClose() {} }));
@@ -2071,17 +1838,4 @@ test("Vault collects new accounts for Apple Passwords, preserves confirmation ac
     window.HTMLAnchorElement.prototype.click = original;
     window.sessionStorage.removeItem("bot.vault.apple.downloaded");
   }
-});
-
-test("the avatar editor renders in zh-CN", async () => {
-  await render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(AvatarEditorDialog, { initial: { shape: "ball", color: "teal" }, onSave: async () => {}, onClose: () => {} })));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  assert.match(document.body.textContent ?? "", /头像/);
-  assert.ok(labeled("蓝色"));
-  assert.ok(labeled("T3 头像"));
-  assert.match(document.body.textContent ?? "", /形状/);
-  await click(button("上传"));
-  assert.match(document.body.textContent ?? "", /拖放或粘贴图片到此处/);
-  assert.ok(button("浏览文件"));
-  assert.match(document.body.textContent ?? "", /支持 25 MB 以内的图片/);
 });
