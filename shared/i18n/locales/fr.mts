@@ -2531,7 +2531,7 @@ export const catalog: MessageCatalog = {
   "settings.remoteAccess.tailscalePrivateLinkNoUser": "Un lien https privé que vous seul pouvez ouvrir, depuis des appareils de votre tailnet.",
   "settings.remoteAccess.tailscaleUnreachable": "Impossible de joindre Tailscale. Démarrez-le, puis vérifiez à nouveau.",
   "settings.mobile.androidApp": "App Android (bêta)\u00A0:",
-  "settings.mobile.androidAppDesc": "Elle ouvre la même adresse https dans sa propre app. Elle ne permet pas encore la connexion Google.",
+  "settings.mobile.androidAppDesc": "Elle ouvre la même adresse https dans sa propre app. La connexion Google s’ouvre dans le navigateur de votre téléphone.",
   "settings.mobile.androidAppDownload": "Télécharger et installer",
   "settings.mobile.cloudflareIfNotOpenBefore": "Scannez le code le plus récent (les anciens liens cessent de fonctionner après un redémarrage) et vérifiez que cet ordinateur est allumé. Consultez",
   "settings.mobile.cloudflareOptionDesc": "Sans compte. Lien public protégé par votre mot de passe Threebot\u00A0; il change à chaque redémarrage.",

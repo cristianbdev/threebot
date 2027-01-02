@@ -833,7 +833,7 @@ For the CI build, replace the path with your unzipped `Threebot.app`. If `iPhone
 - Web URL: https://threebot.dev/docs/mobile-android/
 - Source: `docs/mobile-android.md`
 
-Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It can't sign in with Google yet, so start with the WebAPK below for everyday use.
+Install Threebot as a Chrome WebAPK on Android for native app-drawer integration, rich push notifications with Bot avatars, camera/photo/file attachments, and direct Android Share Sheet support. There is also a [native Android app in beta](#6-native-android-app-beta) that you can download and install. It is new, so start with the WebAPK below for everyday use.
 
 New to using T3 Code from your phone? Start with [Use T3 Code from your phone](phone-access.md) for the short version and how to pick a link.
 
@@ -896,7 +896,7 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** The app can't sign in with Google yet. Keep the Chrome WebAPK from Section 1 for that. There is no Google Play release.
+> **Beta status:** Most features have been tested on few phones so far, so keep the Chrome WebAPK from Section 1 as a fallback. There is no Google Play release.
 
 ##### Download and Install
 
@@ -924,13 +924,31 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 - **Scan with the phone's camera.** The code opens your gateway in the browser. Tap **Open in the Threebot app** there, and the app asks before it connects. Android opens a web address straight in an app only when the app was built for that address, which isn't possible for a gateway you host yourself.
 - **Local Wi-Fi codes.** The code in the Mac app under **Threebot → Pair iPhone → Local Wi-Fi** also works on Android. It carries the fingerprint of your Mac's certificate. The app then accepts only that certificate. Scan it inside the app; a link can't carry it. On Android 11 and older the phone may not find `.local` addresses, so use Tailscale there.
 - **Switch Bots.** Tap or swipe the slim handle on the right edge to open the Bot list. It uses your existing sign-in. Your main and pinned Bots come first, and search also finds hidden Bots. Long-press a Bot to share its link.
-- **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
+- **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Sign in with your browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
+- **Sign in with Google.** See [Signing in with your browser](#signing-in-with-your-browser) below.
 - **Push notifications.** See [Notifications in the app](#notifications-in-the-app) below.
 - **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. `threebot://connect?url=<address>` offers to connect to a gateway. A link never switches you to a different gateway without asking.
 - **Share from other apps.** Share text, links, photos, videos, audio, PDFs, Office documents, ZIPs and other files to **Threebot**, confirm the gateway, then pick a Bot in the usual share dialog. The limits match the Chrome app: up to **10 files, 100 MB per file**. Nothing is sent to a Bot until you tap **Send**. The app streams files to the page and keeps no copies of its own; the page's copies are removed when you close the dialog, or the next time Threebot opens. If handing over text fails, the app offers **Copy text**.
 - **Attachments, voice and downloads.** **`+`** opens Android's file picker and camera, and photos taken this way stay out of your gallery. Voice input asks for microphone access the first time. Downloads go to Android's Downloads, including files the page makes itself, such as an exported Bot or diagram. On Android 9 and older, files the page makes go to the app's own Downloads folder.
 - **Your language.** The Bot list, menus and messages use the language you chose in Threebot's settings. Until you connect, they use your phone's language.
 - **Stays inside Threebot.** Only your gateway and its sign-in pages open in the app. Other links open in their usual Android apps, and pages with an untrusted certificate are not loaded. The app reloads by itself when you are back online.
+
+##### Signing in with Your Browser
+
+Google refuses to sign anyone in inside an app like this one. So when your gateway is behind Cloudflare Access, the app sends you to your phone's browser for that step and brings you back signed in. The first beta, 0.1.71, can't do this yet, and your gateway has to be up to date too.
+
+1. The app shows a short code. Tap **Continue in browser**.
+2. Sign in with Google there if it asks, and check that the page shows the same code.
+3. Tap **Continue**. You are back in the app, signed in.
+
+- **Didn't start it yourself?** If the page appears without you asking in the app, or the code is different, close it.
+- **When the session ends,** the app asks again. Your browser usually remembers you, so it takes three taps. How long a session lasts is the **Session Duration** you set in Cloudflare.
+- **One-time PIN or GitHub login.** These also work inside the app: tap **Sign in here instead**.
+- **Password.** To use the password your browser has saved, open the Bot list and tap **⋮ → Sign in with your browser**.
+- **The gateway didn't accept the sign-in?** Turn off **Binding cookie** in the Access application's settings. It ties the session to one browser.
+- **Signing the app out.** **⋮ → Forget server** deletes the session from the phone. To end a Cloudflare session everywhere, for example after losing the phone, revoke it in Cloudflare **Zero Trust**, which signs out your other devices too.
+
+The session goes from your gateway to the app encrypted, so no other app on the phone can read it. [How it works](https://github.com/swk-tools/threebot/blob/main/docs/designs/app-sign-in.md) has the details.
 
 ##### Notifications in the App
 
@@ -951,7 +969,7 @@ The app needs no Firebase project and no relay. Your gateway sends the same encr
 
 Keep the Chrome WebAPK installed next to the beta app. Both use the same gateway and Bots, and the WebAPK still handles the following.
 
-- **Google sign-in.** Google and some other providers block sign-in inside apps like this one, for example behind Cloudflare Access. Use Tailscale, a Cloudflare Access one-time PIN or GitHub login, or switch to Chrome.
+- **Gateways with a binding cookie.** If Cloudflare Access has to keep **Binding cookie** on, use Chrome.
 - **Quick switch.** Tap **⋮ → Open in browser**, or **Open in browser** on the connection error screen, to open the same page in Chrome.
 
 ##### Build, Test, and Install from Source
@@ -965,7 +983,7 @@ Most people should use the [download above](#download-and-install). These builds
 3. Open the APK on your phone. When Android asks, allow **Install unknown apps** for the app you opened it from.
 4. Open **Threebot Dev** and enter your gateway's `https://` address.
 
-The debug build installs as **Threebot Dev**, separate from any other Threebot app. It is meant for testing and lets a connected computer inspect its pages. If Android refuses to install a newer debug build over an older one, uninstall Threebot Dev first.
+The debug build installs as **Threebot Dev**, separate from any other Threebot app. It is meant for testing and lets a connected computer inspect its pages. **Sign in with your browser** works only in the regular app, because a gateway hands the session to that app alone. If Android refuses to install a newer debug build over an older one, uninstall Threebot Dev first.
 
 The same run also has an `android-release-unsigned-apk` artifact containing `Threebot-release-unsigned.apk`. Android will not install it unsigned.
 
@@ -2855,6 +2873,7 @@ APP_URL=https://bot.example.com
 
 - **Opening it on this machine.** With Access on, a request without a Cloudflare token only gets in with the app password. So `http://127.0.0.1:3780` stops working unless you set a password in **Settings → Remote access**. With one, the sign-in screen there asks for the password, and your own domain still goes through Google. The Tailscale link keeps working either way, because it signs you in with your Tailscale identity.
 - **On your phone,** add `https://bot.example.com` to the home screen. Notifications work because it's HTTPS. Google sign-in happens inside the app the first time, then again when the Access session runs out.
+- **In the Android app,** tap **Continue in browser** when it asks you to sign in. Google refuses to work inside apps, so you sign in with your phone's browser, check that the code there matches the app, and tap **Continue**. Leave **Binding cookie** off in the Access application's settings. With it on, Cloudflare accepts the session only in the browser that signed in, and the app can't use it.
 - **The quick-tunnel link** in Settings isn't behind Access, so it still uses the password. You don't need it once your own domain works.
 - **Turning it off:** remove the three `CF_ACCESS_*` lines and restart Threebot, then delete the Access application and the tunnel route in Cloudflare.
 

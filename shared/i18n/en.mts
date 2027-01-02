@@ -2531,7 +2531,7 @@ export const en = {
   "settings.remoteAccess.tailscalePrivateLinkNoUser": "A private https link that only you can open, from devices on your tailnet.",
   "settings.remoteAccess.tailscaleUnreachable": "Couldn't reach Tailscale. Start it, then check again.",
   "settings.mobile.androidApp": "Android app (beta):",
-  "settings.mobile.androidAppDesc": "It opens the same https address in its own app. It can't sign in with Google yet.",
+  "settings.mobile.androidAppDesc": "It opens the same https address in its own app. Google sign-in opens in your phone's browser.",
   "settings.mobile.androidAppDownload": "Download and install",
   "settings.mobile.cloudflareIfNotOpenBefore": "Scan the newest code (old links stop working after a restart) and check this computer is awake. See",
   "settings.mobile.cloudflareOptionDesc": "No account needed. Public link behind your Threebot password; it changes on every restart.",

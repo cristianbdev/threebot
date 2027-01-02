@@ -2531,7 +2531,7 @@ export const catalog: MessageCatalog = {
   "settings.remoteAccess.tailscalePrivateLinkNoUser": "あなたの tailnet 上のデバイスから、あなただけが開けるプライベート https リンクです。",
   "settings.remoteAccess.tailscaleUnreachable": "Tailscale に接続できませんでした。起動してから再確認してください。",
   "settings.mobile.androidApp": "Android アプリ（ベータ）：",
-  "settings.mobile.androidAppDesc": "同じ https アドレスを専用アプリで開きます。Google ログインにはまだ対応していません。",
+  "settings.mobile.androidAppDesc": "同じ https アドレスを専用アプリで開きます。Google ログインはスマートフォンのブラウザで開きます。",
   "settings.mobile.androidAppDownload": "ダウンロードとインストール",
   "settings.mobile.cloudflareIfNotOpenBefore": "最新のコードをスキャンし（再起動すると古いリンクは使えなくなります）、このコンピューターが起動しているか確認してください。詳しくは",
   "settings.mobile.cloudflareOptionDesc": "アカウント不要。Threebot のパスワードで保護された公開リンクで、再起動のたびに変わります。",
