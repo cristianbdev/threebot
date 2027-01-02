@@ -73,6 +73,7 @@ APP_URL=https://bot.example.com
 
 - **Opening it on this machine.** With Access on, a request without a Cloudflare token only gets in with the app password. So `http://127.0.0.1:3780` stops working unless you set a password in **Settings → Remote access**. With one, the sign-in screen there asks for the password, and your own domain still goes through Google. The Tailscale link keeps working either way, because it signs you in with your Tailscale identity.
 - **On your phone,** add `https://bot.example.com` to the home screen. Notifications work because it's HTTPS. Google sign-in happens inside the app the first time, then again when the Access session runs out.
+- **In the Android app,** tap **Continue in browser** when it asks you to sign in. Google refuses to work inside apps, so you sign in with your phone's browser, check that the code there matches the app, and tap **Continue**. Leave **Binding cookie** off in the Access application's settings. With it on, Cloudflare accepts the session only in the browser that signed in, and the app can't use it.
 - **The quick-tunnel link** in Settings isn't behind Access, so it still uses the password. You don't need it once your own domain works.
 - **Turning it off:** remove the three `CF_ACCESS_*` lines and restart Threebot, then delete the Access application and the tunnel route in Cloudflare.
 

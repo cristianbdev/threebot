@@ -10,15 +10,15 @@ Google refuses to sign anyone in inside an app's own web view. A gateway behind 
 4. The tap is a same-origin `POST /auth/app`. The gateway encrypts the session to the app's public key and returns an address that opens the Threebot app, and only that app, with the encrypted result.
 5. The app decrypts it, asks the gateway whether the session works, and only then puts it in its own cookie store for that gateway's origin. The private key is deleted.
 
-Signing in again takes two taps, because the browser normally still has the person's Cloudflare or Google session.
+Signing in again takes three taps and no typing, because the browser normally still has the person's Cloudflare or Google session.
 
 ## What is handed over
 
-**Cloudflare Access.** Only Cloudflare can issue a session that Cloudflare accepts, so the app gets the browser's own `CF_Authorization` token for this one application. It is a signed token with an expiry, set by the Access application's or policy's session duration (24 hours unless changed). The gateway takes it from the `Cf-Access-Jwt-Assertion` header or the cookie, and hands it over only if it is valid for the request. The account-wide token on `cloudflareaccess.com`, which could open other applications, never reaches the gateway or the app.
+**Cloudflare Access.** Only Cloudflare can issue a session that Cloudflare accepts, so the app gets the browser's own `CF_Authorization` token for this one application. It is a signed token with an expiry, set by the Access application's or policy's session duration (24 hours unless changed). The gateway takes it from the `Cf-Access-Jwt-Assertion` header or the cookie, and hands it over only if it is valid for the request. A gateway that hasn't been told about Access (`CF_ACCESS_*`) can't check the signature. It then passes on a token it was sent, for Cloudflare to judge, next to its own session. The account-wide token on `cloudflareaccess.com`, which could open other applications, never reaches the gateway or the app.
 
 We looked for something shorter-lived or easier to revoke. Access's managed OAuth gives 15-minute tokens, but as bearer tokens, which a web view can't attach to every image, script and WebSocket of a page. Service tokens are made for machines and don't say who is asking. So the Access token it is. It can't be revoked on its own: revoking the person's or the application's sessions in Cloudflare ends it, and **Forget server** deletes the phone's copy.
 
-**Threebot's password.** The app doesn't get the browser's cookie. The gateway issues a new session with its own random id, which ends no later than the browser's. **Forget server** and signing out in the app revoke that id on the gateway. Changing the password still ends every session.
+**Threebot's password.** The app doesn't get the browser's cookie. The gateway issues a new session with its own random id, which ends no later than the browser's. **Forget server** and signing out in the app revoke that id on the gateway. Revoking also drops the gateway's open live connections, which reconnect if they still may. Changing the password still ends every session.
 
 **The binding cookie.** Access applications can turn on a binding cookie, `CF_Binding`. Cloudflare then refuses a `CF_Authorization` token without its partner, and never shows that partner to the gateway. That is the protection working as intended, so the app doesn't try to get around it. The check in step 5 fails, nothing is stored, and the app says which setting is the reason. Cookies being HttpOnly doesn't matter, because no page script reads them.
 
@@ -31,7 +31,7 @@ We looked for something shorter-lived or easier to revoke. Access's managed OAut
 - **Wrong gateway.** The origin and both public keys go into the encryption key, so a result made for one origin can't be opened for another. The app stores cookies only for the origin it started with, and only if that is still its gateway. Only two cookie names are accepted, with a strict set of characters.
 - **Someone else's session planted in the app.** The result must be encrypted to a key that only the app, the browser tab and the gateway have seen.
 - **Logs, history, referrers, crash reports.** Addresses only ever contain public keys and encrypted data. The page sends no referrer, isn't cached and loads nothing from elsewhere. Neither side logs the session, and errors don't quote it.
-- **Expiry.** The cookies end with the sessions they carry. The next page load is sent to Cloudflare again and the app shows its sign-in screen.
+- **Expiry.** The cookies end with the sessions they carry. The page notices when its live connection is refused and offers to sign in again, which leads to the app's sign-in screen.
 
 There is no separate `state` or PKCE challenge. `state` ties an answer to the request that caused it, and a challenge stops someone who intercepts the answer. The one-time key does both: only the app that asked can open the answer.
 

@@ -83,7 +83,7 @@ let timer;const arm=()=>{clearTimeout(timer);button.disabled=true;if(document.vi
 document.addEventListener("visibilitychange",arm);addEventListener("focus",arm);addEventListener("pageshow",arm);arm();
 form.addEventListener("submit",async event=>{event.preventDefault();if(button.disabled)return;button.disabled=true;$("error").hidden=true;
 const password=$("password");try{const response=await fetch(password?"/api/login":location.pathname,{method:"POST",headers:{"content-type":"application/json"},redirect:"error",
-body:JSON.stringify(password?{password:password.value}:{app:words.app,key:words.key})});const answer=await response.json();if(!response.ok)throw answer;
+body:JSON.stringify(password?{password:password.value}:{app:words.app,key:words.key})});const answer=await response.json();if(!response.ok)throw password&&response.status===401?{error:words.wrongPassword}:answer;
 if(password){location.reload();return}form.hidden=true;$("open").href=answer.url;$("done").hidden=false;location.href=answer.url}
 catch(problem){fail(problem&&typeof problem.error==="string"?problem.error:"");button.disabled=false}});`;
 
@@ -156,7 +156,7 @@ export function createAppSignIn({ authed, canLogin, passwordRequired, cookies, v
     const key = readKey(url.searchParams.get("key")), app = url.searchParams.get("app") ?? "";
     if (!key || !Object.hasOwn(APPS, app)) return page(res, 400, locale, `<p>${say("gateway.appSignIn.badLink")}</p>`, null);
     const signedIn = await authed(req);
-    const words = { app, key: key.toString("base64url"), failed: tr(locale, "gateway.appSignIn.failed") };
+    const words = { app, key: key.toString("base64url"), failed: tr(locale, "gateway.appSignIn.failed"), wrongPassword: tr(locale, "gateway.error.loginWrongPassword") };
     const error = `<p id="error" role="alert" hidden></p>`;
     if (!signedIn) {
       if (!canLogin(req) || !(await passwordRequired())) return page(res, 401, locale, `<p>${say("gateway.appSignIn.noAccess")}</p>`, null);

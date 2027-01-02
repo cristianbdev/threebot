@@ -61,6 +61,8 @@ export type GatewayEventHandlers = {
   onSetup?: (data: { needsT3?: boolean }) => void;
   onFeedback?: (data: FeedbackEvent) => void;
   onReconnect: () => void;
+  /** An attempt ended before the gateway answered: it is out of reach, or the session ended. */
+  onRefused?: () => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -74,8 +76,10 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     }
     const es = new EventSource("/api/events");
     source = es;
+    let answered = false;
 
     es.addEventListener("hello", () => {
+      answered = true;
       backoffMs = 1_000;
       // The first one too: a draft proposed between the page's first read and this connection sent no event here.
       for (const listener of draftListeners) listener();
@@ -118,6 +122,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
       missedConnection = true;
       es.close();
       source = null;
+      if (!answered) handlers.onRefused?.();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       const delay = backoffMs;
       backoffMs = Math.min(30_000, backoffMs * 2);

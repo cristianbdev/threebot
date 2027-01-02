@@ -708,7 +708,8 @@ public final class MainActivity extends Activity {
     /** The provider's page inside the app after all: fine for a PIN or GitHub, refused by Google. */
     void signInHere() {
         signInHere = true;
-        load(gateway.origin + "/");
+        // The page's own saved copy answers every other address, so only this one reaches the provider.
+        load(gateway.origin + "/login?next=%2F");
     }
 
     void signedIn() {
