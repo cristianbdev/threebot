@@ -195,6 +195,7 @@ export function compareVersions(a: string, b: string): number {
 export const assetName = (version: string) => `threebot-${version}.tar.gz`;
 export const windowsInstallerAssetName = (version: string) => `Threebot-Setup-${version}.exe`;
 export const WINDOWS_SUMS_ASSET = "SHA256SUMS-windows";
+const ANDROID_ASSET = "Threebot.apk";
 /**
  * Inno Setup flags matching `windows/installer.iss`:
  * - `/SILENT /SP- /SUPPRESSMSGBOXES` runs unattended with a small progress bar and triggers `WizardSilent`
@@ -377,6 +378,16 @@ function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = 
     .filter((r): r is Release => r !== null)
     .sort((a, b) => compareVersions(b.version, a.version));
   return candidates[0] ?? null;
+}
+
+function newestAndroidApp(all: GitHubRelease[]): UpdateStatus["androidApp"] {
+  let newest: UpdateStatus["androidApp"] = null;
+  for (const { tag_name, prerelease, assets } of all) {
+    const version = tag_name.replace(/^v/, ""), url = assets?.find((a) => a.name === ANDROID_ASSET)?.browser_download_url;
+    if (!url || prerelease || !SEMVER.test(version) || isPrereleaseVersion(version)) continue;
+    if (!newest || compareVersions(version, newest.version) > 0) newest = { version, url };
+  }
+  return newest;
 }
 
 /** The release to install: the newest on the requested channel (`stable` or `nightly`, with legacy `preview` mapped to `nightly`), or an exact version. */
@@ -1010,6 +1021,8 @@ export interface UpdateStatus {
   /** The release this copy runs, for "what changed" after an update. Null when GitHub doesn't list it (a dev build). */
   current: ReleaseInfo | null;
   updateAvailable: boolean;
+  /** The newest stable release that has the Android app. A release can go out without it. */
+  androidApp: { version: string; url: string } | null;
   error: string | null;
   checkedAt: string | null;
 }
@@ -1043,7 +1056,7 @@ export function createUpdateChecker({
   const resolveChannel = (): ReleaseChannel => configuredChannel !== undefined
     ? normalizeReleaseChannel(typeof configuredChannel === "function" ? configuredChannel() : configuredChannel, versionChannel)
     : versionChannel;
-  let value: UpdateStatus = { channel: resolveChannel(), latest: null, current: null, updateAvailable: false, error: null, checkedAt: null };
+  let value: UpdateStatus = { channel: resolveChannel(), latest: null, current: null, updateAvailable: false, androidApp: null, error: null, checkedAt: null };
   let nextAt = 0, failures = 0, inflight: Promise<UpdateStatus> | null = null, inflightForced = false;
   let lastEtag: string | null = null, cachedReleases: GitHubRelease[] = [];
 
@@ -1066,7 +1079,7 @@ export function createUpdateChecker({
       const mine = all.find((r) => r.tag_name.replace(/^v/, "") === version);
       const current = mine ? releaseInfo({ version, url: releaseUrl(mine), notes: mine.body ?? "", publishedAt: mine.published_at ?? null }) : null;
       const updateAvailable = Boolean(latest && (compareVersions(latest.version, version) > 0 || (channel !== versionChannel && latest.version !== version)));
-      value = { channel, latest: latest && releaseInfo(latest), current, updateAvailable, error: null, checkedAt: new Date(at).toISOString() };
+      value = { channel, latest: latest && releaseInfo(latest), current, updateAvailable, androidApp: newestAndroidApp(all), error: null, checkedAt: new Date(at).toISOString() };
       failures = 0;
       nextAt = at + intervalWithJitter(ttlMs);
     } catch (error) {

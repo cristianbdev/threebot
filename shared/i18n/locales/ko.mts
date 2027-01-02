@@ -2605,6 +2605,8 @@ export const catalog: MessageCatalog = {
   "settings.updates.staleBannerCount": "Threebot v{version}이 출시되었습니다 ({count}개 업데이트 뒤처짐)",
   "settings.updates.staleBannerNewer": "새 Threebot 버전을 사용할 수 있습니다 (v{version})",
   "settings.updates.howToUpdate": "업데이트 방법",
+  "settings.updates.androidAppBanner": "Android 앱 업데이트: v{version}",
+  "settings.updates.androidAppDownload": "다운로드",
   "release.contributors": "기여자",
   "release.contributorOnGitHub": "GitHub의 @{login}",
   "release.sectionAria": "v{version} 릴리스 노트",

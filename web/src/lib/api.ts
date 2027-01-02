@@ -66,7 +66,10 @@ export type InstallKind = "runtime" | "windows-installer" | "source";
 export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited"; version: string; from: string; url: string; at: string };
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null; windowsInstallerUrl?: string };
-export type SystemInfo = { version: string; platform?: string; installed: boolean; service: boolean; installKind?: InstallKind; canUpdate?: boolean; canAutoUpdate?: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
+export type SystemInfo = { version: string; platform?: string; installed: boolean; service: boolean; installKind?: InstallKind; canUpdate?: boolean; canAutoUpdate?: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean;
+  /** The newest Android app to download. Absent on older gateways. */
+  androidApp?: { version: string; url: string } | null;
+  error: string | null; checkedAt: string | null;
   auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null;
   /** The gateway's configured release channel ("stable" or "nightly"; legacy "preview" means nightly). Absent on older gateways. */
   updateChannel?: string;

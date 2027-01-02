@@ -2605,6 +2605,8 @@ export const catalog: MessageCatalog = {
   "settings.updates.staleBannerCount": "Threebot v{version} est disponible ({count} mises à jour de retard)",
   "settings.updates.staleBannerNewer": "Une nouvelle version de Threebot est disponible (v{version})",
   "settings.updates.howToUpdate": "Comment mettre à jour",
+  "settings.updates.androidAppBanner": "Nouvelle version de l’app\u00A0: v{version}",
+  "settings.updates.androidAppDownload": "Télécharger",
   "release.contributors": "Contributeurs",
   "release.contributorOnGitHub": "@{login} sur GitHub",
   "release.sectionAria": "Notes de version v{version}",
