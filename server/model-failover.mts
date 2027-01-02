@@ -164,6 +164,7 @@ function failureOf(projection: Projection, run: ProjectionRun, thread: ShellThre
         message: typeof failure.message === "string" ? failure.message : null,
         code: typeof failure.code === "string" ? failure.code : null,
         retryable: typeof failure.retryable === "boolean" ? failure.retryable : null,
+        resetAt: typeof failure.resetAt === "string" ? failure.resetAt : null,
       };
     }
   }
@@ -242,7 +243,7 @@ export function createModelFailover({
   let failures = 0;
   const queues = new Map<string, Promise<void>>();
   let tasks: Task[] = [];
-  let config: { at: number; backup: FailoverModel | null; exhausted: Set<string> } | null = null;
+  let config: { at: number; backup: FailoverModel | null; exhausted: Set<string>; recovers: boolean } | null = null;
   let stopped = false;
   let shell: StreamHandleLike | null = null;
   let taskStream: StreamHandleLike | null = null;
@@ -272,7 +273,7 @@ export function createModelFailover({
     const settings = isRecord(value) && isRecord(value.settings) ? value.settings : {};
     let exhausted = new Set<string>();
     try { exhausted = exhaustedInstances(parseProviderUsageLimits(value), now().getTime()); } catch { /* Unknown usage is not exhaustion. */ }
-    config = { at: Date.now(), backup: readFailoverModel(settings.fallbackModelSelection), exhausted };
+    config = { at: Date.now(), backup: readFailoverModel(settings.fallbackModelSelection), exhausted, recovers: settings.autoResumeLimitedThreads === true || settings.snoozeLimitedThreads === true };
     return config;
   }
 
@@ -345,6 +346,19 @@ export function createModelFailover({
     catch (error) { if (!refused(error)) throw error; log(`model failover: T3 keeps the queue of ${thread.id}: ${(error as Error).message}`); }
   }
 
+  /**
+   * An idle compaction hit the usage limit. T3's "Resume after usage limits" and "Snooze until limits reset" would
+   * treat it like a turn someone is waiting for: tell the Bot to carry on with nothing to do, or put its chat to
+   * sleep. This is T3's own "Stop" for that one run, so a limit that stops a person or a routine keeps its plan.
+   */
+  async function leaveLimited(client: FailoverRpc, thread: ShellThread, run: ProjectionRun, resetAt: string) {
+    if (!(await readConfig(client)).recovers || !(await bots()).some((bot) => bot.mainThreadId === thread.id)) return;
+    try {
+      await client.call("orchestration.dispatchCommand", { type: "thread.metadata.update", commandId: randomUUID(), threadId: thread.id, limitRecovery: { runId: run.id, resetAt, autoResume: false, snooze: false } }, 30_000);
+      log(`model failover: nothing to resume after a compaction of ${thread.id} hit the limit`);
+    } catch (error) { if (!refused(error)) throw error; log(`model failover: T3 keeps its plan for ${thread.id}: ${(error as Error).message}`); }
+  }
+
   /** One failed run: decide, and retry it on the next model when that is safe. */
   async function handle(thread: ShellThread) {
     const client = await rpc();
@@ -360,11 +374,12 @@ export function createModelFailover({
     const state = await store.load();
     if (state.handled.includes(run.id)) return;
     await settle(thread, projection);
-    const reason = classifyRunFailure(failureOf(projection, run, thread));
+    const failure = failureOf(projection, run, thread);
+    const reason = classifyRunFailure(failure);
     // Not capacity: a user's stop, a refused permission, a bad request. Leave it exactly as T3 reported it.
     if (!reason) return;
     // Compacting an idle conversation is no reason to move the Bot to another model.
-    if (idleCompaction(run)) return;
+    if (idleCompaction(run)) return failure?.resetAt ? leaveLimited(client, thread, run, failure.resetAt) : undefined;
     if (projection.thread?.archivedAt || thread.archivedAt) return;
 
     // The first run of this turn: a continuation points back to the run it resumed, and a message this
@@ -410,7 +425,6 @@ export function createModelFailover({
       throw error;
     };
     const tried = [...new Set([...origin.tried, modelKey(failed)])];
-    const failure = failureOf(projection, run, thread);
     const base = {
       id: randomUUID(), at: now().toISOString(), threadId: thread.id, taskId: taskId ?? null, bot: owner.slug, runId: run.id, reason,
       error: failure?.message ? clip(maskText(failure.message), 240) : null, from: failed, source, hop: origin.hops + 1, result: null,
@@ -547,7 +561,9 @@ export function createModelFailover({
     if (!before || event.location === "archive" || next.archivedAt || childThread(next)) return;
     const was = statusOf(before);
     const status = statusOf(next);
-    if (!ACTIVE.has(was) || ACTIVE.has(status)) return;
+    // T3 keeps its marked `/compact` out of the list until it fails, so that run was never seen working.
+    const unseen = status === "failed" && next.latestRunId !== before.latestRunId;
+    if ((!ACTIVE.has(was) && !unseen) || ACTIVE.has(status)) return;
     if (status === "failed") void handleSoon(next);
     else if (status === "completed" || status === "cancelled" || status === "interrupted") void inOrder(next.id, () => settle(next));
   }

@@ -73,7 +73,7 @@ export {
   type UsageSlice,
 };
 
-const SOURCE_ORDER: readonly UsageSource[] = ["you", "routine", "bot"];
+const SOURCE_ORDER: readonly UsageSource[] = ["you", "routine", "bot", "upkeep"];
 
 const SERIES_FALLBACK_COLORS: readonly string[] = [
   "#0a84ff",

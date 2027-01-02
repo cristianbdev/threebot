@@ -12,7 +12,7 @@ export type FailoverModel = { instanceId: string; model: string; options?: { id:
 /** Why a failed run may be retried on another model. */
 export type FailoverReason = "usage_limit" | "rate_limit" | "overloaded" | "outage";
 /** T3's provider failure on a run's error item (`failure`), or the thread's `lastErrorClass` and `lastError`. */
-export type RunFailure = { class?: string | null; message?: string | null; code?: string | null; retryable?: boolean | null };
+export type RunFailure = { class?: string | null; message?: string | null; code?: string | null; retryable?: boolean | null; /** When the usage limit that stopped it ends. */ resetAt?: string | null };
 /** Why a candidate was passed over. */
 export type FailoverSkip = "same_model" | "same_account" | "tried" | "exhausted";
 

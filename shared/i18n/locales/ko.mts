@@ -2631,6 +2631,7 @@ export const catalog: MessageCatalog = {
   "settings.usage.botUsageSubtitle": "봇이 사용한 토큰과 예상 비용(모델 패밀리별)",
   "settings.usage.otherModels": "다른 모델",
   "settings.usage.otherBots": "다른 Bot",
+  "settings.usage.chatSummaries": "채팅 요약",
   "settings.usage.needsAttention": "주의 필요",
   "settings.usage.accountsCount": "{count, plural, other {#개 계정}}",
   "settings.usage.almostUsed": "거의 다 사용함",

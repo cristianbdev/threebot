@@ -2631,6 +2631,7 @@ export const catalog: MessageCatalog = {
   "settings.usage.botUsageSubtitle": "你的 Bot 使用的 token 和预估成本（按模型系列分组）",
   "settings.usage.otherModels": "其他模型",
   "settings.usage.otherBots": "其他 Bot",
+  "settings.usage.chatSummaries": "聊天总结",
   "settings.usage.needsAttention": "需要关注",
   "settings.usage.accountsCount": "{count, plural, other {# 个账户}}",
   "settings.usage.almostUsed": "即将用完",

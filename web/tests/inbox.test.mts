@@ -324,7 +324,7 @@ test('compacting an idle conversation raises no notice and leaves a reply before
  const notifications=[];const previousNotification=globalThis.Notification;const previousPreviews=api.threadPreviews;
  globalThis.Notification=class {static permission='granted';constructor(title,options){notifications.push({title,...options})}close(){}} as unknown as typeof Notification;
  const compacted=(lastVisitedAt)=>({...thread,status:'completed',activityRunStatus:'completed',pendingRuntimeRequest:null,latestRunId:'run-compact',latestRunStartedAt:'2026-01-02T00:30:00Z',latestRunCompletedAt:'2026-01-02T00:30:40.000Z',updatedAt:'2026-01-02T00:30:40Z',lastVisitedAt});
- const preview={role:'assistant',kind:'text',text:'Booked for 8.',at:'2026-01-02T00:00:30Z',compactedRunId:'run-compact'};
+ const preview={role:'assistant',kind:'text',text:'Booked for 8.',at:'2026-01-02T00:00:30.000Z',compactedRunId:'run-compact',resultAt:'2026-01-02T00:00:30.050Z'};
  useApp.setState({tasks:[],threads:{main:compacted(null)},selected:null,previews:{},quietRuns:{}});
  api.threadPreviews=async()=>({main:preview});
  try{
@@ -334,6 +334,7 @@ test('compacting an idle conversation raises no notice and leaves a reply before
   assert.equal(status(null),'unread','the reply nobody has read yet');
   assert.equal(status('2026-01-02T00:00:20Z'),'unread');
   assert.equal(status('2026-01-02T00:05:00Z'),'idle','read before it was compacted');
+  assert.equal(status('2026-01-02T00:00:30.049Z'),'unread','marked as unread before it, which is 1 ms before the run ended and after its message');
   assert.equal(status('2026-01-02T00:30:39.999Z'),'unread','marked as unread afterwards');
   // A compaction that failed changed nothing, so nothing says it failed: no status, no dot, no Work row.
   const failed=(lastVisitedAt)=>{useApp.setState({threads:{main:{...compacted(lastVisitedAt),status:'failed',activityRunStatus:null,lastErrorClass:'usage_limit',lastError:'Usage limit reached'}},previews:{main:preview}});return [botStatus(bot),threadDot(mainThread(bot),{quiet:quietRoutinePass(mainThread(bot))})?.state,workState(mainThread(bot),undefined,Date.parse('2026-01-02T00:31:00Z')).status];};

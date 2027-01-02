@@ -34,6 +34,10 @@ test("a turn run by the person, a routine or another Bot is classified so", () =
   assert.equal(agent!.source, "bot");
   const [server] = turnsFromProjection(projection({ messages: [{ id: "msg1", creationSource: "server" }] }), { bot: "scout", timeZone: "UTC" });
   assert.equal(server!.source, "bot");
+  // Nobody's message: the Bot only summed up its own idle chat. Claude Code reports that beside the turn, when it does.
+  const summary = { messages: [{ id: "msg1", text: "/compact", createdBy: "agent", creationSource: "server" }], providerTurns: [{ id: "t1", runAttemptId: "a1", completedAt: "2026-11-16T10:00:00Z", turnTokenUsage: { localCommand: true, inputTokens: 99, outputTokens: 0, otherUsage: { inputTokens: 700, outputTokens: 30 } } }] };
+  const [upkeep] = turnsFromProjection(projection(summary), { bot: "scout", timeZone: "UTC" });
+  assert.deepEqual([upkeep!.source, upkeep!.bot, upkeep!.input, upkeep!.output], ["upkeep", "scout", 700, 30]);
   // A run whose message is missing counts as the person's, not a Bot's.
   const [lost] = turnsFromProjection(projection({ runs: [] }), { bot: "scout", timeZone: "UTC" });
   assert.equal(lost!.source, "you");

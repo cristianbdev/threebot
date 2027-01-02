@@ -589,6 +589,7 @@ monitors.startTimers();
 const threadPreviews = createThreadPreviews({
   projection: botEnvs.previewProjection,
   localEnvironmentId,
+  compactedRun: monitors.compactedRun,
   nameFor: async () => {
     // By machine and thread: a bare thread id names a Bot only on the machine it runs on (#555). The id
     // this machine last confirmed stands in while a probe fails.

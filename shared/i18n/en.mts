@@ -2631,6 +2631,7 @@ export const en = {
   "settings.usage.botUsageSubtitle": "Tokens and estimated cost used by your bots, grouped by model family",
   "settings.usage.otherModels": "Other models",
   "settings.usage.otherBots": "Other Bots",
+  "settings.usage.chatSummaries": "Chat summaries",
   "settings.usage.needsAttention": "Needs attention",
   "settings.usage.accountsCount": "{count, plural, one {# account} other {# accounts}}",
   "settings.usage.almostUsed": "Almost used",

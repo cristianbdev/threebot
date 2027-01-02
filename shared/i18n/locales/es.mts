@@ -2631,6 +2631,7 @@ export const catalog: MessageCatalog = {
   "settings.usage.botUsageSubtitle": "Tokens y costo estimado usados por tus bots, agrupados por familia de modelo",
   "settings.usage.otherModels": "Otros modelos",
   "settings.usage.otherBots": "Otros Bots",
+  "settings.usage.chatSummaries": "Resúmenes de chats",
   "settings.usage.needsAttention": "Requiere atención",
   "settings.usage.accountsCount": "{count, plural, one {# cuenta} other {# cuentas}}",
   "settings.usage.almostUsed": "Casi agotado",

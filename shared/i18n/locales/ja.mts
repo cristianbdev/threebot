@@ -2631,6 +2631,7 @@ export const catalog: MessageCatalog = {
   "settings.usage.botUsageSubtitle": "Botが使用したトークンと推定コスト（モデルファミリー別）",
   "settings.usage.otherModels": "その他のモデル",
   "settings.usage.otherBots": "他の Bot",
+  "settings.usage.chatSummaries": "チャットの要約",
   "settings.usage.needsAttention": "対応が必要です",
   "settings.usage.accountsCount": "{count, plural, other {# アカウント}}",
   "settings.usage.almostUsed": "上限間近",

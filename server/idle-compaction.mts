@@ -101,7 +101,7 @@ export function idleCompactionAllowed({ settings, providers }: IdleConfig, insta
   return !!provider?.auth?.type && ON_A_PLAN[provider.driver ?? ""]?.(provider.auth.type) === true && (provider.slashCommands ?? []).some(({ name }) => name === "compact");
 }
 
-type ShellThread = { id: string; status?: string | null; activityRunStatus?: string | null; pendingRuntimeRequest?: unknown; archivedAt?: string | null; latestRunId?: string | null; latestRunCompletedAt?: string | null };
+type ShellThread = { id: string; status?: string | null; activityRunStatus?: string | null; pendingRuntimeRequest?: unknown; archivedAt?: string | null; latestRunId?: string | null; latestRunRequestedAt?: string | null; latestRunCompletedAt?: string | null };
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 export function createIdleCompaction({ mode, mainThreadIds, threads, projection, config, dispatch, now = Date.now, log = () => {} }: {
@@ -119,6 +119,8 @@ export function createIdleCompaction({ mode, mainThreadIds, threads, projection,
 }) {
   /** The idle run of each conversation, and when to look at it again; null when it is settled. */
   const seen = new Map<string, { runId: string; at: number | null }>();
+  /** When each conversation was last sent a `/compact`. */
+  const sent = new Map<string, { from: number; to: number }>();
   let scanning = false;
   const isIdle = (thread: ShellThread) => !thread.archivedAt && !thread.pendingRuntimeRequest && !ACTIVE.has(thread.activityRunStatus ?? thread.status ?? "");
 
@@ -132,16 +134,20 @@ export function createIdleCompaction({ mode, mainThreadIds, threads, projection,
     // That read takes a while, and someone may have written meanwhile.
     const current = (await threads(true)).find(({ id }) => id === thread.id);
     if (!current || !isIdle(current) || current.latestRunId !== due.runId) return null;
-    await dispatch({
-      type: "message.dispatch",
-      // The ids T3 gives its own: if both want to compact after this run, the second is the same command.
-      commandId: `server:idle-compact:${thread.id}:${due.runId}`, messageId: `idle-compact:${thread.id}:${due.runId}`,
-      threadId: thread.id, text: "/compact", attachments: [], createdBy: "agent", creationSource: "server",
-      // Marked like this, T3 Code 0.1.17 and later check once more that the conversation is still idle, and no app lists
-      // it. An older T3 Code only hides it. Every T3 Code drops a marked one for a provider other than Claude.
-      ...(due.driver === "claudeAgent" ? { idleCompaction: "beforeCacheExpires" } : {}),
-      dispatchMode: { type: "start_immediately" },
-    });
+    const sending = { from: now(), to: Infinity };
+    sent.set(thread.id, sending);
+    try {
+      await dispatch({
+        type: "message.dispatch",
+        // The ids T3 gives its own: if both want to compact after this run, the second is the same command.
+        commandId: `server:idle-compact:${thread.id}:${due.runId}`, messageId: `idle-compact:${thread.id}:${due.runId}`,
+        threadId: thread.id, text: "/compact", attachments: [], createdBy: "agent", creationSource: "server",
+        // Marked like this, T3 Code 0.1.17 and later check once more that the conversation is still idle, and no app lists
+        // it. An older T3 Code only hides it. Every T3 Code drops a marked one for a provider other than Claude.
+        ...(due.driver === "claudeAgent" ? { idleCompaction: "beforeCacheExpires" } : {}),
+        dispatchMode: { type: "start_immediately" },
+      });
+    } finally { sending.to = now(); }
     log(`idle compaction: ${thread.id} (${due.driver})`);
     return null;
   }
@@ -168,5 +174,11 @@ export function createIdleCompaction({ mode, mainThreadIds, threads, projection,
       }
     } catch { /* T3 is away: the next scan looks again. */ } finally { scanning = false; }
   }
-  return { scan };
+  /** The newest run of this conversation, when it is a `/compact` sent from here; known without reading the conversation. */
+  function compactedRun(thread: ShellThread | undefined): string | null {
+    const sending = thread && sent.get(thread.id);
+    const at = Date.parse(thread?.latestRunRequestedAt ?? "");
+    return sending && at >= sending.from && at <= sending.to ? thread.latestRunId ?? null : null;
+  }
+  return { scan, compactedRun };
 }
