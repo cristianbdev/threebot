@@ -970,6 +970,7 @@ The first time you are signed in, Android 13 and newer asks whether Threebot may
 - **Sounds.** Android lists two kinds, **Needs you** (approvals and questions) and **Finished** (everything else), so each can have its own sound. On Android 11 and newer, touch and hold a notice to silence or prioritize one Bot.
 - **Every notice comes twice?** The WebAPK or Chrome is sending them too. Open Threebot there and turn off push in **Settings → Notifications**, or remove the WebAPK.
 - **Change server, Forget server and Sign out** stop that gateway's notices on this phone.
+- **Stopped arriving?** Google can drop a phone's registration. Threebot makes a new one the next time you open the app. If that keeps failing, the Notifications screen says so and offers **Try again**.
 - **Late notices.** Open Android **Settings → Apps → Threebot → Battery** and allow background use.
 - **Phones without Google Play services** need a [UnifiedPush](https://unifiedpush.org/) app, such as [ntfy](https://ntfy.sh/). Install it and open it once, then tap **⋮ → Notifications → Try again**. It has to use a server on the public internet: your gateway doesn't send notices to addresses on your home network or tailnet.
 
