@@ -2605,6 +2605,8 @@ export const catalog: MessageCatalog = {
   "settings.updates.staleBannerCount": "Threebot v{version} 已发布（落后 {count} 个版本）",
   "settings.updates.staleBannerNewer": "有更新的 Threebot 版本可用（v{version}）",
   "settings.updates.howToUpdate": "如何更新",
+  "settings.updates.androidAppBanner": "Android 应用更新：v{version}",
+  "settings.updates.androidAppDownload": "下载",
   "release.contributors": "贡献者",
   "release.contributorOnGitHub": "GitHub 上的 @{login}",
   "release.sectionAria": "v{version} 发布说明",

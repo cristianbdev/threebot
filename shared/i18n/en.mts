@@ -2605,6 +2605,8 @@ export const en = {
   "settings.updates.staleBannerCount": "Threebot v{version} is out ({count} updates behind)",
   "settings.updates.staleBannerNewer": "Newer Threebot available (v{version})",
   "settings.updates.howToUpdate": "How to update",
+  "settings.updates.androidAppBanner": "Android app update: v{version}",
+  "settings.updates.androidAppDownload": "Download",
   "release.contributors": "Contributors",
   "release.contributorOnGitHub": "@{login} on GitHub",
   "release.sectionAria": "Release notes for v{version}",

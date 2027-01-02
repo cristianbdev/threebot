@@ -193,6 +193,19 @@ test("a preview install is offered newer previews, a stable install only stable 
   assert.deepEqual([stable.updateAvailable, stable.latest?.version], [false, "0.1.9"]);
 });
 
+test("the update check names the newest stable release that really has the Android app", async () => {
+  const apk = (tag: string) => ({ assets: [{ name: "Threebot.apk", browser_download_url: `https://dl.test/${tag}/Threebot.apk` }] });
+  const of = async (...list: unknown[]) => (await createUpdateChecker({ env: {}, version: "0.1.9", fetchImpl: async () => json(list) })()).androidApp;
+  assert.deepEqual(await of(
+    release("v0.1.12-nightly.20270103.1", { prerelease: true, ...apk("v0.1.12-nightly.20270103.1") }),
+    release("v0.1.11"),
+    release("v0.1.9", apk("v0.1.9")),
+    release("v0.1.10", apk("v0.1.10")),
+  ), { version: "0.1.10", url: "https://dl.test/v0.1.10/Threebot.apk" });
+  // The first beta has a release of its own, which isn't an update for anyone.
+  assert.equal(await of(release("v0.1.11"), release("android-v0.1.71", { prerelease: true, ...apk("android-v0.1.71") })), null);
+});
+
 test("the update check also carries the running release's notes, whole, for what changed after an update", async () => {
   const long = "x".repeat(20_000);
   const list = async () => json([release("v0.1.7", { body: `notes v0.1.7 ${long}` }), release("v0.1.6", { assets: [] })]);
