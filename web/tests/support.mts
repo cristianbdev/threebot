@@ -7,6 +7,22 @@ import type { TestContext } from "node:test";
 import type { Window as HappyWindow } from "happy-dom";
 import { build, type InlineConfig, type Plugin } from "vite";
 
+const isNode = (value: unknown): value is Element => typeof (value as Node | null)?.nodeType === "number";
+const shown = (value: unknown) => isNode(value) ? (value.outerHTML ?? value.nodeName).slice(0, 200) : value;
+type Compare = (actual: unknown, expected: unknown, message?: string | Error) => void;
+/**
+ * When a check on a page element fails, Node's assert prints the element with everything it links to: that takes
+ * minutes and up to 15 GB, and the test dies without a message. Name the elements by their HTML instead.
+ */
+for (const name of ["equal", "strictEqual", "notEqual", "notStrictEqual"] as const) {
+  const methods = assert as unknown as Record<typeof name, Compare>, compare = methods[name], same = !name.startsWith("not");
+  methods[name] = (actual, expected, message) => {
+    if (!(isNode(actual) || isNode(expected)) || Object.is(actual, expected) === same) return compare(actual, expected, message);
+    if (message instanceof Error) throw message;
+    throw new assert.AssertionError({ message: `${message ?? (same ? "Not the same element" : "The same element")}\n+ ${shown(actual)}\n- ${shown(expected)}`, actual: shown(actual), expected: shown(expected), operator: name });
+  };
+}
+
 /** One finished Vite build: the tests never pass several outputs or `watch`. */
 export type BuildOutput = Extract<Awaited<ReturnType<typeof build>>, { output: unknown }>;
 
