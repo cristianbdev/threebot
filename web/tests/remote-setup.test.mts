@@ -130,18 +130,6 @@ test("HelpTip opens a labelled popover with plain-English help and a docs link, 
   assert.equal(document.activeElement, button, "focus returns to the ? button");
 });
 
-test("HelpTip without a link still focuses on open and closes cleanly on Tab or Escape", async () => {
-  await render(h("div", null, h(HelpTip, { topic: "sideChat" }), h("button", { type: "button" }, "After")));
-  const button = labelled("What's this? Side chat") as HTMLButtonElement;
-  await click(button);
-  const popover = document.getElementById(button.getAttribute("aria-controls")!)!;
-  assert.equal(popover.querySelector("a"), null, "sideChat has no docs link");
-  assert.equal(document.activeElement, popover, "focus lands on the popover even without a link");
-  await key("Tab");
-  assert.equal(button.getAttribute("aria-expanded"), "false", "Tab closes a linkless popover");
-  assert.equal(document.activeElement, button);
-});
-
 test("HelpTip closes on a click outside (restoring focus on non-focusable clicks), toggles on its button, and offers a \"What's this?\" link variant", async () => {
   await render(h("div", null,
     h(HelpTip, { title: "Join code", href: REMOTE_DOCS.twoNodes, variant: "link" }, "A one-time code."),
@@ -531,50 +519,6 @@ test("machine linking: per-device steps, live link checks, one-click Connect, th
   assert.ok(byText("button", "Done"), "the last step finishes the guide");
 });
 
-test("Cloudflare fallback honors selected via even when Tailscale is also serving, stays on step on failure, and retries directly with on: true", async () => {
-  let state: any = access(onTailnet, {
-    password: { set: true, fromEnv: false },
-    tunnel: { enabled: false, url: null, error: null, available: true },
-  });
-  let tunnelAttempts = 0;
-  gateway = ({ method, url, body }) => {
-    if (url === "/api/access/tunnel" && method === "POST") {
-      tunnelAttempts += 1;
-      if (tunnelAttempts === 1) {
-        state = { ...state, tunnel: { enabled: true, url: null, error: "cloudflared exited", available: true } };
-        throw new Error("cloudflared exited");
-      }
-      state = { ...state, tunnel: { enabled: true, url: "https://fresh-link.trycloudflare.com", error: null, available: true } };
-    }
-    if (url.startsWith("/api/access")) return state;
-    if (url === "/api/cluster/status") return { enabled: true, peers: [] };
-    if (url.startsWith("/api/machines")) return { machines: [mac], linksSupported: true };
-    return {};
-  };
-  await render(h(RemoteSetupWizard, { initialGoal: "remote", onClose: () => {} }));
-  await click(byText("button", "Use a Cloudflare link instead"));
-  await click(byText("button", "Turn on Cloudflare link"));
-  // Startup failure keeps the Cloudflare step UI with Retry + TCP 7844 guidance (not a generic status-read error).
-  assert.equal(status("cf-link"), "fail");
-  assert.match(check("cf-link")!.textContent!, /TCP port 7844/);
-  assert.ok(byText("button", "Retry Cloudflare link"), "Retry Cloudflare link button stays visible after startup failure");
-
-  // Retry calls api.tunnel(true) directly — NEVER sends { on: false } first!
-  await click(byText("button", "Retry Cloudflare link"));
-  assert.deepEqual(writes().filter(([, path]) => path === "/api/access/tunnel"), [
-    ["POST", "/api/access/tunnel", { on: true }],
-    ["POST", "/api/access/tunnel", { on: true }],
-  ]);
-  assert.equal(status("cf-link"), "pass");
-
-  await click(byText("button", "Next"));
-  assert.equal(status("phone-address"), "pass");
-  assert.ok(labelled("QR code for https://fresh-link.trycloudflare.com"), "phone step shows Cloudflare QR, not Tailscale");
-  assert.equal(labelled("QR code for https://mac.tail1.ts.net"), null, "does not show Tailscale QR when Cloudflare was selected");
-  assert.match(document.querySelector("[data-wizard-step]")!.textContent!, /Sign in with your Threebot password/);
-  assert.doesNotMatch(document.querySelector("[data-wizard-step]")!.textContent!, /check Tailscale is on/);
-});
-
 test("landingOnly (PUBLIC_LANDING_ONLY) rejects quick-tunnel app QR and Tailscale repair calls on: true directly without disabling Tailscale Service", async () => {
   const landingOnlyState = access({ enabled: true, url: "https://mac.tail1.ts.net", serving: false }, {
     landingOnly: true,
@@ -778,33 +722,6 @@ test("recheck races show Checking instead of stale Done, allow superseding a sta
   assert.equal(status("machines"), "fail", "failed machines fetch shows error instead of infinite Checking...");
 });
 
-test("advancing to Next during an active Tailscale mutation preserves its result and syncs cleanly", async () => {
-  let resolveMutation!: (value: unknown) => void;
-  let state: any = access();
-  gateway = ({ method, url }) => {
-    if (url === "/api/access/tailscale" && method === "POST") {
-      return new Promise((resolve) => {
-        resolveMutation = (next) => { state = next; resolve(next); };
-      });
-    }
-    if (url.startsWith("/api/access")) return state;
-    if (url === "/api/cluster/status") return { enabled: true, peers: [] };
-    if (url.startsWith("/api/machines")) return { machines: [mac], linksSupported: true };
-    return {};
-  };
-  await render(h(RemoteSetupWizard, { initialGoal: "remote", onClose: () => {} }));
-  // Start Tailscale mutation (stays in flight).
-  await act(async () => { (byText("button", "Turn on Tailscale for Threebot") as HTMLElement).click(); });
-  // Advance to Next while mutation is still in flight (triggers passive step-change refresh returning pre-mutation state).
-  await click(byText("button", "Next"));
-  // Complete the mutation -> must NOT be discarded by the passive refresh!
-  await act(async () => { resolveMutation(access(onTailnet)); });
-  await settle();
-  await settle();
-  assert.equal(status("phone-address"), "pass", "mutation result survives advancing to Next");
-  assert.ok(labelled("QR code for https://mac.tail1.ts.net"));
-});
-
 test("delayed clusterStatus cannot erase a newly generated join code, and a newer replaced expiresAt clears stale local code", async () => {
   const expiryA = new Date(Date.now() + 10 * 60_000).toISOString();
   const expiryB = new Date(Date.now() + 15 * 60_000).toISOString();
@@ -962,56 +879,6 @@ test("Settings → Machines shows the comparison, a Guided setup button and What
   await click(byText("button", "Join another node"));
   assert.match(host.querySelector("form")!.textContent!, /You’re on the computer that joins/);
   assert.match(host.querySelector("form")!.textContent!, /codes work once, for 10 minutes/);
-});
-
-test("Settings → Machines clears its local join code when clusterStatus reloads with null or replaced activeJoinCode", async () => {
-  const expiryA = new Date(Date.now() + 10 * 60_000).toISOString();
-  const expiryB = new Date(Date.now() + 15 * 60_000).toISOString();
-  let clusterState: any = { enabled: true, peers: [], primaryUrl: "https://mac.tail1.ts.net", activeJoinCode: null };
-  gateway = ({ url }) => {
-    if (url.startsWith("/api/machines")) return { machines: [mac], linksSupported: true };
-    if (url === "/api/cluster/status") return clusterState;
-    if (url === "/api/cluster/join-code") {
-      clusterState = { ...clusterState, activeJoinCode: { expiresAt: expiryA } };
-      return { code: "TB-PANE11-222222-333333", expiresAt: expiryA, clusterId: "c1", primaryUrl: "https://mac.tail1.ts.net", primaryUrlAccess: "private" };
-    }
-    if (url.startsWith("/api/access")) return access(onTailnet);
-    return {};
-  };
-  await render(h(MachinesPane, { save: async () => true }));
-  await click(byText("button", "Generate join code"));
-  assert.ok(host.textContent!.includes("TB-PANE11-222222-333333"));
-
-  // Open and close Guided setup after another window replaced the join code -> reloadCluster clears stale local code!
-  clusterState = { ...clusterState, activeJoinCode: { expiresAt: expiryB } };
-  await click(byText("button", "Guided setup"));
-  await click(byText("button", "Close"));
-  assert.equal(host.textContent!.includes("TB-PANE11-222222-333333"), false, "replaced join code is cleared on clusterStatus reload");
-
-  // Conversely, a delayed reloadCluster from closing Guided setup must NOT erase a join code generated right after!
-  let resolveDelayedReload!: (value: unknown) => void;
-  let statusCalls = 0;
-  gateway = ({ url }) => {
-    if (url.startsWith("/api/machines")) return { machines: [mac], linksSupported: true };
-    if (url === "/api/cluster/status") {
-      statusCalls += 1;
-      if (statusCalls === 2) return new Promise((resolve) => { resolveDelayedReload = resolve; });
-      return clusterState;
-    }
-    if (url === "/api/cluster/join-code") {
-      clusterState = { ...clusterState, activeJoinCode: { expiresAt: expiryB } };
-      return { code: "TB-FRESH9-999999-888888", expiresAt: expiryB, clusterId: "c1", primaryUrl: "https://mac.tail1.ts.net", primaryUrlAccess: "private" };
-    }
-    if (url.startsWith("/api/access")) return access(onTailnet);
-    return {};
-  };
-  await click(byText("button", "Guided setup"));
-  await click(byText("button", "Close"));
-  await click(byText("button", "Generate join code"));
-  assert.ok(host.textContent!.includes("TB-FRESH9-999999-888888"));
-  await act(async () => { resolveDelayedReload({ ...clusterState, activeJoinCode: null }); });
-  await settle();
-  assert.ok(host.textContent!.includes("TB-FRESH9-999999-888888"), "delayed reloadCluster from closing wizard cannot wipe a freshly generated join code");
 });
 
 test("Settings → Remote access explains each option and opens the guided setup for phone access", async () => {

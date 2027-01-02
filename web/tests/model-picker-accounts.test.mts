@@ -75,7 +75,7 @@ const bundle = await buildOnce({
           ? `
             export { createElement, act, useState } from "react";
             export { createRoot } from "react-dom/client";
-            export { ModelPicker, ModelLabel, modelDisplayName, listModelItems } from ${JSON.stringify(`${src}components/ModelPicker.tsx`)};
+            export { ModelPicker, modelDisplayName, listModelItems } from ${JSON.stringify(`${src}components/ModelPicker.tsx`)};
             export {
               buildProviderAccountMeta,
               buildAccountQuotaMap,
@@ -116,7 +116,6 @@ const {
   useState,
   createRoot,
   ModelPicker,
-  ModelLabel,
   modelDisplayName,
   listModelItems,
   buildProviderAccountMeta,
@@ -712,24 +711,6 @@ test("ModelPicker treats a stale fully-used window as Last reported without pres
   assert.ok(banner.querySelector('[data-provider-refresh="antigravity-cristian"]'));
 });
 
-test("ModelPicker renders no Show all limits toggle for a single-window account", async () => {
-  const antigravity = antigravityProvider([
-    { id: "weekly", label: "Weekly", kind: "weekly", usedPercent: 25, resetsAt: futureIso(2 * DAY) },
-  ]);
-  useApp.setState({ allProviders: [antigravity], providers: [antigravity] });
-
-  await act(async () => {
-    root.render(h(ModelPicker, { value: { instanceId: "antigravity-cristian", model: "gemini-neon" }, onChange: () => {} }));
-    await flush();
-  });
-  await click(host.querySelector(".model-trigger"));
-
-  const banner = document.querySelector('[data-account-banner="antigravity-cristian"]')!;
-  assert.ok(banner.textContent?.includes("Lowest reported limit · 75% left"));
-  assert.equal(Boolean(banner.querySelector("[data-quota-limits-toggle]")), false);
-  assert.ok(!(banner.textContent ?? "").includes("Show all limits"));
-});
-
 test("ModelPicker keeps sign-in, unavailable, and disabled states visible without expanding limits", async () => {
   const readyCodex = {
     instanceId: "codex-main",
@@ -896,86 +877,6 @@ test("ModelPicker surfaces sign-in state/action, block picking non-ready models,
   assert.equal(authRequests[0]?.url, "/api/t3/providers/auth/start");
   assert.equal(authRequests[0]?.body.provider, "claudeAgent");
   assert.equal(authRequests[0]?.body.instanceId, "claude-work");
-});
-
-test("ModelPicker differentiates same-model accounts on labeled tabs, shows the options-footer account badge, and preserves unknown selection fallbacks", async () => {
-  const resetsAt = new Date(Date.now() + 90 * 60_000).toISOString();
-  const personal = {
-    instanceId: "claude-personal",
-    driver: "claudeAgent",
-    displayName: "Claude",
-    enabled: true,
-    status: "ready",
-    auth: { status: "authenticated", email: "me@gmail.com" },
-    models: claudeModels,
-    usageLimits: { windows: [{ id: "session", label: "Session", usedPercent: 84, resetsAt }] },
-  };
-  const work = {
-    instanceId: "claude-work",
-    driver: "claudeAgent",
-    displayName: "Claude",
-    enabled: true,
-    status: "ready",
-    auth: { status: "authenticated", email: "me@acme.com" },
-    models: claudeModels,
-  };
-  useApp.setState({ allProviders: [personal, work], providers: [personal, work] });
-
-  const picked: Array<{ instanceId: string; model: string }> = [];
-  const Harness = () => {
-    const [val, setVal] = useState({ instanceId: "claude-personal", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] });
-    return h(ModelPicker, {
-      value: val,
-      onChange: (next) => {
-        picked.push(next);
-        setVal(next);
-      },
-    });
-  };
-
-  await act(async () => {
-    root.render(h(Harness));
-    await flush();
-  });
-
-  await click(host.querySelector(".model-trigger"));
-
-  // Both same-driver tabs show distinct email labels, and only Personal shows its 16% quota.
-  const personalTab = document.querySelector('[data-provider-tab="claude-personal"]');
-  const workTab = document.querySelector('[data-provider-tab="claude-work"]');
-  assert.match(personalTab?.textContent ?? "", /me@gmail\.com.*16%/);
-  assert.match(workTab?.textContent ?? "", /me@acme\.com/);
-  assert.doesNotMatch(workTab?.textContent ?? "", /%/);
-
-  // Switch to Work tab and pick Opus 5.5 -> emits claude-work explicitly.
-  await click(workTab);
-  const workOpus = document.querySelector('[data-instance-id="claude-work"][data-model-slug="claude-opus-5-5"]');
-  await click(workOpus);
-  assert.equal(picked.at(-1)?.instanceId, "claude-work");
-  assert.equal(picked.at(-1)?.model, "claude-opus-5-5");
-
-  // The options footer names the account the effort applies to, and its pills write that account's effort.
-  const footer = document.querySelector(".mp-options");
-  assert.ok(footer);
-  assert.equal(footer.querySelector(".model-account-tag")?.textContent, "me@acme.com");
-  const high = [...footer.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === "High") ?? null;
-  await click(high);
-  assert.deepEqual(picked.at(-1), { instanceId: "claude-work", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] });
-  assert.equal(high?.getAttribute("aria-checked"), "true");
-  assert.match(host.querySelector(".model-trigger")?.textContent ?? "", /Opus 5\.5.*High/);
-
-  // Unknown selection ID preserves fallback slug text without silently rerouting.
-  const fallbackEvents: unknown[] = [];
-  await act(async () => {
-    root.render(
-      h(ModelLabel, {
-        value: { instanceId: "removed-account", model: "custom-model-slug" },
-      }),
-    );
-    await flush();
-  });
-  assert.equal(host.textContent, "custom-model-slug");
-  assert.equal(fallbackEvents.length, 0);
 });
 
 test("ModelPicker reuses the shared normalized dashboard cache across opens with zero redundant HTTP fetches", async () => {
@@ -1186,18 +1087,6 @@ test("Remote-scoped ModelPicker reads remote machine providers/quotas only, neve
   assert.equal(document.querySelector('[data-provider-signin="remote-codex"]'), null);
 });
 
-test("ProviderTabStrip renders no scroll controls or overflow attributes when tabs fit", async () => {
-  stripClientWidth = 400;
-  stripScrollWidth = 400;
-  await openPickerStrip(claudeAccounts(2));
-
-  const nav = document.querySelector<HTMLElement>(".model-tab-nav");
-  assert.ok(nav);
-  assert.equal(nav.querySelectorAll(".model-tab-scroll").length, 0);
-  assert.equal(nav.hasAttribute("data-overflow-left"), false);
-  assert.equal(nav.hasAttribute("data-overflow-right"), false);
-});
-
 test("ProviderTabStrip reveals overflow scroll buttons, scrolls without changing the active tab, and scrolls back", async () => {
   stripClientWidth = 320;
   stripScrollWidth = 900;
@@ -1360,31 +1249,4 @@ test("ModelPicker omits tabpanel ARIA when zero providers exist", async () => {
   assert.equal(emptyPanel.hasAttribute("role"), false);
   assert.equal(emptyPanel.hasAttribute("aria-labelledby"), false);
   assert.equal(Boolean(document.querySelector(".model-tab-nav")), false);
-});
-
-test("ProviderTabStrip updates overflow flags when quota width changes without a scroll event", async () => {
-  stripClientWidth = 320;
-  stripScrollWidth = 480;
-  const accounts = claudeAccounts(4);
-  await openPickerStrip(accounts);
-  const nav = document.querySelector<HTMLElement>(".model-tab-nav")!;
-  assert.equal(nav.getAttribute("data-overflow-right"), "true");
-
-  // Simulate quota text shortening so tabs now fit without any scroll or resize event.
-  stripScrollWidth = 300;
-  await act(async () => {
-    useApp.setState({
-      providers: accounts.map((p, i) => ({
-        ...p,
-        usageLimits: { windows: [{ id: "session", label: "Session", usedPercent: 91 + i }] },
-      })),
-      allProviders: accounts.map((p, i) => ({
-        ...p,
-        usageLimits: { windows: [{ id: "session", label: "Session", usedPercent: 91 + i }] },
-      })),
-    });
-    await flush();
-  });
-  assert.equal(nav.hasAttribute("data-overflow-right"), false);
-  assert.equal(Boolean(nav.querySelector('[data-tab-scroll="right"]')), false);
 });

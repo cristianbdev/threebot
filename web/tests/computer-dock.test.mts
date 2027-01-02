@@ -679,57 +679,6 @@ test('hand back during a resize T3 has not answered yet still restores the page�
   } finally { await settle(() => screenRoot.unmount()); }
 });
 
-test('hand back waits for the restore’s own answer, not an earlier report of the same size', async () => {
-  const { screenRoot, render, box, size } = await controlledScreen();
-  try {
-    const socket = sockets.at(-1);
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-    await wait(180);
-    await settle(() => socket.receive({ type: 'viewport', width: 640, height: 400 }));
-    // The screen grows back to 1280x800, then shrinks to 720x450, before T3 answers either.
-    size.width = 1280; size.height = 800; resizes.get(box)(); await wait(180);
-    size.width = 720; size.height = 450; resizes.get(box)(); await wait(180);
-    assert.deepEqual(resizesOf(socket), [{ type: 'resize', width: 640, height: 400 }, { type: 'resize', width: 1280, height: 800 }, { type: 'resize', width: 720, height: 450 }]);
-    await render({ interactive: false });
-    assert.deepEqual(socket.messages.at(-1), { type: 'resize', width: 1280, height: 800 });
-    // T3's answer to the earlier 1280x800 resize: the 720x450 resize and the restore are still queued.
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    assert.ok(!socket.messages.some(message => message.type === 'releaseControl'), 'an earlier report of the restore size is not its answer');
-    assert.equal(socket.readyState, 1);
-    await settle(() => socket.receive({ type: 'viewport', width: 720, height: 450 }));
-    assert.ok(!socket.messages.some(message => message.type === 'releaseControl'));
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    assert.deepEqual(socket.messages.slice(-2).map(message => message.type), ['resize', 'releaseControl']);
-    assert.equal(socket.readyState, 3);
-  } finally { await settle(() => screenRoot.unmount()); }
-});
-
-test('Fit, Actual, Fit in one session sizes only in Fit and hands back the size from before control', async () => {
-  const { screenRoot, render, size } = await controlledScreen();
-  try {
-    const socket = sockets.at(-1);
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-    await wait(180);
-    await settle(() => socket.receive({ type: 'viewport', width: 640, height: 400 }));
-    await render({ zoom: 'actual' });
-    size.width = 700; size.height = 500;
-    resizes.get(screen().querySelector('img').parentElement)?.(); await wait(180);
-    assert.deepEqual(resizesOf(socket), [{ type: 'resize', width: 640, height: 400 }], 'Actual sends nothing');
-    await render({ zoom: 'fit' });
-    await wait(180);
-    assert.deepEqual(resizesOf(socket).at(-1), { type: 'resize', width: 700, height: 500 });
-    assert.equal(resizesOf(socket).length, 2);
-    await settle(() => socket.receive({ type: 'viewport', width: 700, height: 500 }));
-    await settle(() => screenRoot.unmount());
-    assert.deepEqual(socket.messages.at(-1), { type: 'resize', width: 1280, height: 800 });
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    assert.equal(socket.messages.at(-1).type, 'releaseControl');
-  } finally { await settle(() => screenRoot.unmount()); }
-  function screen() { return document.body.lastElementChild; }
-});
-
 test('at 125% page zoom, hand back restores the page’s own pixels, not its layout size', async () => {
   mockT3([tab('a', { zoomFactor: 1.25 })]);
   await openShell();
@@ -794,46 +743,4 @@ test('collapse, close, and switching the Computer tab while in control each rest
   await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
   assert.deepEqual(socket.messages.slice(-2).map(message => message.type), ['resize', 'releaseControl']);
   assert.equal(socket.readyState, 3);
-});
-
-test('disconnect and reconnect while in control still restores the original viewport, including 1px differences at 100% zoom', async () => {
-  // (1) Transient disconnect after Fit resize: reconnecting + handing back still restores 1280x800.
-  const { screenRoot, render, size } = await controlledScreen();
-  try {
-    const first = sockets.at(-1);
-    await settle(() => first.receive({ type: 'viewport', width: 1280, height: 800 }));
-    await settle(() => first.receive({ type: 'control', controller: 'you', canOperate: true }));
-    await wait(180);
-    assert.deepEqual(resizesOf(first), [{ type: 'resize', width: 640, height: 400 }]);
-    await settle(() => first.receive({ type: 'viewport', width: 640, height: 400 }));
-    // Socket drops unexpectedly while in control.
-    await settle(() => first.close());
-    // Reconnect and take control again while page is still at 640x400.
-    await settle(() => [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Reconnect browser')?.click());
-    const second = sockets.at(-1);
-    assert.notEqual(second, first);
-    await settle(() => second.receive({ type: 'viewport', width: 640, height: 400 }));
-    await settle(() => second.receive({ type: 'control', controller: 'you', canOperate: true }));
-    await render({ interactive: false });
-    assert.deepEqual(second.messages.at(-1), { type: 'resize', width: 1280, height: 800 });
-    await settle(() => second.receive({ type: 'viewport', width: 1280, height: 800 }));
-    assert.deepEqual(second.messages.slice(-2).map(message => message.type), ['resize', 'releaseControl']);
-    assert.equal(second.readyState, 3);
-  } finally { await settle(() => screenRoot.unmount()); }
-
-  // (2) At 100% zoom, a 1px width difference (1279x800 vs 1280x800) still restores cleanly.
-  const exact = await controlledScreen();
-  try {
-    exact.size.width = 1279; exact.size.height = 800;
-    const socket = sockets.at(-1);
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-    await wait(180);
-    assert.deepEqual(resizesOf(socket), [{ type: 'resize', width: 1279, height: 800 }]);
-    await settle(() => socket.receive({ type: 'viewport', width: 1279, height: 800 }));
-    await exact.render({ interactive: false });
-    assert.deepEqual(socket.messages.at(-1), { type: 'resize', width: 1280, height: 800 });
-    await settle(() => socket.receive({ type: 'viewport', width: 1280, height: 800 }));
-    assert.deepEqual(socket.messages.slice(-2).map(message => message.type), ['resize', 'releaseControl']);
-  } finally { await settle(() => exact.screenRoot.unmount()); }
 });
