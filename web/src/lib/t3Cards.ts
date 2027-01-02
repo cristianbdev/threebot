@@ -156,7 +156,7 @@ export function setLiveThreads(isLive: (key: string) => boolean) { liveThread = 
 
 /** A card waiting in `key`'s thread: from its items while they are live (or nothing fresher exists), else the gateway's preview. */
 export function pendingCardFor(
-  s: { threadData: Record<string, { loaded?: boolean; stale?: boolean; items: Record<string, TurnItem> } | undefined>; previews: Record<string, { pendingCard?: { id: string; type: string } | null } | undefined> },
+  s: { threadData: Record<string, { loaded?: boolean; stale?: boolean; items: Record<string, TurnItem> } | undefined>; previews: Record<string, { pendingCard?: { id: string; type: string } | null; compactedRunId?: string } | undefined> },
   key: string,
 ): { id: string; type: string } | null {
   const data = s.threadData[key];
@@ -165,10 +165,19 @@ export function pendingCardFor(
   return preview?.pendingCard ?? null;
 }
 
-/** `key`'s shell as the page shows it: waiting while a T3 card there waits on the user. Stable per input, for selectors. */
+/** `key`'s shell as the page shows it: waiting while a T3 card there waits on the user, and not failed by a compaction nobody asked for. Stable per input, for selectors. */
 export function shellWithCard(s: Parameters<typeof pendingCardFor>[0] & { threads: Record<string, ThreadShell> }, key: string | null | undefined): ThreadShell | undefined {
-  const thread = key ? s.threads[key] : undefined;
+  const thread = key ? withoutIdleFailure(s.threads[key], s.previews[key]) : undefined;
   return withPendingCard(thread, thread && key ? pendingCardFor(s, key) : null);
+}
+
+const unfailed = new WeakMap<ThreadShell, ThreadShell>();
+/** Compacting an idle conversation can fail. Nobody asked for it and nothing is lost, so the conversation stays as it was. */
+export function withoutIdleFailure<T extends ThreadShell | undefined>(thread: T, preview: { compactedRunId?: string } | undefined): T {
+  if (!thread || !preview?.compactedRunId || preview.compactedRunId !== thread.latestRunId || (thread.status !== "failed" && !thread.lastErrorClass)) return thread;
+  const next = unfailed.get(thread) ?? { ...thread, status: "completed", activityRunStatus: null, lastErrorClass: null, lastError: null };
+  unfailed.set(thread, next);
+  return next as T;
 }
 
 const overlays = new WeakMap<ThreadShell, { card: { id: string }; thread: ThreadShell }>();

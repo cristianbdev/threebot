@@ -1,7 +1,7 @@
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { api } from "../lib/api";
 import { botMainThreadKey, botScopedKey, isSettled } from "../lib/botThreads";
-import { pendingCardFor, withPendingCard } from "../lib/t3Cards";
+import { shellWithCard } from "../lib/t3Cards";
 import { rememberColor } from "../lib/recentColors";
 import { availableSections } from "../lib/sections";
 import { modelSelectionsEqual, type BotModelSyncEntry, type BotModelWriteResult } from "../lib/botModel";
@@ -205,10 +205,7 @@ export function botProject(bot: Bot, s = get()) {
 }
 
 export function mainThread(bot: Bot, s = get()) {
-  const key = botMainThreadKey(bot);
-  if (!key) return undefined;
-  const thread = s.threads[key];
-  return withPendingCard(thread, thread ? pendingCardFor(s, key) : null);
+  return shellWithCard(s, botMainThreadKey(bot));
 }
 
 export function botReferenceKey(bot: Bot) {
@@ -226,6 +223,13 @@ export function quietRoutinePass(thread: ThreadShell, s: Pick<State, "quietRuns"
   if (thread.status === "failed" || thread.lastErrorClass) return false;
   if (s.quietRuns[thread.id] && s.quietRuns[thread.id] === thread.latestRunId) return true;
   const preview = s.previews[thread.id];
+  // An idle conversation that was compacted has nothing new either, but what came before it may still be unread.
+  if (preview?.compactedRunId && preview.compactedRunId === thread.latestRunId) {
+    const visited = Date.parse(thread.lastVisitedAt ?? "");
+    // "Mark as unread" puts the visit 1 ms before the end of the newest run.
+    if (Date.parse(thread.latestRunCompletedAt ?? "") - visited === 1) return false;
+    return preview.pass === true || visited >= Date.parse(preview.at ?? "");
+  }
   return preview?.role === "assistant" && preview.pass === true && !!preview.routine?.runId && preview.routine.runId === thread.latestRunId;
 }
 
