@@ -173,6 +173,24 @@ test("the Bots allowed here can be removed", async () => {
   assert.deepEqual(requests.at(-1), { type: "forgetBot", slug: "ada", instance: "i" });
 });
 
+test("recording bar shows live indicator and stops recording on click", async () => {
+  try {
+    await state({
+      connection: "online",
+      address: "https://bots.example",
+      groups: [group({ recording: { recordingId: "rec_1", tabId: 1, startedAt: Date.now() - 5000, maxDurationSec: 60 } })],
+      embed: { address: "https://bots.example", origin: "https://bots.example", paired: true, pendingCode: null },
+    });
+    assert.ok(text().includes("Recording · Ada"), `expected Recording · Ada in: ${text()}`);
+    const stopRec = button("Stop recording");
+    assert.ok(stopRec);
+    stopRec.click();
+    assert.deepEqual(requests.at(-1), { type: "stopRecording", leaseId: "l1" });
+  } finally {
+    await state({ groups: [] });
+  }
+});
+
 test("while the worker port is reconnecting, controls are disabled and status says connecting", async () => {
   await state({ groups: [group()] });
   assert.equal(button("Stop").disabled, false);

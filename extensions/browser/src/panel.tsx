@@ -506,6 +506,12 @@ function Group({ group, tab, send, disabled = false }: { group: PanelState["grou
         {botHasControl
           ? <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={disabled} onClick={() => send({ type: "takeOver", leaseId })}>{t("takeOver")}</button>
           : <button type="button" className="tb-btn tb-btn-primary tb-btn-compact" disabled={disabled} onClick={() => send({ type: "handBack", leaseId })}>{t("handBack")}</button>}
+        {botHasControl && !group.recording && group.tabs.length > 0 && (
+          <button type="button" className="tb-btn tb-btn-compact" disabled={disabled} onClick={() => send({ type: "startRecording", leaseId })}>Record tab</button>
+        )}
+        {group.recording && (
+          <button type="button" className="tb-btn tb-btn-danger tb-btn-compact" disabled={disabled} onClick={() => send({ type: "stopRecording", leaseId })}>Stop recording</button>
+        )}
         <button type="button" className="tb-btn tb-btn-danger tb-btn-compact" disabled={disabled} onClick={() => send({ type: "stop", leaseId })}>{t("stop")}</button>
       </div>
       {addable && (
@@ -517,6 +523,36 @@ function Group({ group, tab, send, disabled = false }: { group: PanelState["grou
         </div>
       )}
     </li>
+  );
+}
+
+function RecordingBar({ bot, leaseId, startedAt, disabled, send }: {
+  bot: string;
+  leaseId: string;
+  startedAt: number;
+  disabled: boolean;
+  send: Send;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(() => Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+  useEffect(() => {
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
+  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
+  const secs = String(elapsedSec % 60).padStart(2, "0");
+  return (
+    <div className="tb-rec-bar">
+      <div className="tb-rec-info">
+        <span className="tb-rec-dot" aria-hidden="true" />
+        <span role="status"><bdi>Recording · {plain(bot)}</bdi></span>
+        <span className="tb-rec-timer" aria-hidden="true">{mins}:{secs}</span>
+      </div>
+      <button type="button" className="tb-btn tb-btn-danger tb-btn-compact" disabled={disabled} onClick={() => send({ type: "stopRecording", leaseId })}>
+        Stop recording
+      </button>
+    </div>
   );
 }
 
@@ -832,6 +868,19 @@ export function Panel({ popup = false }: { popup?: boolean }) {
           <Question key={state.question.id} question={state.question} send={send} disabled={reconnecting} />
         </div>
       )}
+
+      {state.groups.find((g) => g.recording) && (() => {
+        const recGroup = state.groups.find((g) => g.recording)!;
+        return (
+          <RecordingBar
+            bot={recGroup.bot}
+            leaseId={recGroup.leaseId}
+            startedAt={recGroup.recording!.startedAt}
+            disabled={reconnecting}
+            send={send}
+          />
+        );
+      })()}
 
       {embedded ? (
         <>

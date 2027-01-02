@@ -735,6 +735,20 @@ export function createTabDriver({ onCancel }: { onCancel: (tabId: number) => voi
       });
     },
     screenshot: (tabId: number, run: Run) => during(run, { sent: false, notes: [], dialogs: [] }, () => capture(tabId, run)),
+    async startScreencast(tabId: number, opts: { maxWidth: number; maxHeight: number; everyNthFrame: number }) {
+      const conn = await cdp.get(tabId);
+      await conn.send(null, "Page.startScreencast", {
+        format: "jpeg",
+        quality: 65,
+        maxWidth: opts.maxWidth,
+        maxHeight: opts.maxHeight,
+        everyNthFrame: opts.everyNthFrame,
+      });
+    },
+    async stopScreencast(tabId: number) {
+      const conn = await cdp.get(tabId).catch(() => null);
+      if (conn) await conn.send(null, "Page.stopScreencast", {}).catch(() => {});
+    },
     /** Lets go of the debugger. What was sensitive stays remembered for the tab. */
     clearRefusals(tabId: number) {
       tabs.get(tabId)?.refusedActions.clear();

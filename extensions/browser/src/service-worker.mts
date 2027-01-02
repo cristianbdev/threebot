@@ -8,6 +8,7 @@ import { createLeases, sameBot, updatesFor } from "./leases.mts";
 import { buildOverlayState, createOverlayBroadcaster, type OverlayAction, type OverlayState } from "./overlay-sync.mts";
 import { createPanelHost } from "./panel-host.mts";
 import { createQuestions, type Surface } from "./questions.mts";
+import { createRecordingManager } from "./recording.mts";
 import { createTabDriver } from "./tab-driver.mts";
 import { Refusal, type Bot, type LeaseRecord, type GroupProblem, type LocalState, type PanelRequest, type PanelState, type Question, type Run } from "./types.mts";
 
@@ -255,6 +256,14 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
   });
 
   const overlay = createOverlayBroadcaster();
+  const recording = createRecordingManager({
+    startScreencast: (tabId, opts) => driver.startScreencast(tabId, opts),
+    stopScreencast: (tabId) => driver.stopScreencast(tabId),
+    onChange: () => {
+      void syncOverlays();
+      panel.changed();
+    },
+  });
 
   function overlayForTab(tabId: number): OverlayState | null {
     for (const lease of leases.all()) {
@@ -264,6 +273,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
           leaseId: lease.leaseId,
           botName: bot?.name ?? "Bot",
           control: lease.control,
+          recording: Boolean(recording.publicFor(lease.leaseId)),
         });
       }
     }
@@ -279,6 +289,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
         leaseId: lease.leaseId,
         botName: bot?.name ?? "Bot",
         control: lease.control,
+        recording: Boolean(recording.publicFor(lease.leaseId)),
       });
       for (const tab of lease.tabs) desired.set(tab.tabId, state);
     }
@@ -303,6 +314,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
           .map((tab) => ({ tabId: tab.id!, title: tab.title ?? "", host: URL.parse(tab.url ?? "")?.host ?? "" })),
         extraTabs: inGroup.length > MAX_LEASE_TABS ? inGroup.length - MAX_LEASE_TABS : 0,
         problem: problems.get(lease.leaseId)?.code ?? null,
+        recording: recording.publicFor(lease.leaseId),
       };
     }));
     const embed = await embedAuth.publicState();
@@ -326,12 +338,34 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     switch (request.type) {
       case "answer": return questions.answer(request.id, request.yes === true);
       case "stop": {
+        await recording.stop(request.leaseId, "user_stop");
         const saved = holdOff([leases.bot(request.leaseId) ?? openingFor.get(request.leaseId)]);
         await leases.stop(request.leaseId);
         return saved;
       }
-      case "stopAll": return stopAll();
-      case "takeOver": return leases.setControl(request.leaseId, "human");
+      case "stopAll": {
+        await recording.stopAll("user_stop");
+        return stopAll();
+      }
+      case "takeOver": {
+        await recording.stop(request.leaseId, "human_control");
+        return leases.setControl(request.leaseId, "human");
+      }
+      case "startRecording": {
+        const snap = leases.snapshot(request.leaseId);
+        if (!snap || snap.control !== "bot") return;
+        const tabId = snap.tabs[0]?.tabId;
+        if (tabId === undefined) return;
+        const tab = await chrome.tabs.get(tabId).catch(() => null);
+        const policy = link.policy();
+        if (!tab?.url || !policy || !checkUrl(tab.url, policy).ok) return;
+        await recording.start(request.leaseId, tabId);
+        return;
+      }
+      case "stopRecording": {
+        await recording.stop(request.leaseId, "user_stop");
+        return;
+      }
       case "handBack": {
         const bot = leases.bot(request.leaseId);
         for (const lease of leases.all()) {
@@ -352,6 +386,7 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
       case "clearEmbed": return embedAuth.clear();
       case "checkEmbed": return embedAuth.check();
       case "unpair": {
+        await recording.stopAll("bridge_offline");
         await Promise.all([embedAuth.clear(), link.unpair()]);
         return;
       }
@@ -450,11 +485,22 @@ export function start(options: { surface?: Surface | null; link?: Partial<LinkDe
     if (tab.id !== undefined && tab.openerTabId !== undefined) void leases.opened(tab.id, tab.openerTabId);
     changed();
   });
-  chrome.tabs.onUpdated.addListener((_, change) => {
+  chrome.tabs.onUpdated.addListener((tabId, change) => {
+    if (change.url !== undefined && recording.byTab(tabId)) {
+      const policy = link.policy();
+      if (!policy || !checkUrl(change.url, policy).ok) {
+        void recording.stopForTab(tabId, "sensitive_domain");
+      }
+    }
     if (change.groupId !== undefined) syncNow();
     else if (change.url !== undefined) changed();
   });
-  chrome.tabs.onRemoved.addListener((tabId) => { driver.forget(tabId); overlay.forgetTab(tabId); syncNow(); });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void recording.stopForTab(tabId, "detached");
+    driver.forget(tabId);
+    overlay.forgetTab(tabId);
+    syncNow();
+  });
   chrome.tabs.onReplaced.addListener((added, removed) => { driver.forget(removed); void leases.replaced(added, removed); });
   chrome.tabs.onAttached.addListener(syncNow);
   chrome.tabs.onDetached.addListener(syncNow);

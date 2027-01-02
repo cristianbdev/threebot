@@ -163,6 +163,48 @@ ul { list-style: none; }
   color: var(--muted);
 }
 
+/* Simultaneous recording bar (video-only indicator + live timer outside aria-live) */
+.tb-rec-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--danger-bg);
+  border-bottom: 1px solid var(--danger);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.tb-rec-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tb-rec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--danger);
+  animation: tb-rec-pulse 1.4s ease-in-out infinite;
+}
+
+.tb-rec-timer {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@keyframes tb-rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 .tb-icon-btn {
   flex: 0 0 auto;
   display: inline-flex;

@@ -65,6 +65,14 @@ export type EmbedPublicState = {
   pendingCode: string | null;
 };
 
+/** Public recording status for an active Bot lease (video-only, no audio). */
+export type RecordingPublicState = {
+  recordingId: string;
+  tabId: number;
+  startedAt: number;
+  maxDurationSec: number;
+};
+
 /** Sent whole on every change over the "panel" port. Never holds any token or device credential. */
 export type PanelState = {
   connection: "unpaired" | "connecting" | "online" | "offline" | "revoked" | "outdated" | "replaced";
@@ -79,6 +87,7 @@ export type PanelState = {
     /** Tabs in the group past MAX_LEASE_TABS: the Bot can't use them. */
     extraTabs: number;
     problem: GroupProblem | null;
+    recording?: RecordingPublicState | null;
   }>;
   bots: Bot[];
 };
@@ -89,7 +98,7 @@ export type PanelRequest =
   | { type: "redeemEmbedToken"; token: string }
   | { type: "clearEmbed" } | { type: "checkEmbed" }
   | { type: "unpair" } | { type: "resume" } | { type: "stopAll" }
-  | { type: "stop" | "takeOver" | "handBack" | "show"; leaseId: string }
+  | { type: "stop" | "takeOver" | "handBack" | "show" | "startRecording" | "stopRecording"; leaseId: string }
   | { type: "addTab"; leaseId: string; tabId: number; expectedOrigin?: string }
   | { type: "shareTab"; id: string; leaseId: string; tabId: number; expectedOrigin: string }
   /** Takes back the last tab shared from the chat, and nothing else of the group. */
