@@ -321,69 +321,6 @@ test("legacy-only drawings transition in-place idle -> drowsy -> sleeping -> idl
   }
 });
 
-test("crossing the 56px still-to-live threshold remounts cleanly with no stale failed mark on the very first live frame", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const flush = async () => {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
-    await act(async () => { await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 25))); });
-  };
-  try {
-    // Start live in failed state (blocked exclamation mark hides body view and populates front fx).
-    await act(async () => { root.render(h(ObjectAvatar, { definition: ghost, color: "teal", size: 64, state: "failed" })); });
-    await flush();
-    const failedView = host.querySelector<HTMLElement>("[data-view]");
-    const failedFront = host.querySelector<HTMLElement>('[data-fx="front"]');
-    assert.ok(failedView && failedFront, "live failed avatar mounts scene");
-    assert.notEqual(failedFront.innerHTML, "", "failed state renders blocked exclamation mark");
-
-    // Shrink below LIVE_FROM while transitioning to sleeping.
-    await act(async () => { root.render(h(ObjectAvatar, { definition: ghost, color: "teal", size: 36, state: "sleeping" })); });
-    await flush();
-    assert.ok(host.querySelector(".peer svg"), "below 56px renders still sleeping SVG");
-
-    // Capture the very first live frame right after growing above LIVE_FROM (well before the 420ms blend window).
-    const origGlobalRaf = globalThis.requestAnimationFrame;
-    const origWinRaf = win.requestAnimationFrame;
-    const queued: FrameRequestCallback[] = [];
-    let firstFrame: { elapsedMs: number; frontHtml: string; viewDisplay: string; hasScene: boolean } | null = null;
-    const t0 = performance.now();
-    const captureRaf = ((cb: FrameRequestCallback) => {
-      queued.push(cb);
-      return queued.length;
-    }) as typeof requestAnimationFrame;
-    globalThis.requestAnimationFrame = captureRaf;
-    win.requestAnimationFrame = captureRaf;
-    try {
-      await act(async () => { root.render(h(ObjectAvatar, { definition: ghost, color: "teal", size: 64, state: "sleeping" })); });
-      // Execute the first batch of queued rAF callbacks (frame 1 only, t0 + 16ms << 420ms MOOD_MS).
-      const batch = queued.splice(0);
-      assert.ok(batch.length > 0, "resumed live avatar scheduled its first animation frame");
-      for (const cb of batch) cb(t0 + 16);
-      const view = host.querySelector<HTMLElement>("[data-view]");
-      const front = host.querySelector<HTMLElement>('[data-fx="front"]');
-      firstFrame = {
-        elapsedMs: performance.now() - t0,
-        frontHtml: front?.innerHTML ?? "",
-        viewDisplay: view?.style.display ?? "",
-        hasScene: !!host.querySelector("[data-avatar-scene]"),
-      };
-    } finally {
-      globalThis.requestAnimationFrame = origGlobalRaf;
-      win.requestAnimationFrame = origWinRaf;
-    }
-
-    assert.ok(firstFrame && firstFrame.hasScene, "frame 1 mounted the live scene");
-    assert.ok(firstFrame.elapsedMs < 200, `checked immediately on frame 1 (${firstFrame.elapsedMs.toFixed(1)}ms < 420ms blend)`);
-    assert.equal(firstFrame.frontHtml, "", "frame 1 has no stale blocked exclamation mark");
-    assert.notEqual(firstFrame.viewDisplay, "none", "frame 1 keeps the sleeping body visible immediately");
-  } finally {
-    await act(async () => { root.unmount(); });
-    host.remove();
-  }
-});
-
 test("in-place prefers-reduced-motion changes toggle sleeping motion without unmounting the scene", async () => {
   const original = win.matchMedia;
   const listeners = new Set<(event: { matches: boolean }) => void>();

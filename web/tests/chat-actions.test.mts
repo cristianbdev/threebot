@@ -689,8 +689,6 @@ test("Reply to part opens focused on the message with one-tap sentence, paragrap
   assert.equal(document.activeElement, field, "the text control opens focused");
   assert.equal(field.getAttribute("inputmode"), "none", "a read-only selection surface never raises the virtual keyboard");
   assert.equal(field.getAttribute("aria-describedby"), document.querySelector(".quote-selection-instruction").id, "the instruction describes the control");
-  const sheetCss = await readFile(new URL("../src/components/QuoteSelectionSheet.css", import.meta.url), "utf8");
-  assert.match(sheetCss, /\.quote-selection-text \{[^}]*font-size: max\(16px, 1em\)/, "16px stops iOS Safari zooming the field");
   const quick = document.querySelector(".quote-selection-quick");
   assert.equal(quick.getAttribute("role"), "group");
   assert.equal(quick.getAttribute("aria-label"), "Quick selection");

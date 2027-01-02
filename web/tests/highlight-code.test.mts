@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
-import { buildOnce } from "./support.mts";
+import { buildOnce, holdTimers } from "./support.mts";
 import { installWorkers, loadWorkerHighlighter } from "./highlight-worker-fixture.mts";
 import { fileURLToPath } from "node:url";
 
@@ -213,7 +213,8 @@ test("worker creation and startup failures stay plain; a later request retries s
   assert.deepEqual(tokens.find((token) => token.text === "const"), { text: "const", light: "#D73A49", dark: "#F97583" });
 });
 
-test("a stuck worker does not block the main event loop, is terminated, and queued code recovers", async () => {
+test("a stuck worker does not block the main event loop, is terminated, and queued code recovers", async (t) => {
+  const timers = holdTimers(t);
   const client = await actual.fresh("hung-worker");
   workers.behaviors.push("hang");
   const hanging = client.highlightCode("const hang = 42;", "js");
@@ -228,6 +229,7 @@ test("a stuck worker does not block the main event loop, is terminated, and queu
   await new Promise<void>((resolve) => setTimeout(() => { heartbeat = true; resolve(); }, 25));
   assert.equal(heartbeat, true); assert.equal(hungWorker.terminated, undefined);
   const recovered = client.highlightCode("const recovered = 42;", "js");
+  timers.fire();
   assert.equal(await hanging, null);
   assert.equal(hungWorker.terminated, true);
   const tokens = await recovered;

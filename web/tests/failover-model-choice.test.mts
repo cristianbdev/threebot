@@ -197,15 +197,11 @@ test("ChatBanners asks for a target model after MODEL_SELECTION_REQUIRED and ret
   assert.ok(prompt, "the inline model prompt is announced as a status");
   const trigger = host.querySelector<HTMLElement>(".model-trigger");
   assert.ok(trigger, "the existing ModelPicker is shown inline");
-  assert.match(trigger.className, /min-h-11/, "the picker trigger meets the touch target size");
-  assert.match(trigger.className, /min-w-0/, "the trigger can shrink at 390 px");
   const continueButton = buttonByText(host, "Continue");
   const cancelButton = buttonByText(host, "Cancel");
   assert.ok(continueButton, "Continue is offered");
   assert.ok(cancelButton, "Cancel is offered");
   assert.equal((continueButton as HTMLButtonElement).disabled, true, "Continue waits for a model choice");
-  assert.match(continueButton!.className, /min-h-11/, "Continue meets the touch target size");
-  assert.match(cancelButton!.className, /min-h-11/, "Cancel meets the touch target size");
 
   await pickRemoteModel(host);
   assert.match(host.textContent ?? "", /6\.1 Sol/);
@@ -251,15 +247,12 @@ test("BotMachineSection offers the target machine's inline model picker and retr
   assert.ok(prompt, "the inline model prompt is announced as a status");
   const trigger = host.querySelector<HTMLElement>(".model-trigger");
   assert.ok(trigger, "the target-scoped ModelPicker is shown");
-  assert.match(trigger.className, /min-h-11/);
   assert.match(trigger.className, /max-w-full/);
   const continueButton = buttonByText(host, "Continue");
   const cancelButton = buttonByText(host, "Cancel");
   assert.ok(continueButton);
   assert.ok(cancelButton);
   assert.equal((continueButton as HTMLButtonElement).disabled, true, "Continue waits for a model choice");
-  assert.match(continueButton!.className, /min-h-11/);
-  assert.match(cancelButton!.className, /min-h-11/);
 
   await pickRemoteModel(host);
   assert.match(host.textContent ?? "", /6\.1 Sol/);

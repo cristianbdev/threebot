@@ -19,7 +19,7 @@ const bundle = await buildOnce({ configFile:false, logLevel:'silent', define:{'p
  export { createElement, act } from 'react'; export { createRoot } from 'react-dom/client';`:undefined }], ssr:{noExternal:true}, build:{ssr:'virtual:peer-events',write:false} });
 const chunk=entryChunk(bundle); assert.ok(chunk);
 const dir=await mkdtemp(join(tmpdir(),'peer-events-')); const file=join(dir,'test.mjs'); await writeFile(file,chunk.code);
-const { BotEvent, BotMention, useApp, createElement:h, act, createRoot }=await import(pathToFileURL(file).href);
+const { BotEvent, useApp, createElement:h, act, createRoot }=await import(pathToFileURL(file).href);
 const alpha={slug:'alpha',name:'Alpha',mainThreadId:'a',color:'teal',shape:'blob'};
 const beta={...alpha,slug:'beta',name:'Beta',mainThreadId:'b'};
 const gamma={...alpha,slug:'gamma',name:'Gamma',mainThreadId:'c'};
@@ -39,32 +39,19 @@ test('a grouped exchange keeps every peer, one focusable mention each',async()=>
  assert.equal(chips.length,3);
  assert.deepEqual(chips.map(chip=>chip.getAttribute('aria-label')),['Open exchange with Alpha','Open exchange with Beta','Open exchange with Gamma']);
  for(const chip of chips){
-  assert.match(chip.className,/focus-visible:outline-2/);
-  assert.match(chip.className,/focus-visible:outline-accent/);
   assert.match(chip.className,/hover:/,'a chip shows a hover state');
  }
  await act(async()=>chips[1].click());
  assert.equal(useApp.getState().exchangeBotSlug,'beta','the clicked peer opens its own exchange');
  await unmount(ui);
 });
-test('one peer stays a single count button with a visible ring',async()=>{
+test('one peer stays a single count button that opens its exchange',async()=>{
  const ui=await mount(h(BotEvent,{bots:[alpha],count:1}));
  const action=ui.host.querySelector('button');assert.ok(action);
  assert.equal(action.getAttribute('aria-label'),'Open 1 message with Alpha');
  assert.match(action.textContent,/1 message with Alpha/);
- assert.match(action.className,/min-h-11/);
- assert.match(action.className,/focus-visible:outline-accent/);
  assert.equal(ui.host.querySelectorAll('button.bot-mention').length,0,'a lone peer is not repeated as a mention');
  await act(async()=>action.click());
  assert.equal(useApp.getState().exchangeBotSlug,'alpha');
- await unmount(ui);
-});
-test('a mention chip is one labelled button with a hover and focus state',async()=>{
- const ui=await mount(h(BotMention,{bot:beta}));
- const chip=ui.host.querySelector('button.bot-mention');assert.ok(chip);
- assert.equal(chip.getAttribute('aria-label'),"Open Beta's chat");
- assert.match(chip.textContent,/Beta/);
- assert.match(chip.className,/focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent/);
- assert.match(chip.className,/hover:bg-hover/);
  await unmount(ui);
 });

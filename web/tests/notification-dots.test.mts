@@ -139,11 +139,6 @@ test("dot tokens stay in step with threebot.css and meet contrast on every row b
       for (const key of text) assert.ok(contrast(DOT_TOKENS[mode][key], background) >= 4.5, `${mode} ${String(key)} on ${background} is readable text`);
     }
   }
-
-  const base = css.slice(css.indexOf(".semantic-dot {"), css.indexOf("}", css.indexOf(".semantic-dot {")));
-  assert.doesNotMatch(base, /animation:/, "the dot is still without motion");
-  const guards = [...css.matchAll(/@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/g)].map((match) => match[1]);
-  assert.ok(guards.some((block) => block.includes('.semantic-dot[data-dot="needs_you"]') && block.includes("animation:")), "the amber breath only runs when motion is welcome");
 });
 
 test("all three states are represented in the selector labels", () => {

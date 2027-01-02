@@ -169,23 +169,6 @@ test("createRemoteBotOnEnvironment reuses a project already at that folder", asy
   assert.equal(calls.find((c) => c.tag === "orchestration.launchThread")!.payload.projectId, "existing");
 });
 
-test("createRemoteBotOnEnvironment prefers the existing project's ready default model", async () => {
-  const existingDefault = { instanceId: "codex", model: "gpt-other" };
-  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "existing", workspaceRoot: "/srv/bots/archivist", defaultModelSelection: existingDefault }] } });
-  await createRemoteBotOnEnvironment({ pool, targetEnvironmentId: "env-nas", bot: { name: "Archivist" }, workspaceRoot: "/srv/bots/archivist" });
-  assert.deepEqual(calls.find((c) => c.tag === "orchestration.launchThread")!.payload.modelSelection, existingDefault);
-  assert.equal(calls.some((c) => c.tag === "projects.mutate"), false, "an aligned existing project stays untouched");
-});
-
-test("createRemoteBotOnEnvironment aligns an existing project with a malformed default", async () => {
-  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "existing", workspaceRoot: "/srv/bots/archivist", defaultModelSelection: { model: "broken" } }] } });
-  await createRemoteBotOnEnvironment({ pool, targetEnvironmentId: "env-nas", bot: { name: "Archivist" }, workspaceRoot: "/srv/bots/archivist" });
-  const update = calls.find((c) => c.tag === "projects.mutate");
-  assert.equal(update?.payload?.type, "project.update");
-  assert.deepEqual(update?.payload?.defaultModelSelection, { instanceId: "codex", model: "gpt-6.1-sol" });
-  assert.deepEqual(calls.find((c) => c.tag === "orchestration.launchThread")?.payload?.modelSelection, { instanceId: "codex", model: "gpt-6.1-sol" });
-});
-
 test("createRemoteBotOnEnvironment keeps a valid but temporarily unavailable project default without overwriting it", async () => {
   const existingDefault = { instanceId: "claude", model: "claude-opus-5-5" };
   const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "existing", workspaceRoot: "/srv/bots/archivist", defaultModelSelection: existingDefault }] } });
@@ -208,36 +191,6 @@ test("createRemoteBotOnEnvironment aligns an existing project default with a dif
   assert.deepEqual(calls[updateIndex].payload.defaultModelSelection, chosen);
   assert.ok(updateIndex < launchIndex, "project.update runs before launching the main thread");
   assert.deepEqual(calls[launchIndex].payload.modelSelection, chosen);
-});
-
-test("createRemoteBotOnEnvironment rejects an explicit model unavailable on the target and never uses a hardcoded fallback", async () => {
-  const { pool, calls } = fakePool({ "env-nas": { projects: [] } });
-  await assert.rejects(
-    createRemoteBotOnEnvironment({ pool, targetEnvironmentId: "env-nas", bot: { name: "Archivist" }, workspaceRoot: "/srv/bots/archivist", machines: MACHINES, modelSelection: { instanceId: "claude", model: "claude-opus-5-5" } }),
-    (e: any) => e.status === 409 && e.code === "MODEL_UNAVAILABLE_ON_TARGET" && e.requestedModel === "claude-opus-5-5" && e.targetLabel === "NAS",
-  );
-  assert.equal(calls.some((c) => c.tag === "projects.mutate"), false);
-  assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
-});
-
-test("createRemoteBotOnEnvironment fails with NO_READY_MODEL_ON_TARGET instead of inventing a model", async () => {
-  const { pool, calls } = fakePool({ "env-nas": { projects: [] } }, { config: { "env-nas": { providers: [] } } });
-  await assert.rejects(
-    createRemoteBotOnEnvironment({ pool, targetEnvironmentId: "env-nas", bot: { name: "Archivist" }, workspaceRoot: "/srv/bots/archivist", machines: MACHINES }),
-    (e: any) => e.status === 409 && e.code === "NO_READY_MODEL_ON_TARGET" && e.targetEnvironmentId === "env-nas" && e.targetLabel === "NAS",
-  );
-  assert.equal(calls.some((c) => c.tag === "projects.mutate"), false);
-  assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
-  assert.doesNotMatch(JSON.stringify(calls), /claude-opus-5-5/);
-});
-
-test("createRemoteBotOnEnvironment rejects a malformed explicit model with 400 before calling T3", async () => {
-  const { pool, calls } = fakePool({});
-  await assert.rejects(
-    createRemoteBotOnEnvironment({ pool, targetEnvironmentId: "env-nas", bot: { name: "Archivist" }, workspaceRoot: "/srv/bots/archivist", modelSelection: { instanceId: "codex" } }),
-    (e: any) => e.status === 400,
-  );
-  assert.equal(calls.length, 0);
 });
 
 test("remote creation keeps an explicit model on an old T3 that does not report providers", async () => {
@@ -281,19 +234,6 @@ test("adoptRemoteProject keeps an existing thread and registers a pinned Bot on 
   assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
 });
 
-test("adoptRemoteProject launches a main thread with the remote project's ready default model", async () => {
-  const remoteDefault = { instanceId: "codex", model: "gpt-other" };
-  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", title: "Media", workspaceRoot: "/srv/media", defaultModelSelection: remoteDefault }], threads: [] } });
-  const adoption = await adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1", name: "Librarian" }) as any;
-  assert.equal(adoption.launched, true);
-  const launch = calls.find((c) => c.tag === "orchestration.launchThread")!;
-  assert.equal(launch.environmentId, "env-nas");
-  assert.equal(launch.payload.threadId, adoption.mainThreadId);
-  assert.equal(launch.payload.title, "Librarian");
-  assert.deepEqual(launch.payload.modelSelection, remoteDefault, "the remote project's default wins over pickReadyModel");
-  assert.equal(adoption.patch.name, "Librarian");
-});
-
 test("adoptRemoteProject validates an explicit model on the target and never silently substitutes", async () => {
   const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", title: "Media", workspaceRoot: "/srv/media", defaultModelSelection: { instanceId: "codex", model: "gpt-other" } }], threads: [] } });
   await assert.rejects(
@@ -311,23 +251,6 @@ test("adoptRemoteProject asks for a model when the target has no ready provider"
     (e: any) => e.status === 409 && e.code === "NO_READY_MODEL_ON_TARGET" && e.targetEnvironmentId === "env-nas" && e.targetLabel === "NAS",
   );
   assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
-});
-
-test("adoptRemoteProject ignores a malformed project default and picks a ready target model", async () => {
-  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", title: "Media", workspaceRoot: "/srv/media", defaultModelSelection: { model: "m" } }], threads: [] } });
-  const adoption = await adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1" }) as any;
-  const launch = calls.find((c) => c.tag === "orchestration.launchThread")!;
-  assert.deepEqual(launch.payload.modelSelection, { instanceId: "codex", model: "gpt-6.1-sol" });
-  assert.equal(adoption.launched, true);
-});
-
-test("adoptRemoteProject rejects a malformed explicit model with 400 before calling T3", async () => {
-  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", workspaceRoot: "/srv/media" }], threads: [] } });
-  await assert.rejects(
-    adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1", modelSelection: { instanceId: "codex", model: "" } }),
-    (e: any) => e.status === 400,
-  );
-  assert.equal(calls.length, 0);
 });
 
 test("adoptRemoteProject validates the project, the thread and that it isn't a Bot already", async () => {

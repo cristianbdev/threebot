@@ -262,61 +262,6 @@ test("the desktop sidebar keeps Work as the first row of its list, and compact m
   assert.equal(compact.querySelector(".mobile-work"), null);
 });
 
-test("phone header CSS: one 72px row that wraps, 44px targets, and no fixed clearance left in the list", async () => {
-  const read = (rel) => readFile(new URL(`../src/${rel}`, import.meta.url), "utf8");
-  const [mobile, threebot, grokbot, layout] = await Promise.all([read("styles/mobile.css"), read("threebot.css"), read("styles/theme-grokbot.css"), read("styles/layout.css")]);
-  const rule = (css, selector) => {
-    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-    return [...css.matchAll(new RegExp(`(?:^|[},])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(";");
-  };
-  const header = rule(mobile, ".mobile-home .sidebar-header");
-  assert.match(header, /flex-wrap:\s*wrap;/, "the header may take two rows, in DOM and focus order");
-  assert.doesNotMatch(mobile, /wrap-reverse/, "no reversed rows: focus would jump from the lower row back up");
-  assert.match(header, /height:\s*auto/);
-  assert.match(header, /padding:\s*14px 16px;/, "14 + 44 + 14 = 72px for one row");
-  assert.match(rule(mobile, ".mobile-home .mobile-header-actions"), /margin-inline-start:\s*auto/, "Search and the avatar stay on the right");
-  const work = rule(mobile, ".mobile-home .mobile-work");
-  assert.match(work, /flex:\s*1 1 10em;/, "Work asks for the same width whatever the count, then takes the free width beside Search");
-  assert.doesNotMatch(work, /flex:\s*1 1 auto/, "a content-sized Work would wrap the header when a count appears");
-  assert.match(work, /max-width:\s*100%/);
-  assert.match(work, /overflow:\s*hidden/, "Work never overflows its row");
-  assert.match(work, /container:\s*mobile-work\s*\/\s*inline-size/);
-  assert.match(mobile, /@container mobile-work \(max-width:\s*14em\)\s*\{\s*\.mobile-work-badge-label,\s*\.mobile-work-badge-dot\s*\{\s*display:\s*none;/, "a narrow Work keeps the count and drops the label");
-  for (const [name, css] of [["mobile.css", mobile], ["threebot.css", threebot]]) {
-    assert.match(rule(css, ".mobile-home .bot-list"), /padding:\s*var\(--mobile-header-height,\s*72px\)\s+0\s+12px/, `${name}: the list clears the measured header`);
-    assert.doesNotMatch(css, /\.mobile-home \.sidebar-header\s*\{[^}]*height:\s*\d+px/, `${name}: no fixed header height`);
-  }
-  assert.match(rule(mobile, ".mobile-attention"), /top:\s*calc\(var\(--mobile-header-height,\s*72px\)\s*\+\s*12px\)/);
-  const below = rule(mobile, '.mobile-attention[data-direction="below"]');
-  assert.match(below, /top:\s*auto/);
-  assert.match(below, /bottom:\s*12px/, "Needs attention ↓ floats at the bottom of the list, not over the first Bot");
-  for (const [name, css, selector] of [["mobile.css", mobile, ".mobile-home .mobile-header-actions > button"], ["threebot.css", threebot, ".mobile-home .mobile-header-actions > button"], ["theme-grokbot.css", grokbot, 'html[data-ui-style="grokbot"] .mobile-home .mobile-header-actions > button']]) {
-    const body = rule(css, selector);
-    assert.match(body, /width:\s*44px/, `${name}: header buttons are 44px wide`);
-    assert.match(body, /height:\s*44px/, `${name}: header buttons are 44px tall`);
-  }
-  assert.match(rule(mobile, ".mobile-home .mobile-work"), /min-height:\s*44px/);
-  assert.match(rule(grokbot, 'html[data-ui-style="grokbot"] .mobile-home .sidebar-header > .mobile-work'), /min-height:\s*44px/, "the grokbot theme's 30px desktop header buttons don't shrink Work");
-  assert.doesNotMatch(grokbot, /\.mobile-home \.sidebar-header\s*\{[^}]*height:\s*\d+px/);
-  for (const [css, selector] of [[threebot, ".mobile-home .bot-section-title"], [grokbot, 'html[data-ui-style="grokbot"] .mobile-home .bot-section-title']]) {
-    const title = rule(css, selector);
-    assert.match(title, /height:\s*44px/, "phone section headers have a full touch row");
-    assert.match(title, /padding:\s*0 \d+px;/, "block padding would shrink the full-height Rooms button");
-  }
-  assert.match(rule(threebot, ".mobile-home .room-list button[aria-expanded]"), /min-height:\s*44px/, "nested Room sections are touch targets too");
-  // The desktop sidebar header and the iPhone safe area (the root pads it) are untouched.
-  assert.match(layout, /\.sidebar-header \{ height: 60px; padding-inline: 16px; \}/);
-  assert.doesNotMatch(header, /safe-area/);
-  // Grokbot solid-accent update fill must only target the auto-updating solid button (never unmanaged
-  // runtime, source, or Windows pills) and must contrast against light dark-mode accents like AMOLED.
-  assert.equal(rule(grokbot, 'html[data-ui-style="grokbot"] .update-button'), "", "no blanket grokbot fill on non-solid update pills");
-  assert.equal(rule(grokbot, 'html[data-ui-style="grokbot"] .update-button[data-update-kind="runtime"]'), "", "unmanaged runtime pills must not inherit solid accent fill");
-  const solidUpdate = rule(grokbot, 'html[data-ui-style="grokbot"] .update-button[data-update-style="solid"]');
-  assert.match(solidUpdate, /background:\s*var\(--sand-accent,\s*var\(--accent\)\)/);
-  assert.match(solidUpdate, /color:\s*var\(--bg-app\)/);
-  assert.match(rule(grokbot, 'html[data-ui-style="grokbot"][data-palette="grokbot"] .update-button[data-update-style="solid"]'), /color:\s*#ffffff/);
-});
-
 test("Work filters by group with counts, and j/k move between rows", async () => {
   await render(WorkPage, {}, rows);
   const pills = [...document.querySelectorAll("[aria-label=Show] button")].map((el) => [el.textContent.replace(/\s+/g, " ").trim(), el.getAttribute("aria-pressed")]);

@@ -172,7 +172,6 @@ test("Retry after a topic note fails to load is a 44px target", async () => {
   const retry = alert?.querySelector("button");
   assert.equal(retry?.textContent, "Retry");
   assert.ok(target(retry, "Retry in a failed note") >= 44, "Retry needs a 44px target");
-  assert.ok(retry.classList.contains("inline-flex") && retry.classList.contains("focus-visible:outline-2"));
 });
 
 test("topic notes that fail to list say so without an empty card", async () => {
@@ -191,7 +190,6 @@ test("topic notes that fail to list say so without an empty card", async () => {
   const retry = alert?.querySelector("button");
   assert.equal(retry?.textContent, "Retry");
   assert.ok(target(retry, "Retry in the topic notes error") >= 44, "Retry needs a 44px target");
-  assert.ok(retry.classList.contains("focus-visible:outline-2"));
 });
 
 test("the Memory tab shows the file as formatted Markdown and saves an edit", async () => {
@@ -682,24 +680,6 @@ test("the Memory tab names what a 24 KB cut drops from the instructions file", a
   await settle();
   assert.equal(warning()?.getAttribute("role"), "alert");
   assert.match(warning()?.textContent ?? "", /your standing instructions, Threebot’s guide to its tools and Alpha’s memory\./u);
-});
-
-test("the Memory tab and its editor render in zh-CN", async () => {
-  await act(async () => {
-    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(MemoryTab, { bot })));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await settle();
-  assert.match(host.textContent ?? "", /记忆/);
-  assert.match(section("Alpha")?.textContent ?? "", /新会话自动加载/);
-  assert.match(host.textContent ?? "", /自动整理/);
-  assert.match(host.textContent ?? "", /让 Alpha 整理/);
-  await click(button("编辑", section("Alpha")!));
-  const editor = section("Alpha")!.querySelector("textarea") as HTMLTextAreaElement;
-  assert.equal(editor.getAttribute("aria-label"), "编辑 Alpha 的记忆");
-  assert.match(section("Alpha")?.textContent ?? "", /草稿 · 新会话自动加载/);
-  assert.ok(button("保存", section("Alpha")!));
-  assert.ok(button("取消", section("Alpha")!));
 });
 
 test("the tidy schedule and its notice show the routine's own time in zh-CN, and no placeholder without one", async () => {

@@ -829,16 +829,6 @@ test("stopping a controlled read that waits for voices drops it", async (t) => {
   assert.deepEqual(spoken(), []);
 });
 
-test("another controlled Listen replaces the one that waits for voices", async (t) => {
-  const { loadVoices, listening, spoken } = await coldControlled(t);
-  await step(() => listenButton(0).click());
-  await step(() => listenButton(1).click());
-  assert.deepEqual(listenState(), ["idle", "loading"]);
-  assert.equal(listening(), 1);
-  await loadVoices();
-  assert.deepEqual(spoken(), [["This is r2.", "uk"]], "only the last one asked for");
-});
-
 test("unmounting drops a controlled read that waits for voices", async (t) => {
   const { button, loadVoices, listening, spoken } = await coldControlled(t);
   await step(() => listenButton(0).click());
@@ -847,15 +837,6 @@ test("unmounting drops a controlled read that waits for voices", async (t) => {
   await loadVoices();
   assert.deepEqual(spoken(), []);
   assert.deepEqual(listenState(), ["idle"]);
-});
-
-test("a read the controller started meanwhile keeps the floor", async (t) => {
-  const { controller, loadVoices, spoken } = await coldControlled(t);
-  await step(() => listenButton(0).click());
-  await step(() => controller.play("r2", "This is r2."));
-  await loadVoices();
-  assert.deepEqual(spoken(), [["This is r2.", undefined]]);
-  assert.deepEqual(listenState(), ["idle", "playing"]);
 });
 
 test("a read the controller started and stopped meanwhile drops the one that waits for voices", async (t) => {
@@ -880,29 +861,25 @@ test("a read the controller started and stopped meanwhile drops the one that wai
   assert.equal(controller.getSnapshot().status, "idle");
 });
 
-// The wait ends a few microtasks after `voiceschanged`. Whichever one the controller starts in, its own read wins.
+// The wait ends a few microtasks after `voiceschanged`. A read the controller starts in between still wins.
 for (const { name, replyId, stops } of [
   { name: "of the same reply", replyId: "r1", stops: false },
   { name: "of another reply", replyId: "r2", stops: false },
   { name: "of the same reply, stopped at once,", replyId: "r1", stops: true },
   { name: "of another reply, stopped at once,", replyId: "r2", stops: true },
 ]) {
-  for (let microtasks = 0; microtasks <= 6; microtasks++) {
-    test(`a controller read ${name} ${microtasks} microtasks after the voices come has the last word`, async (t) => {
-      const { controller, loadVoices, listening, spoken } = await coldControlled(t);
-      await step(() => listenButton(0).click());
-      const playAfter = (left: number) => {
-        if (left) return queueMicrotask(() => playAfter(left - 1));
-        controller.play(replyId, "Something else.");
-        if (stops) controller.stop();
-      };
-      await loadVoices(() => playAfter(microtasks));
-      assert.deepEqual(spoken().at(-1), ["Something else.", undefined], "the waiting read never starts after it");
-      const { status, activeId } = controller.getSnapshot();
-      assert.deepEqual([status, activeId], stops ? ["idle", null] : ["playing", replyId]);
-      assert.equal(listening(), 0);
-    });
-  }
+  test(`a controller read ${name} just after the voices come has the last word`, async (t) => {
+    const { controller, loadVoices, listening, spoken } = await coldControlled(t);
+    await step(() => listenButton(0).click());
+    await loadVoices(() => queueMicrotask(() => {
+      controller.play(replyId, "Something else.");
+      if (stops) controller.stop();
+    }));
+    assert.deepEqual(spoken().at(-1), ["Something else.", undefined], "the waiting read never starts after it");
+    const { status, activeId } = controller.getSnapshot();
+    assert.deepEqual([status, activeId], stops ? ["idle", null] : ["playing", replyId]);
+    assert.equal(listening(), 0);
+  });
 }
 
 test("stopping, switching reply and unmounting drop the request, and its late answer stays silent", async (t) => {

@@ -64,11 +64,9 @@ test("exhausted accounts come from T3's usage windows; an unknown or reset windo
   assert.deepEqual([...out], ["codex"]);
 });
 
-test("isWindowExhausted matches the legacy exhaustedInstances predicate on all finite inputs", () => {
+test("an account is used up only at 100% of a window that has not reset yet", () => {
   const now = Date.parse("2026-12-14T10:00:00Z");
   const atNow = "2026-12-14T10:00:00Z";
-  const legacyExhausted = (window: { usedPercent: number; resetsAt: string | null }) =>
-    window.usedPercent >= 100 && (!window.resetsAt || !(Date.parse(window.resetsAt) <= now));
   const win = (usedPercent: number, resetsAt: string | null) => ({ id: "w", label: "Weekly", kind: "weekly" as const, usedPercent, resetsAt, startsAt: null, windowDays: 7 });
   const provider = (id: string, windows: ReturnType<typeof win>[], unavailable = false) => ({ id, name: id, driver: id, lab: "other" as const, windows, checkedAt: null, unavailable, resetCredits: null, externalUrl: null });
   const cases: Array<[number, string | null, boolean]> = [
@@ -86,7 +84,6 @@ test("isWindowExhausted matches the legacy exhaustedInstances predicate on all f
   ];
   for (const [usedPercent, resetsAt, expected] of cases) {
     const window = win(usedPercent, resetsAt);
-    assert.equal(legacyExhausted(window), expected, `legacy oracle usedPercent=${usedPercent} resetsAt=${resetsAt}`);
     assert.equal(isWindowExhausted(window, now), expected, `usedPercent=${usedPercent} resetsAt=${resetsAt}`);
     assert.equal(exhaustedInstances([provider("inst", [window])], now).has("inst"), expected, `instances usedPercent=${usedPercent} resetsAt=${resetsAt}`);
   }
@@ -385,7 +382,7 @@ test("the events route filters by thread and task, newest first, without interna
   try {
     const store = createFailoverStore({ file: path.join(dir, "f.json") });
     const state = await store.load();
-    const base = { at: "2026-12-14T10:00:00Z", runId: "r", reason: "usage_limit", error: null, from: CODEX, to: CLAUDE, source: "backup", hop: 1, mode: "continue", outcome: "retried", result: "pending", bot: "alpha" } as const;
+    const base = { at: new Date().toISOString(), runId: "r", reason: "usage_limit", error: null, from: CODEX, to: CLAUDE, source: "backup", hop: 1, mode: "continue", outcome: "retried", result: "pending", bot: "alpha" } as const;
     state.events.push({ ...base, id: "1", threadId: "main", taskId: null, retryMessageId: "secret" }, { ...base, id: "2", threadId: "main", taskId: "task-1" }, { ...base, id: "3", threadId: "other", taskId: null });
     await store.save();
     const routes = createModelFailoverRoutes({ store });

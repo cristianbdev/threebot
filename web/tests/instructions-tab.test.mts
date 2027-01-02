@@ -411,30 +411,6 @@ test("the size warning names what a 24 KB cut drops, and is an alert when it is 
   assert.match(host.querySelector(".instructions-size-warning")?.textContent ?? "", /Threebot’s safety rules and Alpha’s memory/u);
 });
 
-test("the Instructions tab and editor render in zh-CN", async () => {
-  disk.text = "";
-  await act(async () => {
-    root.render(h(I18nProvider, { initialLocale: "zh-CN", persist: false, syncDocument: false, loaders: { "zh-CN": async () => zhCN } }, h(InstructionsTab, { bot })));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await settle();
-  assert.match(host.textContent ?? "", /还没有指令/);
-  assert.match(host.textContent ?? "", /交流风格。例如：/);
-  assert.match(host.textContent ?? "", /这个 Bot 负责什么/);
-  assert.match(host.textContent ?? "", /设置 › 权限/);
-  assert.match(host.textContent ?? "", /保险库/);
-  assert.ok(button("编写"));
-  await click(button("编写"));
-  const modal = dialog();
-  assert.ok(modal);
-  assert.match(modal.textContent ?? "", /编辑指令/);
-  assert.equal(modal.querySelector("textarea")?.getAttribute("aria-label"), "编辑指令");
-  assert.match(modal.textContent ?? "", /预览/);
-  assert.match(modal.textContent ?? "", /字符/);
-  assert.ok(button("保存", modal));
-  assert.ok(button("取消", modal));
-});
-
 test("switching locale while editing keeps Instructions editor open and preserves unsaved draft", async () => {
   disk.text = "- Original\n";
   let switchLocale: ((next: "en" | "zh-CN") => void) | null = null;

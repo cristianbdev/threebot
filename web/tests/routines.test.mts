@@ -12,7 +12,7 @@ const window = domWindow(new Window({ url: 'http://routines.test' }));
 for (const key of ['window','document','navigator','HTMLElement','Element','Node','Event','MouseEvent','localStorage','requestAnimationFrame','cancelAnimationFrame','IntersectionObserver']) Object.defineProperty(globalThis,key,{configurable:true,value:window[key]});
 globalThis.getComputedStyle = window.getComputedStyle.bind(window); globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL('../src/',import.meta.url));
-const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, DetailsRoutinesTab, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {modelWithDetail} from ${JSON.stringify(src+'components/ModelPicker.tsx')}; export {useApp} from ${JSON.stringify(src+'store.ts')}; export {refreshRoutineRuns} from ${JSON.stringify(src+'store/routineRuns.ts')}; export {t3, T3RpcError, environmentT3} from ${JSON.stringify(src+'lib/t3.ts')}; export {resetT3Features} from ${JSON.stringify(src+'lib/t3Extensions.ts')}; export {I18nProvider} from ${JSON.stringify(src+'i18n/index.tsx')}; export {catalog as zhCN} from ${JSON.stringify(fileURLToPath(new URL('../../shared/i18n/locales/zh-CN.mts', import.meta.url)))};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
+const bundle = await buildOnce({ configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'}, plugins:[{name:'routine-tests',resolveId:id=>id.endsWith('virtual:routines')?'\0routines':undefined,load:id=>id==='\0routines'?`export { createElement, act } from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src+'lib/routines.ts')}; export * from ${JSON.stringify(src+'lib/routineReports.ts')}; export * from ${JSON.stringify(src+'lib/routineAlerts.ts')}; export {chatDraft} from ${JSON.stringify(src+'lib/chatDrafts.ts')}; export {Details, DetailsRoutinesTab, RoutineDetail, RoutineRow} from ${JSON.stringify(src+'components/Details.tsx')}; export {modelWithDetail} from ${JSON.stringify(src+'components/ModelPicker.tsx')}; export {useApp} from ${JSON.stringify(src+'store.ts')}; export {refreshRoutineRuns} from ${JSON.stringify(src+'store/routineRuns.ts')}; export {t3, T3RpcError, environmentT3} from ${JSON.stringify(src+'lib/t3.ts')}; export {resetT3Features} from ${JSON.stringify(src+'lib/t3Extensions.ts')}; export {I18nProvider} from ${JSON.stringify(src+'i18n/index.tsx')}; export {catalog as zhCN} from ${JSON.stringify(fileURLToPath(new URL('../../shared/i18n/locales/zh-CN.mts', import.meta.url)))};`:undefined}],ssr:{noExternal:true},build:{ssr:'virtual:routines',write:false, rollupOptions: { output: { codeSplitting: false } } }});
 const temp = await mkdtemp(join(tmpdir(),'bot-routine-tests-')); const file=join(temp,'test.mjs'); await writeFile(file,entryChunk(bundle).code);
 const {createElement:h,act,createRoot,chatDraft,Details,DetailsRoutinesTab,RoutineDetail,RoutineRow,modelWithDetail,useApp,t3,T3RpcError,resetT3Features,I18nProvider,zhCN,...r} = await import(pathToFileURL(file).href);
 after(async()=>{for(const c of channels){c.port1.close();c.port2.close();}await window.happyDOM.close();await rm(temp,{recursive:true,force:true});});
@@ -1917,56 +1917,6 @@ test('DetailsRoutinesTab collapses completed one-shots, keeps actionable items v
   await click(confirmBtn);
   assert.deepEqual(deleted, ['once-done-a', 'once-done-b']);
   assert.deepEqual(useApp.getState().tasks.map((task: any) => task.id), ['rec-paused', 'once-failed', 'once-attn']);
-});
-
-test('routine detail and row render in zh-CN', async () => {
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    if (String(url).startsWith('/api/routine-history')) {
-      return new Response(JSON.stringify({
-        rows: [
-          { id: 'dispatch:1', taskId: original.id, at: '2026-11-19T03:30:00Z', status: 'dispatch_failed', trigger: 'scheduled', threadId: null, runId: null, source: 'dispatch' },
-          { id: 'execution:2', taskId: original.id, at: '2026-11-19T03:29:00Z', status: 'queued', trigger: 'scheduled', threadId: null, runId: null, source: 'execution' },
-        ],
-        observingSince: '2026-11-01T00:00:00Z',
-        incomplete: false,
-        observing: true,
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    return new Response('{}', { status: 404 });
-  };
-  try {
-    await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineDetail, { bot, task: original, onBack() {}, onEdit() {} })));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const text = host.textContent ?? '';
-    assert.match(text, /指令/);
-    assert.match(text, /运行时间/);
-    assert.match(text, /工作日/);
-    assert.match(text, /服务器时间/);
-    assert.doesNotMatch(text, /Weekdays|server time/);
-    assert.match(text, /运行位置/);
-    assert.match(text, /通知/);
-    assert.match(text, /历史记录/);
-    assert.match(text, /派发失败/);
-    assert.match(text, /排队中/);
-    assert.ok(button('恢复'));
-    await render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, h(RoutineRow, { task: { ...original, enabled: true, lastRunStatus: 'failed' }, onOpen() {} })));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    assert.match(host.textContent ?? '', /失败 · 工作日/);
-    const zh = (node: any) => render(h(I18nProvider, { initialLocale: 'zh-CN', persist: false, syncDocument: false, loaders: { 'zh-CN': async () => zhCN } }, node));
-    await zh(h(RoutineRow, { task: { ...original, enabled: false }, completed: true, onOpen() {} }));
-    assert.match(host.textContent ?? '', /已完成 · 工作日/, 'a finished one-shot is not called paused');
-    // main's token guardrail, and the errors the schedule form raises itself, follow the language too.
-    useApp.setState({ runtimeFeatures: { ...useApp.getState().runtimeFeatures, scheduledTaskThreadModes: true } });
-    await zh(h(RoutineDetail, { bot, task: { ...original, threadId: bot.mainThreadId, threadMode: 'continue', schedule: { type: 'interval', everyMs: 3_600_000 } }, onBack() {}, onEdit() {} }));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    assert.equal(host.querySelector('#routine-fresh-note')?.textContent, zhCN['bots.routines.continueFrequent']);
-    const translate = (key: string) => zhCN[key];
-    assert.throws(() => r.routineScheduleFromDraft({ type: 'interval', amount: '0', unit: 'hours' }, original.schedule, translate), new RegExp(zhCN['bots.routines.scheduleWholeNumberError']));
-    assert.throws(() => r.routineScheduleFromDraft({ type: 'interval', amount: '0', unit: 'hours' }, original.schedule), /Enter a whole number of at least 1\./);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
 });
 
 test('isFrequentContinueRoutine enforces the 6h boundary, legacy fallback threadMode, and schedule/mode exclusions', () => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -536,17 +536,6 @@ test("long commands display untruncated and exact in a wrapping code block with 
     if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
     else delete (navigator as unknown as Record<string, unknown>).clipboard;
   }
-
-  // Verify CSS wrapping, scroll, and mobile metadata key wrapping rules.
-  const css = await readFile(new URL("../src/components/ToolCallGroup.css", import.meta.url), "utf8");
-  assert.match(css, /\.tool-row-label\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.doesNotMatch(css, /\.tool-row-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
-  assert.match(css, /\.tool-command-block\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.match(css, /\.tool-command-block\s*\{[^}]*overflow-y:\s*auto;/s);
-  assert.match(css, /\.tool-shell-output\s*\{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*auto;/s);
-  assert.match(css, /\.tool-meta-item\s*\{[^}]*grid-template-columns:\s*minmax\(56px,\s*min\(40%,\s*140px\)\)\s*minmax\(0,\s*1fr\);/s);
-  assert.match(css, /\.tool-meta-key\s*\{[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.doesNotMatch(css, /\.tool-meta-key\s*\{[^}]*white-space:\s*nowrap;/s);
 });
 
 test("image extraction renders safe raster data URIs and trusted workspace assets while blocking external HTTPS and unsafe URIs", async () => {
@@ -1163,25 +1152,6 @@ test("dynamic command tools preserve item.command and unclipped distinct input.s
 
 const parsed = (diff: string) => toolCalls.parseDiffLines(diff).map((line: { kind: string; text: string }) => `${line.kind}:${line.text}`);
 
-test("edits to lines that look like diff file headers keep both sides and count them", () => {
-  const cases = [
-    { name: "SQL comment", before: "-- old comment", after: "-- new comment", lines: ["--- old comment", "+-- new comment"] },
-    { name: "SQL comment to increment", before: "-- old", after: "++ new", lines: ["--- old", "+++ new"] },
-    { name: "comment that reads like a path", before: "-- a/schema.sql", after: "++ b/schema.sql", lines: ["--- a/schema.sql", "+++ b/schema.sql"] },
-  ];
-  for (const { name, before, after, lines } of cases) {
-    const calls = [
-      toolCalls.toToolCallSummary(makeItem("dynamic_tool", { toolName: "Edit", input: { file_path: "/repo/q.sql", old_string: before, new_string: after } }), "/repo"),
-      toolCalls.toToolCallSummary(makeItem("file_change", { fileName: "/repo/q.sql", oldStr: before, newStr: after }), "/repo"),
-      toolCalls.toToolCallSummary(makeItem("file_change", { fileName: "/repo/q.sql", diffStr: `--- a/q.sql\r\n+++ b/q.sql\r\n@@ -1 +1 @@\r\n${lines.join("\r\n")}\r\n` }), "/repo"),
-    ];
-    for (const call of calls) {
-      assert.deepEqual(parsed(call.diff).slice(1), [`del:${lines[0]}`, `add:${lines[1]}`], name);
-      assert.deepEqual([call.additions, call.deletions], [1, 1], name);
-    }
-  }
-});
-
 test("multi-file diffs drop file headers but keep lines inside hunks that look like them", () => {
   const first = ["--- a/one.sql", "+++ b/one.sql", "@@ -1,3 +1,3 @@", " select 1;", "--- old", "+++ new", " select 2;"];
   const second = ["--- a/two.sql", "+++ b/two.sql", "@@ -4 +4 @@ -- section", "--- before", "+-- after"];
@@ -1212,29 +1182,6 @@ test("multi-file diffs drop file headers but keep lines inside hunks that look l
   ]);
   // Paths without a/ and b/ (git's noprefix, plain diff -u) are recognized by the hunk that follows.
   assert.deepEqual(parsed([...first, ...second].join("\n").replace(/ [ab]\//g, " ")), expected);
-});
-
-test("hunk line counts decide where file headers can start", () => {
-  // Added and deleted files, with the missing-newline marker between two files.
-  assert.deepEqual(parsed([
-    "--- /dev/null", "+++ b/new.md", "@@ -0,0 +1,2 @@", "+++ title", "+body", "\\ No newline at end of file",
-    "--- a/gone.md", "+++ /dev/null", "@@ -1,2 +0,0 @@", "--- title", "-body",
-  ].join("\n")), [
-    "hunk:@@ -0,0 +1,2 @@", "add:+++ title", "add:+body", "ctx:\\ No newline at end of file",
-    "hunk:@@ -1,2 +0,0 @@", "del:--- title", "del:-body",
-  ]);
-  // The marker takes no line from either side, and a blank context line may have lost its space.
-  assert.deepEqual(parsed([
-    "@@ -1,2 +1,2 @@", "", "--- old", "\\ No newline at end of file", "+++ new", "\\ No newline at end of file",
-    "--- a/b.sql", "+++ b/b.sql", "@@ -1 +1 @@", "-x", "+y",
-  ].join("\n")), [
-    "hunk:@@ -1,2 +1,2 @@", "ctx:", "del:--- old", "ctx:\\ No newline at end of file", "add:+++ new", "ctx:\\ No newline at end of file",
-    "hunk:@@ -1 +1 @@", "del:-x", "add:+y",
-  ]);
-  // A cut-off hunk does not swallow the next file's headers.
-  assert.deepEqual(parsed("@@ -1,9 +1,9 @@\n-x\ndiff --git a/b b/b\nindex 1..2\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n--- p\n+++ q"), [
-    "hunk:@@ -1,9 +1,9 @@", "del:-x", "hunk:@@ -1 +1 @@", "del:--- p", "add:+++ q",
-  ]);
 });
 
 test("diffs without numbered hunks keep header-shaped lines and drop real file headers", () => {

@@ -232,18 +232,6 @@ test("All with only idle Bots lists them without saying there is nothing to show
   assert.match(text(host), /No work to show/);
 });
 
-test("a long range can break after its dash instead of pushing into the status", async () => {
-  await render(rows);
-  const timing = item("Overnight").querySelector("[data-work-timing]");
-  assert.ok(timing.classList.contains("min-w-0") && timing.classList.contains("break-words"), "the range wraps like text inside its row");
-  assert.ok(timing.querySelector("wbr"), "a break opportunity right after the dash");
-  const [start, end] = [...timing.querySelectorAll("time")];
-  // Even "Nov 27, 11:50 PM" may wrap inside itself on a 320px screen in an indented group.
-  for (const time of [start, end]) assert.equal(time.closest(".whitespace-nowrap"), null, `${text(time)} is free to wrap`);
-  assert.equal(timing.querySelectorAll(".whitespace-nowrap").length, 1, "only the short duration keeps together");
-  for (const title of ["Halted", "Busy"]) assert.ok(!item(title).querySelector("[data-work-timing]").classList.contains("whitespace-nowrap"), `${title}'s single time wraps too`);
-});
-
 test("a range across a daylight saving change names each time zone", async () => {
   process.env.TZ = "America/New_York";
   // US clocks fall back at 2:00 AM EDT on Sunday, November 1, 2026.

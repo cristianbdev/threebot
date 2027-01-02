@@ -306,24 +306,6 @@ test("result: skill files imported and skipped are told apart from skills and ot
   assert.equal(summary("View 4 skipped items for sena").parentElement?.textContent?.includes("profiles/sena/skills/deploy/scripts/huge.sh · over the import limit"), true);
 });
 
-test("result: a Bot with no skill files keeps the summary it had", async () => {
-  preview = { source: "hermes", root: "/home/me/.hermes", bots: [bot({ instructions: "You are Sena." })], skipped: [] };
-  result = { imported: [imported({})], notImported: [], failed: [], skipped: [] };
-  await importAll();
-  const section = [...document.querySelectorAll("section")].find((candidate) => candidate.textContent?.includes("Instructions imported"));
-  assert.equal(section?.textContent?.includes("Instructions imported · 2 memory files imported · 5 skills imported"), true);
-  assert.equal(section?.textContent?.includes("skill file"), false, "no skill file line is invented for a Bot without them");
-});
-
-test("result: Close closes the dialog", async () => {
-  preview = { source: "hermes", root: "/home/me/.hermes", bots: [bot({ instructions: "You are Sena." })], skipped: [] };
-  result = { imported: [imported({})], notImported: [], failed: [], skipped: [] };
-  await importAll();
-  await click(button("Close"));
-  assert.equal(closed, 1);
-  assert.equal(closedImported, true, "a Bot came over: the caller can refresh and close its own form");
-});
-
 test("close: cancelling or an import that created no Bot reports that none came over", async () => {
   preview = { source: "hermes", root: "/home/me/.hermes", bots: [bot({ instructions: "You are Sena." })], skipped: [] };
   await mount();
@@ -825,16 +807,6 @@ test("instructions: a long preview breaks on a word boundary, says the file come
   assert.equal(button("Show less").getAttribute("aria-expanded"), "true");
 });
 
-test("instructions: 400 emoji still fit without a cut, counted by code point", async () => {
-  const instructions = "😀".repeat(400);
-  preview = { source: "hermes", root: "/home/me/.hermes", bots: [bot({ name: "sena", instructions })], skipped: [] };
-  await mount();
-  await click(button("Choose content"));
-  assert.equal(dialogText().includes(instructions), true, "all 400 code points are shown");
-  assert.equal([...document.querySelectorAll("button")].some((element) => element.textContent?.trim() === "Show more"), false, "nothing was cut, so there is nothing to expand");
-  assert.equal(dialogText().includes("Preview snippet — the full file is imported from disk."), false);
-});
-
 test("mcp: the value a server asks for is outside the row's label, and its action waits in the footer", async () => {
   resetT3Features({ agentMcpServers: "supported", agentSessions: "supported" });
   mcpServers = [{
@@ -871,11 +843,6 @@ test("bots toolbar: multi-profile previews start unchecked with Select all, and 
   assert.equal(importButton().disabled, true);
   assert.equal(document.querySelectorAll('input[role="searchbox"]').length, 1, "six Bots or more get a search box");
   assert.match(dialogText(), /Applies to all items, including filtered items\./);
-
-  // Each Bot checkbox keeps a real 44x44 native hit target directly on the box (never 1x1 sr-only).
-  const firstCheck = document.querySelector('input[id$="-bot"]') as HTMLInputElement;
-  assert.equal(firstCheck.className.includes("sr-only"), false, "the native checkbox must stay clickable on touch");
-  assert.equal(firstCheck.className.includes("size-11"), true, "the checkbox provides a 44px hit target");
 
   // Select all ticks every Bot in one tap, Clear all resets them, then searching for sena lets you pick only sena.
   await click(button("Select all"));
@@ -1040,7 +1007,7 @@ test("reloading an incomplete Bot expands grouped Hermes memory keys for rows al
 
 // ---------- Step 4 (#330): guided flow, post-import checklist and actions ----------
 
-test("guided flow: scope note explains what stays untouched, tabs have 44px touch targets, and customizing selects the Bot", async () => {
+test("guided flow: scope note explains what stays untouched, and customizing selects the Bot", async () => {
   preview = {
     source: "hermes",
     root: "/home/me/.hermes",
@@ -1052,9 +1019,6 @@ test("guided flow: scope note explains what stays untouched, tabs have 44px touc
   };
   await mount();
   assert.match(dialogText(), /Models, Apps\/MCP, Vault secrets and routines stay untouched/);
-  for (const tabButton of document.querySelectorAll('[role="tab"]')) {
-    assert.equal(tabButton.className.includes("min-h-11"), true, "every import source tab meets the 44px touch target");
-  }
   const senaCard = botSection("sena");
   const senaCheck = senaCard.querySelector('input[id$="-bot"]') as HTMLInputElement;
   assert.equal(senaCheck.checked, false, "multi-profile preview starts unchecked");

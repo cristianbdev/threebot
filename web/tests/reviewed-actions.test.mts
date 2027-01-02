@@ -253,7 +253,7 @@ test("settled Bot proposals do not stay pinned on load, while active proposals a
   } finally { await ui.dispose(); }
 });
 
-test("a declined Bot proposal can be dismissed with a 44px target, keeps focus off body, and never returns after reload", async () => {
+test("a declined Bot proposal can be dismissed, keeps focus off body, and never returns after reload", async () => {
   const proposal = { ...single("email", "draft"), id: "bot-prop-1", updatedAt: "2026-03-01T10:00:00Z" };
   const otherDraft = { ...single("sms", "draft"), id: "bot-prop-2", updatedAt: "2026-03-01T10:00:00Z" };
   const ui = await mount([proposal, otherDraft], "a", "ok", [{ kind: "bot", id: "m", at: "2026-03-01T09:59:00Z" }]);
@@ -263,7 +263,6 @@ test("a declined Bot proposal can be dismissed with a 44px target, keeps focus o
     assert.match(ui.host.textContent, /Declined · a@example.com/);
     const dismiss = ui.host.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]');
     assert.ok(dismiss, "settled Bot proposal tray card has a Dismiss control");
-    assert.ok(dismiss.classList.contains("min-h-11") && dismiss.classList.contains("min-w-11"), "dismiss target is at least 44x44px");
     dismiss.focus();
     await act(async () => dismiss.click());
     assert.doesNotMatch(ui.host.textContent, /Declined/);

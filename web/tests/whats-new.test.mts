@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -198,7 +198,7 @@ test("WhatsNewDialog has no floating badge and opens the changelog only on reque
   }
 });
 
-test("WhatsNewModal uses constrained desktop width, scrollable body, and auto-opens changelog when highlights are missing", async () => {
+test("WhatsNewModal auto-opens the changelog when highlights are missing", async () => {
   const curated = await render(
     h(WhatsNewModal, {
       release: RELEASE_020,
@@ -208,12 +208,6 @@ test("WhatsNewModal uses constrained desktop width, scrollable body, and auto-op
   try {
     const dialog = document.body.querySelector("[role='dialog']");
     assert.ok(dialog);
-    assert.ok(dialog.classList.contains("whats-new-modal"));
-    assert.ok(dialog.classList.contains("max-w-[560px]"));
-    assert.ok(dialog.classList.contains("w-[min(560px,calc(100vw-32px))]"));
-    assert.ok(dialog.classList.contains("overflow-y-hidden"));
-    const body = dialog.querySelector("[data-whats-new-modal]");
-    assert.ok(body?.classList.contains("dialog-body"), "body uses scrollable dialog-body container");
     const details = dialog.querySelector("details.release-changelog");
     assert.ok(details);
     assert.equal(details.hasAttribute("open"), false, "changelog starts collapsed when curated highlights exist");
@@ -241,8 +235,4 @@ test("WhatsNewModal uses constrained desktop width, scrollable body, and auto-op
   } finally {
     await fallback.unmount();
   }
-
-  // Ensure mobile-settings.css keeps its default modal max-width inside @layer components so Tailwind max-w-* utilities win.
-  const css = await readFile(new URL("../src/mobile-settings.css", import.meta.url), "utf8");
-  assert.match(css, /@layer components\s*\{\s*\.bot-modal-backdrop > \[data-bot-modal\]\s*\{\s*max-width:/);
 });

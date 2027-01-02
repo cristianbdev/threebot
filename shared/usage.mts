@@ -74,7 +74,7 @@ export function usageDisplayPercent(percent: number | null | undefined): number 
 }
 
 /** Remaining quota at or below this reads as low (the mirror of `USAGE_WARN_PERCENT` used). */
-export const LOW_REMAINING_PERCENT = 20;
+const LOW_REMAINING_PERCENT = 20;
 
 export type QuotaLevel = "ok" | "low" | "exhausted";
 
@@ -102,7 +102,7 @@ export type LowestRemainingMatch = {
 };
 
 /** Whether a window's reset has already passed, so its last reported usage is stale. */
-export function isWindowStale(win: Pick<ProviderLimitWindow, "resetsAt">, now = Date.now()): boolean {
+function isWindowStale(win: Pick<ProviderLimitWindow, "resetsAt">, now = Date.now()): boolean {
   if (!win.resetsAt) return false;
   const resetsAtMs = Date.parse(win.resetsAt);
   return Number.isFinite(resetsAtMs) && resetsAtMs <= now;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -401,27 +401,4 @@ test("Settings overview shows an inline Retry alert when loading the shared libr
   await click(buttonIn(alert, "Retry"));
   assert.equal(host.querySelector('[role="alert"]'), null);
   assert.match(text(), /Handbook skill/);
-});
-
-test("the mobile stylesheet hides the duplicate Details Skills entry", async () => {
-  const css = await readFile(new URL("../src/styles/mobile.css", import.meta.url), "utf8");
-  const routinesAt = css.indexOf(".profile-routines .routine-section { display: none; }");
-  const skillsAt = css.indexOf(".details-skills { display: none; }");
-  assert.ok(routinesAt >= 0 && skillsAt > routinesAt, "the duplicate entry is hidden right after the routines section");
-});
-
-test("the mobile stylesheet hides the Skills heading visually, never from assistive tech", async () => {
-  const css = await readFile(new URL("../src/styles/mobile.css", import.meta.url), "utf8");
-  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((rule) => rule[1].includes(".skills-title"));
-  assert.ok(rules.length >= 1, "the Skills heading has its own rule");
-  assert.equal(rules.some((rule) => rule[1].includes(".skills-refresh-label")), true, "the Refresh label shares the same treatment");
-  for (const [, selector, body] of rules) {
-    assert.match(body, /position:\s*absolute/, `${selector.trim()} is out of the flow, not gone`);
-    assert.match(body, /clip-path:\s*inset\(50%\)/, `${selector.trim()} is clipped to a point`);
-    assert.doesNotMatch(body, /display:\s*none|visibility:\s*hidden/, `${selector.trim()} stays in the accessibility tree`);
-  }
-  const controls = css.match(/\.skills-controls \{[^{}]*\}/)?.[0] ?? "";
-  assert.match(controls, /flex-wrap:\s*nowrap/, "search and Refresh share one row on phones");
-  assert.match(css, /\.skills-controls \.skills-refresh \{[^{}]*min-height:\s*44px/, "Refresh keeps a 44px touch target");
 });

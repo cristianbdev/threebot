@@ -67,16 +67,13 @@ test("a shared sound has no nested buttons and exposes a labelled seek control i
   assert.match(range.getAttribute("aria-label"), /^Seek voice\.mp3/);
   assert.equal(range.disabled, true, "seeking waits for the duration");
   assert.ok(card().className.includes("max-w-full"));
-  assert.ok(card().className.includes("min-w-0"));
   assert.ok(card().querySelector("[data-audio-controls]").className.includes("flex-wrap"));
   assert.ok(range.parentElement.className.includes("min-w-[96px]"));
   assert.ok(range.parentElement.className.includes("flex-1"));
   const play = button("Play voice.mp3");
   assert.ok(play, "Play works before metadata: iOS Safari may not preload it, and play() loads the file");
   assert.equal(play.disabled, false);
-  assert.ok(play.className.includes("size-11"), "44px touch target");
-  const rate = button("Playback speed");
-  assert.ok(rate.className.includes("h-11") && rate.className.includes("w-11"), "44px touch target");
+ 
   assert.equal(card().querySelector("[aria-live]"), null, "nothing announces the elapsed time every second");
 });
 

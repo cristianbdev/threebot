@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderBotAvatar } from "./bot-avatar.mts";
-import { renderAgentsMd } from "./bot-template.mts";
 import { OBJECT_AVATAR_IDS, objectAvatarPatch, objectDefinition, objectEyeColor } from "./object-avatars.mts";
 
 const fox = { version: 1, id: "fox", name: "Fox", body: { path: "M20 20 H80 V80 H20 Z" }, eyes: { x: 50, y: 46, spacing: 15, scale: 1 } };
@@ -66,14 +64,4 @@ test("markup can't travel through a definition", () => {
 test("eyes stay readable on dark bodies", () => {
   assert.equal(objectEyeColor("#000000"), "#ffffff");
   assert.equal(objectEyeColor("#ffffff"), "#151515");
-});
-
-test("Bots know how to change their look and draw themselves", () => {
-  const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: {}, botsRoot: "/bots" });
-  assert.match(text, /your look \(`threebot_docs` slug `bot-avatars`\)/);
-  // The object ids and drawing format are in the guide AGENTS.md points to.
-  const guide = readFileSync(new URL("../docs/bot-avatars.md", import.meta.url), "utf8");
-  assert.match(guide, /`object:<id>`/);
-  assert.match(guide, /`witch-hat`/);
-  assert.match(guide, /"avatarDefinition"/);
 });

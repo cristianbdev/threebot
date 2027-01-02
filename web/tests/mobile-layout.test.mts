@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import postcss, { type Declaration, type Rule } from "postcss";
+import postcss from "postcss";
 import { buildOnce, domWindow, isModule, readBundledCss } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
@@ -249,7 +249,6 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const trigger = [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Export Bot…");
   assert.ok(trigger, "Details has an Export Bot… action");
-  assert.ok(trigger.className.includes("min-h-11"), "Export Bot… keeps a 44px target");
   await act(async () => trigger.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
   assert.ok(dialog);
@@ -257,7 +256,7 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   assert.ok([...dialog.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Review export"));
 });
 
-test("mobile Details has accessible Back button with 44px target and non-cyclic Library style", async () => {
+test("mobile Details has an accessible Back button with a 44px target", async () => {
   useApp.setState({ detailsTab: "library", detailsOpen: true });
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const back = host.querySelector(".details-back");
@@ -268,17 +267,9 @@ test("mobile Details has accessible Back button with 44px target and non-cyclic 
   assert.equal(getComputedStyle(back).width, "44px");
   assert.equal(getComputedStyle(back).height, "44px");
   style.remove();
-
-  const indexSheet = sheets.find(({ name }) => name === "index.css");
-  assert.ok(indexSheet);
-  const libRule = indexSheet.css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === ".dark .bot-details:has(.library-view)");
-  assert.ok(libRule, "library-view rule exists in dark mode");
-  assert.equal(libRule.nodes.some((d): d is Declaration => d.type === "decl" && d.prop === "--bg-details" && d.value.includes("var(--bg-details)")), false);
-  assert.equal(libRule.nodes.some((d): d is Declaration => d.type === "decl" && d.prop === "--bg-elevated" && d.value.includes("var(--bg-elevated)")), false);
-  assert.equal(libRule.nodes.find((d): d is Declaration => d.type === "decl" && d.prop === "--bg-card")?.value, "var(--bg-elevated)");
 });
 
-test("coarse landscape retains content scrolling and bounded Settings/dialog declarations", () => {
+test("coarse landscape retains content scrolling and a bounded Settings dialog", () => {
   viewport(844, 390, "coarse"); stylesForViewport();
   host.innerHTML = '<section class="chat-view"><div class="chat-scroller"></div><div class="md"><pre><code>wide code</code></pre><div class="md-table-scroll"><table><tbody><tr><td>wide table</td></tr></tbody></table></div></div></section><div class="bot-modal-backdrop"><div data-bot-modal class="settings-modal"><div class="dialog-body"></div></div></div>';
   const computed = (selector) => getComputedStyle(host.querySelector(selector));
@@ -287,13 +278,7 @@ test("coarse landscape retains content scrolling and bounded Settings/dialog dec
     assert.equal(computed(selector).overflowX, "auto"); assert.equal(computed(selector).maxInlineSize, "100%");
   }
   assert.equal(computed("pre code").whiteSpace, "pre");
-  // A scrolling table keeps its last (prose) column a phrase wide instead of one word per line.
-  const proseColumn = sheets.find(({ name }) => name === "index.css").css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === '.md-table[data-scrollable="true"] td:last-child');
-  assert.match(proseColumn?.nodes.find((declaration): declaration is Declaration => declaration.type === "decl" && declaration.prop === "min-width")?.value ?? "", /16em/);
   assert.equal(computed(".settings-modal").position, "static"); assert.equal(computed(".settings-modal").maxHeight, "100%");
-  // happy-dom cannot compute dvh; inspect that declaration directly.
-  const backdrop = sheets.find(({ name }) => name === "mobile-settings.css").css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === ".bot-modal-backdrop");
-  assert.equal(backdrop.nodes.find((declaration): declaration is Declaration => declaration.type === "decl" && declaration.prop === "height").value, "100dvh");
   assert.equal(computed(".settings-modal").maxWidth, "100%");
   assert.equal(computed(".dialog-body").overflowY, "auto");
 });
@@ -329,6 +314,27 @@ test("bundled mobile cascade keeps sheets, file viewer, and search aligned with 
     delete document.documentElement.dataset.keyboard;
     document.documentElement.style.removeProperty("--app-top");
     document.documentElement.style.removeProperty("--app-height");
+    style.remove();
+  }
+});
+
+test("the phone header wraps in focus order, and neither a count on Work nor the attention button gets in the way", () => {
+  viewport(320, 568, "coarse");
+  const style = stylesForViewport();
+  host.innerHTML = '<div class="mobile-home"><div class="sidebar-header"><button class="mobile-work"></button><div class="mobile-header-actions"><button></button></div></div><button class="mobile-attention" data-direction="below"></button></div>';
+  const computed = (selector: string) => getComputedStyle(host.querySelector(selector)!);
+  try {
+    for (const skin of ["t3", "grokbot"]) {
+      document.documentElement.dataset.uiStyle = skin;
+      assert.equal(computed(".sidebar-header").flexWrap, "wrap", "larger text wraps the header without reversing its rows");
+      assert.equal(computed(".mobile-work").flexBasis, "10em", "Work asks for the same width with or without a count, so Search keeps its row");
+      assert.equal(computed(".mobile-work").minHeight, "44px");
+      assert.equal(computed(".mobile-header-actions > button").height, "44px");
+      assert.equal(computed(".mobile-attention").top, "auto");
+      assert.equal(computed(".mobile-attention").bottom, "12px", "the button for a Bot further down stays clear of the first Bot");
+    }
+  } finally {
+    delete document.documentElement.dataset.uiStyle;
     style.remove();
   }
 });

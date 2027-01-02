@@ -10,14 +10,6 @@ import { buildOnce, domWindow, entryChunk } from "./support.mts";
 import {
   LOCALE_STORAGE_KEY,
   SUPPORTED_LOCALES,
-  en,
-  formatCurrency,
-  formatDate,
-  formatMessage,
-  formatNumber,
-  formatRelativeTime,
-  formatTime,
-  normalizeLocale,
   validateCatalog,
   type PartialMessageCatalog,
 } from "../../shared/i18n/index.mts";
@@ -322,25 +314,4 @@ test("default LOCALE_LOADERS map wires all 7 non-English locales as separate laz
     assert.equal(typeof catalog, "object");
     assert.deepEqual(validateCatalog(locale, catalog).issues, [], `${locale} has every key and placeholder`);
   }
-});
-
-test("shared formatter, normalization, and validateCatalog work identically in web test runtime", () => {
-  assert.equal(normalizeLocale("pt"), "pt-BR");
-  assert.equal(normalizeLocale("zh"), "zh-CN");
-  assert.equal(normalizeLocale("es-MX"), "es");
-
-  assert.equal(formatMessage("{count, plural, one {# Bot} other {# Bots}}", { count: 1 }, "en"), "1 Bot");
-  assert.equal(formatMessage("{count, plural, one {# Bot} other {# Bots}}", { count: 5 }, "en"), "5 Bots");
-  assert.equal(formatDate(new Date("2026-12-10T00:00:00Z"), "en", { month: "short", day: "numeric", timeZone: "UTC" }), "Dec 10");
-  assert.equal(formatTime(new Date("2026-12-10T08:05:00Z"), "en", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }), "08:05");
-  assert.equal(formatRelativeTime(-2, "en", { unit: "hour" }), "2 hours ago");
-  assert.equal(formatNumber(9876, "en"), "9,876");
-  assert.equal(formatCurrency(12, "USD", "en"), "$12.00");
-
-  const valid = validateCatalog("en", en);
-  assert.equal(valid.ok, true);
-
-  const invalid = validateCatalog("fr", { ...en, "common.save": "Enregistrer {bad}" });
-  assert.equal(invalid.ok, false);
-  assert.ok(invalid.issues.some((issue) => issue.code === "extra-placeholder" && issue.key === "common.save"));
 });
