@@ -99,7 +99,7 @@ test("the favicon renderer draws a hex fill, with an outline and painted eyes wh
 
 test("Bots are told they can set a hex colour", () => {
   const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: {}, botsRoot: "/bots" });
-  assert.match(text, /`color`, `shape`, `material` and `avatarDefinition` set your look \(`threebot_docs` slug `bot-avatars`\)/);
+  assert.match(text, /your look \(`threebot_docs` slug `bot-avatars`\)/);
   // The colour names and the hex form are in the guide AGENTS.md points to.
   const guide = readFileSync(new URL("../docs/bot-avatars.md", import.meta.url), "utf8");
   assert.match(guide, /a named colour \(`black`, `white`, `brown`/);

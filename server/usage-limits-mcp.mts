@@ -37,12 +37,12 @@ export const USAGE_LIMITS_MCP_TOOLS = [
     name: "usage_limits",
     title: "Read provider usage limits",
     description:
-      "Read the usage limits T3 Code reports for the connected provider accounts (Claude, Codex, Antigravity and others). Each window has usedPercent, remainingPercent and resetsAt. Times are UTC; timeZone is the user's. checkedAt is when T3 last checked that provider. A window whose resetsAt has passed has already reset, so its percentages are out of date. unavailableReason, when there is one, is unsupported, probeFailed or unknown. warnings appears only when T3's live limits or provider config could not be read; CLIProxyAPI hub and OpenCode Go limits that did not arrive in time are left out without one. Read-only.",
+      "The usage limits T3 Code reports for the connected provider accounts. Times are UTC; timeZone is the user's. A window whose resetsAt has passed has already reset. warnings means some limits could not be read; some hub limits can be missing without one. Read-only.",
     inputSchema: {
       type: "object",
       properties: {
-        lab: { type: "string", enum: [...LABS], description: "Only providers of this AI lab. Defaults to all." },
-        refresh: { type: "boolean", description: `Skip this tool's short cache and ask T3 again. Within ${USAGE_LIMITS_REFRESH_FLOOR_MS / 1000} seconds of the last refresh it repeats that refresh's result, even a failed one. Defaults to false.` },
+        lab: { type: "string", enum: [...LABS] },
+        refresh: { type: "boolean", description: "Skip the short cache." },
       },
     },
     annotations: { readOnlyHint: true },

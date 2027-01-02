@@ -78,33 +78,33 @@ const ownerTag = (slug: string) => slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-
 const MAX_LINEAGE_STEPS = 8;
 const MAX_SECRET_BYTES = 16 * 1024;
 
-const threadIdProp = { type: "string", description: "Your main T3 thread id (in your instructions)." };
-const tabThreadIdProp = { type: "string", description: "Only for a tab opened in a thread your main one started (delegated task, side chat): that thread's id. It must descend from your main thread." };
+const threadIdProp = { type: "string", description: "Your main thread id." };
+const tabThreadIdProp = { type: "string", description: "Only for a tab opened in another thread: its id. It must descend from your main thread." };
 
 export const TOOLS = [
   {
     name: "vault_list",
     title: "List Vault items",
     description:
-      "The user's saved logins (id, title, website, username, hints; never passwords) and contact info. Check this first when a site needs signing in or a form needs the user's details.",
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["login", "contact"], description: "Only this kind of item." }, search: { type: "string", description: "Filter by site, title, username or name." } } },
+      "The user's saved logins (never passwords) and contact info. Check this first when a site or form needs them.",
+    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["login", "contact"] }, search: { type: "string" } } },
     annotations: { readOnlyHint: true },
   },
   {
     name: "vault_fill_password",
     title: "Fill a Vault password",
     description:
-      "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field. Only works on the login's website or its subdomains. Returns only whether it was filled, never the password. Take a fresh snapshot afterwards.",
+      "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field. Only works on the login's website or its subdomains. Returns only whether it was filled. Take a fresh snapshot afterwards.",
     inputSchema: {
       type: "object",
-      properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp, tabId: { type: "string", description: "Your browser tab id, if you have more than one open." }, tabThreadId: tabThreadIdProp },
+      properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp, tabId: { type: "string", description: "If you have more than one tab open." }, tabThreadId: tabThreadIdProp },
       required: ["loginId", "threadId"],
     },
   },
   {
     name: "vault_fill_username",
     title: "Fill a Vault username",
-    description: "Type a saved login's username into the focused field (same rules as vault_fill_password), or type it yourself from vault_list.",
+    description: "Type a saved login's username into the focused field (same rules as vault_fill_password).",
     inputSchema: {
       type: "object",
       properties: { loginId: { type: "string" }, threadId: threadIdProp, tabId: { type: "string" }, tabThreadId: { type: "string", description: "As in vault_fill_password." } },
@@ -115,18 +115,18 @@ export const TOOLS = [
     name: "vault_generate_login",
     title: "Generate and save a website login",
     description:
-      "For a new account the user authorized, check vault_list first. Generate and save a password without seeing it. Never replaces an existing login or registers the account. Use the returned loginId with vault_fill_password on the signup page.",
+      "For a new account the user authorized, check vault_list first. Saves a generated password you never see; fill it on the signup page with vault_fill_password. Never replaces an existing login or registers the account.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         threadId: threadIdProp,
-        website: { type: "string", description: "The HTTPS signup origin, e.g. https://accounts.example.com." },
-        username: { type: "string", description: "The new account's username or email." },
+        website: { type: "string", description: "The HTTPS signup origin." },
+        username: { type: "string" },
         title: { type: "string", description: "Defaults to the site." },
         hints: { type: "string", description: "When to use it." },
-        length: { type: "integer", minimum: 12, maximum: 64, description: "Password length. Defaults to 20." },
-        symbols: { type: "string", maxLength: 32, description: "Allowed ASCII punctuation. Defaults to !@#$%*-_? . Empty: letters and digits only." },
+        length: { type: "integer", minimum: 12, maximum: 64, description: "Defaults to 20." },
+        symbols: { type: "string", maxLength: 32, description: "Allowed punctuation. Defaults to !@#$%*-_? . Empty: none." },
       },
       required: ["website", "username", "threadId"],
     },
@@ -135,18 +135,18 @@ export const TOOLS = [
     name: "vault_save_login",
     title: "Save a login to the Vault",
     description:
-      "Save a password, API token or key to the Vault for every Bot. First ask for it with T3's request_secret, delivery \"file\"; then pass its file as secretFile, without reading it. A login with the same site and username is updated. One you made: write it, unprinted, to .bot/secrets/ (mode 600) and pass botFile. The file is moved into the Vault and deleted. Returns {saved:true, loginId}.",
+      "Save a password, API token or key to the Vault for every Bot. First ask for it with T3's request_secret, delivery \"file\"; then pass its file as secretFile, without reading it. A login with the same site and username is updated. One you made: write it, unprinted, to .bot/secrets/ (mode 600) and pass botFile. The file is moved into the Vault and deleted.",
     inputSchema: {
       type: "object",
       properties: {
-        website: { type: "string", description: "The site or service address, e.g. https://github.com" },
+        website: { type: "string", description: "The site or service address." },
         secretFile: { type: "string", description: "The file request_secret returned." },
         botFile: { type: "string", description: "Or your own file (base64 a binary key)." },
         replaceLoginId: { type: "string", description: "With botFile: your entry to overwrite." },
-        username: { type: "string", description: "The username or email, if any (ask in chat; it isn't secret)." },
-        title: { type: "string", description: "A short name, e.g. \"Home Assistant token\". Defaults to the site." },
+        username: { type: "string", description: "If any (not secret: ask in chat)." },
+        title: { type: "string", description: "Defaults to the site." },
         hints: { type: "string", description: "When to use it." },
-        apiToken: { type: "boolean", description: "true for an API token or key you read to call an API (vault_secret_file). false for website passwords, only filled into pages." },
+        apiToken: { type: "boolean", description: "true for an API token or key (vault_secret_file), false for a website password." },
         threadId: threadIdProp,
       },
       required: ["website", "threadId"],
@@ -156,10 +156,10 @@ export const TOOLS = [
     name: "vault_secret_file",
     title: "Use a Vault API token",
     description:
-      "Write a saved API token or key (apiToken) to a private file for an API call, e.g. TOKEN=\"$(cat <file>)\" curl -H \"Authorization: Bearer $TOKEN\" …. Never print it. The file is deleted after an hour; call again when needed. Website passwords can't be read; use vault_fill_password.",
+      "Write a saved API token or key (apiToken) to a private file for an API call, e.g. TOKEN=\"$(cat <file>)\" curl -H \"Authorization: Bearer $TOKEN\" …. Never print it. The file is deleted after an hour. Website passwords can't be read.",
     inputSchema: {
       type: "object",
-      properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp },
+      properties: { loginId: { type: "string" }, threadId: threadIdProp },
       required: ["loginId", "threadId"],
     },
   },

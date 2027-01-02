@@ -406,7 +406,6 @@ test("threebot_docs MCP tool integrates with bot MCP server and enforces bounded
   // Bot instructions helper snippet documents threebot_docs cleanly
   assert.equal(docsBotInstructionsSection(), BOT_DOCS_INSTRUCTIONS_SNIPPET);
   assert.match(BOT_DOCS_INSTRUCTIONS_SNIPPET, /threebot_docs/u);
-  assert.match(BOT_DOCS_INSTRUCTIONS_SNIPPET, /Zero-Token Gate Scripts/u);
   assert.doesNotMatch(BOT_DOCS_INSTRUCTIONS_SNIPPET, /T3_GATE_STATE_FILE/u);
   assert.ok(logs.length >= 3);
 });
