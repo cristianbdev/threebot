@@ -114,6 +114,13 @@ for (const palette of palettes) {
             const ratio = contrastRatio(color(name), bg);
             assert.ok(ratio >= minimum, `${name} on ${where} (desktop=${desktop}): ${ratio.toFixed(2)}:1, needs ${minimum}:1`);
           }
+          if (where.startsWith("--bubble-bot")) continue;
+          // Rows and menu items put a translucent hover or selected tint over the other surfaces.
+          for (const state of ["--bg-hover", "--bg-active"]) {
+            const tinted = compositeOver(color(state), bg);
+            const ratio = contrastRatio(color("--fg-muted"), tinted);
+            assert.ok(ratio >= 4.5, `--fg-muted on ${state} over ${where} (desktop=${desktop}): ${ratio.toFixed(2)}:1`);
+          }
         }
       }
     });

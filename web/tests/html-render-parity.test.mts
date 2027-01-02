@@ -329,6 +329,10 @@ test("WCAG 3:1 graphicColorOn contrast solver handles hex, rgb, hsl, oklch, and 
     const tokens = readActiveHtmlRenderTheme(document);
     const accentRatio = contrastRatioCss(tokens.accent, tokens.background) ?? 0;
     assert.ok(accentRatio >= 3.0, `${palette} (${dark ? "dark" : "light"}) accent contrast ${accentRatio} >= 3`);
+    for (const surface of [tokens.background, tokens.surface, tokens.elevated]) {
+      const ratio = contrastRatioCss(tokens.mutedForeground, surface) ?? 0;
+      assert.ok(ratio >= 4.5, `${palette} (${dark ? "dark" : "light"}) muted text on ${surface}: ${ratio} >= 4.5`);
+    }
     assert.equal(tokens.charts.length, 6);
     assert.equal(new Set(tokens.charts).size, 6, `${palette} charts are 6 distinct colors`);
     for (const c of tokens.charts) {
