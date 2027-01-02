@@ -4,6 +4,7 @@ import { threadClient, threadKey, threadTarget } from "./t3";
 import { isRoutineRunning, reportedRoutineRunStatus, routineHistory, threadMode } from "./routineBasics";
 import { isLocalRoutineTask, routineOwner, routinePlace, type RoutineRecord } from "./routineAlerts";
 import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
+import { sentMessage } from "../../../shared/sent-message.mts";
 import type { Bot, ScheduledTask, ThreadShell, TurnItem } from "./types";
 
 export type RoutineReportState = "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable";
@@ -234,8 +235,8 @@ export async function readRoutineReport(task: ScheduledTask, thread?: ThreadShel
   // History can already carry the pass when this projection cannot show the reply; the line is
   // still an honest quiet pass, not a missing result.
   if (status === "passed") return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
-  const reply = [...(projection?.turnItems ?? [])].reverse().find((item) => item.type === "assistant_message" && item.runId === runId && typeof item.text === "string" && item.text.trim());
-  const text = typeof reply?.text === "string" ? reply.text.trim() : "";
+  const spoken = (item: TurnItem) => (item.type === "assistant_message" && typeof item.text === "string" ? item.text : sentMessage(item) ?? "").trim();
+  const text = [...(projection?.turnItems ?? [])].reverse().filter((item) => item.runId === runId).map(spoken).find(Boolean) ?? "";
   if (!text) return remember(key, { ...base, at: runAt, threadId: target, state: "finished", summary: "The run finished without a written report." });
   if (isSilentRoutinePass(text)) return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
   return remember(key, { ...base, at: runAt, threadId: target, state: status === "completed" || !status ? "finished" : "unavailable", summary: text ? firstParagraph(text) : "Result unavailable. Open the conversation for details." });

@@ -9,7 +9,7 @@ import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
-// Child approvals and Force stop, with the real store and React DOM; only the T3 transport is mocked.
+// Child approvals, Force stop and leaving T3 Code's captains, with the real store and React DOM; only the T3 transport is mocked.
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
 const window = domWindow(new Window({ url: "http://run-controls.test" }));
@@ -24,6 +24,7 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export * from ${JSON.stringify(`${src}components/RunControls.tsx`)};
+      export { CaptainNotice } from ${JSON.stringify(`${src}components/CaptainNotice.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:run-controls", write: false, rollupOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } } },
@@ -35,7 +36,7 @@ for (const output of bundle.output) {
   await writeFile(outPath, output.type === "chunk" ? output.code : output.source);
 }
 const file = join(dir, "entry.mjs");
-const { createElement: h, act, createRoot, ChildApprovals, ForceStop, PendingThreadCards, childrenAwaitingApproval, unresponsiveStop, useApp, t3 } = await import(pathToFileURL(file).href);
+const { createElement: h, act, createRoot, CaptainNotice, ChildApprovals, ForceStop, PendingThreadCards, childrenAwaitingApproval, unresponsiveStop, useApp, t3 } = await import(pathToFileURL(file).href);
 after(async () => { for (const c of channels) { c.port1.close(); c.port2.close(); } await window.happyDOM.close(); await rm(dir, { recursive: true, force: true }); });
 
 const bot = { slug: "lab", name: "Lab", projectId: "project", mainThreadId: "main", shape: "blob", color: "blue" };
@@ -123,6 +124,32 @@ test("Force stop sends the run that ignored Stop", async () => {
   assert.match(host.textContent, /isn’t responding to Stop/);
   await click(button("Force stop"));
   assert.deepEqual(calls.find((c) => c.tag === "orchestration.forceStopThread")?.payload, { threadId: "main", runId: "run" });
+});
+
+test("a Bot that is a T3 Code captain, or under one, says so and can leave; any other thread says nothing", async () => {
+  const role = { promotedAt: "2027-01-01T00:00:00Z" };
+  const under = { lineage: { parentThreadId: "lead", relationshipToParent: "subagent", rootThreadId: "lead" } };
+  const t3Call = t3.call;
+  // T3's answer after the command: an ordinary thread again.
+  t3.call = async (tag, payload) => tag === "orchestration.getThreadProjection" ? { thread: shell("main") } : t3Call(tag, payload);
+  const show = async (main, lead = {}) => {
+    calls.length = 0;
+    await act(async () => { useApp.setState({ threads: { main: shell("main", main), lead: shell("lead", lead) } }); root.render(h(CaptainNotice, { bot })); });
+    return host.querySelector("button");
+  };
+  const leave = { type: "thread.captain.assign", threadId: "main", captainThreadId: null };
+  for (const [main, lead, command] of [
+    [{ captain: role }, {}, { type: "thread.captain.set", threadId: "main", captain: false }],
+    // Known from the captain in the thread list, or from the open conversation alone.
+    [under, { captain: role }, leave],
+    [{ ...under, takenOver: { at: role.promotedAt } }, {}, leave],
+    [{ delegatedFrom: { environmentId: "far", threadId: "lead", claimId: "claim" } }, {}, leave],
+  ]) {
+    await click(await show(main, lead));
+    assert.deepEqual(calls.map((call) => call.payload), [command]);
+    assert.equal(host.textContent, "", "gone once T3 has let it go");
+  }
+  for (const main of [{}, under, { delegatedFrom: { environmentId: "far", threadId: "asker" } }, { captain: role, archivedAt: role.promotedAt }]) assert.equal(await show(main), null);
 });
 
 test("without the T3 capability, Force stop points to T3 Code instead of offering a button", async () => {

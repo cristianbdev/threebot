@@ -809,6 +809,13 @@ export async function archiveThread(threadId: string, archived: boolean) {
   await dispatchThread({ type: archived ? "thread.archive" : "thread.unarchive", threadId });
   await reconcileThread(threadId);
 }
+/** Ends this thread's part in T3 Code's captains: its own captain role, or its place under the captain that runs it. */
+export async function leaveCaptain(threadId: string, role: "captain" | "under") {
+  await dispatchThread(role === "captain"
+    ? { type: "thread.captain.set", threadId, captain: false }
+    : { type: "thread.captain.assign", threadId, captainThreadId: null });
+  await reconcileThread(threadId);
+}
 export async function loadArchivedThreads() {
   try {
     const snapshot = await t3.call<{ threads: ThreadShell[]; projects: ProjectShell[] }>("orchestration.getArchivedShellSnapshot", {});

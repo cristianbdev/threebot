@@ -39,6 +39,8 @@ export interface FixtureThread {
   /** T3 Code 0.1.16+ Thread groups: shells carry it whatever the machine's setting is; clients hide it while off. */
   group?: FixtureThreadGroup | null;
   delegatedFrom?: { environmentId: string; threadId: string };
+  /** T3 Code captains (0.1.19 nightlies): a thread that only runs other threads, speaking through `message_user`. */
+  captain?: { promotedAt: string } | null;
   /** T3 Code's move to another machine (t3_thread_handoff), as its shell reports it. */
   handoff?: { state: string; handoffId: string; environmentId: string; label: string; threadId?: string; lastError?: string } | null;
   pullRequests?: { host: string; repository: string; number: number; url: string; source: string; snapshot: { state: string; title: string }; watch: null }[];
@@ -563,6 +565,7 @@ export function hubUsageSources() {
   ];
 }
 export const LATEST_T3_LINKS = [{ environmentId: 'fixture-build-box', label: 'Sample build box', status: 'reachable', access: 'auto', urls: [], linkedAt: '2026-01-01T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', lastReachedAt: null, lastError: null }];
+export const LATEST_T3_CAPTAIN_MESSAGE = 'Two generic threads are on it. The first has finished its checks.';
 export const LATEST_T3_MOVES = [
   { environmentId: 'fixture-studio', label: 'Sample studio', projectId: 'project-studio', reason: null },
   { environmentId: 'fixture-attic', label: 'Sample attic', projectId: null, reason: 'Thread moves are turned off there' },
@@ -626,6 +629,10 @@ export function seedLatestT3({ threads, items, runs, projects, model, stamp }: {
     [beta.id, { attempts: [{ id: 'fixture-attempt-beta', runId: run.id }], providerTurns: [turn('fixture-turn-4', 'fixture-attempt-beta', { inputTokens: 500, outputTokens: 50 })] }],
   ]);
   for (const thread of [alpha, child, beta]) thread.updatedAt = recent;
+  // T3 Code captains: since then Beta's plain replies are notes to itself, and `message_user` is what it says.
+  beta.captain = { promotedAt: recent };
+  items.get(beta.id)!.push(base(beta.id, 'dynamic_tool', { toolName: 'mcp__t3-code__message_user', input: { message: LATEST_T3_CAPTAIN_MESSAGE }, output: { sentMessage: LATEST_T3_CAPTAIN_MESSAGE }, startedAt: recent, completedAt: recent, updatedAt: recent }));
+  items.get(beta.id)!.push(base(beta.id, 'assistant_message', { text: 'Generic note to self: wait for both threads.', startedAt: recent, completedAt: recent, updatedAt: recent }));
   // T3 Code 0.1.16 Thread groups: Alpha's main thread and a thread it started in another project share a
   // group; two more members are on the studio machine (THREAD_GROUP_PEERS).
   alpha.group = THREAD_GROUP;

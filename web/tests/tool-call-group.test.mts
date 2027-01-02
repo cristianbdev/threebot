@@ -115,6 +115,39 @@ test("Vault generation only displays a successful site's name in the transcript"
   assert.doesNotMatch(JSON.stringify(entries), /private-/);
 });
 
+test("a message sent with T3's own tools shows as the Bot's reply, once, and never from another server or a failed call", () => {
+  const send = (ordinal: number, toolName: string, output: unknown, extra = {}) => makeItem("dynamic_tool", { ordinal, toolName, input: { message: `text ${ordinal}` }, output, ...extra });
+  const shown = (items: unknown[], more = {}) => buildEntries(items, { ...ctx, ...more }).filter((entry) => entry.kind === "bot").map((entry) => entry.text);
+  const items = [
+    // As T3 streams it, and as Claude, Codex and OpenCode results are stored.
+    send(1, "mcp__t3-code__send_to_user", { sentMessage: "**Draft** one" }),
+    send(2, "mcp__t3-code__send_to_user", { content: [{ type: "text", text: "Shown." }], structuredContent: { sentMessage: "two", message: "Shown." } }),
+    send(3, "t3-code.message_user", JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ sentMessage: "three" }) }] })),
+    send(4, "t3-code_send_to_user", { sentMessage: "four" }),
+    send(5, "mcp__other__send_to_user", { sentMessage: "not the Bot" }),
+    send(6, "mcp__evil_t3-code__message_user", { sentMessage: "not the Bot" }),
+    send(7, "mcp__t3-code__send_to_user", { isError: true, structuredContent: { sentMessage: "refused" } }),
+    send(8, "mcp__t3-code__send_to_user", { sentMessage: "still running" }, { status: "running" }),
+    send(9, "mcp__t3-code__t3_thread_read", { sentMessage: "another tool" }),
+  ];
+  assert.deepEqual(shown(items), ["**Draft** one", "two", "three", "four"]);
+  assert.deepEqual(shown(items, { toolCallSummary: undefined }), ["**Draft** one", "two", "three", "four"], "with tool activity off too");
+  const rows = buildEntries(items.slice(0, 4), ctx).filter((entry) => entry.kind !== "date");
+  assert.equal(rows.length, 4, "no tool row beside the message");
+});
+
+test("a captain's replies since its promotion are notes to itself: only what it sends shows", () => {
+  const at = (minute: number) => ({ startedAt: `2026-12-08T10:0${minute}:00.000Z`, completedAt: `2026-12-08T10:0${minute}:30.000Z` });
+  const items = [
+    makeItem("assistant_message", { ordinal: 1, text: "Before", ...at(1) }),
+    makeItem("dynamic_tool", { ordinal: 2, toolName: "mcp__t3-code__message_user", output: { sentMessage: "For you" }, ...at(3) }),
+    makeItem("assistant_message", { ordinal: 3, text: "Waiting for the threads.", ...at(4) }),
+  ];
+  const shown = (captainSince?: string) => buildEntries(items, { ...ctx, captainSince }).filter((entry) => entry.kind === "bot").map((entry) => entry.text);
+  assert.deepEqual(shown("2026-12-08T10:02:00.000Z"), ["Before", "For you"]);
+  assert.deepEqual(shown(), ["Before", "For you", "Waiting for the threads."]);
+});
+
 test("buildEntries groups consecutive completed tool calls into compact summary rows and preserves boundaries", () => {
   const reads = Array.from({ length: 6 }, (_, i) =>
     makeItem("dynamic_tool", {

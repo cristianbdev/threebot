@@ -204,7 +204,12 @@ export type ThreadShell = {
   latestUserAuthoredMessageAt?: string | null;
   createdBy?: "user" | "agent" | "system";
   lineage: { parentThreadId: string | null; relationshipToParent: string | null; rootThreadId: string; sideChat?: boolean; workflowStep?: boolean };
-  delegatedFrom?: { environmentId: string; threadId: string };
+  /** `claimId`: a T3 Code captain on that machine took this thread over. */
+  delegatedFrom?: { environmentId: string; threadId: string; claimId?: string } | null;
+  /** Set while the thread is a T3 Code captain: it only runs other threads. */
+  captain?: { promotedAt: string } | null;
+  /** Set while a captain runs this thread. Only the conversation itself carries it, not the thread list. */
+  takenOver?: object | null;
   /** Set when the thread works in its own git worktree instead of the project's folder. */
   worktreePath?: string | null;
   archivedAt: string | null;

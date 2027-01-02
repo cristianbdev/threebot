@@ -4,6 +4,7 @@ import { startsDay } from "./messageTime";
 import type { ToolCallImage } from "./toolCalls";
 import type { Entry } from "./transcript";
 import type { TurnItem } from "./types";
+import { sentMessage } from "../../../shared/sent-message.mts";
 import { hostPathKey, imageFile, isHomePath, localMediaPath, workspaceLinkPath } from "./workspaceLinks";
 
 /** A picture a tool read from a file. `key` is the same for every spelling of that file's path. */
@@ -228,7 +229,7 @@ export function readImageStrips(entries: Entry[], items: readonly TurnItem[], wo
   const strips = new Set(entries.flatMap((entry) => (entry.kind === "read-images" ? [entry.id] : [])));
   if (!strips.size) return entries;
   const turns = new Map<string, string>();
-  const replies: { turn: string; item: TurnItem }[] = [];
+  const replies: { turn: string; text: string; streaming: boolean }[] = [];
   const attached = new Set<string>();
   let started = 0;
   for (const item of items) {
@@ -238,11 +239,12 @@ export function readImageStrips(entries: Entry[], items: readonly TurnItem[], wo
     }
     const turn = item.runId ? `run:${item.runId}` : `turn:${started}`;
     if (strips.has(`read-images-${item.id}`)) turns.set(`read-images-${item.id}`, turn);
-    if (item.type === "assistant_message" && item.text) replies.push({ turn, item });
+    const text = item.type === "assistant_message" ? item.text : sentMessage(item);
+    if (text) replies.push({ turn, text, streaming: !!item.streaming });
   }
   const shown = new Set<string>();
   const reading = new Set(turns.values());
-  for (const { turn, item } of replies) if (reading.has(turn)) for (const key of drawnByMessage(item.text, !!item.streaming, workspaceRoot)) shown.add(`${turn}:${key}`);
+  for (const { turn, text, streaming } of replies) if (reading.has(turn)) for (const key of drawnByMessage(text, streaming, workspaceRoot)) shown.add(`${turn}:${key}`);
   const out: Entry[] = [];
   let last: string | undefined;
   for (const entry of entries) {

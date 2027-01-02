@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ADOPT_REPO, createFixture, gatewayInvocation, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
-import { APPROVAL_OPTIONS, DUMMY_SECRET, LATEST_T3_IDS, THREAD_GROUP, THREAD_GROUPS_OFF, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_ICON_PNG, MCP_ICON_SVG, MCP_SIGN_IN_URL, SECRET_FIELDS, TOPIC_TITLES, CODEX_APPROVAL, fixtureReleases } from './fixture-scenarios.mts';
+import { APPROVAL_OPTIONS, DUMMY_SECRET, LATEST_T3_CAPTAIN_MESSAGE, LATEST_T3_IDS, THREAD_GROUP, THREAD_GROUPS_OFF, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_ICON_PNG, MCP_ICON_SVG, MCP_SIGN_IN_URL, SECRET_FIELDS, TOPIC_TITLES, CODEX_APPROVAL, fixtureReleases } from './fixture-scenarios.mts';
 import { tokenForBot } from '../server/bot-token.mts';
 import { T3Client } from '../server/t3rpc.mts';
 import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor.mts';
@@ -909,6 +909,11 @@ test('latest-t3 serves T3 Code link, move and feedback cards, timeline items and
       body: JSON.stringify({ stamps: { [ids.cardsThread]: 'a', [ids.moveThread]: 'a' } }) })).json()).previews;
     assert.deepEqual(previews[ids.moveThread].pendingCard, { id: ids.move, type: 'handoff_request' });
     assert.deepEqual(previews[ids.cardsThread].pendingCard, { id: ids.future, type: 'calendar_request' }, 'the newest card that waits');
+    // A captain speaks through message_user; the note it wrote after that is never its preview or push.
+    const captainPreview = async (stamp: string) => (await fixture.request('/api/thread-previews', 'POST', { stamps: { 'thread-beta': stamp } })).body.previews['thread-beta'].text;
+    assert.equal(await captainPreview('a'), LATEST_T3_CAPTAIN_MESSAGE);
+    await rpc.dispatch({ type: 'thread.captain.set', threadId: 'thread-beta', captain: false });
+    assert.match(await captainPreview('b'), /note to self/, 'no longer a captain: its replies are replies again');
 
     assert.equal((await rpc.call('peerLinks.list', {})).links[0].label, 'Sample build box');
     await rpc.call('peerLinks.answerRequest', { threadId: ids.cardsThread, turnItemId: ids.link, answer: { type: 'use-existing', environmentId: 'fixture-build-box' } });

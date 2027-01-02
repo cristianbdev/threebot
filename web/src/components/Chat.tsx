@@ -28,6 +28,7 @@ import { mainThreadKeys } from "../lib/botThreads";
 import { nextMove } from "../lib/nextMove";
 import { shellPendingRequestIds } from "../lib/workOverview";
 import { outboxSnapshot, subscribeOutbox } from "../lib/outbox";
+import { CaptainNotice } from "./CaptainNotice";
 import { ChatBanners } from "./ChatBanners";
 import { MessageImages } from "./ImageViewer";
 import { voiceChatSupported } from "./voiceSettings";
@@ -410,6 +411,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const byId = new Map(senderIds.map((id, index) => [id, titles[index] ?? undefined]));
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
+  const captainSince = shell?.captain?.promotedAt;
   const showToolActivity = settings?.showToolActivity === true;
   // With tool activity off, the pictures a Bot read still show. Not before settings say so, or a chat with
   // it on would flash them.
@@ -444,7 +446,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           ? pendingSlots.current.ids
           : false;
     const built = buildEntries(items, {
-      bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, messageWaits, routineReports, threadTitle, localEnvironmentId,
+      bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, messageWaits, routineReports, threadTitle, localEnvironmentId, captainSince,
       ...(threadId ? threadTarget(threadId) : {}),
       toolCallSummary,
       readImages,
@@ -459,7 +461,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const next = previous.calendar === calendar ? stableEntries(previous.entries, built) : built;
     previousEntries.current = { calendar, entries: next };
     return { entries: next, builtEntries: next, waitingForToolActivity: false };
-  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, tasks, data?.requests, vaultSites, voiceCalls, switches, messageWaits, routineReports, calendar, threadId, activeThreadKey, showToolActivity, readImages, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
+  }, [items, bot, botsByThread, threadTitle, localEnvironmentId, captainSince, tasks, data?.requests, vaultSites, voiceCalls, switches, messageWaits, routineReports, calendar, threadId, activeThreadKey, showToolActivity, readImages, toolActivity.holdingPaint, toolActivity.loading, toolCallSummary]);
   const transcriptLoaded = data?.loaded === true && !waitingForToolActivity;
   useLayoutEffect(() => {
     if (entries.length > 0) {
@@ -809,6 +811,8 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {threadId && <ReviewCards visible={visibleEntries} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
+          {/* At the end, where a chat opens: at the top of a long one nobody would see it. */}
+          {threadId && !isChild && !archived && !offline && <CaptainNotice bot={bot} />}
           {!archived && <ChatActivityLine threadId={threadId} activity={activity} live={!offline && data?.stale !== true} shape={identity.shape} color={identity.color} material={identity.material} picture={identity.avatarImage} petdex={identity.avatarPetdex} animation={identity.avatarAnimation} />}
           {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
         </div>
