@@ -206,6 +206,8 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
 
   let disposed = false;
   let inFlight = false;
+  /** Set while shared files are being read, which may take minutes. */
+  let reading: { stop: AbortController; ended: Promise<void> } | null = null;
   // Nothing is open yet, so a stored share is one the phone closed the app on. Only this listener stores any here.
   void clearShares(getStorage()).catch(() => {});
   const cleanups = new Set<() => void>();
@@ -237,6 +239,11 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
   };
 
   const handleShare = async (rawData: unknown, port: ReplyPort) => {
+    // The app hands over one share at a time, so a new one means it gave up on the files still being read.
+    if (reading) {
+      reading.stop.abort();
+      await reading.ended;
+    }
     if (disposed || inFlight) {
       sendReply(port, "error");
       return;
@@ -248,6 +255,7 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       return;
     }
     inFlight = true;
+    let finished = () => {};
     try {
       const auth = await waitForAuthSettled(store, win, bootWaitMs, trackCleanup);
       if (disposed || auth !== "ready") {
@@ -262,7 +270,13 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       const base = shareBase(win.location.href);
       let payload: SharePayload | null = null;
       if (text) payload = await storeTextShare(storage, base, text);
-      else if (shared && storage) payload = await storeNativeFileShare(storage, base, shared);
+      else if (shared && storage) {
+        const stop = new AbortController();
+        const untrack = trackCleanup(() => stop.abort());
+        reading = { stop, ended: new Promise((resolve) => { finished = resolve; }) };
+        try { payload = await storeNativeFileShare(storage, base, shared, stop.signal); } finally { untrack(); }
+        if (stop.signal.aborted && payload) { await discardShare(storage, base, payload.id).catch(() => {}); payload = null; }
+      }
       if (!payload || !storage) {
         sendReply(port, "error");
         return;
@@ -280,6 +294,8 @@ export function installNativeAndroidShare(options: NativeShareOptions): () => vo
       sendReply(port, "error");
     } finally {
       inFlight = false;
+      reading = null;
+      finished();
     }
   };
 

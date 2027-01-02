@@ -45,6 +45,8 @@ public class ShareFileTest {
         assert ShareFile.of(0, "a", "text/plain", ShareFile.MAX_BYTES + 1, true).reason.equals("too-large");
         assert ShareFile.of(0, null, null, -7, false).reason.equals("unreadable");
         assert ShareFile.of(0, "a", null, Long.MIN_VALUE, true).size == -1;
+        assert ShareFile.clipHoldsFiles(0, false) && !ShareFile.clipHoldsFiles(1, false);
+        assert !ShareFile.clipHoldsFiles(0, true) : "a link shared from Chrome carries the page's icon in the clip";
         assert ShareFile.size(-1).isEmpty() && ShareFile.size(512).equals("512 B") && ShareFile.size(3 << 20).equals("3 MB");
     }
 
@@ -69,15 +71,15 @@ public class ShareFileTest {
         assert some.read(new byte[64], 0, 64) == 64 && some.read() == 0 && reads[0] == 2;
         ended.set(true);
         try { some.read(); assert false : "a share that ended can't be read"; } catch (IOException expected) { }
-        // Claims nothing and never stops: cut off at the limit.
+        // Claims nothing and never stops: ends just past the limit, which the page reports as too large.
         InputStream endless = new ShareFile.Limited(new InputStream() {
             @Override public int read() { return 1; }
             @Override public int read(byte[] b, int o, int n) { return n; }
         }, new AtomicBoolean(), () -> { });
         long total = 0;
         byte[] buffer = new byte[1 << 20];
-        try { while (true) total += endless.read(buffer, 0, buffer.length); } catch (IOException expected) { }
-        assert total == ShareFile.MAX_BYTES : total;
+        for (int n; (n = endless.read(buffer, 0, buffer.length)) != -1; ) total += n;
+        assert total == ShareFile.MAX_BYTES + 1 && endless.read() == -1 : total;
     }
 
     static void state() {

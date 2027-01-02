@@ -809,7 +809,7 @@ test("shared files wait in the share sheet with their real sizes, are never sent
   const { replies } = dispatchWebMessage(fileShare([nativeFile(0, { size: 999 }), nativeFile(1), nativeFile(2), nativeFile(3, { path: null, reason: "too-large" })], "Receipts"));
   for (let i = 0; i < 40 && replies.length === 0; i++) await settle();
   assert.deepEqual(replies, ["ok"]);
-  assert.deepEqual(asked.map(([url]) => url), [filePath(0), filePath(1), filePath(2)]);
+  assert.deepEqual(asked.filter(([, init]) => init?.method === "GET").map(([url]) => url), [filePath(0), filePath(1), filePath(2)]);
   assert.ok(asked.every(([, init]) => init?.credentials === "omit" && init.cache === "no-store"));
   const dialog = useApp.getState().dialog as { kind: "share"; id: string };
   const stored = await readShare(storage, shareBase(location.href), dialog.id);
@@ -821,6 +821,40 @@ test("shared files wait in the share sheet with their real sizes, are never sent
   assert.equal(commands.length, 0, "nothing is sent until Send");
   await act(async () => { openDialog(null); await flush(); });
   assert.deepEqual(await shareCacheKeys(), [], "the copies go with the sheet");
+});
+
+test("files the app gave up on never open a sheet, and a newer share takes their place", async () => {
+  await act(async () => root.render(h(Shell)));
+  const headers = { "x-threebot-native-share": "1" };
+  let broken: Error | null = new Error("cut"), over = true, aborted = false;
+  globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
+    if (init?.method === "HEAD") return new Response(null, { status: over ? 410 : 404 });
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(3));
+      if (broken) { controller.error(broken); return; }
+      init?.signal?.addEventListener("abort", () => { aborted = true; controller.error(new Error("aborted")); });
+    } }), { headers });
+  };
+  stopNativeShare = installShare();
+  const answer = async (replies: unknown[]) => { for (let i = 0; i < 40 && replies.length === 0; i++) await settle(); return replies; };
+  // The share ended in the app halfway through a file.
+  assert.deepEqual(await answer(dispatchWebMessage(fileShare([nativeFile(0), nativeFile(1)], "Receipts")).replies), ["error"]);
+  // Still going, but nothing could be read and there is no text to show.
+  over = false;
+  assert.deepEqual(await answer(dispatchWebMessage(fileShare([nativeFile(0)])).replies), ["error"]);
+  assert.equal(useApp.getState().dialog, null);
+  assert.deepEqual(await shareCacheKeys(), []);
+  // A file that never finishes gives way to the next share.
+  broken = null;
+  const stuck = dispatchWebMessage(fileShare([nativeFile(0)])).replies;
+  await settle();
+  assert.deepEqual(stuck, []);
+  const next = dispatchWebMessage(JSON.stringify({ type: NATIVE_SHARE_TYPE, text: "Newer" })).replies;
+  assert.deepEqual(await answer(next), ["ok"]);
+  assert.deepEqual([aborted, stuck], [true, ["error"]]);
+  await waitForDialogText(/Newer/);
+  await act(async () => { openDialog(null); await flush(); });
+  assert.deepEqual(await shareCacheKeys(), []);
 });
 
 test("a share left behind by a closed app is forgotten at the next start", async () => {

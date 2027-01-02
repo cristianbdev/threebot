@@ -24,8 +24,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Links and shares from other apps; passes them to the one MainActivity. -->
-        <activity android:name=".EntryActivity" android:exported="true" android:excludeFromRecents="true"
+        <!-- Links and shares from other apps; passes them to the one MainActivity. Its own affinity keeps it out of
+             MainActivity's task, which would otherwise be hidden from Recents with it. -->
+        <activity android:name=".EntryActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

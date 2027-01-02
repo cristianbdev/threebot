@@ -43,6 +43,9 @@ final class ShareFile {
         return new ShareFile(cleanName(name), cleanType(type), Math.max(-1, size), reason);
     }
 
+    /** Text shared with a picture in the clip is the text: Chrome puts a page's icon there, only for the share sheet to show. */
+    static boolean clipHoldsFiles(int streams, boolean text) { return streams == 0 && !text; }
+
     /** A name, never a path, with nothing that could hide or reorder what the person reads. */
     static String cleanName(String raw) {
         if (raw == null) return "file";
@@ -104,11 +107,14 @@ final class ShareFile {
         return out.append("]}").toString();
     }
 
-    /** Reads at most the limit, whatever size the sharing app claimed, and stops when the share ends. */
+    /**
+     * Ends one byte past the limit, whatever size the sharing app claimed, so the page sees the file is too large.
+     * Fails once the share ends.
+     */
     static final class Limited extends FilterInputStream {
         private final AtomicBoolean ended;
         private final Runnable progress;
-        private long left = MAX_BYTES;
+        private long left = MAX_BYTES + 1;
 
         Limited(InputStream in, AtomicBoolean ended, Runnable progress) {
             super(in);
@@ -119,17 +125,20 @@ final class ShareFile {
         private int count(int n) throws IOException {
             if (ended.get()) throw new IOException("Share ended");
             progress.run();
-            if (n > 0 && (left -= n) < 0) throw new IOException("File too large");
+            if (n > 0) left -= n;
             return n;
         }
 
         @Override public int read() throws IOException {
+            if (left == 0) return -1;
             int value = super.read();
             count(value < 0 ? 0 : 1);
             return value;
         }
 
-        @Override public int read(byte[] buffer, int offset, int length) throws IOException { return count(super.read(buffer, offset, length)); }
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            return left == 0 && length > 0 ? -1 : count(super.read(buffer, offset, (int) Math.min(length, left)));
+        }
         @Override public long skip(long n) { return 0; }
         @Override public boolean markSupported() { return false; }
     }

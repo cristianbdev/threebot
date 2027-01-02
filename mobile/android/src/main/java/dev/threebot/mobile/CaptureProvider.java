@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * Hands the camera app one file to write a photo into, for a page's {@code capture} file input. Only
  * {@code cache/capture/photo-<n>.jpg} is reachable, it is not exported, and access is granted per
- * capture through the intent. This avoids the CAMERA permission and keeps photos out of the gallery.
+ * capture through the intent. This keeps photos out of the gallery.
  */
 public final class CaptureProvider extends ContentProvider {
     static final String DIR = "capture";

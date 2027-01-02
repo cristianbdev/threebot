@@ -77,5 +77,6 @@ test("only an Android browser is offered the app, with an address the app asks a
   assert.match(link ?? "", /S\.browser_fallback_url=https%3A%2F%2Fthreebot\.dev%2F/);
   assert.equal(appConnectLink(`${phone} ThreebotAndroid/0.1.71`, "https://bot.example.com"), null, "already in the app");
   assert.equal(appConnectLink(phone, "http://127.0.0.1:3780"), null);
+  assert.equal(appConnectLink(phone, "https://studio.local:3788"), null, "a link can't carry the Mac's certificate");
   assert.equal(appConnectLink("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", "https://bot.example.com"), null);
 });

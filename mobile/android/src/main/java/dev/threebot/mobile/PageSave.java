@@ -22,6 +22,7 @@ final class PageSave {
     private final MainActivity activity;
     private final WebMessagePort port;
     private final Done done;
+    private final int run = Downloads.run();
     private final Runnable silence = () -> end(null);
     private Downloads out;
     private String name;
@@ -90,7 +91,7 @@ final class PageSave {
         if (!(title instanceof String) || !(size instanceof Double) || (Double) size < 0) throw new IOException("Not a file");
         name = ShareFile.cleanName((String) title);
         expected = ((Double) size).longValue();
-        out = Downloads.create(activity, name, type instanceof String ? (String) type : null);
+        out = Downloads.create(activity, run, name, type instanceof String ? (String) type : null);
     }
 
     private void end(String saved) {

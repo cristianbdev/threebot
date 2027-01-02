@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
     /** The files the page may ask for right now; read on web view threads. */
     private volatile SharedFiles handing;
     private int shareReads;
-    private PageSave pageSave;
+    private final List<PageSave> pageSaves = new ArrayList<>();
     private Connector connector;
     private AlertDialog connectDialog;
     private Runnable cameraFallback;
@@ -221,7 +221,7 @@ public final class MainActivity extends Activity {
         cancelShareWork();
         dismissShareDialog();
         if (connectDialog != null) connectDialog.dismiss();
-        if (pageSave != null) pageSave.cancel();
+        for (PageSave save : new ArrayList<>(pageSaves)) save.cancel();
         share.forget();
         finishFiles(null);
         if (micRequest != null) { micRequest.deny(); micRequest = null; }
@@ -298,7 +298,7 @@ public final class MainActivity extends Activity {
         }
         if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
             String text = Page.sharedText(extraText(intent));
-            List<Uri> uris = SharedFiles.uris(intent);
+            List<Uri> uris = SharedFiles.uris(intent, text != null);
             if (!uris.isEmpty()) receiveFiles(text, uris);
             else if (text == null) toast(R.string.share_empty);
             else receiveShare(text, null);
@@ -591,7 +591,8 @@ public final class MainActivity extends Activity {
             || !Intent.ACTION_VIEW.equals(intent.getAction()) || !Gateway.isConnectLink(intent.getDataString())) return;
         Gateway found = Gateway.connectLink(intent.getDataString());
         if (found == null) toast(R.string.connect_bad_link);
-        else if (!found.same(gateway)) askToConnect(found, true);
+        // Already connected to it, perhaps with a paired certificate that a link can't carry.
+        else if (gateway == null || !found.origin.equals(gateway.origin)) askToConnect(found, true);
     }
 
     /** Names the computer, and the one it replaces, before anything is contacted or saved. */
@@ -910,12 +911,12 @@ public final class MainActivity extends Activity {
     /** A file the page built itself. Only the gateway's own page is asked, and only for an address of its own. */
     private void savePageFile(String url) {
         if (web == null || gateway == null || !gateway.owns(url.substring("blob:".length()))) { toast(R.string.download_unsupported); return; }
-        if (pageSave != null) pageSave.cancel();
         PageSave[] started = new PageSave[1];
-        started[0] = pageSave = PageSave.start(this, web, gateway, url, name -> {
-            if (pageSave == started[0]) pageSave = null;
+        started[0] = PageSave.start(this, web, gateway, url, name -> {
+            pageSaves.remove(started[0]);
             saved(name, R.string.download_unsupported);
         });
+        pageSaves.add(started[0]);
     }
 
     /** Android's download service can't know this computer's certificate, so the app fetches the file itself. */
@@ -924,17 +925,19 @@ public final class MainActivity extends Activity {
         String path = url.substring(url.indexOf('/', url.indexOf("://") + 3));
         String cookie = CookieManager.getInstance().getCookie(url);
         Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show();
-        background(() -> {
+        int run = Downloads.run();
+        // Its own thread, as it may take minutes, and the app's few are for the Bot list and sign-in checks.
+        new Thread(() -> {
             Downloads out = null;
             String done = null;
             try {
-                out = Downloads.create(this, name, mime);
+                out = Downloads.create(getApplicationContext(), run, name, mime);
                 if (client.copy(path, cookie, out)) { out.finish(); done = name; }
             } catch (java.io.IOException | GatewayHttp.Failure failed) { /* reported below */ }
             finally { if (out != null) out.discard(); }
             String result = done;
-            foreground(() -> saved(result, R.string.download_failed));
-        });
+            if (!Downloads.stopped(run)) foreground(() -> saved(result, R.string.download_failed));
+        }, "download").start();
     }
 
     private void saved(String name, int failure) {
@@ -944,6 +947,7 @@ public final class MainActivity extends Activity {
 
     /** Stops this run's gateway downloads that haven't finished; finished files stay in Downloads. */
     private void stopDownloads() {
+        Downloads.stopAll();
         if (downloads.isEmpty()) return;
         long[] ids = new long[downloads.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = downloads.get(i);
@@ -1096,8 +1100,10 @@ public final class MainActivity extends Activity {
             SharedFiles files = SharedFiles.describe(getApplicationContext(), uris);
             foreground(() -> {
                 if (read != shareReads) return;
-                if (!files.sendable() && text == null) { toast(R.string.share_unreadable); return; }
-                receiveShare(text, files);
+                boolean some = files.sendable();
+                if (!some) toast(R.string.share_unreadable);
+                if (!some && text == null) return;
+                receiveShare(text, some ? files : null);
                 confirmShare();
             });
         }, "share").start();

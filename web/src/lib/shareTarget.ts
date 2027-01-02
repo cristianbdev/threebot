@@ -151,10 +151,11 @@ export const NATIVE_FILE_HEADER = "x-threebot-native-share";
  * in full says so in the sheet instead of arriving cut short.
  */
 export async function storeNativeFileShare(
-  storage: ShareStorage, base: string, share: { text: string; files: NativeSharedFile[] },
-  read: (path: string) => Promise<Response> = (path) => fetch(path, { cache: "no-store", credentials: "omit", redirect: "error" }),
-): Promise<SharePayload> {
+  storage: ShareStorage, base: string, share: { text: string; files: NativeSharedFile[] }, signal?: AbortSignal,
+): Promise<SharePayload | null> {
   const id = newShareId();
+  const ask = (path: string, method: "GET" | "HEAD") => fetch(path, { method, cache: "no-store", credentials: "omit", redirect: "error", signal });
+  const over = async (path: string) => Boolean(signal?.aborted) || (await ask(path, "HEAD").catch(() => null))?.status === 410;
   const cache = await storage.open(SHARE_CACHE);
   for (const request of await cache.keys()) await cache.delete(request);
   const files: ShareFileMeta[] = [];
@@ -164,7 +165,7 @@ export async function storeNativeFileShare(
     else {
       const key = shareKey(base, id, index);
       try {
-        const response = await read(file.path);
+        const response = await ask(file.path, "GET");
         if (!response.ok || !response.headers.has(NATIVE_FILE_HEADER)) throw new Error("Not a shared file");
         await cache.put(key, new Response(response.body, { headers: { "content-type": meta.mimeType } }));
         // The sharing app's own size is only a claim.
@@ -174,11 +175,13 @@ export async function storeNativeFileShare(
         else { meta.size = size; meta.stored = true; }
       } catch {
         await cache.delete(key).catch(() => false);
+        if (await over(file.path)) { await discardShare(storage, base, id).catch(() => {}); return null; }
         meta.reason = "unreadable";
       }
     }
     files.push(meta);
   }
+  if (!share.text && files.every((file) => file.reason === "unreadable")) return null;
   const payload: SharePayload = { v: 1, id, receivedAt: new Date().toISOString(), title: "", text: share.text, url: "", files };
   await cache.put(shareKey(base, id), new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } }));
   return payload;

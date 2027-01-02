@@ -33,7 +33,9 @@ final class SharedFiles implements ShareState.Files {
     final List<ShareFile> files;
     private final String token;
     private final AtomicBoolean ended = new AtomicBoolean();
-    private volatile long lastRead;
+    private volatile long lastRead, opening;
+    /** How long a sharing app may take to open a file, such as one it fetches from the cloud first. */
+    private static final long OPEN_MS = 5 * 60_000;
 
     private SharedFiles(List<Uri> uris, List<ShareFile> files) {
         this.uris = uris;
@@ -45,9 +47,9 @@ final class SharedFiles implements ShareState.Files {
         token = hex.toString();
     }
 
-    /** The shared URIs of a SEND or SEND_MULTIPLE intent. Another app built the extras, so reading them may throw. */
+    /** The shared URIs of a SEND or SEND_MULTIPLE intent, which may also hold {@code text}. Another app built the extras, so reading them may throw. */
     @SuppressWarnings("deprecation") // typed getters need Android 13
-    static List<Uri> uris(Intent intent) {
+    static List<Uri> uris(Intent intent, boolean text) {
         List<Uri> out = new ArrayList<>();
         try {
             if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
@@ -58,7 +60,7 @@ final class SharedFiles implements ShareState.Files {
                 if (one instanceof Uri) out.add((Uri) one);
             }
             ClipData clip = intent.getClipData();
-            if (out.isEmpty() && clip != null) {
+            if (clip != null && ShareFile.clipHoldsFiles(out.size(), text)) {
                 for (int i = 0; i < clip.getItemCount() && out.size() < ShareFile.MAX_LISTED; i++) {
                     if (clip.getItemAt(i).getUri() != null) out.add(clip.getItemAt(i).getUri());
                 }
@@ -120,36 +122,42 @@ final class SharedFiles implements ShareState.Files {
 
     String message(String text) { return ShareFile.message(text, files, token); }
 
-    /** Whether the page read any bytes in the last {@code ms}. */
-    boolean active(long ms) { return lastRead != 0 && SystemClock.elapsedRealtime() - lastRead < ms; }
+    /** Whether the page read any bytes in the last {@code ms}, or the sharing app is still opening a file. */
+    boolean active(long ms) {
+        long now = SystemClock.elapsedRealtime(), since = opening;
+        return (lastRead != 0 && now - lastRead < ms) || (since != 0 && now - since < OPEN_MS);
+    }
 
     /** Stops any read still running. The URIs are not opened again. */
     @Override public void end() { ended.set(true); }
 
     static boolean isRoute(Uri url) { return url.getPath() != null && url.getPath().startsWith(ShareFile.PATH); }
 
-    /** Answers the page's request for one file, on a web view thread. */
+    /** Answers the page's request for one file, on a web view thread. 410 says the whole share is over; HEAD only asks that. */
     static WebResourceResponse respond(Context context, Gateway gateway, SharedFiles share, WebResourceRequest request) {
-        int index = share == null || share.ended.get() || gateway == null || !gateway.owns(request.getUrl().toString()) || !"GET".equals(request.getMethod())
-            ? -1 : ShareFile.route(request.getUrl().getPath(), share.token);
-        if (index < 0 || index >= share.files.size() || share.files.get(index).reason != null) return refuse();
+        if (gateway == null || !gateway.owns(request.getUrl().toString())) return refuse(404);
+        int index = share == null || share.ended.get() ? -1 : ShareFile.route(request.getUrl().getPath(), share.token);
+        if (index < 0) return refuse(410);
+        if (!"GET".equals(request.getMethod()) || index >= share.files.size() || share.files.get(index).reason != null) return refuse(404);
         try {
             InputStream in = share.open(context, share.uris.get(index));
             return new WebResourceResponse("application/octet-stream", null, 200, "OK", Map.of(
                 "Cache-Control", "no-store", "X-Content-Type-Options", "nosniff", "Cross-Origin-Resource-Policy", "same-origin",
                 "X-Threebot-Native-Share", "1"), in);
-        } catch (IOException | RuntimeException unreadable) { return refuse(); }
+        } catch (IOException | RuntimeException unreadable) { return refuse(404); }
     }
 
     private InputStream open(Context context, Uri uri) throws IOException {
         if (!allowed(context, uri)) throw new FileNotFoundException();
-        InputStream in = context.getContentResolver().openInputStream(uri);
+        InputStream in;
+        opening = SystemClock.elapsedRealtime();
+        try { in = context.getContentResolver().openInputStream(uri); } finally { opening = 0; }
         if (in == null) throw new FileNotFoundException();
         lastRead = SystemClock.elapsedRealtime();
         return new ShareFile.Limited(in, ended, () -> lastRead = SystemClock.elapsedRealtime());
     }
 
-    private static WebResourceResponse refuse() {
-        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", Map.of("Cache-Control", "no-store"), new ByteArrayInputStream(new byte[0]));
+    private static WebResourceResponse refuse(int status) {
+        return new WebResourceResponse("text/plain", "utf-8", status, status == 410 ? "Gone" : "Not Found", Map.of("Cache-Control", "no-store"), new ByteArrayInputStream(new byte[0]));
     }
 }

@@ -896,7 +896,7 @@ Supported shared file types include images, videos, audio, plain text, PDFs, JSO
 
 The beta app opens your Threebot gateway in its own window, with the same Bots and web app you use in Chrome plus a few native touches. It needs Android 8.0 or newer.
 
-> **Beta status:** The app can't receive push notifications, sign in with Google or take photos and files shared from other apps yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
+> **Beta status:** The app can't receive push notifications or sign in with Google yet. Keep the Chrome WebAPK from Section 1 for those. There is no Google Play release.
 
 ##### Download and Install
 
@@ -920,9 +920,9 @@ Each release lists the APK's SHA-256 in [`SHA256SUMS-android`](https://github.co
 
 ##### What the Native App Covers
 
-- **Connect once.** On your computer, open the account menu, choose **Get Threebot for mobile** and keep the QR code on screen. In the app, tap **Scan QR code**. The app asks for the camera only then, reads the code on the phone itself and doesn't need Google services. It shows the address, asks before connecting, and checks that it is a Threebot gateway before saving it. You can also type the address. Only `https://` addresses work. If the gateway is offline or Tailscale is off, tap **Use this address anyway**.
+- **Connect once.** On your computer, open the account menu, choose **Get Threebot for mobile** and keep the QR code on screen. In the app, tap **Scan QR code**. The app asks for the camera only when you scan or take a photo. It reads the code on the phone itself and doesn't need Google services. It shows the address, asks before connecting, and checks that it is a Threebot gateway before saving it. You can also type the address. Only `https://` addresses work. If the gateway is offline or Tailscale is off, tap **Use this address anyway**.
 - **Scan with the phone's camera.** The code opens your gateway in the browser. Tap **Open in the Threebot app** there, and the app asks before it connects. Android opens a web address straight in an app only when the app was built for that address, which isn't possible for a gateway you host yourself.
-- **Local Wi-Fi codes.** The code in the Mac app under **Threebot → Pair iPhone → Local Wi-Fi** also works on Android. It carries the fingerprint of your Mac's certificate. The app then accepts only that certificate. Scan it inside the app; a link can't carry it.
+- **Local Wi-Fi codes.** The code in the Mac app under **Threebot → Pair iPhone → Local Wi-Fi** also works on Android. It carries the fingerprint of your Mac's certificate. The app then accepts only that certificate. Scan it inside the app; a link can't carry it. On Android 11 and older the phone may not find `.local` addresses, so use Tailscale there.
 - **Switch Bots.** Tap or swipe the slim handle on the right edge to open the Bot list. It uses your existing sign-in. Your main and pinned Bots come first, and search also finds hidden Bots. Long-press a Bot to share its link.
 - **Menu.** The **⋮** menu in the Bot list has **Share link**, **Reload**, **Open in browser**, **Notifications**, **Change server** and **Forget server**. Forget server signs the app out and removes the saved address. Your Bots stay on the gateway.
 - **App links.** `threebot://open` opens your gateway and `threebot://open?bot=<slug>` opens a Bot's chat. `threebot://connect?url=<address>` offers to connect to a gateway. A link never switches you to a different gateway without asking.

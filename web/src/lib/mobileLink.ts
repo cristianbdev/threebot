@@ -14,8 +14,11 @@ export function mobileLink(state: AccessState): MobileLink {
 
 const ANDROID_GUIDE = "https://threebot.dev/docs/mobile-android/";
 
-/** A link that opens this gateway in the Android app (`threebot://connect`), or the guide when the app isn't there. Null off Android. */
+/**
+ * A link that opens this gateway in the Android app (`threebot://connect`), or the guide when the app isn't there.
+ * Null off Android, and on a Mac's own Wi-Fi address: the app needs its certificate, which only the code on the Mac carries.
+ */
 export function appConnectLink(userAgent: string, origin: string): string | null {
-  if (!/\bAndroid\b/.test(userAgent) || isAndroidWebView(userAgent) || !origin.startsWith("https://")) return null;
+  if (!/\bAndroid\b/.test(userAgent) || isAndroidWebView(userAgent) || !origin.startsWith("https://") || origin.endsWith(".local:3788")) return null;
   return `intent://connect?url=${encodeURIComponent(`${origin}/`)}#Intent;scheme=threebot;S.browser_fallback_url=${encodeURIComponent(ANDROID_GUIDE)};end`;
 }
